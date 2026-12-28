@@ -214,12 +214,17 @@ export default function InvoicingPage() {
     { key: "currency", label: "Currency", align: "center", render: (r) => <span className="text-xs font-medium text-slate-500 whitespace-nowrap">{r.currency}</span> },
     { key: "status", label: "Status", sortable: true, render: (r) => (
       <span className="inline-flex flex-wrap items-center gap-1">
-        <StatusBadge status={r.status} />
+        <StatusBadge status={r.fully_credited ? "credited" : r.status} />
         {isPastDueUnflagged(r) && (
           <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700" title="Past its due date; included in Overdue">Past due</span>
         )}
       </span>
     ) },
+    { key: "actions", label: <span className="sr-only">Actions</span>, align: "right", mobileRole: "actions", render: (r) => (["sent", "paid", "overdue", "partially_paid"].includes(String(r.status || "").toLowerCase()) && !r.fully_credited ? (
+      <button type="button" onClick={(e) => { e.stopPropagation(); navigate(`/billing/credit-notes?invoice_id=${r.id}`); }}
+        aria-label={`Create credit note for ${r.invoice_number || r.id}`}
+        className="whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">Credit note</button>
+    ) : null) },
     { key: "updated_at", label: "Last Updated", render: (r) => <span className="text-xs text-slate-500">{r.updated_at ? formatDisplayDate(r.updated_at) : "—"}</span> },
   ];
 

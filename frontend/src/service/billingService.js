@@ -701,7 +701,10 @@ export const creditNoteApi = {
   bulkDelete: (ids) => api.post(ENDPOINTS.CREDIT_NOTES_BULK_DELETE, { ids }),
   approve: (id, reason) =>
     api.post(buildUrl(ENDPOINTS.CREDIT_NOTE_APPROVE(id), reason ? { reason } : {})),
-  issue: (id) => api.post(ENDPOINTS.CREDIT_NOTE_ISSUE(id)),
+  // apply: also take it off its own invoice, in the same step
+  issue: (id, { apply = false } = {}) => api.post(buildUrl(ENDPOINTS.CREDIT_NOTE_ISSUE(id), apply ? { apply: true } : {})),
+  // how a credit note is made for this invoice, or for this customer without an invoice: the server decides
+  flow: (params) => api.get(buildUrl(`${ENDPOINTS.CREDIT_NOTES}/flow`, params)),
   sendEmail: (id) => api.post(ENDPOINTS.CREDIT_NOTE_SEND_EMAIL(id)),
   void: (id, reason) =>
     api.post(buildUrl(ENDPOINTS.CREDIT_NOTE_VOID(id), { reason })),

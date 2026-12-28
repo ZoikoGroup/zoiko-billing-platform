@@ -63,7 +63,7 @@ def _run_market(w, *, entity, buyer, currency, pack, code, net_lines, expect_tax
     assert note.tax_amount > 0 and note.tax_amount < inv.tax_amount
     assert note.status.name == "DRAFT"                       # a credit note is not a liability reduction until it is issued
     cns = CreditNoteService(db)
-    cns.approve_credit_note(note.id, org, w["checker"].id)  # separation of duties: a different person approves
+    cns.approve_credit_note(note.id, org, w["checker"].id, reason="Checked and agreed")  # separation of duties: a different person approves
     cns.issue_credit_note(note.id, org, w["maker"].id)
     db.refresh(note)
     assert note.status.name == "ISSUED"

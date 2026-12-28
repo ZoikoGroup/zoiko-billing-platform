@@ -126,12 +126,12 @@ def test_another_tenants_items_are_never_listed_or_decided(world, full):
     for kind, rid in (("credit_note", foreign_cn), ("refund", [i for i in theirs if i["type"] == "refund"][0]["id"]),
                       ("debit_note", [i for i in theirs if i["type"] == "debit_note"][0]["id"])):
         with pytest.raises(NotFoundException):
-            inbox.decide(world["db"], world["org"].id, world["approver"], kind, rid, approve=True, reason=None)
+            inbox.decide(world["db"], world["org"].id, world["approver"], kind, rid, approve=True, reason="Checked and agreed")
 
 
 def test_credit_note_approve_and_reject(world):
     a, b = _credit_note(world, number="CN-A"), _credit_note(world, number="CN-B2")
-    out = inbox.decide(world["db"], world["org"].id, world["approver"], "credit_note", a.id, approve=True, reason=None)
+    out = inbox.decide(world["db"], world["org"].id, world["approver"], "credit_note", a.id, approve=True, reason="Checked and agreed")
     assert out == {"key": f"credit_note:{a.id}", "state": "approved"}
     world["db"].refresh(a)
     assert a.status == CreditNoteStatus.APPROVED and a.approved_by == world["approver"].id
@@ -146,9 +146,9 @@ def test_credit_note_approve_and_reject(world):
 def test_refund_and_write_off_approve_and_reject(world):
     r1, r2, w1, w2 = _refund(world, number="RF-A"), _refund(world, number="RF-B"), _write_off(world, number="WO-A"), _write_off(world, number="WO-B")
     d = world["db"]
-    inbox.decide(d, world["org"].id, world["approver"], "refund", r1.id, approve=True, reason=None)
-    inbox.decide(d, world["org"].id, world["approver"], "refund", r2.id, approve=False, reason="Not owed")
-    inbox.decide(d, world["org"].id, world["approver"], "write_off", w1.id, approve=True, reason=None)
+    inbox.decide(d, world["org"].id, world["approver"], "refund", r1.id, approve=True, reason="Checked and agreed")
+    inbox.decide(d, world["org"].id, world["approver"], "refund", r2.id, approve=False, reason="It is not owed")
+    inbox.decide(d, world["org"].id, world["approver"], "write_off", w1.id, approve=True, reason="Checked and agreed")
     inbox.decide(d, world["org"].id, world["approver"], "write_off", w2.id, approve=False, reason="Chase first")
     for row in (r1, r2, w1, w2):
         d.refresh(row)
@@ -176,7 +176,7 @@ def test_held_requests_reject_and_the_wrong_kind_is_a_404(world):
     world["db"].refresh(h)
     assert h.state == "rejected" and h.decision_reason == "Not agreed"
     with pytest.raises(NotFoundException):
-        inbox.decide(world["db"], world["org"].id, world["approver"], "unknown_type", 1, approve=True, reason=None)
+        inbox.decide(world["db"], world["org"].id, world["approver"], "unknown_type", 1, approve=True, reason="Checked and agreed")
 
 
 def test_nobody_decides_their_own_item(world, full):
@@ -241,13 +241,13 @@ def test_registration_credit_note_refund_and_write_off_notify_too(world):
     rf = _refund(world)
     from app.modules.billing.services.refund_service import RefundService
 
-    inbox.decide(world["db"], world["org"].id, world["approver"], "refund", rf.id, approve=True, reason=None)
+    inbox.decide(world["db"], world["org"].id, world["approver"], "refund", rf.id, approve=True, reason="Checked and agreed")
     inbox.decide(world["db"], world["org"].id, world["approver"], "registration", reg.id, approve=True, reason="Checked and agreed")
     decided = _notes(world, world["proposer"], "approval_decided")
     assert {"Refund RF-1 was approved", "Tax registration was approved"} <= {n.title for n in decided}
     cn = _credit_note(world, number="CN-N")
-    inbox.decide(world["db"], world["org"].id, world["approver"], "credit_note", cn.id, approve=False, reason="Duplicate")
-    assert "Credit note CN-N was rejected" in {n.title for n in _notes(world, world["proposer"], "approval_decided")}
+    inbox.decide(world["db"], world["org"].id, world["approver"], "credit_note", cn.id, approve=False, reason="Duplicate request")
+    assert any(n.title.endswith(" rejected CN-N") for n in _notes(world, world["proposer"], "approval_decided"))
 
 
 def test_other_tax_approvals_counts_pending_key_acknowledgements_for_this_organization_only(world):

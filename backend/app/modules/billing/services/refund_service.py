@@ -34,6 +34,7 @@ from app.modules.billing.repositories.credit import (
 from app.modules.billing.repositories.invoice import InvoiceRepository
 from app.modules.billing.repositories.payment import PaymentRepository
 from app.modules.billing.services.issuing_company import issuer_branding
+from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import (
     filter_allowed, render_document_number, safe_commit_and_refresh, sequence_window_start,
@@ -437,6 +438,7 @@ class RefundService:
                 "You cannot approve a refund you submitted yourself. "
                 "Ask another Finance Approver to review it."
             ))
+        reason = require_decision_reason(reason, True)
         self._validate_status_transition(refund.status, RefundStatus.APPROVED)
         old_status = refund.status.value
         refund.status = RefundStatus.APPROVED
@@ -463,6 +465,7 @@ class RefundService:
                 "You cannot reject a refund you submitted yourself. "
                 "Ask another Finance Approver to review it."
             ))
+        reason = require_decision_reason(reason, False)
         self._validate_status_transition(refund.status, RefundStatus.REJECTED)
         old_status = refund.status.value
         refund.status = RefundStatus.REJECTED
@@ -477,7 +480,7 @@ class RefundService:
         from app.modules.tax.approval_notices import approval_decided
 
         approval_decided(self.db, organization_id, refund.created_by, f"Refund {refund.refund_number}", approved,
-                         reason=reason, entity_type="Refund", entity_id=refund.id)
+                         reason=reason, entity_type="Refund", entity_id=refund.id, link=f"/billing/refunds/{refund.id}")
         self.db.commit()
 
     def cancel_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> Refund:

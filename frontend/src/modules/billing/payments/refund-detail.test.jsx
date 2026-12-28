@@ -101,7 +101,7 @@ beforeEach(() => {
 });
 
 describe("RefundDetailPage — happy path", () => {
-  it("approving a pending-approval refund asks for confirmation, then fires refundApi.approve exactly once with its id", async () => {
+  it("approving a pending-approval refund asks for a reason, then fires refundApi.approve exactly once with its id", async () => {
     // Approve is gated to finance_approver/super_admin (maker-checker
     // separation of duties) -- without a stored user in this role, the
     // component renders an explanatory panel instead of the button.
@@ -109,25 +109,25 @@ describe("RefundDetailPage — happy path", () => {
     // present (see AuthContext.jsx's mount effect), so both must be set.
     localStorage.setItem("zoiko_billing_access", "test-token");
     localStorage.setItem("zoiko_billing_user", JSON.stringify({ role: "finance_approver" }));
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     await loadPage({ status: "pending_approval" });
 
-    const approveBtn = await screen.findByRole("button", { name: /Approve/i });
-    fireEvent.click(approveBtn);
+    fireEvent.click(await screen.findByRole("button", { name: /Approve/i }));
+    const confirm = screen.getByRole("button", { name: "Approve refund" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Checked against the payment" } });
+    fireEvent.click(confirm);
 
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(mockApprove).toHaveBeenCalledTimes(1));
-    expect(mockApprove).toHaveBeenCalledWith(42);
+    expect(mockApprove).toHaveBeenCalledWith(42, "Checked against the payment");
   });
 
   it("declining the approve confirmation does not call refundApi.approve", async () => {
     localStorage.setItem("zoiko_billing_access", "test-token");
     localStorage.setItem("zoiko_billing_user", JSON.stringify({ role: "finance_approver" }));
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     await loadPage({ status: "pending_approval" });
 
-    const approveBtn = await screen.findByRole("button", { name: /Approve/i });
-    fireEvent.click(approveBtn);
+    fireEvent.click(await screen.findByRole("button", { name: /Approve/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(mockApprove).not.toHaveBeenCalled();
   });

@@ -1868,8 +1868,9 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     if uk is not None:
         return _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, detail_rows, currency,
                                    org_logo_url)
-    if getattr(credit_note, "invoice_id", None):
-        detail_rows.append(("Against Invoice", f"#{credit_note.invoice_id}"))
+    against = _against_invoice(db, credit_note)
+    if against:
+        detail_rows.append(("Against Invoice", against))
 
     item_rows = [
         (credit_note.reason or "Credit note", "1", credit_note.subtotal, credit_note.tax_amount, credit_note.subtotal + (credit_note.tax_amount or 0) - (credit_note.discount_amount or 0)),
@@ -1896,15 +1897,28 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     )
 
 
+def _against_invoice(db, note) -> Optional[str]:
+    """The original invoice as the customer knows it: its number and date, never our internal id."""
+    if not getattr(note, "invoice_id", None):
+        return None
+    inv = None
+    if db is not None:
+        from app.modules.billing.models import Invoice
+
+        inv = db.query(Invoice).filter(Invoice.id == note.invoice_id, Invoice.organization_id == note.organization_id).first()
+    number = getattr(inv, "invoice_number", None) or getattr(note, "invoice_number", None)
+    dated = f" dated {_fmt_date(inv.issue_date)}" if inv is not None and inv.issue_date else ""
+    return f"{number}{dated}" if number else None
+
+
 def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, detail_rows, currency, org_logo_url):
     """UK Part A, G5/G6/G7: a UK VAT credit note (VAT Notice 700 paras 18.2.3 to 18.2.5). The original invoice's
     official number and date, never its internal id; the VAT rate of the original supply, never today's rate."""
     from app.modules.billing.services import uk_vat_document as ukdoc
 
     if uk.original_number:
-        detail_rows = detail_rows + [("Original invoice", uk.original_number)]
-    if uk.original_date:
-        detail_rows = detail_rows + [("Original invoice date", _fmt_date(uk.original_date))]
+        dated = f" dated {_fmt_date(uk.original_date)}" if uk.original_date else ""
+        detail_rows = detail_rows + [("Against invoice", f"{uk.original_number}{dated}")]
     org_id = getattr(credit_note, "organization_id", None)
     customer_lines = [getattr(customer, "billing_address", None), getattr(customer, "billing_country", None),
                       getattr(customer, "email", None)] + ukdoc.buyer_lines(db, org_id, customer,

@@ -52,9 +52,9 @@ def test_refund_created_by_is_persisted_and_self_approval_blocked(db_session):
     svc.submit_for_approval(refund.id, org.id, submitter.id)
 
     with pytest.raises(ForbiddenException):
-        svc.approve_refund(refund.id, org.id, submitter.id)
+        svc.approve_refund(refund.id, org.id, submitter.id, reason="Checked and agreed")
 
-    approved = svc.approve_refund(refund.id, org.id, approver.id)
+    approved = svc.approve_refund(refund.id, org.id, approver.id, reason="Checked and agreed")
     assert approved.approved_by == approver.id
 
 
@@ -75,9 +75,9 @@ def test_write_off_created_by_is_persisted_and_self_approval_blocked(db_session)
     svc.submit_for_approval(write_off.id, org.id, submitter.id)
 
     with pytest.raises(ForbiddenException):
-        svc.approve_write_off(write_off.id, org.id, submitter.id)
+        svc.approve_write_off(write_off.id, org.id, submitter.id, reason="Checked and agreed")
 
-    approved = svc.approve_write_off(write_off.id, org.id, approver.id)
+    approved = svc.approve_write_off(write_off.id, org.id, approver.id, reason="Checked and agreed")
     assert approved.approved_by == approver.id
 
 
@@ -99,9 +99,9 @@ def test_credit_note_created_by_is_persisted_and_self_approval_blocked(db_sessio
     # CreditNote has no PENDING_APPROVAL step today — DRAFT -> APPROVED
     # directly via approve_credit_note alone.
     with pytest.raises(ForbiddenException):
-        svc.approve_credit_note(cn.id, org.id, submitter.id)
+        svc.approve_credit_note(cn.id, org.id, submitter.id, reason="Checked and agreed")
 
-    approved = svc.approve_credit_note(cn.id, org.id, approver.id)
+    approved = svc.approve_credit_note(cn.id, org.id, approver.id, reason="Checked and agreed")
     assert approved.approved_by == approver.id
 
 

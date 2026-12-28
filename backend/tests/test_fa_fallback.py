@@ -52,7 +52,7 @@ def _self_audit(world, entity_type, entity_id):
 @pytest.mark.parametrize("kind", MONEY)
 def test_another_org_admin_approves_money_items_when_there_is_no_finance_approver(nofa, kind):
     item = _make(nofa, kind)
-    out = inbox.decide(nofa["db"], nofa["org"].id, nofa["admin"], kind, item.id, approve=True, reason=None)
+    out = inbox.decide(nofa["db"], nofa["org"].id, nofa["admin"], kind, item.id, approve=True, reason="Checked and agreed")
     assert out["state"] == "approved"
     nofa["db"].refresh(item)
     assert item.status in (CreditNoteStatus.APPROVED, RefundStatus.APPROVED, WriteOffStatus.APPROVED)
@@ -84,7 +84,7 @@ def test_only_an_org_admin_may_use_the_fallback_and_never_when_a_finance_approve
         with pytest.raises(ForbiddenException):
             fb.get_approver(nofa["db"], org, who)
     with pytest.raises(ForbiddenException):                                           # billing admin, even though not the maker
-        inbox.decide(nofa["db"], org, nofa["proposer"], "refund", _make(nofa, "refund").id, approve=True, reason=None)
+        inbox.decide(nofa["db"], org, nofa["proposer"], "refund", _make(nofa, "refund").id, approve=True, reason="Checked and agreed")
     nofa["approver"].is_active = True
     nofa["db"].commit()
     with pytest.raises(ForbiddenException):
@@ -105,9 +105,9 @@ def test_an_org_admin_who_made_it_cannot_decide_it_when_another_admin_exists(nof
     assert fb.active_org_admins(nofa["db"], nofa["org"].id) == 2
     cn = _credit_note(nofa, creator="admin")
     with pytest.raises(ForbiddenException):
-        inbox.decide(nofa["db"], nofa["org"].id, nofa["admin"], "credit_note", cn.id, approve=True, reason=None, confirm_self=True)
+        inbox.decide(nofa["db"], nofa["org"].id, nofa["admin"], "credit_note", cn.id, approve=True, reason="Checked and agreed", confirm_self=True)
     other = nofa["db"].query(User).filter_by(email="admin2@p2a.example").one()
-    assert inbox.decide(nofa["db"], nofa["org"].id, other, "credit_note", cn.id, approve=True, reason=None)["state"] == "approved"
+    assert inbox.decide(nofa["db"], nofa["org"].id, other, "credit_note", cn.id, approve=True, reason="Checked and agreed")["state"] == "approved"
 
 
 @pytest.fixture()
@@ -125,10 +125,10 @@ def test_the_only_admin_must_confirm_then_may_approve_their_own_entry_and_it_is_
     item = _make(single, kind, creator="admin")
     org, admin = single["org"].id, single["admin"]
     with pytest.raises(ConflictException) as e:
-        inbox.decide(single["db"], org, admin, kind, item.id, approve=True, reason=None)
+        inbox.decide(single["db"], org, admin, kind, item.id, approve=True, reason="Checked and agreed")
     assert e.value.error_code == "SELF_APPROVAL_CONFIRMATION_REQUIRED" and "You are the only admin. Approve your own entry?" in str(e.value)
     assert _self_audit(single, type(item).__name__, item.id) == []                     # nothing happened without the confirmation
-    out = inbox.decide(single["db"], org, admin, kind, item.id, approve=True, reason=None, confirm_self=True)
+    out = inbox.decide(single["db"], org, admin, kind, item.id, approve=True, reason="Checked and agreed", confirm_self=True)
     assert out["state"] == "approved"
     assert len(_self_audit(single, type(item).__name__, item.id)) == 1
 
@@ -136,7 +136,7 @@ def test_the_only_admin_must_confirm_then_may_approve_their_own_entry_and_it_is_
 def test_a_billing_admin_is_never_the_sole_admin_and_cannot_self_approve(single):
     item = _refund(single)                                                             # made by the billing admin
     with pytest.raises(ForbiddenException):
-        inbox.decide(single["db"], single["org"].id, single["proposer"], "refund", item.id, approve=True, reason=None, confirm_self=True)
+        inbox.decide(single["db"], single["org"].id, single["proposer"], "refund", item.id, approve=True, reason="Checked and agreed", confirm_self=True)
 
 
 @pytest.mark.parametrize("kind", ["debit_note", "tax_adjustment", "export_setup"])
@@ -145,8 +145,8 @@ def test_the_only_admin_can_approve_a_held_action_of_their_own_after_confirming(
     svc, org, admin = FinanceApprovalService(single["db"]), single["org"].id, single["admin"]
     ok = {kind: (lambda row: "done")}
     with pytest.raises(ConflictException):
-        svc.decide(org, admin.id, held.id, approve=True, reason=None, executors=ok)
-    row = svc.decide(org, admin.id, held.id, approve=True, reason=None, executors=ok, confirm_self=True)
+        svc.decide(org, admin.id, held.id, approve=True, reason="Checked and agreed", executors=ok)
+    row = svc.decide(org, admin.id, held.id, approve=True, reason="Checked and agreed", executors=ok, confirm_self=True)
     assert row.state == "approved" and row.result_ref == "done"
     assert len(_self_audit(single, "FinanceApprovalRequest", held.id)) == 1
 
@@ -202,7 +202,7 @@ def test_removing_the_last_finance_approver_reroutes_and_notifies(world, monkeyp
     assert len(told) == 1 and "only Org Admin" in told[0].body and "Zoiko's tax approver" in told[0].body
     assert any(r.changes and r.changes.get("event") == "REROUTED_NO_FINANCE_APPROVER"
                for r in db.query(BillingAuditLog).filter(BillingAuditLog.entity_type == "EntityTaxActivation").all())
-    assert inbox.decide(db, org, world["admin"], "credit_note", cn.id, approve=True, reason=None)["state"] == "approved"
+    assert inbox.decide(db, org, world["admin"], "credit_note", cn.id, approve=True, reason="Checked and agreed")["state"] == "approved"
     assert inbox.decide(db, org, world["admin"], "refund", rf.id, approve=False, reason="Not needed")["state"] == "rejected"
     assert inbox.decide(db, org, world["admin"], "debit_note", held.id, approve=False, reason="Not needed")["state"] == "rejected"
 

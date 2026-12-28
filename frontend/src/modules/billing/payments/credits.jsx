@@ -4,6 +4,7 @@ import { Receipt, Search, Filter, X, RefreshCw,
   CheckCircle, XCircle, Clock, FileText, Loader2, Send } from "lucide-react"
 import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
+import DecisionReasonDialog from "../../../components/DecisionReasonDialog";
 import { creditNoteApi } from "../../../service/billingService";
 import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -77,6 +78,7 @@ export default function CreditsPage() {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [actionLoading, setActionLoading] = useState(null);
+  const [approving, setApproving] = useState(null);   // the credit note whose approval asks for a reason
   const [voidModal, setVoidModal] = useState({ open: false, creditId: null, reason: "" });
 
   useEffect(() => {
@@ -123,20 +125,20 @@ export default function CreditsPage() {
 
   useEffect(() => { fetchCredits(); }, [fetchCredits]);
 
-  const handleApprove = async (creditId) => {
+  const handleApprove = async (creditId, reason) => {
     setActionLoading(`approve-${creditId}`);
     try {
-      await creditNoteApi.approve(creditId);
+      await creditNoteApi.approve(creditId, reason);
       await fetchCredits();
     } catch (err) {
       setError(err?.detail || err?.message || "Failed to approve credit note");
     } finally { setActionLoading(null); }
   };
 
-  const handleIssue = async (creditId) => {
+  const handleIssue = async (creditId, apply) => {
     setActionLoading(`issue-${creditId}`);
     try {
-      await creditNoteApi.issue(creditId);
+      await creditNoteApi.issue(creditId, { apply });
       await fetchCredits();
     } catch (err) {
       setError(err?.detail || err?.message || "Failed to issue credit note");
@@ -297,13 +299,13 @@ export default function CreditsPage() {
                           <FileText className="h-3.5 w-3.5" /> View
                         </button>
                         {c.status === "draft" && canApprove && (
-                          <button onClick={() => handleApprove(c.id)} disabled={!!actionLoading}
+                          <button onClick={() => setApproving(c)} disabled={!!actionLoading}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 rounded-lg hover:bg-indigo-100 disabled:opacity-50">
                             {actionLoading === `approve-${c.id}` ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle className="h-3 w-3" />} Approve
                           </button>
                         )}
                         {c.status === "approved" && (
-                          <button onClick={() => handleIssue(c.id)} disabled={!!actionLoading}
+                          <button onClick={() => handleIssue(c.id, Boolean(c.governed_tax))} disabled={!!actionLoading}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 rounded-lg hover:bg-emerald-100 disabled:opacity-50">
                             {actionLoading === `issue-${c.id}` ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />} Issue
                           </button>
@@ -351,6 +353,12 @@ export default function CreditsPage() {
         )}
       </div>
     </HRPage>
+    {approving && (
+      <DecisionReasonDialog title={`Approve ${approving.credit_note_number || "this credit note"}?`} confirmLabel="Approve"
+        message="Approving confirms the amounts and tax have been checked. It can then be issued."
+        onClose={() => setApproving(null)}
+        onConfirm={(reason) => { const id = approving.id; setApproving(null); handleApprove(id, reason); }} />
+    )}
     {voidModal.open && (
       <Modal
         open

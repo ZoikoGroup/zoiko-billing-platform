@@ -77,6 +77,7 @@ import { CertificationPage, ComplianceDashboardPage, TenantApprovalsPage } from 
 import DebitNotesPage from "../billing/invoicing/debit-notes";
 import DebitNoteDetailPage from "../billing/invoicing/debit-note-detail";
 import GovernedTaxPanel from "../billing/tax/governed-tax-panel";
+import GovernedDebitNoteModal from "../billing/tax/governed-debit-note";
 import SellerEntityPicker from "../billing/tax/seller-entity-picker";
 import GstinInput from "../tax-governance/GstinInput";
 import InvoiceDetailPage from "../billing/invoicing/invoice-detail";
@@ -228,7 +229,7 @@ describe("axe scan of the Round 2 screens (WCAG 2.2 A/AA rules jsdom can evaluat
     await screen.findByLabelText("CGST / SGST / IGST split");
     await screen.findByLabelText("e-Invoice (IRP)");
     await expectNoViolations(container);
-    fireEvent.click(await screen.findByRole("button", { name: "Create debit note" }));
+    wrap(<GovernedDebitNoteModal open invoiceId={11} onClose={() => {}} />);
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByLabelText("Additional net amount for line 1");
     await expectNoViolations(document.body);
@@ -375,8 +376,7 @@ describe("open item 3 (screen reader): status changes are announced from live re
     m.gov.creditable.mockResolvedValue({ invoice_id: 11, invoice_number: "INV-11", currency: "INR", status: "SENT", lines: [{ invoice_item_id: 51, line_number: 1, description: "Consulting", net: "1000.00" }], credit_notes: [] });
     m.gov.previewDebit.mockResolvedValue({ subtotal: "100.00", tax_amount: "18.00", total_amount: "118.00", currency: "INR",
       lines: [{ invoice_item_id: 51, line_number: 1, net_amount: "100.00", components: [{ component_code: "IN-IGST", rate_percent: "18", tax_amount: "18.00" }] }] });
-    wrap(<GovernedTaxPanel invoiceId={11} currency="INR" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Create debit note" }));
+    wrap(<GovernedDebitNoteModal open invoiceId={11} onClose={() => {}} />);
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(await within(dialog).findByLabelText("Additional net amount for line 1"), { target: { value: "100" } });
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "Extra usage" } });
@@ -483,8 +483,7 @@ describe("open item 7 (error messages): an error is tied to the field it is abou
 
   it("Debit note dialog: a validation error is tied to the amount and reason fields (fixed in R2-13)", async () => {
     m.gov.creditable.mockResolvedValue({ invoice_id: 11, invoice_number: "INV-11", currency: "INR", status: "SENT", lines: [{ invoice_item_id: 51, line_number: 1, description: "Consulting", net: "1000.00" }], credit_notes: [] });
-    wrap(<GovernedTaxPanel invoiceId={11} currency="INR" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Create debit note" }));
+    wrap(<GovernedDebitNoteModal open invoiceId={11} onClose={() => {}} />);
     const dialog = await screen.findByRole("dialog");
     const amount = await within(dialog).findByLabelText("Additional net amount for line 1");
     fireEvent.click(within(dialog).getByRole("button", { name: "Preview" }));

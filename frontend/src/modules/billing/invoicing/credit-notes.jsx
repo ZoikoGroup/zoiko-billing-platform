@@ -1,5 +1,7 @@
 import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
+import DecisionReasonDialog from "../../../components/DecisionReasonDialog";
+import GovernedCreditNoteModal from "../tax/governed-credit-note";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useListUrlFilters } from "../utils/useListUrlFilters";
@@ -100,6 +102,9 @@ export default function CreditNotesPage() {
   const [actionLoading, setActionLoading] = useState(null);
   const [formError, setFormError] = useState(null);
   const [prefillNotice, setPrefillNotice] = useState("");
+  const [governed, setGoverned] = useState(null);     // { invoice_id, tax_line }: the invoice's own flow, amounts read-only
+  const [needsInvoice, setNeedsInvoice] = useState(null);   // why a credit without an invoice is not possible here
+  const [approving, setApproving] = useState(null);   // the credit note whose approval asks for a reason
 
   const [sortField, setSortField] = useState("created_at");
   const [sortDir, setSortDir] = useState("desc");
@@ -182,10 +187,21 @@ export default function CreditNotesPage() {
 
   useEffect(() => {
     const invoiceId = searchParams.get("invoice_id");
-    if (!invoiceId || showCreateModal) return;
+    if (!invoiceId) {
+      if (searchParams.get("create") === "1") { openCreateModal(); setSearchParams({}, { replace: true }); }
+      return;
+    }
+    if (showCreateModal || governed) return;
     let cancelled = false;
     async function prefillFromInvoice() {
       try {
+        const flow = await creditNoteApi.flow({ invoice_id: invoiceId });
+        if (cancelled) return;
+        if (flow.flow === "governed") {
+          setGoverned(flow);
+          setSearchParams({}, { replace: true });
+          return;
+        }
         const inv = await invoiceApi.get(invoiceId);
         if (cancelled) return;
         applyInvoiceToCreateForm(inv);
@@ -200,12 +216,36 @@ export default function CreditNotesPage() {
         setShowCreateModal(true);
         setSearchParams({}, { replace: true });
       } catch (err) {
-        setFormError(err?.detail || err?.message || "Failed to prefill credit note from invoice");
+        setError(err?.detail || err?.message || "Failed to prefill credit note from invoice");
       }
     }
     prefillFromInvoice();
     return () => { cancelled = true; };
-  }, [searchParams, showCreateModal, applyInvoiceToCreateForm, setSearchParams]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, showCreateModal, governed, applyInvoiceToCreateForm, setSearchParams]);
+
+  // Without an invoice the server says whether this customer's company can credit a typed amount at all.
+  useEffect(() => {
+    if (!showCreateModal || createForm.invoice_id) { setNeedsInvoice(null); return undefined; }
+    let live = true;
+    creditNoteApi.flow(createForm.customer_id ? { customer_id: createForm.customer_id } : {})
+      .then((f) => { if (live) setNeedsInvoice(f?.flow === "needs_invoice" ? f.message : null); })
+      .catch(() => { if (live) setNeedsInvoice(null); });        // the server still refuses it, with the same words
+    return () => { live = false; };
+  }, [showCreateModal, createForm.customer_id, createForm.invoice_id]);
+
+  const chooseInvoice = async (invoiceId) => {
+    const inv = invoices.find((item) => String(item.id) === invoiceId);
+    if (inv?.governed_tax) {
+      try {
+        setGoverned(await creditNoteApi.flow({ invoice_id: inv.id }));
+        setShowCreateModal(false);
+      } catch (err) { setFormError(err?.detail || err?.message || "Couldn't open this invoice's credit note."); }
+      return;
+    }
+    if (inv) applyInvoiceToCreateForm(inv);
+    else setCreateForm((p) => ({ ...p, invoice_id: invoiceId }));
+  };
 
   const handleRefresh = () => { setRefreshing(true); fetchCreditNotes(); fetchOutstanding(); };
   const toggleSort = (field) => { setSortField(field); setSortDir((d) => (field === sortField ? (d === "asc" ? "desc" : "asc") : "asc")); };
@@ -349,7 +389,7 @@ export default function CreditNotesPage() {
             <Edit size={15} />
           </button>
           {canApprove && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); handleAction("approve", () => creditNoteApi.approve(cn.id)); }} disabled={actionLoading === "approve"}
+            <button type="button" onClick={(e) => { e.stopPropagation(); setApproving(cn); }} disabled={actionLoading === "approve"}
               className={`${actionBtn} hover:text-brand-600`} title="Approve" aria-label="Approve credit note">
               <CheckCircle size={15} />
             </button>
@@ -357,8 +397,8 @@ export default function CreditNotesPage() {
         </>
       )}
       {cn.status === "approved" && (
-        <button type="button" onClick={(e) => { e.stopPropagation(); handleAction("issue", () => creditNoteApi.issue(cn.id)); }} disabled={actionLoading === "issue"}
-          className={`${actionBtn} hover:text-emerald-700`} title="Issue" aria-label="Issue credit note">
+        <button type="button" onClick={(e) => { e.stopPropagation(); handleAction("issue", () => creditNoteApi.issue(cn.id, { apply: Boolean(cn.governed_tax) })); }} disabled={actionLoading === "issue"}
+          className={`${actionBtn} hover:text-emerald-700`} title={cn.governed_tax ? `Issue and apply to ${cn.invoice_number}` : "Issue"} aria-label={cn.governed_tax ? "Issue and apply credit note" : "Issue credit note"}>
           <Send size={15} />
         </button>
       )}
@@ -530,7 +570,7 @@ export default function CreditNotesPage() {
           footer={
             <>
               <Button variant="secondary" onClick={() => setShowCreateModal(false)}>Cancel</Button>
-              <Button variant="primary" icon={Plus} loading={saving} disabled={!createForm.customer_id || !createForm.total_amount} onClick={handleCreate}>
+              <Button variant="primary" icon={Plus} loading={saving} disabled={Boolean(needsInvoice) || !createForm.customer_id || !createForm.total_amount} onClick={handleCreate}>
                 Create
               </Button>
             </>
@@ -541,24 +581,21 @@ export default function CreditNotesPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">{singular} *</label>
-              <FullLabelSelect value={createForm.customer_id} onChange={(e) => setCreateForm((p) => ({ ...p, customer_id: e.target.value }))} className={inputClass}>
+              <FullLabelSelect aria-label={singular} value={createForm.customer_id} onChange={(e) => setCreateForm((p) => ({ ...p, customer_id: e.target.value }))} className={inputClass}>
                 <option value="">Select {getLabel("singularLower")}</option>
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.display_name || c.company_name || c.name || c.customer_name || `#${c.id}`}</option>)}
               </FullLabelSelect>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Invoice (optional)</label>
-              <FullLabelSelect value={createForm.invoice_id} onChange={(e) => {
-                const invoiceId = e.target.value;
-                const inv = invoices.find((item) => String(item.id) === invoiceId);
-                if (inv) applyInvoiceToCreateForm(inv);
-                else setCreateForm((p) => ({ ...p, invoice_id: invoiceId }));
-              }} className={inputClass}>
-                <option value="">No invoice</option>
-                {invoices.map((inv) => <option key={inv.id} value={inv.id}>{inv.invoice_number || `#${inv.id}`} — {formatDisplayCurrency(inv.total_amount || inv.total, inv.currency)}</option>)}
+              <label className="block text-xs font-medium text-slate-600 mb-1">{needsInvoice ? "Invoice *" : "Invoice (optional)"}</label>
+              <FullLabelSelect aria-label="Invoice" value={createForm.invoice_id} onChange={(e) => chooseInvoice(e.target.value)} className={inputClass}>
+                <option value="">{needsInvoice ? "Choose an invoice" : "No invoice"}</option>
+                {invoices.filter((inv) => !createForm.customer_id || String(inv.customer_id) === String(createForm.customer_id)).map((inv) => <option key={inv.id} value={inv.id}>{inv.invoice_number || `#${inv.id}`} — {formatDisplayCurrency(inv.total_amount || inv.total, inv.currency)}</option>)}
               </FullLabelSelect>
               {createForm.invoice_id && <p className="mt-1 text-xs text-slate-500">{singular}, amount, tax, and currency are filled from the selected invoice.</p>}
+              {needsInvoice && <p role="note" data-testid="needs-invoice" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{needsInvoice}</p>}
             </div>
+            {!needsInvoice && (<>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Type *</label>
@@ -594,8 +631,20 @@ export default function CreditNotesPage() {
               <label className="block text-xs font-medium text-slate-600 mb-1">Reason</label>
               <textarea value={createForm.reason} onChange={(e) => setCreateForm((p) => ({ ...p, reason: e.target.value }))} rows={2} placeholder="Reason for credit note" className={inputClass} />
             </div>
+            </>)}
           </div>
         </Modal>
+
+        {governed && (
+          <GovernedCreditNoteModal open invoiceId={governed.invoice_id} taxLine={governed.tax_line}
+            onClose={() => setGoverned(null)} onCreated={() => { fetchCreditNotes(); fetchOutstanding(); }} />
+        )}
+        {approving && (
+          <DecisionReasonDialog title={`Approve ${approving.credit_note_number}?`} confirmLabel="Approve"
+            message="Approving confirms the amounts and tax have been checked. It can then be issued."
+            onClose={() => setApproving(null)}
+            onConfirm={(reason) => { const cn = approving; setApproving(null); handleAction("approve", () => creditNoteApi.approve(cn.id, reason)); }} />
+        )}
 
         <Modal
           open={showEditModal}

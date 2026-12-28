@@ -25,6 +25,7 @@ vi.mock("../../../service/billingService", () => ({
 }));
 
 import GovernedTaxPanel from "./governed-tax-panel";
+import GovernedDebitNoteModal from "./governed-debit-note";
 import { EInvoiceFacts, GstSplit, splitGst } from "./india-statutory";
 
 const comp = (code, rate, amount) => ({ component_code: code, label: code, rate_percent: rate, tax_amount: amount, rate_source: "REGISTRY", rate_version_id: 1 });
@@ -139,16 +140,13 @@ describe("debit note from the invoice", () => {
     lines: [{ invoice_item_id: 51, line_number: 1, description: "Consulting", net: "1000.00" }], credit_notes: [],
   };
 
-  it("is offered to billing roles only, with the PDF and list links", async () => {
+  const openDebit = () => render(<MemoryRouter><GovernedDebitNoteModal open invoiceId={11} onClose={() => {}} /></MemoryRouter>);
+
+  it("is not started from the tax section, which keeps the PDF and list links", async () => {
     m.summary.mockResolvedValue(summaryOf([comp("IN-IGST", "18", "180.00")]));
     renderPanel();
-    expect(await screen.findByRole("button", { name: "Create debit note" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Download tax invoice PDF" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Download tax invoice PDF" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Debit notes" })).toHaveAttribute("href", "/billing/debit-notes");
-    cleanup();
-    m.user = { role: "auditor" };
-    renderPanel();
-    await screen.findByText("Governed tax");
     expect(screen.queryByRole("button", { name: "Create debit note" })).not.toBeInTheDocument();
   });
 
@@ -158,8 +156,7 @@ describe("debit note from the invoice", () => {
     m.previewDebit.mockResolvedValue({ subtotal: "100.00", tax_amount: "18.00", total_amount: "118.00", currency: "INR",
       lines: [{ invoice_item_id: 51, line_number: 1, net_amount: "100.00", components: [{ component_code: "IN-IGST", rate_percent: "18", tax_amount: "18.00" }] }] });
     m.createDebit.mockResolvedValue({ id: 3, debit_note_number: "DN/2026-27/00001", total_amount: "118.00", currency: "INR" });
-    renderPanel();
-    fireEvent.click(await screen.findByRole("button", { name: "Create debit note" }));
+    openDebit();
     const dialog = await screen.findByRole("dialog");
     const amount = await within(dialog).findByLabelText("Additional net amount for line 1");
     fireEvent.click(within(dialog).getByRole("button", { name: "Preview" }));
@@ -186,12 +183,26 @@ describe("debit note from the invoice", () => {
     expect(m.createDebit).toHaveBeenCalledWith(11, { lines: [{ invoice_item_id: 51, net_amount: "100.00" }], reason: "Additional usage" });
   });
 
+  it("says it waits for approval when a Finance Approver decides it, never an undefined number", async () => {
+    m.creditable.mockResolvedValue(creditable);
+    m.previewDebit.mockResolvedValue({ subtotal: "5.00", tax_amount: "0.90", total_amount: "5.90", currency: "INR", lines: [] });
+    m.createDebit.mockResolvedValue({ status: "pending_approval", request_id: 9, kind: "debit_note" });
+    openDebit();
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(await within(dialog).findByLabelText("Additional net amount for line 1"), { target: { value: "5" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "Extra usage" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await within(dialog).findByLabelText("Debit note preview");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Issue debit note" }));
+    expect(await within(dialog).findByText(/Waiting for approval/)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/undefined/);
+  });
+
   it("shows the server's refusal", async () => {
     m.summary.mockResolvedValue(summaryOf([comp("IN-IGST", "18", "180.00")]));
     m.creditable.mockResolvedValue(creditable);
     m.previewDebit.mockRejectedValue(new Error("Invoice line 51 is not part of this invoice's tax snapshot."));
-    renderPanel();
-    fireEvent.click(await screen.findByRole("button", { name: "Create debit note" }));
+    openDebit();
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(await within(dialog).findByLabelText("Additional net amount for line 1"), { target: { value: "5" } });
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "Extra" } });

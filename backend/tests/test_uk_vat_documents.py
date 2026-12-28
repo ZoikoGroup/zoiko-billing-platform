@@ -105,7 +105,7 @@ def _non_uk_texts(db) -> dict:
             subtotal=D("100.00"), tax_amount=D("10.00"), discount_amount=D("0.00"), total_amount=D("110.00"),
             credit_note_number=f"CN-NUK-{key}", seller_entity_id=None)
         out[f"{key}:credit_note"] = _text(generate_credit_note_pdf(note, w["customer"], w["config"], db=db)) \
-            .replace(f"#{inv.id}", "#<invoice id>")
+            .replace(f"{inv.invoice_number} dated {_long(inv.issue_date)}", "#<invoice id>")     # number and date since item 100
         q = make_quotation(db, w["org"].id, w["customer"].id, currency=inv.currency, quote_number=f"QUO-NUK-{key}")
         q.issue_date, q.valid_until = date(2026, 11, 2), date(2026, 12, 2)
         q.created_at = datetime(2026, 12, 23, 12, 0, 0)   # the PDF's Issue Date; fixed so the snapshot never ages
@@ -114,6 +114,12 @@ def _non_uk_texts(db) -> dict:
         db.commit()
         out[f"{key}:quote"] = _text(generate_quote_pdf(q, w["customer"], [qi], w["config"], db))
     return out
+
+
+def _long(day):
+    from app.modules.billing.services.pdf_service import _fmt_date
+
+    return _fmt_date(day)
 
 
 def test_18_non_uk_documents_are_identical_before_and_after(db_session):
@@ -468,7 +474,7 @@ def test_12_credit_note_prints_the_original_invoice_number_and_date_not_the_id(u
     cfg = _uk_seller(uk)
     inv = _manual_invoice(uk, [("Support", 100, 20)], "UK-ORIG-12")
     t = _note_pdf(uk, _uk_note(uk, inv), cfg)
-    assert "Original invoice" in t and "UK-ORIG-12" in t and "Original invoice date" in t
+    assert "Against invoice UK-ORIG-12 dated" in " ".join(t.split())
     assert "June 01, 2026" in t or "01-06-2026" in t
     assert f"#{inv.id}" not in t and "Against Invoice" not in t
 
@@ -575,7 +581,7 @@ def test_17_credit_note_pointing_at_another_organizations_invoice_prints_nothing
     db.commit()
     t = _note_pdf(uk, note, cfg)
     assert "OTHER-ORG-INV-77" not in t and "2020" not in t and f"#{foreign.id}" not in t
-    assert "Original invoice" not in t
+    assert "Against invoice" not in t
 
 
 def test_19_public_payload_keeps_every_key_and_flags_the_uk_layout(uk, db_session):

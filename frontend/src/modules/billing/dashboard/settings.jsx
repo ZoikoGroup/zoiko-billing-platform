@@ -835,6 +835,10 @@ export default function BillingSettingsPage() {
 
   const [form, setForm] = useState({ ...defaultForm });
   const [original, setOriginal] = useState(null);
+  const [feeSetIn, setFeeSetIn] = useState(null);       // late_payment_fee_currency, set by the server
+  // A flat fee keeps the currency it was set in; a new amount is in the base currency (item 101).
+  const sameFlatFee = Number(form.late_payment_fee_flat || 0) > 0 && Number(original?.late_payment_fee_flat || 0) === Number(form.late_payment_fee_flat || 0);
+  const lateFeeCurrency = (sameFlatFee && (feeSetIn || original.base_currency)) || form.base_currency;
   const [confirmReset, setConfirmReset] = useState(false);
   const [showUnsavedWarning, setShowUnsavedWarning] = useState(false);
   const [highlightedField, setHighlightedField] = useState(null);
@@ -1005,6 +1009,7 @@ export default function BillingSettingsPage() {
         merged.invoice_terms_and_conditions = merged.invoice_terms;
       }
       setForm(merged);
+      setFeeSetIn(data.late_payment_fee_currency || null);
       const deep = JSON.parse(JSON.stringify(merged));
       setOriginal(deep);
       setLoadFailed(false);
@@ -1258,6 +1263,7 @@ export default function BillingSettingsPage() {
       setOrgClock({ timezone: form.timezone, fiscalStart: form.fiscal_year_start, fiscalEnd: form.fiscal_year_end });
       setSaved(true);
       setLastSavedTimestamp(new Date());
+      setFeeSetIn(lateFeeCurrency);
       setOriginal(JSON.parse(JSON.stringify(form)));
       setShowUnsavedWarning(false);
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
@@ -2198,8 +2204,8 @@ export default function BillingSettingsPage() {
                     update("late_payment_fee_percentage", val);
                   }} />
               </Field>
-              <Field id="late_payment_fee_flat" label="Late Fee (Fixed)" description={`A fixed amount in ${form.base_currency} added once overdue. 0 for none.`}>
-                <Input id="late_payment_fee_flat" type="number" value={form.late_payment_fee_flat} {...amountInputProps(form.base_currency)} suffix={form.base_currency} ariaLabel="Late payment fee flat amount"
+              <Field id="late_payment_fee_flat" label="Late Fee (Fixed)" description={`A fixed amount in ${lateFeeCurrency}, added once overdue to ${lateFeeCurrency} invoices only. Invoices in other currencies get only the percentage. 0 for none.`}>
+                <Input id="late_payment_fee_flat" type="number" value={form.late_payment_fee_flat} {...amountInputProps(lateFeeCurrency)} suffix={lateFeeCurrency} ariaLabel="Late payment fee flat amount"
                   onChange={(e) => update("late_payment_fee_flat", Math.max(0, parseFloat(e.target.value) || 0))} />
               </Field>
             </div>

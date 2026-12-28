@@ -69,10 +69,10 @@ def test_history_lists_decisions_with_who_when_and_why(world):
     x = _write_off(world, number="WO-H1")
     held = _held(world, "debit_note")
     still_waiting = _refund(world, number="RF-WAIT")
-    inbox.decide(d, org, fa, "credit_note", a.id, approve=True, reason=None)
+    inbox.decide(d, org, fa, "credit_note", a.id, approve=True, reason="Checked and agreed")
     inbox.decide(d, org, fa, "credit_note", b.id, approve=False, reason="Wrong customer")
-    inbox.decide(d, org, fa, "refund", r.id, approve=False, reason="Not owed")
-    inbox.decide(d, org, fa, "write_off", x.id, approve=True, reason=None)
+    inbox.decide(d, org, fa, "refund", r.id, approve=False, reason="It is not owed")
+    inbox.decide(d, org, fa, "write_off", x.id, approve=True, reason="Checked and agreed")
     inbox.decide(d, org, fa, "debit_note", held.id, approve=False, reason="Duplicate request")
 
     items = inbox.history(d, org)
@@ -84,7 +84,7 @@ def test_history_lists_decisions_with_who_when_and_why(world):
     assert rej["decided_by_id"] == fa.id and rej["decided_by"] and rej["decided_at"]
     assert rej["created_by_id"] == world["proposer"].id and rej["created_by"]
     assert rej["customer"]["id"] == world["cust"].id and rej["title"] == "Credit note CN-H2"
-    assert by_key[f"refund:{r.id}"]["status"] == "rejected" and by_key[f"refund:{r.id}"]["decision_reason"] == "Not owed"
+    assert by_key[f"refund:{r.id}"]["status"] == "rejected" and by_key[f"refund:{r.id}"]["decision_reason"] == "It is not owed"
     assert by_key[f"write_off:{x.id}"]["status"] == "approved"
     assert by_key[f"debit_note:{held.id}"]["status"] == "rejected"
     assert all(i["status"] in inbox.DECIDED_STATUSES for i in items)
@@ -95,7 +95,7 @@ def test_history_lists_decisions_with_who_when_and_why(world):
 def test_history_never_shows_another_organization(world):
     theirs = _credit_note(world, org="other", creator="other_user", number="CN-THEIRS", cust="cust_b")
     mine = _credit_note(world, number="CN-OURS")
-    inbox.decide(world["db"], world["org"].id, world["approver"], "credit_note", mine.id, approve=True, reason=None)
+    inbox.decide(world["db"], world["org"].id, world["approver"], "credit_note", mine.id, approve=True, reason="Checked and agreed")
     world["db"].refresh(theirs)
     keys = {i["key"] for i in inbox.history(world["db"], world["org"].id)}
     assert f"credit_note:{mine.id}" in keys and f"credit_note:{theirs.id}" not in keys

@@ -1,11 +1,9 @@
 import DateInput from "../../../components/DateInput";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, FileMinus, FilePlus2, RefreshCw, ShieldAlert } from "lucide-react";
+import { Download, RefreshCw, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getStoredUser } from "../../../api/client";
 import { Button } from "../../../components/billing-ui";
-import GovernedCreditNoteModal from "./governed-credit-note";
-import GovernedDebitNoteModal from "./governed-debit-note";
 import EInvoicePanel, { GstSplit, componentsOfSummary } from "./india-statutory";
 import { governedTaxApi, invoiceApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
@@ -75,10 +73,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
   const [quoting, setQuoting] = useState(false);
-  const [crediting, setCrediting] = useState(false);
-  const [debiting, setDebiting] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [statutoryKey, setStatutoryKey] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -143,7 +138,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
   const blocking = summary.blocking_reasons || [];
   const warnings = summary.warnings || [];
   const canRequote = summary.status === "DRAFT" && status !== "FRESH";
-  // Same permission as the credit-note flow (billing admin, org admin); the backend enforces it.
+  // Credit and debit notes start from the invoice's Quick actions (items 91 to 93); this section only explains the tax.
   const role = getStoredUser()?.role;
   const canCredit = status === "COMMITTED" && !["DRAFT", "CANCELLED"].includes(summary.status)
     && ["org_admin", "billing_admin"].includes(role);
@@ -161,16 +156,6 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
         {canRequote && (
           <Button variant="secondary" size="sm" icon={RefreshCw} loading={quoting} onClick={requote}>
             {status === "NONE" ? "Request tax quote" : "Re-quote"}
-          </Button>
-        )}
-        {canCredit && (
-          <Button variant="secondary" size="sm" icon={FileMinus} onClick={() => setCrediting(true)}>
-            Create governed credit note
-          </Button>
-        )}
-        {canCredit && (
-          <Button variant="secondary" size="sm" icon={FilePlus2} onClick={() => setDebiting(true)}>
-            Create debit note
           </Button>
         )}
         {canCredit && (
@@ -250,7 +235,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
       )}
 
       <GstSplit components={componentsOfSummary(summary)} currency={cur} title="CGST / SGST / IGST split" />
-      <EInvoicePanel documentId={invoiceId} refreshKey={`${summary.status}-${statutoryKey}`} />
+      <EInvoicePanel documentId={invoiceId} refreshKey={summary.status} />
       {canCredit && (
         <p className="text-xs text-slate-600">
           <Link to="/billing/debit-notes" className="underline text-brand-700">Debit notes</Link>
@@ -283,14 +268,6 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
             {warnings.map((w, i) => <li key={`${w.code}-${i}`}>{w.message || w.code}</li>)}
           </ul>
         </details>
-      )}
-      {canCredit && (
-        <GovernedDebitNoteModal invoiceId={invoiceId} open={debiting} onClose={() => setDebiting(false)}
-                                onCreated={() => { setStatutoryKey((n) => n + 1); onQuoted?.(); }} />
-      )}
-      {canCredit && (
-        <GovernedCreditNoteModal invoiceId={invoiceId} open={crediting} onClose={() => setCrediting(false)}
-                                 onCreated={() => onQuoted?.()} />
       )}
     </section>
   );

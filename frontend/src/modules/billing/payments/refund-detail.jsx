@@ -8,6 +8,7 @@ import {
 import HRPage from "../../../components/HRPage";
 import { ActivityTimeline, Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
+import DecisionReasonDialog, { DECISION_REASON_MIN } from "../../../components/DecisionReasonDialog";
 import { refundApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -107,6 +108,7 @@ export default function RefundDetailPage() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
 
+  const [approving, setApproving] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -321,7 +323,7 @@ export default function RefundDetailPage() {
               {isPendingApproval && (
                 <>
                   {canApprove ? (
-                    <button onClick={() => handleAction("approve", () => refundApi.approve(refund.id), `Approve this refund of ${formatDisplayCurrency(refund.amount, "—", currency)}? This authorizes the money movement and cannot be undone from here.`)} disabled={actionLoading === "approve"}
+                    <button onClick={() => setApproving(true)} disabled={actionLoading === "approve"}
                       className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50">
                       {actionLoading === "approve" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Approve
                     </button>
@@ -499,6 +501,13 @@ export default function RefundDetailPage() {
         </Modal>
       )}
 
+      {approving && (
+        <DecisionReasonDialog title={`Approve this refund of ${formatDisplayCurrency(refund.amount, "—", currency)}?`} confirmLabel="Approve refund"
+          message="This authorizes the money movement and cannot be undone from here."
+          onClose={() => setApproving(false)}
+          onConfirm={(reason) => { setApproving(false); handleAction("approve", () => refundApi.approve(refund.id, reason)); }} />
+      )}
+
       {showRejectModal && (
         // Esc closes (as before); a backdrop click never did.
         <Modal
@@ -514,13 +523,13 @@ export default function RefundDetailPage() {
               <Button
                 variant="destructive"
                 onClick={async () => { setShowRejectModal(false); await handleAction("reject", () => refundApi.reject(refund.id, rejectReason)); }}
-                disabled={actionLoading === "reject" || !rejectReason.trim()}>
+                disabled={actionLoading === "reject" || rejectReason.trim().length < DECISION_REASON_MIN}>
                 {actionLoading === "reject" ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />} Reject Refund
               </Button>
             </>
           }
         >
-            <textarea autoFocus value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} rows={3} placeholder="Reason for rejection (required)"
+            <textarea autoFocus value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} rows={3} aria-label="Reason for rejection" placeholder={`Reason for rejection (required, at least ${DECISION_REASON_MIN} characters)`}
               className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </Modal>
       )}

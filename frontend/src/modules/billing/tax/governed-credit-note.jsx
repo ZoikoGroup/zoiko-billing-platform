@@ -11,8 +11,8 @@ import { formatDisplayCurrency } from "../../../utils/billing-helpers";
  * committed tax snapshot: the original components, rates and rounding,
  * never today's rates. The screen previews exactly what the server would
  * credit (the same calculation, nothing written), then confirms through the
- * governed credit-note route. The legacy Credit Notes page is unchanged and
- * still refuses governed invoices. */
+ * governed credit-note route. Opened by the Credit Notes page when the chosen
+ * invoice has an approved tax result (items 91 to 93); nobody picks this form. */
 
 const titleize = (v) => String(v || "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 const STUCK = ["REVIEW_REQUIRED", "UNCERTAIN", "FAILED"];
@@ -47,7 +47,7 @@ export function AdjustStatus({ adjust }) {
   );
 }
 
-export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCreated }) {
+export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCreated, taxLine }) {
   const base = useId();
   const [data, setData] = useState(null);
   const [mode, setMode] = useState("full");
@@ -101,15 +101,15 @@ export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCr
   const createdAdjust = created && data?.credit_notes?.find((n) => n.id === created.credit_note_id)?.adjust;
 
   return (
-    <Modal open={open} onClose={busy ? undefined : onClose} title="Create governed credit note" icon={FileMinus} size="lg"
-           description="Reversed from this invoice's committed tax snapshot: the original rates and rounding, never today's rates.">
+    <Modal open={open} onClose={busy ? undefined : onClose} title="Create credit note" icon={FileMinus} size="lg"
+           description={taxLine || "The tax is taken back from this invoice exactly as it was charged, never at today's rates."}>
       <div className="space-y-4">
         {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
         {!data && !error && <p className="text-sm text-slate-600">Loading…</p>}
 
         {data?.credit_notes?.length > 0 && !created && (
           <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-slate-900">Earlier governed credit notes</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Earlier credit notes for this invoice</h3>
             <ul className="space-y-1 text-sm">
               {data.credit_notes.map((n) => (
                 <li key={n.id}>{n.credit_note_number}: {money(n.total_amount)} {n.adjust && <AdjustStatus adjust={n.adjust} />}</li>
@@ -214,6 +214,10 @@ export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCr
           <div role="status" className="space-y-2">
             <p className="text-sm font-semibold text-slate-900">
               Credit note {created.credit_note_number} created: {money(created.total_amount)} (tax {money(created.tax_amount)}).
+            </p>
+            <p className="text-sm text-slate-700">
+              {String(created.status || "").toUpperCase() === "APPROVED" ? "Next: issue it to the customer." : "It is waiting for approval. You are told when it is decided."}{" "}
+              <Link to={`/billing/credit-notes/${created.credit_note_id}`} className="font-medium text-brand-700 underline">Open the credit note</Link>
             </p>
             {data?.provider_committed && (
               <div className="flex flex-wrap items-center gap-2">

@@ -54,10 +54,17 @@ CASE_OVERRIDE_FIELDS = {
 }
 
 
-def level_fee(level, amount) -> Decimal:
-    """A dunning level's fee on an overdue amount: fee_amount + fee_percentage
+def flat_fee(amount, set_in: Optional[str], base_currency: str, currency: Optional[str]) -> Decimal:
+    """A fixed fee counts only for a document in the currency it was set in (item 101): it is never charged as the same number
+    in another currency. `set_in` empty = the organization's base currency."""
+    same = str(currency or base_currency).upper() == str(set_in or base_currency).upper()
+    return Decimal(str(amount or 0)) if same else Decimal("0")
+
+
+def level_fee(level, amount, currency: Optional[str], base_currency: str) -> Decimal:
+    """A dunning level's fee on an overdue amount in `currency`: fee_amount (only in the currency it was set in) + fee_percentage
     of the amount. Used for dunning cases and for the invoice late fee."""
-    flat = Decimal(str(level.fee_amount or 0))
+    flat = flat_fee(level.fee_amount, level.fee_currency, base_currency, currency)
     return flat + percentage_of(Decimal(str(amount or 0)), Decimal(str(level.fee_percentage or 0)))
 
 
@@ -128,10 +135,16 @@ class DunningService:
 
     # ── Dunning Levels (Configuration) ────────────────────────────────────
 
-    def _round_level_fee(self, organization_id: int, data: Dict[str, Any]) -> None:
-        """A level's flat fee is in the org's base currency: store it at that currency's minor units."""
-        if data.get("fee_amount") is not None:
-            data["fee_amount"] = round_money(data["fee_amount"], self._org_currency(organization_id))
+    def _round_level_fee(self, organization_id: int, data: Dict[str, Any], level=None) -> None:
+        """A level's flat fee is in the org's base currency: store it at that currency's minor units, with the currency. A
+        level saved again with the same fee keeps the currency the fee was set in."""
+        data.pop("fee_currency", None)
+        if data.get("fee_amount") is None:
+            return
+        if level is not None and level.fee_currency and Decimal(str(level.fee_amount or 0)) == Decimal(str(data["fee_amount"])):
+            return
+        data["fee_currency"] = self._org_currency(organization_id)
+        data["fee_amount"] = round_money(data["fee_amount"], data["fee_currency"])
 
     def create_level(self, organization_id: int, created_by: int, **data: Any) -> DunningLevel:
         data = filter_allowed(data, LEVEL_ALLOWED_FIELDS)
@@ -150,8 +163,7 @@ class DunningService:
         data = filter_allowed(data, LEVEL_ALLOWED_FIELDS)
         if clear_max:
             data["max_days_overdue"] = None
-        self._round_level_fee(organization_id, data)
-        self.level_repo.get_by_id(level_id, organization_id)
+        self._round_level_fee(organization_id, data, self.level_repo.get_by_id(level_id, organization_id))
         updated = self.level_repo.update(level_id, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "DunningLevel", level_id)
         return updated
@@ -288,9 +300,10 @@ class DunningService:
             return {"fee_amount": Decimal("0"), "fee_percentage": Decimal("0"), "penalty": Decimal("0"),
                     "interest": Decimal("0"), "total_fee": Decimal("0")}
         currency = self._case_currency(case)
-        fee_flat = level.fee_amount or Decimal("0")
+        base = self._org_currency(case.organization_id)
+        fee_flat = flat_fee(level.fee_amount, level.fee_currency, base, currency)
         fee_pct = level.fee_percentage or Decimal("0")
-        base_fee = round_money(level_fee(level, case.total_overdue_amount), currency)
+        base_fee = round_money(level_fee(level, case.total_overdue_amount, currency, base), currency)
 
         days = days_overdue if days_overdue is not None else (case.days_overdue or 0)
 
@@ -299,7 +312,7 @@ class DunningService:
         ptype = penalty_settings.get("type")
         pvalue = Decimal(str(penalty_settings.get("value") or 0))
         if ptype and pvalue:
-            penalty = percentage_of(case.total_overdue_amount, pvalue) if ptype == "percentage" else pvalue
+            penalty = percentage_of(case.total_overdue_amount, pvalue) if ptype == "percentage" else flat_fee(pvalue, None, base, currency)
             max_cap = penalty_settings.get("max_cap")
             if max_cap is not None:
                 penalty = min(penalty, Decimal(str(max_cap)))

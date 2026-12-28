@@ -129,6 +129,7 @@ export const STATUS_META = {
   partial: { label: "Partial", color: "bg-cyan-100 text-cyan-700" },
   partially_paid: { label: "Partially Paid", color: "bg-cyan-100 text-cyan-700" },
   paid: { label: "Paid", color: "bg-emerald-100 text-emerald-700" },
+  credited: { label: "Credited", color: "bg-violet-100 text-violet-700" },
   overdue: { label: "Overdue", color: "bg-red-100 text-red-700" },
   sent: { label: "Sent", color: "bg-blue-100 text-blue-700" },
   // write-offs

@@ -119,3 +119,34 @@ describe("InvoiceDetailPage — Australian tax invoice warning", () => {
     expect(screen.queryByTestId("tax-invoice-warning")).toBeNull();
   });
 });
+
+describe("InvoiceDetailPage — credited by credit notes (items 91, 92 and 96)", () => {
+  const load = async (over) => {
+    invoiceApi.get.mockResolvedValue({ ...INVOICE, currency: "GBP", total_amount: 120, balance_due: 0, status: "paid", governed_tax: true, ...over });
+    renderDetail();
+    await screen.findByRole("heading", { name: /INV-0007/ });
+  };
+  const CREDITS = [{ credit_note_id: 9, credit_note_number: "CN/2026/00001", amount: "120.00" }];
+
+  it("a fully credited invoice says so, names the credit note, and offers no refund", async () => {
+    await load({ fully_credited: true, credited_amount: "120.00", credits: CREDITS });
+    expect(screen.getAllByText("Credited").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("invoice-credits")).toHaveTextContent(/Credited by CN\/2026\/00001: −.*120\.00 · Balance .*0\.00/);
+    expect(screen.queryByRole("button", { name: /refund/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "CN/2026/00001" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/billing/credit-notes/9");
+  });
+
+  it("credit and debit notes start from the Quick actions; a manual-tax invoice has no debit note", async () => {
+    await load({ status: "sent", balance_due: 120 });
+    fireEvent.click(screen.getByRole("button", { name: "Create debit note for this invoice" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/billing/debit-notes?invoice_id=7");
+    fireEvent.click(screen.getByRole("button", { name: /credit note/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/billing/credit-notes?invoice_id=7");
+  });
+
+  it("no debit note button on a manual-tax invoice", async () => {
+    await load({ status: "sent", balance_due: 120, governed_tax: false });
+    expect(screen.queryByRole("button", { name: "Create debit note for this invoice" })).not.toBeInTheDocument();
+  });
+});
