@@ -167,6 +167,85 @@ def test_external_territories_named_by_the_source_are_recognised(address, outsid
     assert AuGstDomesticServicesV3.is_external_territory(address) is outside
 
 
+@pytest.mark.parametrize("country", ["NF", "CX", "CC"])
+def test_external_territories_entered_under_their_own_country_code_are_held(v3, country):
+    b = buyer(v3, f"T{country}", country)
+    for key in ("SVC", "DIG"):
+        held(v3, v3[key], buyer_=b)
+
+
+@pytest.mark.parametrize("place,postal", [("Jervis Bay", "2540"), ("Canberra", "2600"), ("Darwin", "0800")])
+def test_jervis_bay_the_act_and_the_nt_are_inside_australia_and_taxed(v3, place, postal):
+    from app.modules.tax.buyer_evidence_service import BuyerEvidenceService
+
+    b = buyer(v3, f"IN{postal}", None)
+    BuyerEvidenceService(v3["db"]).record_address(v3["org"].id, v3["maker"].id, b.id, role=AddressRole.BILLING,
+                                                  country_code="AU", postal_code=postal, city=place)
+    v3["db"].commit()
+    assert q(v3, v3["DIG"], buyer_=b).tax_amount == Decimal("10.00")
+
+
+# ── issued: mixed lines, credit notes, and who is blocked ────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def issued(v3, fixed_fx_rate):
+    """3 x 33.33 of SaaS, issued with 10.00 GST."""
+    from tests.test_tax_phase3b_packs import issue, quote
+
+    inv = draft(v3, [(v3["DIG"], "33.33", 1)] * 3, buyer=v3["sydney"], currency="AUD", entity=v3["au"])
+    assert quote(v3, inv).tax_amount == Decimal("10.00")
+    issue(v3, inv)
+    v3["db"].refresh(inv)
+    return inv
+
+
+def test_a_partial_credit_note_is_rounded_once_like_the_invoice(v3, issued):
+    """s 9-90(2)(a), Tax Lead decision 1c. Half of each line: 3 x 1.6665 = 4.9995 -> 5.00; rounding each line gives 5.01."""
+    from app.modules.tax.governed_credit_service import GovernedCreditService
+
+    svc, org = GovernedCreditService(v3["db"]), v3["org"].id
+    half = [{"invoice_item_id": i.id, "fraction": "0.5"} for i in issued.items]
+    view = svc.preview(org, issued.id, lines=half)
+    assert view["tax_amount"] == Decimal("5.00")
+    assert sum(c["credited_tax"] for l in view["lines"] for c in l["components"]) == Decimal("5.00")
+    first = svc.create(org, v3["maker"].id, issued.id, lines=half, reason="half")
+    rest = svc.create(org, v3["maker"].id, issued.id, lines=half, reason="the rest")
+    assert (first.tax_amount, rest.tax_amount) == (Decimal("5.00"), Decimal("5.00"))      # together: the 10.00 charged
+    assert first.total_amount + rest.total_amount == issued.total_amount
+
+
+def test_an_invoice_with_taxable_and_gst_free_lines_is_a_tax_invoice_and_says_which_is_which(v3):
+    from app.modules.billing.services.pdf_service import generate_invoice_pdf
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+    from tests.test_tax_phase3b_packs import issue, quote
+    from tests.test_uk_vat_documents import _text
+
+    aus = v3["aus"]
+    rate_row(v3["db"], aus["component"], aus["source"], "GST_FREE", "GST_FREE", "0", RateKind.ZERO_RATED)
+    v3["db"].commit()
+    inv = draft(v3, [(v3["DIG"], 100, 1), (v3["FRE"], 50, 1)], buyer=v3["sydney"], currency="AUD", entity=v3["au"])
+    quote(v3, inv)
+    issue(v3, inv)
+    v3["db"].refresh(inv)
+    cfg = BillingConfigurationService(v3["db"]).get_configuration(v3["org"].id)
+    flat = " ".join(_text(generate_invoice_pdf(inv, v3["sydney"], inv.items, cfg, v3["db"])).split())
+    assert "Tax Invoice" in flat and "10%" in flat and "GST-free sales AUD 50.00" in flat and "160.00" in flat
+
+
+def test_an_approved_activation_alone_already_blocks_a_missing_abn(w):
+    """Tax Lead decision C1: automatic tax means governed, or an approved Australian activation."""
+    from app.core.exceptions import BadRequestException
+    from tests.test_tax_phase3b_packs import issue
+
+    assert w["au"].tax_regime.name == "LEGACY_MANUAL"
+    w["au"].primary_tax_id = None
+    inv = draft(w, [(w["DIG"], 100, 1)], buyer=w["sydney"], currency="AUD", entity=w["au"])
+    inv.tax_amount = Decimal("10")
+    w["db"].commit()
+    with pytest.raises(BadRequestException, match="valid ABN"):
+        issue(w, inv)
+
+
 # ── draft golden cases (never signed evidence) ───────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("fid", IDS)
