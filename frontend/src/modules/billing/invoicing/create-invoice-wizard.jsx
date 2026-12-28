@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -17,7 +18,8 @@ import InvoicePDFPreview from "./invoice-pdf-preview";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, SubscriptionLimitReached } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
-import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-entity-picker";
+import GovernedTaxNote from "../tax/GovernedTaxNote";
+import SellerEntityPicker, { useSellerEntities, hasChoice, useSuggestedSeller } from "../tax/seller-entity-picker";
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE } from "../../../components/billing-ui";
 
@@ -245,6 +247,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
   const [selectedTaxRate, setSelectedTaxRate] = useState({ id: null, name: "", rate: 0 });
   const [taxRateSelectionMode, setTaxRateSelectionMode] = useState("AUTO"); // "AUTO" | "MANUAL"
   const [lineItems, setLineItems] = useState([]);
+  useSuggestedSeller({ form, setForm, entities: sellerEntities.entities || [], defaultId: sellerEntities.defaultId, lines: lineItems });
   const [customerSearchTerm, setCustomerSearchTerm] = useState("");
   const [customerSearchResults, setCustomerSearchResults] = useState([]);
   const [customerSearching, setCustomerSearching] = useState(false);
@@ -609,6 +612,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       setForm((p) => ({
         ...p,
         customer_id: String(full.id),
+        billed_by_entity_id: full.billed_by_entity_id ?? null,
         customer_name: full.display_name || full.company_name || `#${full.id}`,
         customer_status: full.status || "active",
         billing_address: billingAddress,
@@ -743,6 +747,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     return {
       product_id: full.id,
       product_name: full.name,
+      sold_by_entity_id: full.sold_by_entity_id ?? null,
       product_type: full.product_type || "service",
       description: full.description || full.name,
       quantity,
@@ -1366,11 +1371,11 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Tax Jurisdiction (Country)</label>
-                <select value={form.country_code} onChange={(e) => setForm((p) => ({ ...p, country_code: e.target.value }))}
+                <FullLabelSelect value={form.country_code} onChange={(e) => setForm((p) => ({ ...p, country_code: e.target.value }))}
                   aria-label="Tax jurisdiction country"
                   className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                   {COUNTRY_OPTIONS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                </select>
+                </FullLabelSelect>
                 {form.country_code && (
                   <p className="text-xs text-emerald-700 mt-1">Tax rates for {COUNTRY_OPTIONS.find(c => c.value === form.country_code)?.label || form.country_code} will be prioritized</p>
                 )}
@@ -1385,7 +1390,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       case 2: return (
         <div className="space-y-4">
           <SellerEntityPicker entities={sellerEntities.entities} value={form.seller_entity_id}
-            onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id }))} />
+            onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id, seller_picked: true }))} />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Invoice Number</label>
@@ -1404,7 +1409,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <label className="block text-xs font-medium text-slate-600 mb-1">Currency</label>
               <div className="relative">
                 <Globe size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                <select value={form.currency} onChange={(e) => {
+                <FullLabelSelect value={form.currency} onChange={(e) => {
                     const newCurrency = e.target.value;
                     const oldCurrency = form.currency;
                     if (newCurrency !== oldCurrency && lineItems.length > 0) {
@@ -1454,7 +1459,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   aria-label="Currency"
                   className="block w-full rounded-lg border border-slate-200 pl-9 pr-8 py-2.5 text-sm appearance-none bg-white transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                   {CURRENCY_OPTIONS.map((c) => <option key={c.value} value={c.value}>{c.value} - {c.label}</option>)}
-                </select>
+                </FullLabelSelect>
               </div>
             </div>
             {orgSettings && !hasExchangeRates && form.currency !== (orgSettings.base_currency || orgSettings.default_currency || "") && (
@@ -1514,11 +1519,11 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Payment Terms</label>
-              <select value={form.payment_terms} onChange={(e) => setForm((p) => ({ ...p, payment_terms: e.target.value, due_date: calcDueDate(e.target.value, p.issue_date) }))}
+              <FullLabelSelect value={form.payment_terms} onChange={(e) => setForm((p) => ({ ...p, payment_terms: e.target.value, due_date: calcDueDate(e.target.value, p.issue_date) }))}
                 aria-label="Payment terms"
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 {PAYMENT_TERMS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </select>
+              </FullLabelSelect>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">PO Number</label>
@@ -1626,7 +1631,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">Unit Price</label>
                     {item.available_plans?.length > 1 && (
-                      <select value={item.pricing_plan_id || ""} onChange={(e) => changeLinePlan(idx, e.target.value)}
+                      <FullLabelSelect value={item.pricing_plan_id || ""} onChange={(e) => changeLinePlan(idx, e.target.value)}
                         aria-label={`Pricing plan for item ${idx + 1}`}
                         className="mb-1 block w-full rounded-lg border border-slate-200 px-2 py-1 text-xs">
                         {item.available_plans.map((pl) => (
@@ -1634,7 +1639,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                             {pl.name} ({pl.pricing_model}) — {Number(pl.line_total).toFixed(2)}
                           </option>
                         ))}
-                      </select>
+                      </FullLabelSelect>
                     )}
                     <input type="number" min="0" step={currencyStep(form.currency)} value={item.unit_price}
                       onChange={(e) => updateLineItem(idx, "unit_price", e.target.value)}
@@ -1689,27 +1694,27 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg">
                     <div>
                       <label className="block text-xs font-medium text-amber-700 mb-1">Billing Period</label>
-                      <select value={item.billing_period || "monthly"} onChange={(e) => updateLineItem(idx, "billing_period", e.target.value)} aria-label={`Billing period for item ${idx + 1}`}
+                      <FullLabelSelect value={item.billing_period || "monthly"} onChange={(e) => updateLineItem(idx, "billing_period", e.target.value)} aria-label={`Billing period for item ${idx + 1}`}
                         className="block w-full rounded-lg border border-amber-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white">
                         <option value="monthly">Monthly</option>
                         <option value="quarterly">Quarterly</option>
                         <option value="semi_annual">Semi-Annual</option>
                         <option value="annual">Annual</option>
                         <option value="one_time">One-Time</option>
-                      </select>
+                      </FullLabelSelect>
                     </div>
                   </div>
                 )}
                 {item.product_type === "subscription" && (
                   <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg">
                     <label className="block text-xs font-medium text-emerald-700 mb-1">Billing Cycle</label>
-                    <select value={item.billing_period || "monthly"} onChange={(e) => updateLineItem(idx, "billing_period", e.target.value)} aria-label={`Billing cycle for item ${idx + 1}`}
+                    <FullLabelSelect value={item.billing_period || "monthly"} onChange={(e) => updateLineItem(idx, "billing_period", e.target.value)} aria-label={`Billing cycle for item ${idx + 1}`}
                       className="block w-full rounded-lg border border-emerald-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white sm:w-1/3">
                       <option value="monthly">Monthly</option>
                       <option value="quarterly">Quarterly</option>
                       <option value="semi_annual">Semi-Annual</option>
                       <option value="annual">Annual</option>
-                    </select>
+                    </FullLabelSelect>
                   </div>
                 )}
                 <div className="text-right">
@@ -1730,7 +1735,9 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <Plus size={16} /> Add Line Item
             </button>
           </div>
-          <TaxReadinessWarning currency={form.currency} lines={lineItems.filter((i) => i.description || i.product_id)} />
+          {governed
+            ? <GovernedTaxNote lines={lineItems} />
+            : <TaxReadinessWarning currency={form.currency} lines={lineItems.filter((i) => i.description || i.product_id)} />}
           <CreditLimitWarning customerId={form.customer_id} amount={totals.grandTotal} currency={form.currency} documentLabel="invoice" />
           {lineItems.length > 0 && (
             <div className="bg-brand-50/40 border border-brand-100 rounded-xl p-4 space-y-1.5" aria-live="polite" aria-label="Invoice running totals">
@@ -1769,7 +1776,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     No {form.currency || ""} tax rates found. Create one in Billing &gt; Tax Settings.
                   </p>
                 )}
-                <select value={selectedTaxRate.id || ""}
+                <FullLabelSelect value={selectedTaxRate.id || ""}
                   onChange={(e) => {
                     const tr = taxRates.find((r) => r.id === Number(e.target.value));
                     const rate = tr ? parseTaxRatePercent(tr.rate) : 0;
@@ -1784,7 +1791,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     const label = tr.tax_type_label ? ` [${tr.tax_type_label}]` : "";
                     return <option key={tr.id} value={tr.id}>{tr.name}{label} ({formatTaxRatePercent(tr.rate)})</option>;
                   })}
-                </select>
+                </FullLabelSelect>
                 {selectedTaxRate.id && selectedTaxRate.name && (
                   <p className="text-xs text-slate-500 mt-1">
                     Selected: {selectedTaxRate.name} at {formatTaxRatePercent(selectedTaxRate.rate)}
@@ -1843,19 +1850,20 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <span>Exchange rates are not configured. Currency conversion is disabled. Configure rates in Billing Settings &gt; General &gt; Exchange Rates.</span>
             </div>
           )}
-          {orgSettings && !orgSettings.default_tax_rate_id && !selectedTaxRate.id && (
+          {governed && <GovernedTaxNote lines={lineItems} />}
+          {!governed && orgSettings && !orgSettings.default_tax_rate_id && !selectedTaxRate.id && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-700 flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>No default tax rate configured. Set one in Billing Settings &gt; Tax.</span>
             </div>
           )}
-          {taxRates.length === 0 && (
+          {!governed && taxRates.length === 0 && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-700 flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>No {form.currency || ""} tax rates available. Create one in Billing &gt; Tax Settings.</span>
             </div>
           )}
-          {selectedTaxRate.id && selectedTaxRate.name && (
+          {!governed && selectedTaxRate.id && selectedTaxRate.name && (
             <div className="p-3 rounded-lg bg-brand-50 border border-brand-200 text-xs text-brand-700 flex items-center gap-2">
               <CheckCircle size={14} className="shrink-0" />
               <span>Tax: <strong>{selectedTaxRate.name}</strong> at <strong>{formatTaxRatePercent(selectedTaxRate.rate)}</strong> for <strong>{form.currency}</strong></span>
@@ -1892,12 +1900,12 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                 const hasConversion = item.original_currency && item.invoice_currency &&
                                      item.original_currency !== item.invoice_currency &&
                                      item.exchange_rate;
-                const itemTax = (calcItemTotal(item) - calcItemDiscount(item)) * (item.tax_percentage || 0) / 100;
+                const itemTax = governed ? 0 : (calcItemTotal(item) - calcItemDiscount(item)) * (item.tax_percentage || 0) / 100;
                 return (
                   <div key={idx} className="flex items-center justify-between text-sm">
                     <div>
                       <span className="text-slate-700">{item.description || `Item ${idx + 1}`}</span>
-                      {Number(item.tax_percentage) > 0 && (
+                      {!governed && Number(item.tax_percentage) > 0 && (
                         <span className="text-xs text-brand-600 ml-2">({item.tax_percentage}% tax)</span>
                       )}
                       <span className="block text-xs text-slate-500">{Number(item.quantity)} × {formatDisplayCurrency(item.unit_price)}</span>
@@ -1953,6 +1961,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           lineItems={lineItems}
           totals={totals}
           orgSettings={orgSettings}
+          seller={sellerEntity}
+          governed={governed}
           customerName={form.customer_name}
           billingAddress={form.billing_address}
           shippingAddress={form.shipping_address}

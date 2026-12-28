@@ -1,5 +1,6 @@
 import { formatDisplayCurrency, formatDisplayDate, formatDisplayDateTime, deductionSign } from "../../../utils/billing-helpers";
 import React from "react";
+import { countryName } from "../../../utils/geo";
 
 // Single source of truth for reading organization branding out of the
 // BillingConfiguration API response — the org's own address/contact fields
@@ -22,16 +23,36 @@ function getOrgBranding(orgSettings = {}) {
   return { name, address, email, phone, website, taxRegistration, logo };
 }
 
+/* Item 77: the company that issues the invoice, by the same rule as the final PDF (issuing_company.py on the server): a further
+ * company, or any company on governed tax, prints its own details; the default company on manual tax prints Billing Settings. */
+function withIssuer(org, seller, governed) {
+  if (!seller || (seller.is_default && !governed)) return org;
+  const ownName = seller.display_name && ![org.organization_name, org.company_name].includes(seller.display_name) ? seller.display_name : null;
+  const taxId = seller.primary_tax_id ? `${seller.primary_tax_id_type || (seller.country_code === "GB" ? "VAT" : "Tax")} no. ${seller.primary_tax_id}` : "";
+  const own = { ...org, company_name: ownName || seller.legal_name };
+  if (seller.address_line1 || !seller.is_default) {
+    Object.assign(own, { address_line1: seller.address_line1, address_line2: seller.address_line2, city: seller.city, state: null,
+      postal_code: seller.postal_code, country: countryName(seller.country_code) || seller.country_code });
+  }
+  if (taxId || !seller.is_default) Object.assign(own, { gst_number: taxId, vat_number: "", business_registration_number: "" });
+  return own;
+}
+
+const VAT_LATER = "VAT is worked out when you save";
+
 export default function InvoicePDFPreview({
   form,
   lineItems = [],
   totals = {},
   orgSettings = {},
+  seller = null,
+  governed = false,
   customerName = "",
   billingAddress = "",
   shippingAddress = "",
 }) {
-  const { name: orgName, address: orgAddress, email: orgEmail, phone: orgPhone, website: orgWebsite, taxRegistration: orgTaxRegistration, logo: orgLogo } = getOrgBranding(orgSettings);
+  const { name: orgName, address: orgAddress, email: orgEmail, phone: orgPhone, website: orgWebsite, taxRegistration: orgTaxRegistration, logo: orgLogo } = getOrgBranding(withIssuer(orgSettings || {}, seller, governed));
+  const watermark = String(orgSettings?.invoice_watermark || "").trim();
   const currency = form.currency || orgSettings.default_currency;
   const invoiceNumber = form.invoice_number || (orgSettings?.auto_generate_invoice_number ? "Auto-generated on save" : "Draft Invoice");
   const showTaxBreakdown = orgSettings.show_tax_breakdown !== false;
@@ -48,6 +69,11 @@ export default function InvoicePDFPreview({
         Preview — tax numbers are shown in full on the issued invoice. Registration and tax numbers appear masked here
         and are never printed from this screen: save the invoice, then download its PDF, which the server builds.
       </div>
+      {watermark && (
+        <p role="note" data-testid="preview-watermark" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Watermark: <strong>{watermark}</strong>. It prints on every invoice, whatever its status. Change it in Invoice Settings.
+        </p>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print:shadow-none print:border-none">
         <div className="bg-gradient-to-r from-brand to-brand-hover px-8 py-6">
@@ -58,10 +84,8 @@ export default function InvoicePDFPreview({
                 {invoiceNumber}
               </p>
             </div>
-            {orgLogo ? (
-              <img src={orgLogo} alt={orgName} className="h-12 max-w-45 w-auto object-contain" />
-            ) : (
               <div className="text-right text-white">
+                {orgLogo && <img src={orgLogo} alt="" className="mb-2 ml-auto h-12 max-w-45 w-auto object-contain" />}
                 <p className="font-bold text-lg">{orgName}</p>
                 {orgAddress && <p className="text-white/80 text-xs mt-0.5 whitespace-pre-line">{orgAddress}</p>}
                 {orgEmail && <p className="text-white/80 text-xs">{orgEmail}</p>}
@@ -69,7 +93,6 @@ export default function InvoicePDFPreview({
                 {orgWebsite && <p className="text-white/80 text-xs">{orgWebsite}</p>}
                 {orgTaxRegistration && <p className="text-white/80 text-xs">{orgTaxRegistration}</p>}
               </div>
-            )}
           </div>
         </div>
 
@@ -156,7 +179,7 @@ export default function InvoicePDFPreview({
                           {formatDisplayCurrency(rate, "—", currency)}
                         </td>
                         <td className="py-2.5 text-right text-xs text-slate-600">
-                          {taxPct > 0 ? `${taxPct}%` : "—"}
+                          {governed ? "When you save" : taxPct > 0 ? `${taxPct}%` : "—"}
                         </td>
                         <td className="py-2.5 text-right text-xs font-medium text-slate-800">
                           {formatDisplayCurrency(lineTotal, "—", currency)}
@@ -181,7 +204,13 @@ export default function InvoicePDFPreview({
                   <span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount, "—", currency)}</span>
                 </div>
               )}
-              {(totals.tax || 0) > 0 && showTaxBreakdown && (
+              {governed && (
+                <div className="flex justify-between gap-3 text-xs" data-testid="preview-vat-later">
+                  <span className="text-slate-500">VAT</span>
+                  <span className="text-right text-slate-700">{VAT_LATER}</span>
+                </div>
+              )}
+              {!governed && (totals.tax || 0) > 0 && showTaxBreakdown && (
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-500">Tax</span>
                   <span className="font-medium text-slate-700">{formatDisplayCurrency(totals.tax, "—", currency)}</span>
@@ -200,7 +229,7 @@ export default function InvoicePDFPreview({
                 </div>
               )}
               <div className="border-t-2 border-slate-200 pt-2 flex justify-between">
-                <span className="font-bold text-slate-800">Total</span>
+                <span className="font-bold text-slate-800">{governed ? "Total before VAT" : "Total"}</span>
                 <span className="font-bold text-lg text-brand-600">
                   {formatDisplayCurrency(totals.grandTotal || 0, "—", currency)}
                 </span>

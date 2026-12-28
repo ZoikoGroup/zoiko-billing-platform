@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -26,6 +27,8 @@ import { useConfirmationDialog, PageSkeleton, SuccessMessage, ErrorState, Pagina
 import { productNameError, PRODUCT_NAME_MAX } from "./product-name";
 import { productPriceError } from "./product-price";
 import { taxRateProblem } from "../tax/tax-helpers";
+import { useSellerEntities } from "../tax/seller-entity-picker";
+import { CompanyField, ManualTaxHeading, TaxCodeField, TaxCodeNotice, requestTaxCode, useProductTaxSetup } from "./ProductTaxFields";
 
 const PRODUCT_STATUS_BADGE_OPTIONS = [
   { value: "active", label: "active", color: "bg-green-100 text-green-700" },
@@ -143,6 +146,9 @@ export default function ProductListPage() {
 
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
+  const { entities: companies } = useSellerEntities();
+  const taxSetup = useProductTaxSetup(companies);
+  const [taxCodeNotice, setTaxCodeNotice] = useState(null);
 
   const [visibleColumns, setVisibleColumns] = useState(new Set(COLUMN_OPTIONS.map((c) => c.key)));
   const [showColumnMenu, setShowColumnMenu] = useState(false);
@@ -424,8 +430,9 @@ export default function ProductListPage() {
     if (amountError) { setFormError(amountError); setFormLoading(false); return; }
 
     try {
-      await productApi.create({
-        ...newProduct,
+      const { tax_code_choice: taxCode, ...fields } = newProduct;
+      const created = await productApi.create({
+        ...fields,
         category_id: newProduct.category_id ? parseInt(newProduct.category_id) : undefined,
         default_price: price,
         default_discount: discount,
@@ -436,6 +443,7 @@ export default function ProductListPage() {
         brand: newProduct.brand || undefined,
         invoice_description: newProduct.invoice_description || undefined,
       });
+      setTaxCodeNotice(await requestTaxCode(created?.id, taxCode));
       setShowCreateModal(false);
       setNewProduct({ name: "", code: "", default_price: "", description: "", product_type: "service", is_active: true, image_url: "", category_id: "", brand: "", billing_frequency: "one_time", default_discount: "", invoice_description: "", currency: baseCurrency, original_price: "", country: "", gst_vat_group: "" });
       setSearch(""); setDebouncedSearch("");
@@ -467,8 +475,9 @@ export default function ProductListPage() {
     if (amountError) { setFormError(amountError); setFormLoading(false); return; }
 
     try {
+      const { tax_code_choice: taxCode, ...fields } = editProduct;
       await productApi.update(editProduct.id, {
-        ...editProduct,
+        ...fields,
         category_id: editProduct.category_id ? parseInt(editProduct.category_id) : null,
         default_price: price,
         default_discount: discount,
@@ -479,6 +488,7 @@ export default function ProductListPage() {
         brand: editProduct.brand || null,
         invoice_description: editProduct.invoice_description || null,
       });
+      setTaxCodeNotice(await requestTaxCode(editProduct.id, taxCode));
       setShowEditModal(false);
       setEditProduct(null);
       fetchProducts();
@@ -621,12 +631,12 @@ export default function ProductListPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
           <div>
             <label htmlFor="product-f-category" className="block text-sm font-medium text-slate-700 mb-1">Category</label>
-            <select id="product-f-category" value={data.category_id || ""}
+            <FullLabelSelect id="product-f-category" value={data.category_id || ""}
               onChange={(e) => setData((p) => ({ ...p, category_id: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               <option value="">No Category</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </FullLabelSelect>
           </div>
           <div>
             <label htmlFor="product-f-brand" className="block text-sm font-medium text-slate-700 mb-1">Brand</label>
@@ -641,11 +651,11 @@ export default function ProductListPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label htmlFor="product-f-product-type" className="block text-sm font-medium text-slate-700 mb-1">Product Type *</label>
-          <select id="product-f-product-type" value={data.product_type || "service"}
+          <FullLabelSelect id="product-f-product-type" value={data.product_type || "service"}
             onChange={(e) => handleTypeChange(e.target.value, data, setData)}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
             {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          </FullLabelSelect>
           {isSubscriptionType(data) && (
             <p className="text-xs text-blue-600 mt-1 flex items-center gap-1">
               <CheckCircle size={12} /> Automatically subscribable
@@ -659,12 +669,12 @@ export default function ProductListPage() {
         </div>
         <div>
           <label htmlFor="product-f-status" className="block text-sm font-medium text-slate-700 mb-1">Status</label>
-          <select id="product-f-status" value={data.is_active ? "active" : "inactive"}
+          <FullLabelSelect id="product-f-status" value={data.is_active ? "active" : "inactive"}
             onChange={(e) => setData((p) => ({ ...p, is_active: e.target.value === "active" }))}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
-          </select>
+          </FullLabelSelect>
         </div>
       </div>
 
@@ -696,25 +706,25 @@ export default function ProductListPage() {
           </div>
           <div>
             <label htmlFor="product-f-preferred-currency" className="block text-sm font-medium text-slate-700 mb-1">Preferred Currency</label>
-            <select id="product-f-preferred-currency" value={data.currency || baseCurrency}
+            <FullLabelSelect id="product-f-preferred-currency" value={data.currency || baseCurrency}
               onChange={(e) => setData((p) => ({ ...p, currency: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               {getCurrencySelectOptions().map((c) => (
                 <option key={c.value} value={c.value}>{c.value}</option>
               ))}
-            </select>
+            </FullLabelSelect>
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
           <div>
             <label htmlFor="product-f-billing-frequency" className="block text-sm font-medium text-slate-700 mb-1">Billing Frequency</label>
-            <select id="product-f-billing-frequency" value={data.billing_frequency || "one_time"}
+            <FullLabelSelect id="product-f-billing-frequency" value={data.billing_frequency || "one_time"}
               onChange={(e) => setData((p) => ({ ...p, billing_frequency: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               {BILLING_FREQUENCY_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
-            </select>
+            </FullLabelSelect>
           </div>
           <div>
             <label htmlFor="product-f-default-discount" className="block text-sm font-medium text-slate-700 mb-1">Default Discount (%)</label>
@@ -730,6 +740,15 @@ export default function ProductListPage() {
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </div>
       </div>
+
+      {(taxSetup.codes.length > 0 || companies.length > 1) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <TaxCodeField data={data} setData={setData} codes={taxSetup.codes} />
+          <CompanyField id="product-f-sold-by" label="Sold by" entities={companies} value={data.sold_by_entity_id}
+            onChange={(id) => setData((p) => ({ ...p, sold_by_entity_id: id }))}
+            hint="New invoices with this product start on this company. You can change it on the invoice." />
+        </div>
+      )}
 
       {/* ── Advanced Fields (CEO UX: hidden by default) ── */}
       <div className="border-t border-slate-100 pt-4">
@@ -768,37 +787,42 @@ export default function ProductListPage() {
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="product-tax-rate" className="block text-sm font-medium text-slate-700 mb-1">Tax Rate (%)</label>
-                {(() => {
-                  const taxErr = taxRateProblem(data.tax_percentage, { required: false });
-                  return (
-                    <>
-                      <input id="product-tax-rate" type="number" step="0.000001" min="0" max="100" value={data.tax_percentage || ""}
-                        onChange={(e) => setData((p) => ({ ...p, tax_percentage: e.target.value }))}
-                        aria-invalid={taxErr ? true : undefined} aria-describedby={taxErr ? "product-tax-rate-error" : undefined}
-                        className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 ${taxErr ? "border-red-300 focus:ring-red-200" : "border-slate-300 focus:ring-brand/30"}`} />
-                      {taxErr && <p id="product-tax-rate-error" role="alert" className="mt-1 text-xs text-red-600">{taxErr}</p>}
-                    </>
-                  );
-                })()}
+            {!taxSetup.allGoverned && (
+              <div className={taxSetup.anyGoverned ? "space-y-4 rounded-xl border border-slate-200 p-3" : "space-y-4"}>
+                {taxSetup.anyGoverned && <ManualTaxHeading />}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="product-tax-rate" className="block text-sm font-medium text-slate-700 mb-1">Tax Rate (%)</label>
+                    {(() => {
+                      const taxErr = taxRateProblem(data.tax_percentage, { required: false });
+                      return (
+                        <>
+                          <input id="product-tax-rate" type="number" step="0.000001" min="0" max="100" value={data.tax_percentage || ""}
+                            onChange={(e) => setData((p) => ({ ...p, tax_percentage: e.target.value }))}
+                            aria-invalid={taxErr ? true : undefined} aria-describedby={taxErr ? "product-tax-rate-error" : undefined}
+                            className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 ${taxErr ? "border-red-300 focus:ring-red-200" : "border-slate-300 focus:ring-brand/30"}`} />
+                          {taxErr && <p id="product-tax-rate-error" role="alert" className="mt-1 text-xs text-red-600">{taxErr}</p>}
+                        </>
+                      );
+                    })()}
+                  </div>
+                  <div>
+                    <label htmlFor="product-f-gst-vat-group" className="block text-sm font-medium text-slate-700 mb-1">GST / VAT Group</label>
+                    <input id="product-f-gst-vat-group" type="text" maxLength={50} value={data.gst_vat_group || ""} placeholder="e.g. STANDARD, REDUCED, EXEMPT"
+                      onChange={(e) => setData((p) => ({ ...p, gst_vat_group: e.target.value }))}
+                      className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                  </div>
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                    <input type="checkbox" checked={data.tax_inclusive || false}
+                      onChange={(e) => setData((p) => ({ ...p, tax_inclusive: e.target.checked }))}
+                      className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
+                    Tax Inclusive
+                  </label>
+                </div>
               </div>
-              <div>
-                <label htmlFor="product-f-gst-vat-group" className="block text-sm font-medium text-slate-700 mb-1">GST / VAT Group</label>
-                <input id="product-f-gst-vat-group" type="text" maxLength={50} value={data.gst_vat_group || ""} placeholder="e.g. STANDARD, REDUCED, EXEMPT"
-                  onChange={(e) => setData((p) => ({ ...p, gst_vat_group: e.target.value }))}
-                  className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              </div>
-            </div>
-            <div className="flex items-end pb-2">
-              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                <input type="checkbox" checked={data.tax_inclusive || false}
-                  onChange={(e) => setData((p) => ({ ...p, tax_inclusive: e.target.checked }))}
-                  className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
-                Tax Inclusive
-              </label>
-            </div>
+            )}
             {isPhysicalType(data) && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-700">
                 <strong>Inventory Tracking:</strong> This is a physical product. Manage stock levels from the Inventory module.
@@ -1008,6 +1032,7 @@ export default function ProductListPage() {
         </span>
       </nav>
       {successMessage && <SuccessMessage message={successMessage} onDismiss={() => setSuccessMessage(null)} />}
+      <TaxCodeNotice notice={taxCodeNotice} onDismiss={() => setTaxCodeNotice(null)} />
       {error && products.length > 0 && (
         <div className="mb-4 flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
           <AlertCircle size={16} className="flex-shrink-0" />
@@ -1142,47 +1167,47 @@ export default function ProductListPage() {
           {showFilters && (
             <div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-slate-100">
               <div className="relative">
-                <select value={statusFilter}
+                <FullLabelSelect value={statusFilter}
                   onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
                   className="appearance-none px-4 py-2 pr-8 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   <option value="">All Statuses</option>
                   {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
+                </FullLabelSelect>
                 <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
               </div>
               <div className="relative">
-                <select value={typeFilter}
+                <FullLabelSelect value={typeFilter}
                   onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }}
                   className="appearance-none px-4 py-2 pr-8 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   <option value="">All Types</option>
                   {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
+                </FullLabelSelect>
                 <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
               </div>
               <div className="relative">
-                <select value={categoryFilter}
+                <FullLabelSelect value={categoryFilter}
                   onChange={(e) => { setCategoryFilter(e.target.value); setCurrentPage(1); }}
                   className="appearance-none px-4 py-2 pr-8 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   <option value="">All Categories</option>
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </FullLabelSelect>
                 <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
               </div>
               <div className="relative">
-                <select value={currencyFilter}
+                <FullLabelSelect value={currencyFilter}
                   onChange={(e) => { setCurrencyFilter(e.target.value); setCurrentPage(1); }}
                   className="appearance-none px-4 py-2 pr-8 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   <option value="">All Currencies</option>
                   {getCurrencySelectOptions().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
+                </FullLabelSelect>
                 <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
               </div>
               <div className="relative">
-                <select value={sortField}
+                <FullLabelSelect value={sortField}
                   onChange={(e) => setSortField(e.target.value)}
                   className="appearance-none px-4 py-2 pr-8 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   {SORT_FIELDS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-                </select>
+                </FullLabelSelect>
                 <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
               </div>
               <button onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
@@ -1252,7 +1277,7 @@ export default function ProductListPage() {
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-500">
                 <span>Sort</span>
-                <select
+                <FullLabelSelect
                   value={`${sortField}:${sortDir}`}
                   onChange={(e) => { const [field, dir] = e.target.value.split(":"); setSortField(field); setSortDir(dir); setCurrentPage(1); }}
                   className="min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
@@ -1267,7 +1292,7 @@ export default function ProductListPage() {
                   <option value="default_price:desc">Price high–low</option>
                   <option value="created_at:desc">Newest first</option>
                   <option value="created_at:asc">Oldest first</option>
-                </select>
+                </FullLabelSelect>
               </label>
             </div>
             {products.length === 0 ? (

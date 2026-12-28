@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useEffect, useId, useState } from "react";
 import { listLegalEntities } from "../../tax-governance/governanceService";
 import { fetchAllPages } from "../../tax-control-center/taxRegistryService";
@@ -28,6 +29,22 @@ export function useSellerEntities() {
   return { ...state, defaultId: def ? def.id : null };
 }
 
+/** Item 82: starts a new document on the customer's "Billed by" company, else the first product's "Sold by" company. What the
+ *  user picks always wins (`seller_picked`), and with neither set the document stays where it was. The flags live in the
+ *  form, so a restored draft keeps the user's choice; the server payload never carries them. */
+export function useSuggestedSeller({ form, setForm, entities, defaultId, lines }) {
+  const known = (id) => (id != null && entities.some((e) => e.id === Number(id)) ? Number(id) : null);
+  const suggested = known(form.billed_by_entity_id) ?? known(lines.find((l) => known(l.sold_by_entity_id) != null)?.sold_by_entity_id);
+  useEffect(() => {
+    if (defaultId == null) return;
+    setForm((p) => {
+      if (p.seller_picked) return p;
+      if (suggested != null) return p.seller_entity_id === suggested ? p : { ...p, seller_entity_id: suggested, seller_suggested: true };
+      return p.seller_suggested ? { ...p, seller_entity_id: defaultId, seller_suggested: false } : p;
+    });
+  }, [suggested, defaultId, setForm]);
+}
+
 export const hasChoice = (entities) => (entities?.length || 0) > 1;
 
 /** "Zoiko UK Ltd · United Kingdom" (UK Part D): the country decides which tax applies, so it is part of the name. */
@@ -40,7 +57,7 @@ export default function SellerEntityPicker({ entities, value, onChange, disabled
   return (
     <div className={className}>
       <label htmlFor={id} className="block text-xs font-medium text-slate-600 mb-1">Issuing company</label>
-      <select
+      <FullLabelSelect
         id={id}
         value={value ?? ""}
         disabled={disabled}
@@ -52,7 +69,7 @@ export default function SellerEntityPicker({ entities, value, onChange, disabled
             {sellerLabel(e)}{e.is_default ? " - default" : ""}
           </option>
         ))}
-      </select>
+      </FullLabelSelect>
     </div>
   );
 }

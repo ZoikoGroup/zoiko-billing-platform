@@ -17,6 +17,7 @@
  * only renders the fields and wires them to the setters it is given.
  */
 
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useRef, useState } from "react";
 import { AlertCircle, CreditCard, FileText, MapPin, Receipt, Users } from "lucide-react";
 import {
@@ -30,6 +31,8 @@ import {
   useActiveSection,
   useUnsavedChangesGuard,
 } from "../../../components/billing-ui";
+import { useSellerEntities } from "../tax/seller-entity-picker";
+import { CompanyField } from "../products/ProductTaxFields";
 import { SubscriptionLimitReached } from "../../../components/billing-shared";
 import { getCurrencySelectOptions, getCountrySelectOptions, amountInputProps } from "../../../utils/currency";
 import { getCustomerTaxFields } from "../utils/countryIntelligence";
@@ -106,6 +109,7 @@ export default function CustomerFormDialog({
   const isCreate = mode === "create";
   const idp = isCreate ? "customer-new" : "customer-edit";
   const title = isCreate ? `New ${singular}` : `Edit ${singular}`;
+  const { entities: companies } = useSellerEntities();
 
   // Unsaved = differs from what the form opened with.
   const [baseline] = useState(() => JSON.stringify(values));
@@ -161,12 +165,12 @@ export default function CustomerFormDialog({
 
   const countrySelect = (field, label, onChange) => (
     <Field label={label} htmlFor={`${idp}-${field}`}>
-      <select id={`${idp}-${field}`} value={values[field] || ""} onChange={onChange || set(field)} className={SELECT_CLASS}>
+      <FullLabelSelect id={`${idp}-${field}`} value={values[field] || ""} onChange={onChange || set(field)} className={SELECT_CLASS}>
         <option value="">Select Country</option>
         {getCountrySelectOptions().map((c) => (
           <option key={c.code} value={c.value}>{c.label}</option>
         ))}
-      </select>
+      </FullLabelSelect>
     </Field>
   );
 
@@ -225,7 +229,7 @@ export default function CustomerFormDialog({
             {textField("phone", "Phone", { type: "tel", hint: PHONE_HINT })}
             {textField("website", "Website", { placeholder: "https://example.com" })}
             <Field label="Customer Type" htmlFor={`${idp}-customer_type`}>
-              <select
+              <FullLabelSelect
                 id={`${idp}-customer_type`}
                 value={values.customer_type || (isCreate ? defaultCustomerType : "business")}
                 onChange={set("customer_type")}
@@ -234,7 +238,7 @@ export default function CustomerFormDialog({
                 {CUSTOMER_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
-              </select>
+              </FullLabelSelect>
             </Field>
           </FormGrid>
         </FormSection>
@@ -242,15 +246,15 @@ export default function CustomerFormDialog({
         <FormSection title="Billing terms" description="Currency, payment terms and credit." icon={CreditCard}>
           <FormGrid cols={4} dense>
             <Field label="Currency" htmlFor={`${idp}-currency`}>
-              <select id={`${idp}-currency`} value={values.currency || ""} onChange={set("currency")} className={SELECT_CLASS}>
+              <FullLabelSelect id={`${idp}-currency`} value={values.currency || ""} onChange={set("currency")} className={SELECT_CLASS}>
                 <option value="">Select</option>
                 {getCurrencySelectOptions().map((c) => (
                   <option key={c.value} value={c.value}>{isCreate ? `${c.value} - ${c.label}` : c.value}</option>
                 ))}
-              </select>
+              </FullLabelSelect>
             </Field>
             <Field label="Payment Terms" htmlFor={`${idp}-payment_terms`}>
-              <select
+              <FullLabelSelect
                 id={`${idp}-payment_terms`}
                 value={values.payment_terms || "net_30"}
                 onChange={(e) => {
@@ -262,7 +266,7 @@ export default function CustomerFormDialog({
                 {PAYMENT_TERMS.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
-              </select>
+              </FullLabelSelect>
             </Field>
             <Field label="Credit Limit" htmlFor={`${idp}-credit_limit`}>
               <input
@@ -291,6 +295,13 @@ export default function CustomerFormDialog({
               />
             </Field>
           </FormGrid>
+          {companies.length > 1 && (
+            <div className="mt-3 sm:max-w-md">
+              <CompanyField id={`${idp}-billed_by`} label="Billed by" entities={companies} value={values.billed_by_entity_id}
+                onChange={(id) => setValues((p) => ({ ...p, billed_by_entity_id: id }))} className={SELECT_CLASS} labelClassName="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-600"
+                hint="New invoices for this customer start on this company. You can change it on the invoice." />
+            </div>
+          )}
         </FormSection>
 
         <FormSection title="Addresses" description="Where invoices and goods are sent." icon={MapPin}>

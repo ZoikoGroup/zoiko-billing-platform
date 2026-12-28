@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
@@ -13,7 +14,8 @@ import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
-import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-entity-picker";
+import GovernedTaxNote from "../tax/GovernedTaxNote";
+import SellerEntityPicker, { useSellerEntities, hasChoice, useSuggestedSeller } from "../tax/seller-entity-picker";
 import { regimeIs } from "../../tax-governance/regime";
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
@@ -86,6 +88,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
   // D-UKD-15: a GOVERNED company's quotation gets its VAT worked out on save; nobody types a rate.
   const quoteGoverned = regimeIs(sellerEntities.entities.find((e) => e.id === Number(form.seller_entity_id ?? sellerEntities.defaultId))?.tax_regime, "GOVERNED");
   const [items, setItems] = useState([INITIAL_ITEM]);
+  useSuggestedSeller({ form, setForm, entities: sellerEntities.entities || [], defaultId: sellerEntities.defaultId, lines: items });
   // Live price preview from the backend pricing engine, for this customer in
   // the quote currency (price list, currency pricing, rules, discounts) --
   // the same price the saved line gets.
@@ -163,6 +166,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     setForm((p) => ({
       ...p,
       customer_id: full.id,
+      billed_by_entity_id: full.billed_by_entity_id ?? null,
       customer_name: full.display_name || full.company_name,
       customer_email: full.email || "",
       customer_phone: full.phone || "",
@@ -227,7 +231,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
   };
 
   const buildItemBase = (p, resolved, active) => ({
-    product_id: p.id, product_name: p.name, product_type: p.product_type || "service",
+    product_id: p.id, sold_by_entity_id: p.sold_by_entity_id ?? null, product_name: p.name, product_type: p.product_type || "service",
     description: p.description || p.name,
     unit_price: resolved.resolved_price ?? 0,
     discount_percentage: parseFloat(p.default_discount || 0),
@@ -268,7 +272,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     const sameCurrency = !from || !form.currency || from.toUpperCase() === form.currency.toUpperCase();
     const conv = await resolveCurrencyConversion(from, catalog);
     return {
-      product_id: p.id, product_name: p.name, product_type: p.product_type || "service",
+      product_id: p.id, sold_by_entity_id: p.sold_by_entity_id ?? null, product_name: p.name, product_type: p.product_type || "service",
       description: p.description || p.name, quantity,
       unit_price: sameCurrency ? catalog : 0,
       discount_percentage: parseFloat(p.default_discount || 0),
@@ -316,7 +320,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         setItems((cur) => {
           const idx = cur.findIndex((i) => !i.product_id);
           if (idx >= 0) return cur.map((i, i2) => i2 === idx ? {
-            ...i, product_id: p.id, product_name: p.name, product_type: p.product_type || "service",
+            ...i, product_id: p.id, sold_by_entity_id: p.sold_by_entity_id ?? null, product_name: p.name, product_type: p.product_type || "service",
             description: p.description || p.name, unit_price: 0,
             tax_percentage: productTax(p), is_tax_inclusive: p.tax_inclusive || false,
             pricing_plan_id: null, base_price: parseFloat(p.default_price || 0),
@@ -363,7 +367,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     const plans = await pricingApi.listByProduct(p.id);
     const active = Array.isArray(plans) ? plans : plans?.items || [];
     const shared = {
-      product_id: p.id, product_name: p.name, product_type: p.product_type || "service",
+      product_id: p.id, sold_by_entity_id: p.sold_by_entity_id ?? null, product_name: p.name, product_type: p.product_type || "service",
       description: p.description || p.name,
       quantity,
       tax_percentage: productTax(p),
@@ -721,7 +725,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     <div className="space-y-6">
       <h3 className="text-lg font-semibold text-slate-800 flex items-center gap-2"><FileText size={20} className="text-brand-500" /> Quotation Details</h3>
       <SellerEntityPicker entities={sellerEntities.entities} value={form.seller_entity_id}
-        onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id }))} />
+        onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id, seller_picked: true }))} />
       {quoteGoverned && (
         <p role="note" data-testid="quote-governed-note" className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
           VAT is worked out automatically when you save, from each product's tax code and the customer's tax address. The invoice checks it again.
@@ -751,10 +755,10 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Currency</label>
-          <select value={form.currency} onChange={(e) => setForm((p) => ({ ...p, currency: e.target.value }))}
+          <FullLabelSelect value={form.currency} onChange={(e) => setForm((p) => ({ ...p, currency: e.target.value }))}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             {getCurrencySelectOptions().map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
+          </FullLabelSelect>
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Discount %</label>
@@ -788,6 +792,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
           <Package size={16} /> Add Products / Services
         </button>
       </div>
+      {quoteGoverned && <GovernedTaxNote lines={items} documentLabel="quotation" />}
       {!quoteGoverned && <TaxReadinessWarning currency={form.currency} lines={items.filter((i) => i.description || i.product_id)}
         onReadiness={(r) => { defaultTaxRef.current = r?.configured ? Number(r.default_rate) || 0 : 0; }} />}
       <CreditLimitWarning customerId={form.customer_id} amount={totals.total} currency={form.currency} documentLabel="quote" />
@@ -941,27 +946,27 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg">
                         <div>
                           <label className="block text-xs font-medium text-amber-700 mb-1">Billing Period</label>
-                          <select value={item.billing_period || "monthly"} onChange={(e) => updateLineItem(item.id, "billing_period", e.target.value)}
+                          <FullLabelSelect value={item.billing_period || "monthly"} onChange={(e) => updateLineItem(item.id, "billing_period", e.target.value)}
                             className="w-full px-3 py-2 border border-amber-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white">
                             <option value="monthly">Monthly</option>
                             <option value="quarterly">Quarterly</option>
                             <option value="semi_annual">Semi-Annual</option>
                             <option value="annual">Annual</option>
                             <option value="one_time">One-Time</option>
-                          </select>
+                          </FullLabelSelect>
                         </div>
                       </div>
                     )}
                     {item.product_type === "subscription" && (
                       <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg">
                         <label className="block text-xs font-medium text-emerald-700 mb-1">Billing Cycle</label>
-                        <select value={item.billing_period || "monthly"} onChange={(e) => updateLineItem(item.id, "billing_period", e.target.value)}
+                        <FullLabelSelect value={item.billing_period || "monthly"} onChange={(e) => updateLineItem(item.id, "billing_period", e.target.value)}
                           className="w-full px-3 py-2 border border-emerald-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white sm:w-1/3">
                           <option value="monthly">Monthly</option>
                           <option value="quarterly">Quarterly</option>
                           <option value="semi_annual">Semi-Annual</option>
                           <option value="annual">Annual</option>
-                        </select>
+                        </FullLabelSelect>
                       </div>
                     )}
                     <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 mt-3 text-sm text-slate-600">
