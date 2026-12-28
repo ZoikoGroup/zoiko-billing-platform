@@ -156,10 +156,12 @@ def _matrix_rows(scope: TaxCertificationScope) -> dict:
 
 
 def _pack_info(db: Session, scope: TaxCertificationScope) -> dict:
+    from app.modules.tax.enums import PlatformVersionStatus
     from app.modules.tax.policy_models import TaxRulePackVersion
     from app.modules.tax.rule_pack_integrity import integrity_of
 
-    rows = db.query(TaxRulePackVersion).filter(TaxRulePackVersion.version == scope.pack_version).all()
+    rows = db.query(TaxRulePackVersion).filter(TaxRulePackVersion.version == scope.pack_version,
+                                               TaxRulePackVersion.status != PlatformVersionStatus.WITHDRAWN).all()
     out = []
     for r in rows[:5]:
         info = integrity_of(r)

@@ -603,27 +603,75 @@ export function useApprovalVerdict(kind, version, fallbackReason) {
 /** Approve, reject and publish of a tax change need a reason of at least this many characters (the backend says 400). */
 export const DECISION_REASON_MIN = 10;
 
+/** `optional`: the reason may be left empty, but one that is given still needs `minLength` characters. */
 export function ReasonModal({ open, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1,
-                              children }) {
+                              optional = false, children }) {
   const [reason, setReason] = useState("");
   const [short, setShort] = useState(null);
   const id = useId();
   useEffect(() => { if (open) { setReason(""); setShort(null); } }, [open]);
   const submit = () => {
     const text = reason.trim();
-    if (text.length < minLength) { setShort(`Enter a reason of at least ${minLength} characters.`); return; }
+    if (text.length < minLength && (text || !optional)) {
+      setShort(`Enter a reason of at least ${minLength} characters${optional ? ", or leave it empty" : ""}.`);
+      return;
+    }
     onSubmit(text);
   };
   return (
     <FormModal open={open} onClose={onCancel} onSubmit={submit} title={title}
                description={description} busy={busy} error={short || errorNode(error)} submitLabel={submitLabel}>
       {children}
-      <Field label="Reason" htmlFor={id} required
+      <Field label={optional ? "Reason (optional)" : "Reason"} htmlFor={id} required={!optional}
              hint={`Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>
         <textarea id={id} className={FORM_CONTROL_CLASS} rows={3} value={reason} minLength={minLength}
-                  onChange={(e) => setReason(e.target.value)} required />
+                  onChange={(e) => setReason(e.target.value)} required={!optional} />
       </Field>
     </FormModal>
+  );
+}
+
+// ── Withdraw a draft nobody submitted (28 Dec 2026, item 47) ─────────────
+
+/**
+ * The "Withdraw draft" action and its reason prompt, the same for rates, tax-code sets, market availability and rule
+ * packs. The person who drafted it and any Tax Reviewer may do it; the backend checks both that and that the version was
+ * never submitted. `onWithdraw(reason)` makes the call. Returns { action, modal }: an ActionBar action and an element.
+ */
+export function useWithdraw({ version, editable, canWrite, user, noun, onWithdraw }) {
+  const [asking, setAsking] = useState(false);
+  const mine = user?.id != null && user.id === version.created_by_user_id;
+  const hidden = !editable.includes(version.status) || Boolean(version.submitted_at) || !(canWrite || mine);
+  return {
+    action: { key: "withdraw", label: "Withdraw draft", hidden, onClick: () => setAsking(true) },
+    modal: (
+      <ReasonModal open={asking} busy={false} error={null} minLength={DECISION_REASON_MIN} title={`Withdraw this ${noun}`}
+                   submitLabel="Withdraw draft"
+                   description="Nothing is deleted: it stays on record as Withdrawn, with your name and reason, and leaves the list. It can't be reopened."
+                   onCancel={() => setAsking(false)} onSubmit={(reason) => { setAsking(false); onWithdraw(reason); }} />
+    ),
+  };
+}
+
+/** Who withdrew this version, when and why. */
+export function WithdrawnNote({ version }) {
+  if (version.status !== "WITHDRAWN") return null;
+  const w = version.withdrawal;
+  return (
+    <div data-testid="withdrawn-note" className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+      <p className="font-semibold">Withdrawn{w ? ` by ${w.by}${w.at ? ` · ${formatShortDateTime(w.at)}` : ""}` : ""}</p>
+      {w?.reason && <p>Reason: {w.reason}</p>}
+      <p className="text-xs">It was never submitted. This version is read-only.</p>
+    </div>
+  );
+}
+
+export function ShowWithdrawn({ checked, onChange }) {
+  return (
+    <label className={`flex min-h-[2.75rem] items-center gap-2 whitespace-nowrap text-sm ${STRONG}`}>
+      <input type="checkbox" className="h-4 w-4" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      Show withdrawn
+    </label>
   );
 }
 
@@ -702,6 +750,7 @@ export function VersionTimeline({ version }) {
     ["Superseded", version.superseded_at, null],
   ].filter(([, at]) => at);
   if (version.status === "REJECTED") entries.push(["Rejected", null, version.checker_user_id]);
+  const withdrawn = version.status === "WITHDRAWN" ? version.withdrawal : null;
   return (
     <ol className="space-y-2" aria-label="Version history">
       {entries.map(([label, at, who]) => (
@@ -710,6 +759,12 @@ export function VersionTimeline({ version }) {
           <span className={MUTED}>{formatDateTime(at)}{who != null ? ` · ${nameOf(who)}` : ""}</span>
         </li>
       ))}
+      {withdrawn && (
+        <li className="flex flex-wrap items-baseline gap-x-2 text-sm">
+          <span className={`font-semibold ${STRONG}`}>Withdrawn</span>
+          <span className={MUTED}>{formatDateTime(withdrawn.at)} · {withdrawn.by}: {withdrawn.reason}</span>
+        </li>
+      )}
       {version.rejection_reason && (
         <li className={`text-sm ${MUTED}`}>Reason: {version.rejection_reason}</li>
       )}

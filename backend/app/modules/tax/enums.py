@@ -216,6 +216,7 @@ class StagedRateStatus(_CaseInsensitiveStrEnum):
     APPROVED           = "approved"
     REJECTED           = "rejected"
     PUBLISHED          = "published"
+    WITHDRAWN          = "withdrawn"        # 28 Dec 2026, item 47: thrown away before it was ever submitted; kept
 
 
 #: Staged rows a reviewer may still amend.
@@ -257,6 +258,17 @@ class TransactionClass(_CaseInsensitiveStrEnum):
     B2C_GOODS    = "b2c_goods"
 
 
+#: The words staff see (28 Dec 2026, item 48): the tenant wizard's labels (country_setup.py) without its country.
+TRANSACTION_CLASS_LABELS = {
+    TransactionClass.B2B_SERVICES: "Services to businesses",
+    TransactionClass.B2C_SERVICES: "Services to consumers",
+    TransactionClass.B2B_DIGITAL: "Digital services (such as software or SaaS) to businesses",
+    TransactionClass.B2C_DIGITAL: "Digital services (such as software or SaaS) to consumers",
+    TransactionClass.B2B_GOODS: "Goods to businesses",
+    TransactionClass.B2C_GOODS: "Goods to consumers",
+}
+
+
 class SupplyCategory(_CaseInsensitiveStrEnum):
     """What a platform tax code classifies (combined with buyer status to
     pick a TransactionClass)."""
@@ -280,6 +292,18 @@ class MarketGate(_CaseInsensitiveStrEnum):
     PROVIDER_CONTRACTS_AND_RECOVERY    = "provider_contracts_and_recovery"
     UI_AND_AUDIT_EVIDENCE              = "ui_and_audit_evidence"
     AVAILABILITY_REGISTRY_UPDATED      = "availability_registry_updated"
+
+
+#: The gate names on the screen (frontend gates.js): never accepted as evidence (item 49).
+MARKET_GATE_LABELS = {
+    MarketGate.LEGAL_AUTHORITY_AND_USAGE_RIGHTS: "Legal authority and usage rights",
+    MarketGate.SOURCE_PROVENANCE_AND_FRESHNESS: "Source provenance and freshness",
+    MarketGate.RESOLUTION_AND_DETERMINATION_TESTS: "Resolution and determination tested",
+    MarketGate.GOLDEN_TESTS_SIGNED_OFF: "Golden tests signed off",
+    MarketGate.PROVIDER_CONTRACTS_AND_RECOVERY: "Provider contract, SLA, failure and recovery",
+    MarketGate.UI_AND_AUDIT_EVIDENCE: "UI explains states; audit evidence exportable",
+    MarketGate.AVAILABILITY_REGISTRY_UPDATED: "Availability registry updated and visible",
+}
 
 
 class GateStatus(_CaseInsensitiveStrEnum):
@@ -317,6 +341,7 @@ class PlatformVersionStatus(_CaseInsensitiveStrEnum):
     SUPERSEDED        = "superseded"
     ROLLED_BACK       = "rolled_back"      # Phase 8 PR 3: emergency rollback; its range fails closed
     REJECTED          = "rejected"
+    WITHDRAWN         = "withdrawn"        # 28 Dec 2026, item 47: thrown away before it was ever submitted; kept
 
 
 EDITABLE_PLATFORM_STATUSES = frozenset({

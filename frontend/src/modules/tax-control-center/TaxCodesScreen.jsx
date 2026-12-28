@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { AlertTriangle, Lock, Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { platformRolesOf } from "../../config/roles";
@@ -11,7 +11,7 @@ import {
 import {
   ActionBar, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, MUTED, PANEL, ReasonModal,
   STRONG, StepLine, TaxStatusBadge, TaxTable, ValidationList, VersionTimeline, apiEnum, errorNode, formatShortDateTime,
-  humanize, useApprovalVerdict, usePeopleNames, useStepUp,
+  ShowWithdrawn, WithdrawnNote, humanize, useApprovalVerdict, usePeopleNames, useStepUp, useWithdraw,
 } from "./shared";
 
 /* P5 Tax codes: draft a tax-code set, add codes, validate, submit; a different Tax Publisher approves and publishes it.
@@ -68,6 +68,39 @@ export function codeChanges(set, published) {
   };
 }
 
+/** Codes that stop being offered: said in red wherever the set is approved or published. */
+export function RemovedWarning({ codes }) {
+  if (!codes?.length) return null;
+  return (
+    <p data-testid="removed-warning" className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-900 dark:border-red-700 dark:bg-red-950 dark:text-red-100">
+      <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <span>Removes {codes.join(", ")}. Tenants can no longer choose a removed code once this is published.</span>
+    </p>
+  );
+}
+
+/** What publishing this set changes for tenants: always shown, in the panel and to the approver (28 Dec 2026, item 46). */
+export function SetComparison({ set, published }) {
+  if (published && published.id === set.id) {
+    return <p data-testid="code-changes" className={`text-sm ${MUTED}`}>This is the published version: tenants use these codes now.</p>;
+  }
+  const changes = codeChanges(set, published);
+  const list = (codes) => codes.join(", ") || "none";
+  return (
+    <div className="space-y-2">
+      <div data-testid="code-changes" className={`rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700 ${STRONG}`}>
+        {published ? (
+          <>
+            <p className="font-semibold">Compared with the published version (v{published.version})</p>
+            <p>Added: {list(changes.added)} · Changed: {list(changes.changed)} · Removed: {list(changes.removed)}</p>
+          </>
+        ) : <p className="font-semibold">First version: nothing published yet.</p>}
+      </div>
+      {OPEN.includes(set.status) && <RemovedWarning codes={changes.removed} />}
+    </div>
+  );
+}
+
 export function CodesTable({ set, onEdit, onRemove, busy }) {
   if (!set.codes.length) return <p className={`text-sm ${MUTED}`}>No codes in this set yet.</p>;
   const heads = ["Code", "Label", "Supply type", "Rate band", "Parent", ...(onEdit ? ["Actions"] : [])];
@@ -116,7 +149,6 @@ function DraftSetModal({ open, onClose, onDone, sets }) {
   const mine = sets.filter((s) => s.code === PLATFORM_SET);
   const next = Math.max(0, ...mine.map((s) => Number(s.version) || 0)) + 1;
   const published = mine.find((s) => s.status === "ACTIVE");
-  const inProgress = mine.filter((s) => OPEN.includes(s.status));
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -142,12 +174,6 @@ function DraftSetModal({ open, onClose, onDone, sets }) {
         There is one platform set for every country. The seller&apos;s country decides the rule pack and the rate, so a code
         says what is sold, not where.
       </p>
-      {inProgress.length > 0 && (
-        <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          {inProgress.map((s) => `v${s.version}`).join(", ")} is still in progress. Codes added there are not copied here,
-          and publishing this draft later would replace them. Continue that version instead if you can.
-        </p>
-      )}
       <Field label="Notes" htmlFor={notesId} hint="For the approver: what this version is for, the country, and the official source you used.">
         <textarea id={notesId} className={FORM_CONTROL_CLASS} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
@@ -251,9 +277,9 @@ function SetDetail({ set, published, user, onChanged, onCode }) {
   const s = set.status;
   const editable = canWrite && EDITABLE.includes(s);
   const step = currentStep(set);
-  const next = s === "REJECTED" ? null : NEXT[step];
+  const ended = s === "REJECTED" || s === "WITHDRAWN";
+  const next = ended ? null : NEXT[step];
   const primary = (n) => (step === n ? "primary" : "secondary");
-  const changes = OPEN.includes(s) && published && published.id !== set.id ? codeChanges(set, published) : null;
 
   const act = async (key, fn) => {
     setBusy(key);
@@ -267,12 +293,15 @@ function SetDetail({ set, published, user, onChanged, onCode }) {
       setBusy(null);
     }
   };
+  const withdraw = useWithdraw({ version: set, editable: EDITABLE, canWrite, user, noun: "tax-code set",
+    onWithdraw: (reason) => act("withdraw", () => taxCodeSetAction(set.id, "withdraw", { reason })) });
 
   return (
     <>
       <InlineError message={error} />
+      <WithdrawnNote version={set} />
       <div className="space-y-3" data-testid="code-set-actions">
-        {s !== "REJECTED" && <StepLine steps={STEPS} current={step} label="Steps for this tax-code set" />}
+        {!ended && <StepLine steps={STEPS} current={step} label="Steps for this tax-code set" />}
         {next && (
           <p className={`text-sm ${STRONG}`} data-testid="next-step">
             <span className="font-semibold">Next:</span> {next.what} {next.who} can do this.
@@ -290,6 +319,7 @@ function SetDetail({ set, published, user, onChanged, onCode }) {
             reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading, onClick: () => setReasonFor("reject") },
           { key: "publish", label: "Publish", variant: primary(4), hidden: !canApprove || s !== "APPROVED", reason: blocked,
             onClick: () => setReasonFor("publish") },
+          withdraw.action,
         ]} />
       </div>
       <ValidationList title="Errors" items={set.validation_errors} />
@@ -305,13 +335,7 @@ function SetDetail({ set, published, user, onChanged, onCode }) {
           Tenants and the tax engine read only the set named {PLATFORM_SET}. Publishing this set has no effect for them.
         </p>
       )}
-      {changes && (
-        <div data-testid="code-changes" className={`rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700 ${STRONG}`}>
-          <p className="font-semibold">Compared with the published v{published.version}</p>
-          <p>Added: {changes.added.join(", ") || "none"} · Changed: {changes.changed.join(", ") || "none"} · Removed: {changes.removed.join(", ") || "none"}</p>
-          {changes.removed.length > 0 && <p className="text-amber-900 dark:text-amber-200">Tenants can no longer choose a removed code once this is published.</p>}
-        </div>
-      )}
+      <SetComparison set={set} published={published} />
       <CodesTable set={set} busy={busy} onEdit={editable ? onCode : null}
                   onRemove={(c) => act(`remove-${c.code}`, () => removeTaxCode(set.id, c.code))} />
       <VersionTimeline version={set} />
@@ -327,7 +351,10 @@ function SetDetail({ set, published, user, onChanged, onCode }) {
           act(action, () => (STEP_UP_ACTIONS.includes(action)
             ? stepUp.run((body) => taxCodeSetAction(set.id, action, { reason, ...body }))
             : taxCodeSetAction(set.id, action, { reason }))); }}
-      />
+      >
+        {STEP_UP_ACTIONS.includes(reasonFor) && <RemovedWarning codes={codeChanges(set, published).removed} />}
+      </ReasonModal>
+      {withdraw.modal}
       {stepUp.modal}
     </>
   );
@@ -339,14 +366,15 @@ export default function TaxCodesScreen({ user }) {
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(null);
   const [drafting, setDrafting] = useState(false);
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
   const [codeForm, setCodeForm] = useState(null);      // { existing } while the code form is open
   const nameOf = usePeopleNames();
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
 
-  // Every page: the next version number and the published set must not depend on "Load more".
+  // Every page, withdrawn sets included: the next version number and the published set must not depend on what is shown.
   const load = useCallback(async () => {
     try {
-      setSets(await fetchAllPages(listTaxCodeSets));
+      setSets(await fetchAllPages(({ cursor }) => listTaxCodeSets({ cursor, includeWithdrawn: true })));
       setError(null);
     } catch (err) {
       setError(err?.message || "Couldn't load the tax-code sets.");
@@ -356,7 +384,10 @@ export default function TaxCodesScreen({ user }) {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const rows = useMemo(() => [...sets].sort((a, b) => b.id - a.id).map((s) => ({ ...s, title: `${s.code} v${s.version}` })), [sets]);
+  const rows = useMemo(() => sets.filter((s) => showWithdrawn || s.status !== "WITHDRAWN").sort((a, b) => b.id - a.id)
+    .map((s) => ({ ...s, title: `${s.code} v${s.version}` })), [sets, showWithdrawn]);
+  // One open set at a time: a second one would not hold the first one's codes and would replace them (item 46).
+  const stillOpen = sets.filter((s) => s.code === PLATFORM_SET && OPEN.includes(s.status)).sort((a, b) => a.id - b.id)[0];
   const published = open && sets.find((s) => s.code === open.code && s.status === "ACTIVE");
   const changed = (updated) => { setOpen(updated); load(); };
 
@@ -380,12 +411,28 @@ export default function TaxCodesScreen({ user }) {
             here or in the <Link to="/super-admin/tax/inbox" className="underline">approvals inbox</Link>, and publishes it here.
           </p>
         </div>
-        {canWrite && (
-          <Button variant="primary" size="sm" icon={Plus} disabled={loading || Boolean(error)} onClick={() => setDrafting(true)}>
-            Draft tax-code set
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />
+          {canWrite && (
+            <Button variant="primary" size="sm" icon={Plus} disabled={loading || Boolean(error) || Boolean(stillOpen)}
+                    aria-describedby={stillOpen ? "why-draft-set" : undefined} onClick={() => setDrafting(true)}>
+              Draft tax-code set
+            </Button>
+          )}
+        </div>
       </div>
+      {canWrite && stillOpen && (
+        <p id="why-draft-set" data-testid="set-still-open" className={`mb-3 flex items-start gap-1.5 text-sm ${STRONG}`}>
+          <Lock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            {stillOpen.code} v{stillOpen.version} is still open: add codes to it, or wait until it is published or rejected.{" "}
+            <button type="button" className="font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300"
+                    onClick={() => setOpen(stillOpen)}>
+              Go to {stillOpen.code} v{stillOpen.version}
+            </button>
+          </span>
+        </p>
+      )}
       <InlineError message={error} />
       <TaxTable caption="Tax-code sets" columns={columns} rows={rows} onOpen={setOpen}
                 empty={loading ? "Loading…" : error ? "The sets could not be loaded." : "No tax-code sets yet."} />

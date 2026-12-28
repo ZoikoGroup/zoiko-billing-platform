@@ -203,7 +203,7 @@ def build_world(db, org_code="P3A"):
     _availability(world, TransactionClass.B2C_SERVICES, native)
     _availability(world, TransactionClass.B2B_DIGITAL, TaxOperatingMode.PROVIDER_APPROVED)
     _availability(world, TransactionClass.B2C_DIGITAL, TaxOperatingMode.REFERENCE_ONLY, permitted=True,
-                  gates={MarketGate.LEGAL_AUTHORITY_AND_USAGE_RIGHTS.name: {"status": "PASSED", "evidence_ref": "EV"}})
+                  gates={MarketGate.LEGAL_AUTHORITY_AND_USAGE_RIGHTS.name: {"status": "PASSED", "evidence_ref": "EV-LEGAL-1"}})
     db.commit()
 
     tenant = TenantTaxService(db)

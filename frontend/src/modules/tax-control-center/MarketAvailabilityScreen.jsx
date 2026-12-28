@@ -1,20 +1,22 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { AlertTriangle, Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
-  GATES, GATE_STATUSES, MODES, TRANSACTION_CLASSES, emptyGates, gateProblems, mandatoryGates,
+  GATES, GATE_STATUSES, MODES, SUPPLY_LABELS, TRANSACTION_CLASSES, TRANSACTION_CLASS_LABELS, emptyGates, evidenceProblem, gateProblems,
+  mandatoryGates,
 } from "./gates";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
 import {
-  getEvidenceBundle, amendAvailability, availabilityAction, draftAvailability, listJurisdictions, listMarketAvailability, listTaxTypes,
+  amendAvailability, availabilityAction, draftAvailability, fetchAllPages, getClassSupport, getEvidenceBundle, listJurisdictions,
+  listMarketAvailability, listRulePacks, listSourceRevisions, listTaxTypes,
 } from "./taxRegistryService";
 import {
   ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
   TaxTable, ValidationList, VersionTimeline, apiEnum, humanize, useApprovalVerdict, useCursorList, useReferenceList,
-  useStepUp, errorNode, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
+  ShowWithdrawn, WithdrawnNote, useStepUp, useWithdraw, errorNode, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* P6 Market availability: jurisdiction × tax type × transaction class -> the
@@ -23,9 +25,99 @@ import { platformRolesOf } from "../../config/roles";
  * rules are shown as the user edits; the backend validates them. */
 
 const STATUSES = ["PENDING_REVIEW", "VALIDATION_FAILED", "VALIDATED", "IN_APPROVAL", "APPROVED", "ACTIVE",
-                  "SUPERSEDED", "REJECTED"];
+                  "SUPERSEDED", "REJECTED", "WITHDRAWN"];
 const EDITABLE = ["PENDING_REVIEW", "VALIDATION_FAILED", "VALIDATED"];
 const opts = (values) => values.map((v) => ({ value: v, label: humanize(v) }));
+
+/** 28 Dec 2026, item 48: the tenant wizard's plain name, with the stored code small beside it. */
+export function ClassLabel({ value }) {
+  return (
+    <span>
+      {TRANSACTION_CLASS_LABELS[value] || humanize(value)} <span className={`whitespace-nowrap text-xs ${MUTED}`}>{value}</span>
+    </span>
+  );
+}
+
+/** Under the class in the form: the active rule pack that covers it, and a warning when no published tax code fits it. */
+function ClassSupport({ jurisdictionId, taxTypeId, value }) {
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    setState(null);
+    if (!jurisdictionId || !taxTypeId || !value) return undefined;
+    let cancelled = false;
+    getClassSupport({ jurisdictionId: Number(jurisdictionId), taxTypeId: Number(taxTypeId), transactionClass: apiEnum(value) })
+      .then((data) => { if (!cancelled) setState({ data }); })
+      .catch(() => { if (!cancelled) setState({ failed: true }); });
+    return () => { cancelled = true; };
+  }, [jurisdictionId, taxTypeId, value]);
+  const packs = state?.data?.rule_packs || [];
+  const supply = SUPPLY_LABELS[value.split("_")[1]];
+  return (
+    <div className="mt-1.5 space-y-1 text-xs" aria-live="polite" data-testid="class-support">
+      <p className={MUTED}>{value}</p>
+      {!jurisdictionId || !taxTypeId ? <p className={MUTED}>Choose the jurisdiction and tax type to see which rule pack covers this class.</p>
+        : !state ? <p className={MUTED}>Checking the rule packs…</p>
+          : state.failed ? <p className={MUTED}>Couldn&apos;t check the rule packs and tax codes for this class.</p>
+            : (
+              <>
+                <p className={STRONG}>
+                  {packs.length ? `Rule pack: ${packs.map((p) => `${p.code} v${p.version} (Active)`).join(", ")} covers this class`
+                    : "No active rule pack covers this class"}
+                </p>
+                {!state.data.has_published_code && (
+                  <p className="flex items-start gap-1.5 font-medium text-amber-900 dark:text-amber-200" data-testid="no-tax-code">
+                    <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />
+                    <span>No published tax code for {supply} yet; tenants won&apos;t be able to map products.</span>
+                  </p>
+                )}
+              </>
+            )}
+    </div>
+  );
+}
+
+/** Sources, rule packs and their golden reports as ready-made references; loaded once, on the first click. */
+function useRegistryReferences() {
+  const [state, setState] = useState({ options: null, busy: false, error: null });
+  const load = async () => {
+    if (state.options || state.busy) return;
+    setState({ options: null, busy: true, error: null });
+    try {
+      const [sources, packs] = await Promise.all([fetchAllPages(listSourceRevisions), fetchAllPages(listRulePacks)]);
+      const refs = [
+        ...sources.map((s) => `${s.handoff_ref ? `${s.handoff_ref}: ` : "Source: "}${s.title} (rev ${s.id})`),
+        ...packs.map((p) => `${p.code} v${p.version} (${humanize(p.status)})`),
+        ...packs.filter((p) => p.golden_test_report).map((p) => {
+          const r = p.golden_test_report;
+          return `${p.code} v${p.version} golden report: ${r.passed} passed, ${r.failed} failed at ${r.commit}`;
+        }),
+      ];
+      setState({ options: [...new Set(refs)].map((v) => ({ value: v, label: v })), busy: false, error: null });
+    } catch (err) {
+      setState({ options: null, busy: false, error: err?.message || "Couldn't load the registry." });
+    }
+  };
+  return { ...state, load };
+}
+
+function PickFromRegistry({ gate, refs, onPick }) {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button type="button" className="mt-1.5 min-h-[1.5rem] text-xs font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300"
+              aria-label={`Pick the evidence of gate ${gate.no} from the registry`} onClick={() => { setOpen(true); refs.load(); }}>
+        Pick from registry
+      </button>
+    );
+  }
+  if (refs.error) return <p role="alert" className="mt-1.5 text-xs text-red-700">{refs.error}</p>;
+  if (!refs.options) return <p className={`mt-1.5 text-xs ${MUTED}`}>Loading the registry…</p>;
+  if (!refs.options.length) return <p className={`mt-1.5 text-xs ${MUTED}`}>The registry has no source or rule pack yet.</p>;
+  return (
+    <Select className="mt-1.5" value="" options={refs.options} placeholder="Choose a source, rule pack or report…"
+            aria-label={`Registry references for gate ${gate.no}`} onChange={(v) => { if (v) { onPick(v); setOpen(false); } }} />
+  );
+}
 
 function useAllJurisdictions(open) {
   const [items, setItems] = useState([]);
@@ -51,6 +143,7 @@ function useAllJurisdictions(open) {
 export function GateEditor({ mode, gates, onChange }) {
   const problems = gateProblems(mode, gates);
   const required = mandatoryGates(mode);
+  const refs = useRegistryReferences();
   const update = (key, field, value) => onChange({ ...gates, [key]: { ...gates[key], [field]: value } });
   return (
     <fieldset className="space-y-3">
@@ -65,6 +158,8 @@ export function GateEditor({ mode, gates, onChange }) {
       {GATES.map((g) => {
         const entry = gates[g.key] || {};
         const base = `gate-${g.key}`;
+        const evidence = evidenceProblem(g, entry);
+        const others = problems[g.key].filter((p) => p !== evidence);
         return (
           <div key={g.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
             <p className={`mb-2 text-sm font-semibold ${STRONG}`}>
@@ -75,18 +170,20 @@ export function GateEditor({ mode, gates, onChange }) {
                 <Select id={`${base}-status`} value={entry.status} onChange={(v) => update(g.key, "status", v)}
                         options={opts(GATE_STATUSES)} placeholder="" />
               </Field>
-              <Field label="Evidence ref" htmlFor={`${base}-ev`}>
-                <input id={`${base}-ev`} className={FORM_CONTROL_CLASS} value={entry.evidence_ref || ""}
+              <Field label="Evidence ref" htmlFor={`${base}-ev`} error={evidence} className="lg:col-span-2">
+                <input id={`${base}-ev`} className={FORM_CONTROL_CLASS} value={entry.evidence_ref || ""} placeholder={g.example}
+                       aria-invalid={evidence ? true : undefined}
                        onChange={(e) => update(g.key, "evidence_ref", e.target.value)} maxLength={1000} />
+                <PickFromRegistry gate={g} refs={refs} onPick={(v) => update(g.key, "evidence_ref", v)} />
               </Field>
-              <Field label="Notes" htmlFor={`${base}-notes`}>
+              <Field label="Notes" htmlFor={`${base}-notes`} className="sm:col-span-2 lg:col-span-3">
                 <input id={`${base}-notes`} className={FORM_CONTROL_CLASS} value={entry.notes || ""}
                        onChange={(e) => update(g.key, "notes", e.target.value)} />
               </Field>
             </FormGrid>
-            {problems[g.key].length > 0 && (
+            {others.length > 0 && (
               <ul className="mt-2 list-disc pl-5 text-xs text-amber-900 dark:text-amber-200" aria-label={`Gate ${g.no} problems`}>
-                {problems[g.key].map((p) => <li key={p}>{p}</li>)}
+                {others.map((p) => <li key={p}>{p}</li>)}
               </ul>
             )}
           </div>
@@ -114,6 +211,12 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e }));
 
   const submit = async () => {
+    const wrong = GATES.filter((g) => evidenceProblem(g, form.gates[g.key]));
+    if (wrong.length) {
+      setError(`Correct the evidence ref of gate ${wrong.map((g) => g.no).join(", ")} first.`);
+      document.getElementById(`gate-${wrong[0].key}-ev`)?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     const gates = Object.fromEntries(Object.entries(form.gates).map(([k, v]) => [k, {
@@ -157,8 +260,10 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
           )}
         </Field>
         <Field label="Transaction class" htmlFor={`${base}-c`} required>
-          <Select id={`${base}-c`} value={form.transaction_class} onChange={set("transaction_class")} options={opts(TRANSACTION_CLASSES)}
+          <Select id={`${base}-c`} value={form.transaction_class} onChange={set("transaction_class")}
+                  options={TRANSACTION_CLASSES.map((v) => ({ value: v, label: TRANSACTION_CLASS_LABELS[v] }))}
                   placeholder="" disabled={Boolean(existing)} />
+          <ClassSupport jurisdictionId={form.jurisdiction_id} taxTypeId={form.tax_type_id} value={form.transaction_class} />
         </Field>
         <Field label="Mode" htmlFor={`${base}-m`} required>
           <Select id={`${base}-m`} value={form.mode} onChange={set("mode")} options={opts(MODES)} placeholder="" />
@@ -176,6 +281,52 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
   );
 }
 
+/** The market, the class and the mode of one version (also shown to the approver in the inbox). */
+export function AvailabilityFacts({ version }) {
+  return (
+    <DefinitionList rows={[
+      ["Market", `${version.jurisdiction_code} · ${version.tax_type}`],
+      ["Transaction class", <ClassLabel key="c" value={version.transaction_class} />],
+      ["Mode", humanize(version.mode)], ["Status", <TaxStatusBadge key="s" status={version.status} />],
+      ["Tenant-configured rates", version.tenant_config_permitted ? "Permitted" : "Not permitted"],
+      ["Notes", version.notes],
+    ]} />
+  );
+}
+
+/** Every launch gate with its evidence. What a reference says is judged only while the version can still be changed. */
+export function GateList({ version }) {
+  const problems = useMemo(() => gateProblems(version.mode, version.gates || {},
+    { checkText: EDITABLE.includes(version.status) }), [version]);
+  return (
+    <div>
+      <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Launch gates</h3>
+      {version.mode === "PROVIDER_APPROVED" && (
+        <p className={`mb-2 text-xs ${MUTED}`}>Provider market: gate 05 must be PASSED with evidence (rule G1).</p>
+      )}
+      <ul className="space-y-2">
+        {GATES.map((g) => {
+          const entry = version.gates?.[g.key] || {};
+          return (
+            <li key={g.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`text-sm font-semibold ${STRONG}`}>{g.no} · {g.label}</span>
+                <TaxStatusBadge status={entry.status || "NOT_STARTED"} />
+              </div>
+              <p className={`mt-1 text-xs ${MUTED}`}>
+                Evidence: {entry.evidence_ref || "—"}{entry.notes ? ` · Notes: ${entry.notes}` : ""}
+              </p>
+              {problems[g.key].length > 0 && (
+                <p className="mt-1 text-xs text-amber-900 dark:text-amber-200">{problems[g.key].join(" ")}</p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function AvailabilityDetail({ version, user, onChanged, onEdit }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
@@ -184,7 +335,6 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
   const stepUp = useStepUp();
   const fallback = approveBlockedReason(user, version);
   const verdict = useApprovalVerdict("market_availability", version, fallback);
-  const problems = useMemo(() => gateProblems(version.mode, version.gates || {}), [version]);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const canApprove = canApproveTaxRegistry(platformRolesOf(user));
   const s = version.status;
@@ -201,45 +351,19 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
       setBusy(null);
     }
   };
+  const withdraw = useWithdraw({ version, editable: EDITABLE, canWrite, user, noun: "availability version",
+    onWithdraw: (reason) => act("withdraw", () => availabilityAction(version.id, "withdraw", { reason })) });
 
   return (
     <>
       <InlineError message={error} />
-      <DefinitionList rows={[
-        ["Market", `${version.jurisdiction_code} · ${version.tax_type} · ${humanize(version.transaction_class)}`],
-        ["Mode", humanize(version.mode)], ["Status", <TaxStatusBadge key="s" status={s} />],
-        ["Tenant-configured rates", version.tenant_config_permitted ? "Permitted" : "Not permitted"],
-        ["Notes", version.notes],
-      ]} />
+      <WithdrawnNote version={version} />
+      <AvailabilityFacts version={version} />
       <ValidationList title="Validation errors" items={version.validation_errors} />
       <ScheduleInfo version={version} />
       <CancelSchedule version={version} kind="market_availability" user={user} stepUp={stepUp} onChanged={onChanged} />
       <RollbackControls kind="market_availability" version={version} user={user} stepUp={stepUp} onChanged={onChanged} />
-      <div>
-        <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Launch gates</h3>
-        {version.mode === "PROVIDER_APPROVED" && (
-          <p className={`mb-2 text-xs ${MUTED}`}>Provider market: gate 05 must be PASSED with evidence (rule G1).</p>
-        )}
-        <ul className="space-y-2">
-          {GATES.map((g) => {
-            const entry = version.gates?.[g.key] || {};
-            return (
-              <li key={g.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className={`text-sm font-semibold ${STRONG}`}>{g.no} · {g.label}</span>
-                  <TaxStatusBadge status={entry.status || "NOT_STARTED"} />
-                </div>
-                <p className={`mt-1 text-xs ${MUTED}`}>
-                  Evidence: {entry.evidence_ref || "—"}{entry.notes ? ` · Notes: ${entry.notes}` : ""}
-                </p>
-                {problems[g.key].length > 0 && (
-                  <p className="mt-1 text-xs text-amber-900 dark:text-amber-200">{problems[g.key].join(" ")}</p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <GateList version={version} />
       <div>
         <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>History</h3>
         <VersionTimeline version={version} />
@@ -256,7 +380,9 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
         { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
         { key: "publish", label: "Publish", variant: "primary", hidden: !canApprove || s !== "APPROVED", reason: fallback,
           onClick: () => setPublishing(true) },
+        withdraw.action,
       ]} />
+      {withdraw.modal}
       <PublishModal open={publishing} version={version} noun="availability version" busy={false} error={null}
                     onCancel={() => setPublishing(false)}
                     onSubmit={(when) => { setPublishing(false);
@@ -279,7 +405,9 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
 
 export default function MarketAvailabilityScreen({ user }) {
   const [status, setStatus] = useState("");
-  const list = useCursorList(({ cursor }) => listMarketAvailability({ status: apiEnum(status) || undefined, cursor }), [status]);
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const list = useCursorList(({ cursor }) => listMarketAvailability({ status: apiEnum(status) || undefined,
+    includeWithdrawn: showWithdrawn, cursor }), [status, showWithdrawn]);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
@@ -294,7 +422,7 @@ export default function MarketAvailabilityScreen({ user }) {
                    sub={r.jurisdiction_code && r.jurisdiction_code !== countryOfJurisdiction(r.jurisdiction_code) ? r.jurisdiction_code : null} />
     ) },
     { key: "market", label: "Market", render: (r) => `${r.jurisdiction_code} · ${r.tax_type}` },
-    { key: "transaction_class", label: "Class", render: (r) => humanize(r.transaction_class) },
+    { key: "transaction_class", label: "Class", render: (r) => <span className="block min-w-[12rem]"><ClassLabel value={r.transaction_class} /></span> },
     { key: "mode", label: "Mode", render: (r) => humanize(r.mode) },
     { key: "gates", label: "Gates passed", render: (r) => `${GATES.filter((g) => r.gates?.[g.key]?.status === "PASSED").length} of 7` },
     { key: "status", label: "Status", render: (r) => <TaxStatusBadge status={r.status} /> },
@@ -313,6 +441,7 @@ export default function MarketAvailabilityScreen({ user }) {
             <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Status</span>
             <Select value={status} onChange={setStatus} options={opts(STATUSES)} placeholder="All statuses" aria-label="Filter by status" />
           </label>
+          <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />
           {canWrite && <Button variant="primary" size="sm" icon={Plus} onClick={() => setForm({ existing: null })}>Draft availability</Button>}
         </div>
       </div>
