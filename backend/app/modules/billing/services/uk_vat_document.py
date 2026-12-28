@@ -274,6 +274,14 @@ def seller_block_lines(s: SellerVat, org_config) -> List[str]:
     return lines
 
 
+def heading_name(s: SellerVat) -> str:
+    """The name that heads the document: the legal name of a company on governed tax, never Billing Settings' company name."""
+    from app.modules.tax.enums import EntityTaxRegime
+
+    governed = getattr(s.entity, "tax_regime", None) == EntityTaxRegime.GOVERNED
+    return s.legal_name if governed and s.legal_name else s.trading_name or s.legal_name
+
+
 def footer_lines(s: SellerVat, org_config) -> List[str]:
     """Footer of a UK VAT document. The VAT number is printed once, in the seller block, so the footer never
     repeats it (or a differently labelled copy of it); a company registration number keeps its own label."""

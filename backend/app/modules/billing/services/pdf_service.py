@@ -1946,7 +1946,7 @@ def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, d
         reference_line=f"Credit note {credit_note.credit_note_number or ''}".strip() if adjusts else None,
         document_number=credit_note.credit_note_number or "",
         accent_color="#DC2626",
-        org_name=getattr(org_config, "company_name", None) or uk.seller.legal_name or "Zoiko Billing",
+        org_name=ukdoc.heading_name(uk.seller) or "Zoiko Billing",
         org_address_lines=ukdoc.seller_block_lines(uk.seller, org_config)
         + ukdoc.without_number(seller_ids, uk.seller.vat_number),
         org_logo_url=org_logo_url,
