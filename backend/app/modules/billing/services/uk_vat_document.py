@@ -52,6 +52,7 @@ class DocumentTerms:
     exempt_credits: str = "Exempt credits (no VAT credited)"
     not_tax_credit: str = "This is not a credit note for VAT"
     invoice_title: str = "Invoice"
+    adjustment_title: Optional[str] = None      # heading of a credit note that adjusts tax; None keeps "Credit Note"
 
 
 UK_TERMS = DocumentTerms()
@@ -60,7 +61,7 @@ AU_TERMS = DocumentTerms(
     outcome_words={**_OUTCOME_WORDS, "ZERO_RATED": "GST-free", "EXEMPT": "Input taxed", "OUT_OF_SCOPE": "Outside the scope of GST"},
     zero_total="GST-free sales", exempt_total="Input-taxed sales", zero_credits="GST-free credits (no GST credited)",
     exempt_credits="Input-taxed credits (no GST credited)", not_tax_credit="No GST is adjusted by this credit note",
-    invoice_title="Tax Invoice")
+    invoice_title="Tax Invoice", adjustment_title="Adjustment Note")
 
 
 class UkVatDocumentError(RuntimeError):

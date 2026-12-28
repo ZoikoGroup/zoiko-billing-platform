@@ -33,11 +33,12 @@ in the new layout when it is downloaded again.
 4. "Tax" becomes "GST", and "Total" becomes "Total incl. GST".
 
 **Credit note**
-1. The ABN labels change as on the invoice.
-2. "Against Invoice #(internal id)" becomes the original invoice's number and date.
-3. The Unit Price and Tax columns become GST rate, Net amount and GST.
-4. Subtotal, Discount, Tax and Total become "Total credited excluding GST", "GST credited" and "Total credited".
-5. The company's name and address are added at the foot.
+1. The title is "Adjustment Note", with "Credit note CN-…" under it (C5). Only when GST is adjusted.
+2. The ABN labels change as on the invoice.
+3. "Against Invoice #(internal id)" becomes the original invoice's number and date.
+4. The Unit Price and Tax columns become GST rate, Net amount and GST.
+5. Subtotal, Discount, Tax and Total become "Total credited excluding GST", "GST credited" and "Total credited".
+6. The company's name and address are added at the foot.
 
 ## Full text differences
 
@@ -127,17 +128,20 @@ Lines starting with `-` are before, `+` after. Lines that differ only in spacing
 ### Credit note
 
 ```diff
-@@ -4,3 +4,3 @@
+@@ -4,4 +4,5 @@
  Australia
 -ABN: 51824753556
+-Credit Note CN-GST
 +ABN 51 824 753 556
- Credit Note CN-GST
-@@ -11,3 +11,3 @@
++Adjustment Note
++Credit note CN-GST
+ Bill To:
+@@ -11,3 +12,3 @@
  customer@example.com
 -Tax ID: 53004085616
 +ABN 53 004 085 616
  Issue Date
-@@ -18,8 +18,11 @@
+@@ -18,8 +19,11 @@
  Issued
 -Against Invoice
 -#<invoice id>
@@ -153,7 +157,7 @@ Lines starting with `-` are before, `+` after. Lines that differ only in spacing
 +Net amount
 +GST
  Total
-@@ -27,12 +30,11 @@
+@@ -27,12 +31,11 @@
  1
 -100.00
 -10.00
@@ -173,7 +177,7 @@ Lines starting with `-` are before, `+` after. Lines that differ only in spacing
 +AUD 10.00
 +Total credited
  AUD 110.00
-@@ -40,2 +42,5 @@
+@@ -40,2 +43,5 @@
  Goodwill
 +Kangaroo Apps Pty Ltd via Zoiko Billing
 +Kangaroo Apps Pty Ltd

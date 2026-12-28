@@ -171,6 +171,43 @@ def test_the_quotation_and_the_credit_note_use_gst_and_the_abn(db_session):
     assert PRINTED in t and "GST credited" in t and "VAT" not in t and s.inv.invoice_number in t
 
 
+def credit_text(db, s, *, tax=5, number="CN-AU-9"):
+    note = SimpleNamespace(id=1, organization_id=s.org.id, invoice_id=s.inv.id, currency="AUD", credit_note_type="adjustment",
+                           status="issued", issue_date=date(2026, 12, 20), reason="Goodwill", subtotal=D(50), tax_amount=D(tax),
+                           discount_amount=D(0), total_amount=D(50 + tax), credit_note_number=number, seller_entity_id=None)
+    return _text(generate_credit_note_pdf(note, s.cust, s.cfg, db=db))
+
+
+def test_a_credit_note_that_adjusts_gst_is_an_adjustment_note_with_every_required_item(db_session):
+    """AU-19 (F2022L01272) s 4(1)(a)-(g), p.2; Tax Lead decision C5."""
+    s = world(db_session, "AUC1", net="1000", gst_number=ABN)
+    t = credit_text(db_session, s)
+    lines = [line.strip() for line in t.splitlines()]
+    assert lines[lines.index("Adjustment Note") + 1] == "Credit note CN-AU-9"          # (a), and our own number under it
+    assert "Credit Note" not in t
+    flat = " ".join(t.split())
+    for item in ("GST credited AUD 5.00",                                              # (a) the effect, (f) the GST
+                 "Kangaroo Apps Pty Ltd", PRINTED,                                     # (b)
+                 s.cust.display_name or s.cust.company_name, BUYER_PRINTED,            # (c)
+                 "Issue Date December 20, 2026",                                       # (d)
+                 "Goodwill",                                                           # (e)
+                 "Total credited AUD 55.00",                                           # (g)
+                 f"Original invoice {s.inv.invoice_number}"):
+        assert item in flat, item
+
+
+def test_a_credit_note_that_adjusts_no_gst_stays_a_credit_note(db_session):
+    s = world(db_session, "AUC2", gst=0, gst_number=ABN)                               # a sale with no GST
+    t = credit_text(db_session, s, tax=0)
+    assert "Credit Note CN-AU-9" in t and "Adjustment Note" not in t and PRINTED in t
+
+
+def test_a_seller_without_an_abn_never_issues_an_adjustment_note(db_session):
+    s = world(db_session, "AUC3", abn=None)
+    t = credit_text(db_session, s)
+    assert "Credit Note CN-AU-9" in t and "Adjustment Note" not in t
+
+
 def test_the_public_page_gets_the_australian_words(db_session):
     s = world(db_session, "AUW1")
     issue(db_session, s)

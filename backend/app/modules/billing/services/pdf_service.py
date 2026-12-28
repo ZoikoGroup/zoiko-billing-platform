@@ -335,6 +335,7 @@ def _build_document(
     uk_table: Optional[tuple] = None,
     uk_totals: Optional[List[tuple]] = None,
     uk_statements: Optional[List[str]] = None,
+    reference_line: Optional[str] = None,
 ) -> bytes:
     """uk_table / uk_totals / uk_statements are given only for a UK VAT credit note (UK Part A); without them the
     document is exactly what it was."""
@@ -386,7 +387,11 @@ def _build_document(
         elements.extend(org_text_block)
 
     elements.append(Spacer(1, 10 * mm))
-    elements.append(Paragraph(f"{title} {document_number}", title_style))
+    if reference_line:           # Australian adjustment note: the title stands alone, our own number goes under it
+        elements.append(Paragraph(title, title_style))
+        elements.append(Paragraph(_xml(reference_line), ParagraphStyle("DocReference", parent=bold, alignment=1)))
+    else:
+        elements.append(Paragraph(f"{title} {document_number}", title_style))
     elements.append(Spacer(1, 6 * mm))
 
     bill_to = [Paragraph("Bill To:", bold), Paragraph(customer_name or "", normal)]
@@ -1915,8 +1920,11 @@ def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, d
             totals.append((label, _fmt_money(value, currency)))
     totals.append((f"{word} credited", _fmt_money(credit_note.tax_amount or 0, currency)))
     totals.append(("Total credited", _fmt_money(credit_note.total_amount, currency)))
+    # Australia: a credit note that adjusts GST must say it is an adjustment note (AU-19 s 4(1)(a); Tax Lead, C5).
+    adjusts = bool(terms.adjustment_title) and Decimal(str(credit_note.tax_amount or 0)) != 0
     return _build_document(
-        title="Credit Note",
+        title=terms.adjustment_title if adjusts else "Credit Note",
+        reference_line=f"Credit note {credit_note.credit_note_number or ''}".strip() if adjusts else None,
         document_number=credit_note.credit_note_number or "",
         accent_color="#DC2626",
         org_name=getattr(org_config, "company_name", None) or uk.seller.legal_name or "Zoiko Billing",

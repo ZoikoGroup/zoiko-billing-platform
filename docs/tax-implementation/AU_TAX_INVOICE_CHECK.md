@@ -49,11 +49,11 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
 
 | Required (quoted) | Our credit note |
 |---|---|
-| (a) "an indication that the document is intended to be an adjustment note and the effect, whether positive or negative, of the adjustment" | **PARTLY MISSING.** The effect is shown ("GST credited", "Total credited"). The words "adjustment note" are not: the title is "Credit Note". |
+| (a) "an indication that the document is intended to be an adjustment note and the effect, whether positive or negative, of the adjustment" | Title **Adjustment Note** when GST is adjusted, with "Credit note CN-…" under it. The effect is shown by "GST credited" and "Total credited". |
 | (b) "the identity, including the ABN, of the supplier" | Company block with the ABN. |
 | (c) "the identity or ABN of the recipient", when the tax invoice is "at least $1,000" | Customer block, always printed. |
 | (d) "the issue date of the adjustment note" | Issue Date. |
-| (e) "a brief explanation of the reason for the adjustment" | Notes, from the credit note's reason. |
+| (e) "a brief explanation of the reason for the adjustment" | Notes, from the credit note's reason. **MISSING if no reason is typed:** the app does not require one. |
 | (f) "the amount of the adjustment to the GST payable" | GST credited. |
 | (g) the difference "between the price of the supply before the adjustment event and the price of the supply after" | Total credited. |
 
@@ -61,8 +61,11 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
 
 1. **Adjustment notes.** s 29-75(1)(b)-(d), AU-10 p.118: an adjustment note "must set out the *ABN of the entity that issues
    it", "must contain such other information as the Commissioner determines in writing" and "must be in the *approved
-   form". The determination is now captured (AU-19, table above). **Decide:** should an Australian credit note carry the words
-   "Adjustment note"? Until then it keeps the title "Credit Note" and we do not claim it is an adjustment note.
+   form". The determination is captured (AU-19, table above). **Decided by the Tax Lead**, 28 Dec 2026 (C5): a credit note that
+   adjusts GST is titled "Adjustment Note", with our credit note number under it. With no GST adjusted, or no valid ABN, it
+   stays "Credit Note". The approved form is item 2.
+   **Open:** (i) should a reason be required on an Australian credit note that adjusts GST (item (e))? (ii) a governed debit
+   note that adds GST is titled "Debit Note"; AU-19 s 4(1)(a) speaks of an effect "whether positive or negative".
 2. **Approved form.** s 29-70(1)(b) says a tax invoice "is in the *approved form". What that form is: **NOT FOUND IN SOURCES**
    (GSTR 2013/1 and GSTR 2013/2 could not be downloaded; AU-22, AU-23).
 3. **$1,000 threshold.** Compared with the invoice total including GST. **Confirmed by the Tax Lead**, 28 Dec 2026.

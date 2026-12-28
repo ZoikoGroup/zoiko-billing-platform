@@ -119,6 +119,13 @@ def test_the_whole_australian_journey(j, client_for, live, monkeypatch):
     lines = [{"invoice_item_id": i.id, "fraction": "1"} for i in inv.items]
     note = ok(maker.post(f"{T}/invoices/{inv_id}/credit-notes", json={"lines": lines, "reason": "cancelled"}), 201)
     assert D(str(note.get("tax_amount") or note["credit_note"]["tax_amount"])) == D("10.00")
+    from app.modules.billing.models import CreditNote
+    from app.modules.billing.services.pdf_service import generate_credit_note_pdf
+
+    db.expire_all()
+    cn = db.query(CreditNote).filter(CreditNote.invoice_id == inv_id).one()
+    t = _text(generate_credit_note_pdf(cn, live["buyer"], _cfg(j), db=db))
+    assert "Adjustment Note" in t and f"Credit note {cn.credit_note_number}" in t and "GST credited" in t
 
 
 def test_a_held_invoice_and_quotation_say_gst_and_never_zero_percent(j, client_for, live):
