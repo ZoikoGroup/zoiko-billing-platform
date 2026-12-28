@@ -28,7 +28,7 @@ from typing import Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ForbiddenException, NotFoundException
+from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.modules.organizations.models import Organization
 from app.modules.tax.einvoice_models import EInvoiceObligation
 from app.modules.tax.enums import RegistrationStatus, TaxQuoteStatus, TenantApprovalStatus
@@ -41,6 +41,8 @@ from app.modules.tax.quote_models import TaxQuote
 from app.modules.tax.tenant_tax_service import TenantTaxService
 
 KINDS = ("activation", "regime_change", "legal_basis", "einvoice_obligation")
+#: Item 67 (28 Dec 2026): approve and reject both say why, at least this many characters (the tax registry's own minimum).
+DECISION_REASON_MIN = 10
 BLOCKING_QUOTE_STATUSES = (
     TaxQuoteStatus.NEEDS_EVIDENCE, TaxQuoteStatus.UNSUPPORTED, TaxQuoteStatus.STALE,
     TaxQuoteStatus.PROVIDER_UNAVAILABLE, TaxQuoteStatus.REVIEW_REQUIRED,
@@ -66,6 +68,14 @@ def _gates(availability) -> Optional[dict]:
     if availability is None:
         return None
     return {name: (g or {}).get("status") for name, g in (availability.gates or {}).items()}
+
+
+def _gate_details(availability) -> Optional[dict]:
+    """The seven launch gates with their evidence reference, for the staff card (item 56). Platform records, no tenant data."""
+    if availability is None:
+        return None
+    return {name: {"status": (g or {}).get("status"), "evidence_ref": (g or {}).get("evidence_ref") or None,
+                   "notes": (g or {}).get("notes") or None} for name, g in (availability.gates or {}).items()}
 
 
 APPROVED_BY_LABEL = {
@@ -237,14 +247,74 @@ def _view(db, kind, row):
     return regime_view(db, row)
 
 
+_TENANT_ROLE_WORDS = {"org_admin": "org admin", "billing_admin": "billing admin", "finance_approver": "Finance Approver",
+                      "auditor": "auditor"}
+
+
+def proposer_label(db: Session, user_id: Optional[int], organization_name: Optional[str]) -> Optional[str]:
+    """ "Name (email), ORG org admin": who asked, for the staff screen (item 55)."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+
+    user = db.get(User, user_id) if user_id else None
+    if user is None:
+        return None
+    words = _TENANT_ROLE_WORDS.get(getattr(user.role, "value", None))
+    return f"{person_label(user)}, {organization_name or 'organization'} {words}" if words else person_label(user)
+
+
+def _availability_of(db: Session, kind: str, row):
+    return (current_availability(db, row.jurisdiction_id, row.tax_type_id, row.transaction_class)
+            if kind == "activation" else None)
+
+
+def _market_people(db: Session, availability) -> Optional[dict]:
+    """Who drafted, submitted and published the market this activation depends on (the people who may not decide it)."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+
+    if availability is None:
+        return None
+    publisher = availability.publisher_user_id or availability.checker_user_id
+    return {key: person_label(db.get(User, uid)) if uid else None
+            for key, uid in (("drafted_by", availability.created_by_user_id), ("submitted_by", availability.maker_user_id),
+                             ("published_by", publisher))}
+
+
+def active_approvers(db: Session) -> list:
+    from app.modules.auth.models import PlatformRole, User, UserRole
+
+    return db.query(User).filter(User.role == UserRole.SUPER_ADMIN, User.is_active.is_(True),
+                                 User.holds_platform_role(PlatformRole.TENANT_TAX_APPROVER)).order_by(User.email).all()
+
+
+def _staff_facts(db: Session, kind: str, row, view: dict, approvers: list) -> dict:
+    """Staff-only additions to the redacted view: who asked, who made the market, its gates, and who can decide. Read-only,
+    and built from the same checks `decide` runs, so the list never promises what the server would refuse."""
+    availability = _availability_of(db, kind, row)
+    eligible = [u for u in approvers if decision_block(db, kind, row, u) is None]
+    return {
+        "proposed_by_label": proposer_label(db, _proposer(row), view.get("organization_name")),
+        "market_people": _market_people(db, availability),
+        "market_gate_details": _gate_details(availability),
+        "who_can_decide": {"role": "Tenant Tax Approver", "emails": [u.email for u in eligible]},
+    }
+
+
+def decision_block(db: Session, kind: str, row, user) -> Optional[str]:
+    """Why this approver may not decide this proposal, or None."""
+    return market_conflict(db, kind, row, user) or ("You proposed this change." if _proposer(row) == user.id else None)
+
+
 def list_pending(db: Session, user) -> list:
     items = []
+    approvers = active_approvers(db)
     for kind in KINDS:
         model = _model(kind)
         for row in db.query(model).filter(model.status == TenantApprovalStatus.PROPOSED).order_by(model.id):
             view = _view(db, kind, row)
-            blocked = market_conflict(db, kind, row, user) or (
-                "You proposed this change." if _proposer(row) == user.id else None)
+            blocked = decision_block(db, kind, row, user)
+            view.update(_staff_facts(db, kind, row, view, approvers))
             view["can_decide"] = blocked is None
             view["reason_if_not"] = blocked
             items.append(view)
@@ -263,7 +333,8 @@ def market_conflict(db: Session, kind: str, row, user) -> Optional[str]:
     availability = current_availability(db, row.jurisdiction_id, row.tax_type_id, row.transaction_class)
     if availability is None:
         return None
-    involved = {availability.created_by_user_id, availability.maker_user_id, availability.checker_user_id} - {None}
+    involved = {availability.created_by_user_id, availability.maker_user_id, availability.checker_user_id,
+                availability.publisher_user_id} - {None}
     if user.id in involved:
         return "You authored or published this market; a different approver must decide tenant proposals for it."
     return None
@@ -287,6 +358,10 @@ def decide(db: Session, user, kind: str, proposal_id: int, *, approve: bool, rea
 
         if tenant_has_finance_approver(db, organization_id):
             raise ForbiddenException("The organization's Finance Approver has not approved this activation yet.")
+    reason = (reason or "").strip()
+    if len(reason) < DECISION_REASON_MIN:
+        raise BadRequestException(f"A reason of at least {DECISION_REASON_MIN} characters is required to "
+                                  f"{'approve' if approve else 'reject'} this request.")
     if before_change is not None:
         before_change()
     svc = TenantTaxService(db)

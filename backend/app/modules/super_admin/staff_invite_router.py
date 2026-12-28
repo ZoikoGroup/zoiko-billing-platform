@@ -107,6 +107,17 @@ def withdraw_invite(invite_id: int, db: Session = Depends(get_db), user=Depends(
     return svc.withdraw(db, user, invite_id)
 
 
+class DisplayNameBody(BaseModel):
+    first_name: str = Field(..., min_length=1, max_length=100)
+    last_name: str = Field(..., min_length=1, max_length=100)
+
+
+@router.put("/staff/{user_id}/display-name", summary="Set the name shown for a Zoiko staff account (never the email)")
+def staff_display_name(user_id: int, data: DisplayNameBody, db: Session = Depends(get_db),
+                       user=Depends(require_capability("platform_staff.manage"))):
+    return svc.set_display_name(db, user, user_id, data.first_name, data.last_name)
+
+
 @router.post("/staff/{user_id}/setup-link", summary="Create a one-time password setup link for an existing staff account (shown once)")
 def staff_setup_link(user_id: int, db: Session = Depends(get_db), user=Depends(require_capability("platform_staff.manage"))):
     return svc.issue_setup_link(db, user, user_id)

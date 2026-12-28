@@ -177,7 +177,83 @@ def _activation_view(a) -> dict:
             "reason": getattr(a, "decision_reason", None) or getattr(a, "rejection_reason", None)}
 
 
-def unclassified_products(db: Session, organization_id: int, limit: int = BULK_LIMIT) -> dict:
+THIS, OTHER, NOBODY = "this", "other", "none"
+
+
+def billed_by(db: Session, organization_id: int, entity) -> dict:
+    """Which of the organization's products and customers this company bills (28 Dec 2026, item 58), from records that already
+    exist: {"products": {id: who}, "customers": {id: who}} with who = "this" | "other"; an id that is missing is billed by
+    nobody yet.
+
+    The link is the seller recorded on invoices and quotations (cancelled, deleted, rejected and expired ones don't count).
+    A document with no seller, an active subscription and an active contract are billed by the organization's default
+    company: that is what LegalEntityService.resolve_issuing_entity gives them. Something billed by two companies counts
+    for both, so "this" wins over "other"."""
+    from app.modules.billing.models import (
+        BillingSubscriptionStatus, Contract, ContractItem, ContractStatus, Invoice, InvoiceItem, InvoiceStatus, PricingPlan,
+        Quotation, QuotationItem, QuoteStatus, Subscription,
+    )
+    from app.modules.tax.models import SellerLegalEntity
+
+    default_id = (db.query(SellerLegalEntity.id).filter(SellerLegalEntity.organization_id == organization_id,
+                                                        SellerLegalEntity.is_default.is_(True)).scalar())
+    products: Dict[int, str] = {}
+    customers: Dict[int, str] = {}
+
+    def mark(into, record_id, seller_id):
+        if record_id is None:
+            return
+        if (seller_id or default_id) == entity.id:
+            into[record_id] = THIS
+        else:
+            into.setdefault(record_id, OTHER)
+
+    documents = (
+        (Invoice, InvoiceItem, InvoiceItem.invoice_id,
+         [Invoice.deleted_at.is_(None), Invoice.status != InvoiceStatus.CANCELLED]),
+        (Quotation, QuotationItem, QuotationItem.quotation_id,
+         [Quotation.status.notin_([QuoteStatus.REJECTED, QuoteStatus.EXPIRED, QuoteStatus.CANCELLED])]),
+    )
+    for doc, line, fk, live in documents:
+        for cid, seller in db.query(doc.customer_id, doc.seller_entity_id).filter(
+                doc.organization_id == organization_id, *live).distinct():
+            mark(customers, cid, seller)
+        for pid, seller in (db.query(line.product_id, doc.seller_entity_id).join(doc, doc.id == fk)
+                            .filter(doc.organization_id == organization_id, line.product_id.isnot(None), *live).distinct()):
+            mark(products, pid, seller)
+    for cid, pid, plan_pid in (db.query(Subscription.customer_id, Subscription.product_id, PricingPlan.product_id)
+                               .outerjoin(PricingPlan, PricingPlan.id == Subscription.pricing_plan_id)
+                               .filter(Subscription.organization_id == organization_id,
+                                       Subscription.status.in_([BillingSubscriptionStatus.ACTIVE, BillingSubscriptionStatus.PAUSED,
+                                                                BillingSubscriptionStatus.PAST_DUE])).distinct()):
+        mark(customers, cid, None)
+        mark(products, pid or plan_pid, None)
+    for cid, pid in (db.query(Contract.customer_id, ContractItem.product_id)
+                     .outerjoin(ContractItem, ContractItem.contract_id == Contract.id)
+                     .filter(Contract.organization_id == organization_id, Contract.deleted_at.is_(None),
+                             Contract.status == ContractStatus.ACTIVE).distinct()):
+        mark(customers, cid, None)
+        mark(products, pid, None)
+    return {"products": products, "customers": customers}
+
+
+def _split(ids: List[int], todo: list, who: Dict[int, str], view, limit: int) -> dict:
+    """The counts and rows of this company, and everything else under "others" (never hidden from the total, only apart)."""
+    mine = [r for r in todo if who.get(r.id) == THIS]
+    rest = [r for r in todo if who.get(r.id) != THIS]
+    total = sum(1 for i in ids if who.get(i) == THIS)
+    return {"total": total, "missing": len(mine), "items": [view(r) for r in mine[:limit]],
+            "others": {"total": len(ids) - total, "missing": len(rest),
+                       "items": [{**view(r), "billed_by": who.get(r.id, NOBODY)} for r in rest[:limit]]}}
+
+
+def _step_done(step: dict) -> bool:
+    """Nothing of this company is missing. A company that has billed nothing yet has no list of its own, so then the step
+    is done only when nothing in the whole organization is missing: an empty list must never look finished."""
+    return step["missing"] == 0 and (step["total"] > 0 or step["others"]["missing"] == 0)
+
+
+def unclassified_products(db: Session, organization_id: int, who: Dict[int, str], limit: int = BULK_LIMIT) -> dict:
     from app.modules.billing.models import Product
     from app.modules.tax.models import ProductTaxClassification as PTC
 
@@ -190,13 +266,12 @@ def unclassified_products(db: Session, organization_id: int, limit: int = BULK_L
         Product.organization_id == organization_id, Product.is_active.is_(True), Product.deleted_at.is_(None))
         .order_by(Product.name, Product.id).all())
     todo = [p for p in prods if p.id not in rows or rows[p.id].status != TenantApprovalStatus.APPROVED]
-    return {"total": len(prods), "missing": len(todo),
-            "items": [{"product_id": p.id, "name": p.name, "code": p.code,
-                       "state": "waiting" if p.id in rows else "missing",
-                       "proposal_id": rows[p.id].id if p.id in rows else None} for p in todo[:limit]]}
+    return _split([p.id for p in prods], todo, who, lambda p: {
+        "product_id": p.id, "name": p.name, "code": p.code, "state": "waiting" if p.id in rows else "missing",
+        "proposal_id": rows[p.id].id if p.id in rows else None}, limit)
 
 
-def customers_without_tax_address(db: Session, organization_id: int, limit: int = BULK_LIMIT) -> dict:
+def customers_without_tax_address(db: Session, organization_id: int, who: Dict[int, str], limit: int = BULK_LIMIT) -> dict:
     """Customers with no structured tax address (CustomerTaxAddress). The billing country typed on a customer is
     shown as a suggestion only: it is never treated as confirmed."""
     from app.modules.billing.models import BillingCustomer as C
@@ -219,8 +294,8 @@ def customers_without_tax_address(db: Session, organization_id: int, limit: int 
         # the free-text address is shown to the person as a reminder only; nothing is copied without them
         return {"country_code": code, "address_text": c.billing_address}
 
-    return {"total": len(custs), "missing": len(todo),
-            "items": [{"customer_id": c.id, "name": c.display_name, "suggested": suggestion(c)} for c in todo[:limit]]}
+    return _split([c.id for c in custs], todo, who, lambda c: {
+        "customer_id": c.id, "name": c.display_name, "suggested": suggestion(c)}, limit)
 
 
 def detail(db: Session, organization_id: int, country: str, seller_entity_id: Optional[int] = None) -> dict:
@@ -253,8 +328,9 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
     out["company"] = company
     reg = _registration(db, organization_id, e.id, j, t) if (j and t) else None
     acts = _activations(db, organization_id, e.id, j, t) if (j and t) else {}
-    products = unclassified_products(db, organization_id)
-    customers = customers_without_tax_address(db, organization_id)
+    billed = billed_by(db, organization_id, e)
+    products = unclassified_products(db, organization_id, billed["products"])
+    customers = customers_without_tax_address(db, organization_id, billed["customers"])
     migrations = tenant_migration.list_for(db, organization_id, e.id)
     latest = migrations[0] if migrations else None
     governed = e.tax_regime.name == "GOVERNED"
@@ -279,8 +355,8 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
                                {"activation_id": None, "state": "not_requested", "waiting_for": None, "reason": None})}
                       for s in cfg["sale_types"]],
         },
-        "products": {"done": products["missing"] == 0, **products},
-        "customers": {"done": customers["missing"] == 0, "warning_only": True, **customers},
+        "products": {"done": _step_done(products), **products},
+        "customers": {"done": _step_done(customers), "warning_only": True, **customers},
         "review": {
             "done": governed,
             "migration_enabled": migration_on,

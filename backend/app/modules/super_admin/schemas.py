@@ -144,6 +144,9 @@ class SuperAdminUserResponse(BaseModel):
     # rendered honestly as "never logged in" — never inferred.
     derived_status: Optional[str] = None
     last_login_at: Optional[datetime] = None
+    # Zoiko staff only (28 Dec 2026, item 54): "never_set" (no password chosen yet), "reset_pending" (an unused reset link is
+    # still valid) or "set". The staff page offers the password setup link only for the first two.
+    password_state: Optional[str] = None
 
     # ── Organization's commercial subscription — only meaningful for
     # role == org_admin (an org_admin's own tenant); None for platform

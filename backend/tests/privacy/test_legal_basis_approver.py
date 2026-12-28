@@ -57,7 +57,7 @@ def _status(db, basis):
 def test_the_tenant_tax_approver_decides_and_the_org_comes_from_the_record(db_session, client_for, w):
     basis = _basis(w)
     assert w["tta"].organization_id is None
-    r = client_for(w["tta"]).post(f"{T}/legal-bases/{basis.id}/approve", json={"reason": "checked"})
+    r = client_for(w["tta"]).post(f"{T}/legal-bases/{basis.id}/approve", json={"reason": "checked and agreed"})
     assert r.status_code == 200, r.text
     assert _status(db_session, basis) == TenantApprovalStatus.APPROVED and basis.approved_by == w["tta"].id
     other = _basis(w)
@@ -86,7 +86,7 @@ def test_the_approver_cannot_decide_their_own_proposal(db_session, client_for, w
     basis = _basis(w)
     basis.recorded_by = w["tta"].id
     db_session.commit()
-    r = client_for(w["tta"]).post(f"{T}/legal-bases/{basis.id}/approve", json={})
+    r = client_for(w["tta"]).post(f"{T}/legal-bases/{basis.id}/approve", json={"reason": "checked and agreed"})
     assert r.status_code == 403 and "proposed" in r.text
     assert _status(db_session, basis) == TenantApprovalStatus.PROPOSED
     item = client_for(w["tta"]).get(f"{SA}/tenant-tax-approvals").json()["items"][0]
@@ -96,7 +96,7 @@ def test_the_approver_cannot_decide_their_own_proposal(db_session, client_for, w
 def test_a_different_approver_may_decide_it(db_session, client_for, w):
     basis = _basis(w)
     second = make_super_admin(db_session, "tta2@r23.example", PlatformRole.TENANT_TAX_APPROVER)
-    assert client_for(second).post(f"{T}/legal-bases/{basis.id}/approve", json={}).status_code == 200
+    assert client_for(second).post(f"{T}/legal-bases/{basis.id}/approve", json={"reason": "checked and agreed"}).status_code == 200
 
 
 # -- tenant isolation -------------------------------------------------------
@@ -107,10 +107,10 @@ def test_other_tenants_cannot_see_or_decide_and_the_decision_stays_in_the_record
     stranger = _tenant_user(db_session, other_org, UserRole.FINANCE_APPROVER, "fa@r23x.example")
     c = client_for(stranger)
     assert c.get(f"{T}/legal-bases").json()["items"] == []
-    assert c.post(f"{T}/legal-bases/{basis.id}/approve", json={}).status_code == 403
+    assert c.post(f"{T}/legal-bases/{basis.id}/approve", json={"reason": "checked and agreed"}).status_code == 403
     assert c.post(f"{T}/legal-bases/{basis.id}/withdraw").status_code in (403, 404)
     assert _status(db_session, basis) == TenantApprovalStatus.PROPOSED
-    assert client_for(w["tta"]).post(f"{T}/legal-bases/{basis.id}/approve", json={}).status_code == 200
+    assert client_for(w["tta"]).post(f"{T}/legal-bases/{basis.id}/approve", json={"reason": "checked and agreed"}).status_code == 200
     assert client_for(stranger).get(f"{T}/legal-bases").json()["items"] == []
     log = db_session.query(BillingAuditLog).filter(BillingAuditLog.entity_type == "EntityTaxLegalBasis",
                                                    BillingAuditLog.actor_id == w["tta"].id).all()
@@ -120,7 +120,7 @@ def test_other_tenants_cannot_see_or_decide_and_the_decision_stays_in_the_record
 def test_no_tenant_role_can_decide(db_session, client_for, w):
     basis = _basis(w)
     for user in (w["admin"], w["maker"], w["checker"]):
-        assert client_for(user).post(f"{T}/legal-bases/{basis.id}/approve", json={}).status_code == 403
+        assert client_for(user).post(f"{T}/legal-bases/{basis.id}/approve", json={"reason": "checked and agreed"}).status_code == 403
 
 
 # -- pending items from the old flow ----------------------------------------
@@ -132,11 +132,11 @@ def test_a_basis_pending_under_the_old_flow_stays_decidable_including_supersede(
     assert replacement.status == TenantApprovalStatus.PROPOSED
     listed = client_for(w["tta"]).get(f"{SA}/tenant-tax-approvals").json()["items"]
     assert [i["id"] for i in listed if i["kind"] == "legal_basis"] == [replacement.id]
-    assert client_for(w["tta"]).post(f"{T}/legal-bases/{replacement.id}/approve", json={}).status_code == 200
+    assert client_for(w["tta"]).post(f"{T}/legal-bases/{replacement.id}/approve", json={"reason": "checked and agreed"}).status_code == 200
     assert _status(db_session, replacement) == TenantApprovalStatus.APPROVED
     assert _status(db_session, old) == TenantApprovalStatus.SUPERSEDED
     # a decided basis is not decided twice; an unknown id is a 404
-    assert client_for(w["tta"]).post(f"{T}/legal-bases/{replacement.id}/reject", json={}).status_code == 400
+    assert client_for(w["tta"]).post(f"{T}/legal-bases/{replacement.id}/reject", json={"reason": "not ready for this yet"}).status_code == 400
     assert client_for(w["tta"]).post(f"{T}/legal-bases/999999/approve", json={}).status_code == 404
 
 
@@ -146,7 +146,7 @@ def test_step_up_is_required_for_approve_and_reject(db_session, client_for, w):
     basis = _basis(w)
     c = client_for(w["tta"])
     for verb in ("approve", "reject"):
-        r = c.post(f"{T}/legal-bases/{basis.id}/{verb}", json={"reason": "x"})
+        r = c.post(f"{T}/legal-bases/{basis.id}/{verb}", json={"reason": "checked and agreed"})
         assert r.status_code == 400 and r.json()["error"] == "TAX_REGISTRY_STEP_UP_REQUIRED", (verb, r.text)
     assert _status(db_session, basis) == TenantApprovalStatus.PROPOSED
 
@@ -171,19 +171,29 @@ def test_the_decision_is_audited_in_the_tenant_log_and_the_platform_trail(db_ses
 
 # -- redacted view and dashboard ----------------------------------------------
 
+def _without_the_named_people(body):
+    """Item 55 (28 December 2026): a card names the person who asked and the staff who can decide it, for staff only. Those
+    are the only places an email may be; everything else is still redacted."""
+    import json
+
+    return json.dumps([{k: v for k, v in i.items() if k not in ("proposed_by_label", "who_can_decide", "market_people")}
+                       for i in body["items"]])
+
+
 def test_the_inbox_shows_the_basis_in_a_redacted_view(db_session, client_for, w):
     basis = _basis(w)
     c = client_for(w["tta"])
     body = c.get(f"{SA}/tenant-tax-approvals")
     assert body.status_code == 200
-    raw = body.text.lower()
+    raw = _without_the_named_people(body.json()).lower()
     for secret in ("secret-dms-1", "evidence_ref", "evidence_file", "buyer.example", "value_raw", "invoice",
                    "customer", "amount", "@r23.example", "registration_number"):
         assert secret not in raw, secret
     item = next(i for i in body.json()["items"] if i["kind"] == "legal_basis")
     assert set(item) == {"kind", "id", "status", "organization_name", "seller_entity", "market", "legal_basis",
                          "evidence_attached", "replaces_id", "proposed_by", "proposed_at", "decision_reason",
-                         "decided_at", "can_decide", "reason_if_not"}
+                         "decided_at", "can_decide", "reason_if_not", "proposed_by_label", "who_can_decide",
+                         "market_people", "market_gate_details"}
     assert item["organization_name"] and item["seller_entity"]["legal_name"] and item["proposed_by"] == w["maker"].id
     assert item["market"]["jurisdiction_code"] == "GB" and item["can_decide"] is True
     one = c.get(f"{SA}/tenant-tax-approvals/legal_basis/{basis.id}")

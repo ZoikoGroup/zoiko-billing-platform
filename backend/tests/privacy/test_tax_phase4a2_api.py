@@ -173,11 +173,11 @@ def test_regime_change_routes_are_two_person(db_session, client_for, world, monk
                           json={"tax_regime": "legacy_manual", "reason": "pilot ended"})
     assert proposed.status_code == 201 and proposed.json()["status"] == "PROPOSED"
     change_id = proposed.json()["id"]
-    assert admin.post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={}).status_code == 403
+    assert admin.post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={"reason": "checked and agreed"}).status_code == 403
     # P0-9: the tenant Finance Approver no longer decides regime changes; Zoiko's tax approver does.
-    assert client_for(world["checker"]).post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={}).status_code == 403
+    assert client_for(world["checker"]).post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={"reason": "checked and agreed"}).status_code == 403
     approver = make_super_admin(db_session, "tta@p4a2api.example", PlatformRole.TENANT_TAX_APPROVER)
-    decided = client_for(approver).post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={})
+    decided = client_for(approver).post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={"reason": "checked and agreed"})
     assert decided.status_code == 200 and decided.json()["status"] == "APPROVED"
     listed = client_for(admin_user).get("/api/v1/tax/regime-changes").json()
     assert [c["id"] for c in listed["items"]] == [change_id]
