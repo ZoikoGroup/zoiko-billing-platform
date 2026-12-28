@@ -956,7 +956,10 @@ def view_code_set(db: Session, row: TaxCodeSetVersion) -> dict:
         "validation_errors": row.validation_errors, "predecessor_id": row.predecessor_id,
         "approval_request_id": row.approval_request_id, "maker_user_id": row.maker_user_id,
         "checker_user_id": row.checker_user_id, "publisher_user_id": row.publisher_user_id,
-        "created_at": row.created_at, "published_at": row.published_at, "superseded_at": row.superseded_at,
+        "created_by_user_id": row.created_by_user_id, "created_at": row.created_at,
+        "submitted_at": row.submitted_at, "approved_at": row.approved_at,
+        "published_at": row.published_at, "superseded_at": row.superseded_at,
+        "rejection_reason": row.rejection_reason,
         "codes": [view_tax_code(c) for c in db.query(TaxCode).filter(TaxCode.code_set_version_id == row.id)
                   .order_by(TaxCode.code)],
     }

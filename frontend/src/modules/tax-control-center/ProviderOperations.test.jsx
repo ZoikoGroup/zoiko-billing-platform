@@ -209,21 +209,22 @@ describe("P4 jurisdictions and rates", () => {
   });
 });
 
-describe("P5 tax-code catalogue", () => {
-  it("shows sets and codes read-only, with the evidence export; approvals stay in the inbox", async () => {
-    svc.listTaxCodeSets.mockResolvedValue({ items: [{ id: 3, code: "PLATFORM", version: "2", status: "PUBLISHED",
+describe("P5 tax codes", () => {
+  it("lists the sets, opens one with its codes and evidence export; a publisher drafts nothing", async () => {
+    svc.listTaxCodeSets.mockResolvedValue({ items: [{ id: 3, code: "ZB-TC", version: 2, status: "ACTIVE",
       published_at: "2026-11-01T00:00:00Z", codes: [{ id: 1, code: "SVC", name: "Services", supply_category: "SERVICES",
         registry_product_scope: "GENERAL", parent_code: null }] }], next_cursor: null });
     svc.getEvidenceBundle.mockResolvedValue({ bundle_sha256: "ab".repeat(32) });
     const { container } = renderAt("/super-admin/tax/tax-codes");
-    expect(await screen.findByText("PLATFORM v2")).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "SVC" })).toBeInTheDocument();
-    expect(screen.getAllByRole("cell", { name: "Services" })).toHaveLength(2);           // name + supply category
+    expect(await screen.findByText("ZB-TC v2")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "approvals inbox" })).toHaveAttribute("href", "/super-admin/tax/inbox");
-    expect(screen.queryByRole("button", { name: /approve|publish/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /draft|approve|publish/i })).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(screen.getByRole("button", { name: "Open ZB-TC v2" }));
+    expect(await screen.findByRole("cell", { name: "SVC" })).toBeInTheDocument();
+    expect(screen.getAllByRole("cell", { name: "Services" })).toHaveLength(2);           // label + supply type
     fireEvent.click(screen.getByRole("button", { name: "Export evidence (JSON)" }));
     await waitFor(() => expect(svc.getEvidenceBundle).toHaveBeenCalledWith("tax_code_set", 3, "json"));
-    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
