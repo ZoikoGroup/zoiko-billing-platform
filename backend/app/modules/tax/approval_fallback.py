@@ -44,6 +44,18 @@ def has_finance_approver(db: Session, organization_id: int) -> bool:
     return tenant_has_finance_approver(db, organization_id)
 
 
+def finance_approver_label(db: Session, organization_id: int) -> str:
+    """Who a waiting request waits for, with the name(s): "your Finance Approver (A. Khan)"."""
+    from app.modules.auth.models import User, UserRole
+
+    names = [u.full_name or u.email for u in db.query(User).filter(
+        User.organization_id == organization_id, User.role == UserRole.FINANCE_APPROVER, User.is_active.is_(True)).order_by(User.id)]
+    if not names:
+        return "your Finance Approver"
+    shown = ", ".join(names[:2]) + (f" or {len(names) - 2} more" if len(names) > 2 else "")
+    return f"your Finance Approver ({shown})"
+
+
 def active_org_admins(db: Session, organization_id: int) -> int:
     from app.modules.auth.models import User, UserRole
 

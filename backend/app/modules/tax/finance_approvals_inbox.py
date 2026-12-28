@@ -17,19 +17,23 @@ import json
 from app.core.exceptions import BadRequestException, ConflictException, NotFoundException
 from app.modules.auth.models import User
 from app.modules.billing.models import BillingCustomer, CreditNote, CreditNoteStatus, Refund, RefundStatus, WriteOff, WriteOffStatus
+from app.modules.tax.decision_reason import DECISION_REASON_MIN
 from app.modules.tax.enums import TenantApprovalStatus
 from app.modules.tax.finance_approvals import KIND_LABEL as HELD_LABEL, FinanceApprovalRequest
 from app.modules.tax.models import EntityTaxActivation, EntityTaxRegistration
 from app.modules.tax.tenant_tax_service import TenantTaxService, view_activation, view_registration
 
 TABS = ("tax", "credit", "debit", "export", "period")
-TAB_LABELS = {"tax": "Tax registrations & activations", "credit": "Credit notes, refunds & write-offs",
+TAB_LABELS = {"tax": "Tax registrations, activations & product tax codes", "credit": "Credit notes, refunds & write-offs",
               "debit": "Debit notes & tax adjustments", "export": "Accounting export setup & corrections",
               "period": "Period close & approval limits"}
 #: item type -> tab
 TYPE_TAB = {"registration": "tax", "activation": "tax", "credit_note": "credit", "refund": "credit", "write_off": "credit",
             "debit_note": "debit", "tax_adjustment": "debit", "export_setup": "export", "period_close": "period",
-            "approval_threshold": "period"}
+            "approval_threshold": "period",
+            "product_classification": "tax"}
+#: Decisions that need a reason of at least DECISION_REASON_MIN characters both ways (item 75)
+REASON_TYPES = ("registration", "activation", "product_classification")
 HELD_KINDS = ("debit_note", "tax_adjustment", "export_setup")
 
 
@@ -52,7 +56,8 @@ def _item(type_: str, id_: int, title: str, summary: str, by: Optional[int], at,
             "customer": customer,
             "created_by_id": by, "created_at": _plain(at), "amount": None if amount is None else str(amount),
             "currency": currency, "tax_impact": impact, "link": link, "diff": diff or [],
-            "consequence": consequence, "needs_mfa": needs_mfa}
+            "consequence": consequence, "needs_mfa": needs_mfa,
+            "reason_min": DECISION_REASON_MIN if type_ in REASON_TYPES else 0}
     # What the approver is shown. A decision that carries this token is refused if the request changed since it was opened.
     item["version"] = hashlib.sha1(json.dumps([title, summary, item["amount"], currency, impact, item["diff"]],
                                               sort_keys=True, default=str).encode()).hexdigest()[:16]
@@ -101,6 +106,24 @@ def _invoice_customer(db, invoice_id) -> Optional[dict]:
     return _customer(db, inv[0]) if inv else None
 
 
+def _classifications(db: Session, organization_id: int, statuses) -> list:
+    """(classification, product name, tax code) of this organization, oldest first."""
+    from app.modules.billing.models import Product
+    from app.modules.tax.models import ProductTaxClassification as PTC
+    from app.modules.tax.policy_models import TaxCode
+
+    return (db.query(PTC, Product.name, TaxCode).join(Product, Product.id == PTC.product_id).join(TaxCode, TaxCode.id == PTC.tax_code_id)
+            .filter(PTC.organization_id == organization_id, Product.organization_id == organization_id, PTC.status.in_(statuses))
+            .order_by(PTC.id).all())
+
+
+def _approved_code(db: Session, organization_id: int, product_id: int) -> Optional[str]:
+    from app.modules.tax.classification_service import ClassificationService
+
+    row = ClassificationService(db).current(organization_id, product_id)
+    return f"{row.tax_code.code}: {row.tax_code.name}" if row is not None and row.tax_code else None
+
+
 def collect(db: Session, organization_id: int) -> list[dict]:
     """Every pending item of the organization, oldest first. No cross-tenant rows: each query filters the organization."""
     items: list[dict] = []
@@ -134,6 +157,17 @@ def collect(db: Session, organization_id: int) -> list[dict]:
                                                                         "new": _plain(v["effective_from"])}],
             impact="Automatic tax starts for this market only after Zoiko's tax approver also approves.",
             consequence="Approving passes it to Zoiko's tax approver (step 2). Rejecting returns it to the proposer."))
+
+    # Product tax codes (28 Dec 2026, item 74): only a Finance Approver may approve one, so it must be in their inbox
+    for c, name, code in _classifications(db, organization_id, [TenantApprovalStatus.PROPOSED]):
+        items.append(_item(
+            "product_classification", c.id, f"Tax code for {name}", f"{name} → {code.code}: {code.name}", c.proposed_by, c.created_at,
+            "/billing/tax/governance/classification",
+            diff=[{"field": "Tax code", "old": _approved_code(db, organization_id, c.product_id), "new": f"{code.code}: {code.name}"}]
+            + ([{"field": "HSN/SAC", "old": None, "new": c.hsn_sac_code}] if c.hsn_sac_code else [])
+            + ([{"field": "Reason given", "old": None, "new": c.reason}] if c.reason else []),
+            impact="Tax on this product is worked out from this code once you approve it. Issued invoices never change.",
+            consequence="Approving uses this tax code for the product from now on. Rejecting returns it to the person who asked."))
 
     for c in db.query(CreditNote).filter(CreditNote.organization_id == organization_id, CreditNote.is_active == True,  # noqa: E712
                                          CreditNote.status == CreditNoteStatus.DRAFT).order_by(CreditNote.id):
@@ -250,6 +284,12 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
                             f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}".strip(),
                             a.proposed_by, a.created_at, a.tenant_check_state, a.tenant_checked_by, a.tenant_checked_at,
                             a.tenant_check_reason, "/billing/tax/governance/activations"))
+
+    for c, name, code in _classifications(db, org, [TenantApprovalStatus.APPROVED, TenantApprovalStatus.SUPERSEDED,
+                                                    TenantApprovalStatus.REJECTED]):
+        out.append(_decided("product_classification", c.id, f"Tax code for {name}", f"{name} → {code.code}: {code.name}", c.proposed_by,
+                            c.created_at, "rejected" if c.status == TenantApprovalStatus.REJECTED else "approved", c.approved_by,
+                            c.approved_at, c.decision_reason, "/billing/tax/governance/classification"))
 
     # Period close: every decision is in the row's history (a close and later a reopen are two decisions).
     for row in db.query(TenantPeriodClose).filter(TenantPeriodClose.organization_id == org):
@@ -380,7 +420,10 @@ def _model_of(item_type: str):
     from app.modules.tax.approval_thresholds import ApprovalLimit
     from app.modules.tax.tenant_period_close import TenantPeriodClose
 
-    return {"registration": EntityTaxRegistration, "activation": EntityTaxActivation, "credit_note": CreditNote, "refund": Refund,
+    from app.modules.tax.models import ProductTaxClassification
+
+    return {"registration": EntityTaxRegistration, "activation": EntityTaxActivation,
+            "product_classification": ProductTaxClassification, "credit_note": CreditNote, "refund": Refund,
             "write_off": WriteOff, "debit_note": FinanceApprovalRequest, "tax_adjustment": FinanceApprovalRequest,
             "export_setup": FinanceApprovalRequest, "period_close": TenantPeriodClose, "approval_threshold": ApprovalLimit}[item_type]
 
@@ -423,6 +466,10 @@ def decide(db: Session, organization_id: int, approver, item_type: str, item_id:
                                                           confirm_self=confirm_self)
     elif item_type == "activation":
         TenantTaxService(db).decide_activation_check(organization_id, uid, item_id, approve=approve, reason=reason)
+    elif item_type == "product_classification":
+        from app.modules.tax.classification_service import ClassificationService
+
+        ClassificationService(db).decide(organization_id, uid, item_id, approve=approve, reason=reason)
     elif item_type == "credit_note":
         from app.modules.billing.services.credit_note_service import CreditNoteService
 
