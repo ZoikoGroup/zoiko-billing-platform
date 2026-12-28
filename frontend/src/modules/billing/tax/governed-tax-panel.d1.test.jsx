@@ -44,7 +44,7 @@ describe("Tax date on a governed draft", () => {
     m.summary.mockResolvedValue({ ...base, tax_date: "2026-12-01", freshness: { status: "FRESH" } });
     renderPanel();
     const input = await screen.findByLabelText("Tax date (tax point)");
-    expect(input).toHaveValue("2026-12-01");
+    expect(input).toHaveValue("1 Dec 2026");
     expect(screen.queryByText("This invoice needs a tax date")).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: "2026-12-02" } });
     fireEvent.click(screen.getByRole("button", { name: "Save tax date" }));

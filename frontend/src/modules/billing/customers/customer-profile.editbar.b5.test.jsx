@@ -54,6 +54,12 @@ const startEditing = async () => {
 };
 
 describe("Customer profile — editing details", () => {
+  it("?edit=email (Add email on the list) opens the edit form at the email field", async () => {
+    m.get.mockResolvedValue({ ...CUSTOMER, email: null });
+    renderWithRouter(<CustomerProfilePage />, { routePath: "/billing/customers/:id", initialEntries: ["/billing/customers/42?edit=email"] });
+    await waitFor(() => expect(screen.getByLabelText("Email")).toHaveFocus());
+  });
+
   it("swaps Edit for a Cancel / Save Changes bar, and Cancel brings Edit back", async () => {
     await startEditing();
     expect(screen.queryByRole("button", { name: /^Edit$/ })).toBeNull();

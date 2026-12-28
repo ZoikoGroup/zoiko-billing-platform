@@ -1,6 +1,7 @@
+import DateInput from "../../../components/DateInput";
 import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Users, Search, Filter, X, RefreshCw, Download,
   CheckCircle, AlertCircle, Clock, UserCheck, UserX, Plus, ArrowUpDown, ArrowUp, ArrowDown,
   Eye, Pencil, Mail, Phone, ChevronDown, FileSpreadsheet, FileJson, AlertTriangle, Info,
@@ -817,6 +818,12 @@ export default function CustomerListPage() {
     return <HRPage title={plural} subtitle={`Manage your ${getLabel("pluralLower")}`}><ErrorState message={error} onRetry={handleRefresh} /></HRPage>;
   }
 
+  // Item 63 (28 Dec 2026): an invoice cannot be emailed to a customer without an email, so whoever may edit gets a way to add it.
+  const canEdit = canDo("billing_document.write");
+  const renderAddEmail = (customer) => (canEdit ? (
+    <Link to={`/billing/customers/${customer.id}?edit=email`} onClick={(e) => e.stopPropagation()} aria-label={`Add email for ${customerName(customer)}`}
+      className="inline-flex w-fit items-center gap-1 text-xs font-semibold text-brand-700 underline underline-offset-2"><Mail size={12} className="shrink-0" aria-hidden="true" /> Add email</Link>
+  ) : null);
   const viewCustomer = (customer) => navigate(`/billing/customers/${customer.id}`);
   const editRow = (customer) => { setFormError(null); setEditCustomer({ ...customer }); setShowEditModal(true); };
   const rowActionProps = (customer) => ({
@@ -1086,10 +1093,10 @@ export default function CustomerListPage() {
                 className="w-32 px-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               <span className="flex items-center gap-2">
                 <span className="text-xs font-medium text-slate-500">Created</span>
-                <input type="date" value={dateFrom} aria-label="Created from" onChange={(e) => { setDateFrom(e.target.value); setCurrentPage(1); }}
+                <DateInput compact value={dateFrom} aria-label="Created from" onChange={(e) => { setDateFrom(e.target.value); setCurrentPage(1); }}
                   className="px-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 <span className="text-slate-400 text-sm">–</span>
-                <input type="date" value={dateTo} aria-label="Created to" min={dateFrom || undefined} onChange={(e) => { setDateTo(e.target.value); setCurrentPage(1); }}
+                <DateInput compact value={dateTo} aria-label="Created to" min={dateFrom || undefined} onChange={(e) => { setDateTo(e.target.value); setCurrentPage(1); }}
                   className="px-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </span>
               {hasActiveFilters && (
@@ -1164,9 +1171,10 @@ export default function CustomerListPage() {
                           {renderName(customer, true)}
                           <div className="shrink-0 pt-2"><SharedStatusBadge status={customer.status} options={STATUS_OPTIONS} icon={STATUS_ICONS[customer.status] || Clock} /></div>
                         </div>
-                        {showCol("contact") && (customer.email || customer.phone) && (
+                        {showCol("contact") && (customer.email || customer.phone || canEdit) && (
                           <div className="mt-1 flex flex-col gap-0.5">
                             {customer.email && <a href={`mailto:${customer.email}`} className="flex min-w-0 items-center gap-1 text-xs text-slate-500 hover:text-brand-600"><Mail size={12} className="shrink-0" /><span className="truncate">{customer.email}</span></a>}
+                            {!customer.email && renderAddEmail(customer)}
                             {customer.phone && <a href={`tel:${customer.phone}`} className="flex items-center gap-1 text-xs text-slate-500 hover:text-brand-600"><Phone size={12} />{customer.phone}</a>}
                           </div>
                         )}
@@ -1253,7 +1261,8 @@ export default function CustomerListPage() {
                     <div className="flex flex-col gap-0.5">
                       {customer.email && <a href={`mailto:${customer.email}`} className="flex items-center gap-1 text-xs text-slate-500 transition-colors hover:text-brand-600" title={`Email ${customer.email}`}><Mail size={12} className="shrink-0" /><span className="truncate max-w-[200px]">{customer.email}</span></a>}
                       {customer.phone && <a href={`tel:${customer.phone}`} className="flex items-center gap-1 text-xs text-slate-500 transition-colors hover:text-brand-600"><Phone size={12} className="shrink-0" />{customer.phone}</a>}
-                      {!customer.email && !customer.phone && <span className="text-xs text-slate-400">—</span>}
+                      {!customer.email && renderAddEmail(customer)}
+                      {!customer.email && !customer.phone && !canEdit && <span className="text-xs text-slate-400">—</span>}
                     </div>
                   </td>
                   <td className={`px-3 py-3 text-sm text-slate-600 ${!showCol("company") ? "hidden" : ""}`}><span className="block truncate max-w-[200px]" title={customer.company_name || ""}>{isTemplateRow(customer) ? "—" : customer.company_name || "—"}</span></td>

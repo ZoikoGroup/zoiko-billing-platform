@@ -304,9 +304,10 @@ describe("CreateInvoiceWizard — due date validation (BUG-10)", () => {
     const issue = await screen.findByLabelText(/invoice date/i);
     fireEvent.change(issue, { target: { value: "2026-12-07" } });
     const due = screen.getByLabelText(/due date/i);
-    expect(due).toHaveAttribute("min", "2026-12-07");
+    expect(due.parentElement.querySelector("[data-date-picker]")).toHaveAttribute("min", "2026-12-07");
 
     fireEvent.change(due, { target: { value: "2026-09-01" } });
+    fireEvent.blur(due);                               // one message, not the form's and the field's
     expect(screen.getByRole("alert")).toHaveTextContent("Due date cannot be before the invoice date");
     expect(due).toHaveAttribute("aria-invalid", "true");
 

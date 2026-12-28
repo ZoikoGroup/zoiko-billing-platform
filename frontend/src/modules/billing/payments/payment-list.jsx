@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CreditCard, Search, Filter, X, ChevronDown, RefreshCw, Plus, AlertCircle, CheckCircle, Clock, FileText, XCircle, ArrowUpDown, Ban, DollarSign, User, Wallet, TrendingUp, Calendar, Loader2, Eye, Receipt, Hash, Layers } from "lucide-react";
@@ -983,7 +984,7 @@ export default function PaymentListPage() {
                 </div>
                 <div>
                   <label htmlFor="payment-date-input" className="block text-sm font-medium text-slate-700 mb-1">Payment Date</label>
-                  <input id="payment-date-input" type="date" value={wizardData.payment_date}
+                  <DateInput id="payment-date-input" value={wizardData.payment_date}
                     onChange={(e) => setWizardData((p) => ({ ...p, payment_date: e.target.value }))}
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 </div>

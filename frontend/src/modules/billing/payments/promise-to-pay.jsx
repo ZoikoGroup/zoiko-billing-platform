@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -399,7 +400,7 @@ export default function PromiseToPayPage() {
               className={INPUT_CLASS} />
           </Field>
           <Field label="Promise Date" htmlFor="ptp-date" required>
-            <input id="ptp-date" type="date" required
+            <DateInput id="ptp-date" required
               value={createForm.promise_date}
               onChange={(e) => setCreateForm((p) => ({ ...p, promise_date: e.target.value }))}
               className={INPUT_CLASS} />

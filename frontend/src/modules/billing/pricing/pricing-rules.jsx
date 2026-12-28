@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import {
   ListFilter, Search, Plus, RefreshCw, X, Pencil,
@@ -214,8 +215,8 @@ function RuleFormModal({ show, onClose, onSave, editRule, saving }) {
           <div><label htmlFor="rule-priority" className="block text-xs font-medium text-slate-500 mb-1">Priority</label><input id="rule-priority" type="number" min="0" step="1" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.priority} onChange={e => set("priority", e.target.value)} /></div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div><label htmlFor="rule-from" className="block text-xs font-medium text-slate-500 mb-1">Effective From *</label><input id="rule-from" type="date" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.effective_from} onChange={e => set("effective_from", e.target.value)} /></div>
-          <div><label htmlFor="rule-to" className="block text-xs font-medium text-slate-500 mb-1">Effective To</label><input id="rule-to" type="date" min={form.effective_from || undefined} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.effective_to} onChange={e => set("effective_to", e.target.value)} /></div>
+          <div><label htmlFor="rule-from" className="block text-xs font-medium text-slate-500 mb-1">Effective From *</label><DateInput id="rule-from" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.effective_from} onChange={e => set("effective_from", e.target.value)} /></div>
+          <div><label htmlFor="rule-to" className="block text-xs font-medium text-slate-500 mb-1">Effective To</label><DateInput id="rule-to" min={form.effective_from || undefined} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.effective_to} onChange={e => set("effective_to", e.target.value)} /></div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div><label htmlFor="rule-status-field" className="block text-xs font-medium text-slate-500 mb-1">Status</label>

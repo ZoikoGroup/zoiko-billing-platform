@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Save, Loader2, AlertCircle, Package, Plus, Trash2, Search, CheckCircle, FileText, Calendar, CreditCard, FileEdit, AlertTriangle } from "lucide-react";
@@ -507,11 +508,11 @@ export default function ContractEditPage() {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
               <label className={labelClass}>Start Date</label>
-              <input type="date" value={form.start_date} onChange={(e) => setForm((p) => ({ ...p, start_date: e.target.value }))} className={inputClass} />
+              <DateInput value={form.start_date} onChange={(e) => setForm((p) => ({ ...p, start_date: e.target.value }))} className={inputClass} />
             </div>
             <div>
               <label className={labelClass}>End Date</label>
-              <input type="date" value={form.end_date} onChange={(e) => setForm((p) => ({ ...p, end_date: e.target.value }))} className={inputClass} />
+              <DateInput value={form.end_date} onChange={(e) => setForm((p) => ({ ...p, end_date: e.target.value }))} className={inputClass} />
             </div>
             <div>
               <label className={labelClass}>Notice Period (days)</label>
@@ -820,7 +821,7 @@ export default function ContractEditPage() {
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Effective Date</label>
-              <input type="date" value={amendmentForm.effective_date}
+              <DateInput value={amendmentForm.effective_date}
                 onChange={(e) => setAmendmentForm((f) => ({ ...f, effective_date: e.target.value }))}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
