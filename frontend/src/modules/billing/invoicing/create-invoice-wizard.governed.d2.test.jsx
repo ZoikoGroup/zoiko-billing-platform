@@ -259,7 +259,7 @@ describe("CreateInvoiceWizard: governed tax (UK Part D)", () => {
     expect(screen.queryByText(/No default tax rate configured/)).toBeNull();
     expect(screen.queryByText(/tax rates available/)).toBeNull();
     clickNext();
-    expect(await screen.findByTestId("governed-vat-note")).toHaveTextContent("VATWorked out when you save");
+    await waitFor(() => expect(screen.getByTestId("governed-vat-note")).toHaveTextContent("VATWorked out when you save"));
     expect(screen.getByTestId("governed-total")).toHaveTextContent("Known once VAT is worked out");
     expect(screen.getByTestId("governed-total")).not.toHaveTextContent("100");
     expect(screen.getByText("Albion Cloud Ltd")).toBeInTheDocument();
