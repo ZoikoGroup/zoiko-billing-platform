@@ -425,6 +425,66 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 - Status: DRAFT; reviewer: (empty)
 
 
+### AU-18 Postcode search: 2899, 6798, 6799
+- Authority: Australia Post
+- URL: https://auspost.com.au/postcode/2899
+- Section: postcode pages 2899, 6798 and 6799
+- Governs: recognising an external-territory address only; never a tax value
+- Effective date: EMPTY
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-18a p.1: "2899 NORFOLK ISLAND, NSW" || AU-18b p.1: "6798 CHRISTMAS ISLAND, WA" || AU-18c p.1: "6799 HOME ISLAND COCOS (KEELING) ISLANDS, WA" || AU-18c p.1: "6799 WEST ISLAND COCOS (KEELING) ISLANDS, WA"
+- Status: DRAFT; reviewer: (empty)
+
+### AU-19 A New Tax System (Goods and Services Tax) Adjustment Note Information Requirements Determination 2022 (F2022L01272)
+- Authority: Commonwealth of Australia (Federal Register of Legislation)
+- URL: https://www.legislation.gov.au/F2022L01272/asmade/2022-09-29/text/original/pdf
+- Section: ss 3, 4(1), 4(3), 4(4), 6
+- Governs: what an adjustment note must contain (GST Act s 29-75(1)(c))
+- Effective date: p.1: "This determination commences on the day after it is registered on the Federal Register of Legislation." and "F2022L01272 registered 29/09/2022"
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: s 4(1)(a) (p.2): "an indication that the document is intended to be an adjustment note and the effect, whether positive or negative, of the adjustment" || s 4(1)(b) (p.2): "the identity, including the ABN, of the supplier or the supplier's agent" || s 4(1)(c)(i) (p.2): "relates to a tax invoice showing the total price for the supply or supplies is at least $1,000" || s 4(1)(d) (p.2): "the issue date of the adjustment note" || s 4(1)(e) (p.2): "a brief explanation of the reason for the adjustment" || s 4(1)(f) (p.2): "the amount of the adjustment to the GST payable" || s 4(1)(g) (p.2): "if there is a difference between the price of the supply before the adjustment event and the price of the supply after the adjustment event" || s 4(4)(b) (p.3): "all the required information can be clearly ascertained from other documents given by the entity to the other entity"
+- Status: DRAFT; reviewer: (empty)
+
+### AU-20 Australia's territories
+- Authority: Commonwealth of Australia (Federal Register of Legislation)
+- URL: https://www.legislation.gov.au/help-and-resources/understanding-legislation/territories
+- Section: whole page
+- Governs: which territories are external (GST Act s 195-1, indirect tax zone)
+- Effective date: EMPTY
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "external territories - that is, all territories except the ACT, the NT and Jervis Bay Territory" || p.1 headings: "Ashmore and Cartier Islands", "Australian Antarctic Territory" || p.2 headings: "Christmas Island", "Cocos (Keeling) Islands", "Coral Sea Islands", "Heard Island and McDonald Islands" || p.3 heading: "Norfolk Island"
+- Status: DRAFT; reviewer: (empty)
+
+### AU-21 LCR 2016/1 GST and carrying on an enterprise in the indirect tax zone
+- Authority: Australian Taxation Office
+- URL: https://www.ato.gov.au/law/
+- Section: the ruling
+- Governs: external territories and the indirect tax zone (AU-05 p.9 points to it)
+- Effective date: EMPTY
+- Retrieved: (none) (NOT_ACCESSIBLE)
+- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Status: DRAFT; reviewer: (empty)
+
+### AU-22 GSTR 2013/1 (tax invoices; title to be confirmed when read)
+- Authority: Australian Taxation Office
+- URL: https://www.ato.gov.au/law/
+- Section: the ruling
+- Governs: the "approved form" of a tax invoice
+- Effective date: EMPTY
+- Retrieved: (none) (NOT_ACCESSIBLE)
+- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Status: DRAFT; reviewer: (empty)
+
+### AU-23 GSTR 2013/2 (adjustment notes; title to be confirmed when read)
+- Authority: Australian Taxation Office
+- URL: https://www.ato.gov.au/law/
+- Section: the ruling
+- Governs: the "approved form" of an adjustment note
+- Effective date: EMPTY
+- Retrieved: (none) (NOT_ACCESSIBLE)
+- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Status: DRAFT; reviewer: (empty)
+
 ## European Union
 
 ### EU-01 VAT Directive 2006/112/EC

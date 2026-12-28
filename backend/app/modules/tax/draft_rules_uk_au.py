@@ -70,7 +70,7 @@ DRAFT_RULES: List[dict] = [
     _r("AU-R06", "AU", "registration threshold", "Registration is required from the GST turnover threshold.", "$75,000", ["AU-04", "AU-17"], NI,
        "Information only; the engine does not test turnover."),
     _r("AU-R07", "AU", "rounding", "GST is added up unrounded and rounded once per invoice, half a cent upwards (the total invoice rule).",
-       "rounding 0.5 cents upwards", ["AU-06", "AU-10"], f"{AU_PACK} v1, v2, v3: PER_DOCUMENT / HALF_UP", "s 9-90(2)(a), AU-10 Vol 1 p.59. The taxable supply rule is the other permitted choice."),
+       "rounding 0.5 cents upwards", ["AU-06", "AU-10"], f"{AU_PACK} v1, v2, v3: PER_DOCUMENT / HALF_UP", "s 9-90(2)(a), AU-10 Vol 1 p.59. The taxable supply rule is the other permitted choice; the Tax Lead chose the total invoice rule on 28 Dec 2026, for credit notes too."),
     _r("AU-R08", "AU", "FX for GST", "The value of a taxable supply is expressed in Australian currency.", None, ["AU-07"], f"{NI}: a document not in AUD is held"),
     _r("AU-R09", "AU", "ABN rules and lookup", "An ABN is 11 digits whose check digits pass the modulus 89 calculation.", None, ["AU-08", "AU-09"],
        "check_abn (company setup and before issue); ABN Lookup itself is switched off"),

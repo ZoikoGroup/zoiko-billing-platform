@@ -12,6 +12,9 @@ every other gap is listed under "For tax adviser" and left as it is.
   active Australian GST registration, with a GST number in the billing settings, or charging tax on the document
   (`backend/app/modules/billing/services/au_gst_document.py`). An Australian business that does none of these keeps the
   normal layout and is never blocked.
+- **Blocked or warned** (Tax Lead, 28 Dec 2026). A missing item **blocks issue only on automatic Australian tax**: the company
+  is governed, or has an approved Australian GST activation. A company that types its own tax sees the same message as a
+  warning on the invoice page and can still issue. Below, "Blocked at issue" means this.
 - The "Required" column is quoted. "Where we show it" names our document, not a legal conclusion.
 
 ## What a tax invoice must show
@@ -37,18 +40,33 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
 
 - **Quotations** use the same company block, ABN and the word GST, and are never headed "Tax Invoice". A quotation whose
   GST is not worked out says so, shows "Total before GST" and cannot be sent.
-- **Credit notes** show the ABN, the original invoice and the GST credited. See item 1 below.
+- **Credit notes** show the ABN, the original invoice and the GST credited. See "Adjustment notes" below.
 - **Rounding**: once per document, half up — s 9-90(2)(a), AU-10 Vol 1 p.59, and the ATO's "Total invoice rule", AU-03 p.3.
+  Credit notes on automatic tax follow the same rule: the GST of partly credited lines is added up unrounded and rounded once.
+  A line credited in full takes back exactly the GST shown on that line, so an invoice and its credits always reconcile.
+
+## Adjustment notes: our credit note against AU-19 (F2022L01272, s 4(1), p.2)
+
+| Required (quoted) | Our credit note |
+|---|---|
+| (a) "an indication that the document is intended to be an adjustment note and the effect, whether positive or negative, of the adjustment" | **PARTLY MISSING.** The effect is shown ("GST credited", "Total credited"). The words "adjustment note" are not: the title is "Credit Note". |
+| (b) "the identity, including the ABN, of the supplier" | Company block with the ABN. |
+| (c) "the identity or ABN of the recipient", when the tax invoice is "at least $1,000" | Customer block, always printed. |
+| (d) "the issue date of the adjustment note" | Issue Date. |
+| (e) "a brief explanation of the reason for the adjustment" | Notes, from the credit note's reason. |
+| (f) "the amount of the adjustment to the GST payable" | GST credited. |
+| (g) the difference "between the price of the supply before the adjustment event and the price of the supply after" | Total credited. |
 
 ## For tax adviser
 
 1. **Adjustment notes.** s 29-75(1)(b)-(d), AU-10 p.118: an adjustment note "must set out the *ABN of the entity that issues
    it", "must contain such other information as the Commissioner determines in writing" and "must be in the *approved
-   form". The Commissioner's determination is **NOT FOUND IN SOURCES**, so our credit note keeps the title "Credit Note"
-   and we do not claim it is an adjustment note.
-2. **Approved form.** s 29-70(1)(b) says a tax invoice "is in the *approved form". What that form is: **NOT FOUND IN SOURCES**.
-3. **$1,000 threshold.** We compare it with the invoice total including GST. Confirm.
-4. **Invoices without GST** (all lines GST-free or input-taxed) are headed "Invoice". Confirm.
+   form". The determination is now captured (AU-19, table above). **Decide:** should an Australian credit note carry the words
+   "Adjustment note"? Until then it keeps the title "Credit Note" and we do not claim it is an adjustment note.
+2. **Approved form.** s 29-70(1)(b) says a tax invoice "is in the *approved form". What that form is: **NOT FOUND IN SOURCES**
+   (GSTR 2013/1 and GSTR 2013/2 could not be downloaded; AU-22, AU-23).
+3. **$1,000 threshold.** Compared with the invoice total including GST. **Confirmed by the Tax Lead**, 28 Dec 2026.
+4. **Invoices without GST** (all lines GST-free or input-taxed) are headed "Invoice". **Confirmed by the Tax Lead**, 28 Dec 2026.
 5. **Foreign currency.** AU-07 para 41 asks for the GST in Australian currency, or the means to convert it. A governed
    invoice not in AUD is held. A company still entering tax by hand can issue one, and our invoice does not print the
    AUD amount: **MISSING**, outside the pilot.
@@ -56,9 +74,11 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
    less" (AU-17 p.11 sets $75 before GST). We do not track customer requests: **MISSING**, a process point.
 7. **ABN status.** We check the ABN's digits only. Whether it is active or registered for GST is not looked up (ABN Lookup
    stays switched off).
-8. **External territories.** AU-05 names Norfolk Island, Christmas Island and the Cocos (Keeling) Islands. A complete list is
-   **NOT FOUND IN SOURCES**. Those three are held, by town name or by postcode 2899, 6798 or 6799. The postcodes are used
-   only to recognise an address; they are not from the tax sources and need the Tax Lead's confirmation.
+8. **External territories.** AU-05 names Norfolk Island, Christmas Island and the Cocos (Keeling) Islands. The full list is
+   AU-20: those three, plus Ashmore and Cartier Islands, the Australian Antarctic Territory, the Coral Sea Islands, and Heard
+   Island and McDonald Islands. **Decided by the Tax Lead**, 28 Dec 2026: hold all of them and detect the first three, by town
+   name, by postcode 2899, 6798 or 6799 (confirmed on Australia Post, AU-18), or by country code NF, CX or CC. Jervis Bay
+   (2540), the ACT and the NT are inside Australia and are taxed.
 
 ## Tests
 

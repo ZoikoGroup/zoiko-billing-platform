@@ -72,6 +72,23 @@ Prepared 28 December 2026 by engineering; **not tax advice; status DRAFT, pendin
 |  |  |  | AU-05 (Export of goods) | p.9 | "Australia includes all land territory except external territories (such as Norfolk Island, Christmas Island and the Cocos (Keeling) Islands)." |
 |  |  |  | AU-10a (s 9-25(5)) | p.48 | "(b) the supplier makes the supply through an *enterprise that the supplier *carries on in the indirect tax zone;" |
 
+## Tax Lead decisions (Nikhil, 28 Dec 2026)
+
+These are the Tax Lead's answers to this file. The rows above keep the wording they were answered on. Registry rows stay DRAFT until they are approved in the app.
+
+| Point | Decision |
+|---|---|
+| Rounding (2) | Total invoice rule, s 9-90(2)(a): PER_DOCUMENT, HALF_UP, the same way every time and on credit notes too. |
+| $1,000 test (3) | Compared with the total including GST. |
+| Title (3) | "Tax Invoice" when GST is charged, also with mixed lines; "Invoice" when there is no GST. |
+| SaaS (4) | Taxable at 10% for an Australian GST-registered supplier and a customer inside the indirect tax zone (s 9-5, s 9-70; S16 p.9). |
+| Territories (8) | Hold every external Territory; detect Norfolk Island, Christmas Island and the Cocos (Keeling) Islands, and the country codes NF, CX and CC. Do not hold Jervis Bay (2540), the ACT or the NT. |
+| Postcodes (8) | 2899, 6798 and 6799 only recognise an address; they are never a tax value. |
+
+**Found since.** The two gaps in row 8 are closed. AU-20 p.1: "external territories - that is, all territories except the ACT, the NT and Jervis Bay Territory"; the page lists Ashmore and Cartier Islands, the Australian Antarctic Territory, Christmas Island, the Cocos (Keeling) Islands, the Coral Sea Islands, Heard Island and McDonald Islands, and Norfolk Island. AU-18 p.1 of each page: "2899 NORFOLK ISLAND, NSW", "6798 CHRISTMAS ISLAND, WA", "6799 HOME ISLAND COCOS (KEELING) ISLANDS, WA".
+
+**Still not read:** LCR 2016/1, GSTR 2013/1 and GSTR 2013/2 (the ATO site refuses automated downloads).
+
 ## Files used
 
 | ID | File | Covers |
@@ -85,3 +102,6 @@ Prepared 28 December 2026 by engineering; **not tax advice; status DRAFT, pendin
 | AU-10a | AU-10a_GST-Act-1999-Comp96-Vol1 (inventory file; re-checked 28 Dec 2026) | GST Act ss 1-2, 9-5, 9-25, 9-70, 9-85, 9-90, 38-190 |
 | AU-10b | AU-10b_GST-Act-1999-Comp96-Vol2 (inventory file) | GST Act s 195-1 (Dictionary: indirect tax zone) |
 | AU-17 | AU-17_GST-Regulations-2019-Comp6 (inventory file) | GST Regulations s 29-80.01 |
+| AU-18 | AU-18a, AU-18b, AU-18c (Australia Post postcode pages) | Postcodes 2899, 6798, 6799 |
+| AU-19 | AU-19_F2022L01272-Adjustment-Note-Determination | What an adjustment note must contain |
+| AU-20 | AU-20_FRL-Territories | List of the external territories |
