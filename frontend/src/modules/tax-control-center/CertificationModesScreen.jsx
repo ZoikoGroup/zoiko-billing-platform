@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Lock } from "lucide-react";
@@ -59,9 +60,9 @@ function FlagRow({ item, modes, onChanged }) {
         {notice && <p role="status" className="mb-2 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr_auto] sm:items-end">
           <Field label="New mode" htmlFor={`${id}-mode`}>
-            <select id={`${id}-mode`} className={FORM_CONTROL_CLASS} value={mode} onChange={(e) => setMode(e.target.value)}>
+            <FullLabelSelect id={`${id}-mode`} className={FORM_CONTROL_CLASS} value={mode} onChange={(e) => setMode(e.target.value)}>
               {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m] || m}</option>)}
-            </select>
+            </FullLabelSelect>
           </Field>
           <Field label="Reason (recorded in the audit log)" htmlFor={`${id}-reason`}>
             <input id={`${id}-reason`} className={FORM_CONTROL_CLASS} value={reason} maxLength={2000}

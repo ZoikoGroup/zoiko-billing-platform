@@ -1,5 +1,7 @@
 import DateInput from "../../components/DateInput";
+import FullLabelSelect from "../../components/FullLabelSelect";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Check, ChevronDown, Clock, Lock } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, Select } from "../../components/billing-ui";
@@ -121,10 +123,21 @@ function Result({ items, label }) {
   );
 }
 
+/** Where the page opens: ?country=&entity= from a link, else what the server says was worked on last. */
+function startAt(r, params) {
+  const linked = (params.get("country") || "").toUpperCase();
+  const known = (r.items || []).find((c) => c.country === linked && c.status !== "not_available");
+  if (known) return { country: linked, seller_entity_id: params.get("entity") };
+  return linked ? null : r.resume;
+}
+
+const progressText = (p) => (p.finished ? "Set up" : `In progress: ${p.done} of ${p.total} steps`);
+
 export function CountrySetupScreen({ user }) {
   const id = useId();
   const editable = canPropose(user?.role);
   const admin = isOrgAdmin(user?.role);
+  const [params] = useSearchParams();
   const [countries, setCountries] = useState(null);
   const [country, setCountry] = useState("");
   const [entityId, setEntityId] = useState("");
@@ -133,8 +146,13 @@ export function CountrySetupScreen({ user }) {
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    listSetupCountries().then((r) => setCountries(r.items || [])).catch((e) => setError(describeError(e, "Countries could not be loaded.")));
-  }, []);
+    listSetupCountries().then((r) => {
+      setCountries(r.items || []);
+      // Item 73: open where the person left off: the company in the link, or else the one last worked on.
+      const at = startAt(r, params);
+      if (at) { setCountry(at.country); setEntityId(String(at.seller_entity_id || "")); }
+    }).catch((e) => setError(describeError(e, "Countries could not be loaded.")));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const load = useCallback(() => {
     if (!country) { setData(null); return; }
     getCountrySetup(country, entityId || undefined).then(setData).catch((e) => setError(describeError(e, "The setup could not be loaded.")));
@@ -194,8 +212,10 @@ export function CountrySetupScreen({ user }) {
                       country === c.country ? "border-blue-600 bg-blue-50/60 ring-2 ring-blue-200" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"} ${off ? "cursor-not-allowed opacity-60 hover:bg-transparent" : ""}`}>
                       <span className="flex items-center gap-2">
                         <input type="radio" name={`${id}-country`} value={c.country} checked={country === c.country} disabled={off}
-                          onChange={() => { setCountry(c.country); setEntityId(""); setError(null); }} />
-                        <span className={`font-medium ${STRONG}`}>{c.name}</span>
+                          onChange={() => { setCountry(c.country); setEntityId(String(c.progress?.seller_entity_id || "")); setOpened({}); setError(null); }} />
+                        <span className={`font-medium ${STRONG}`}>{c.name}
+                          {c.progress && <span className="block text-xs font-normal text-slate-600">{progressText(c.progress)} · {c.progress.company}</span>}
+                        </span>
                       </span>
                       <Chip status={c.status} />
                     </label>
@@ -277,10 +297,10 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
           ))}
           {australia && (
             <Field label="State or territory" htmlFor={`${id}-subdivision`} required>
-              <select id={`${id}-subdivision`} className={FORM_CONTROL_CLASS} required value={form.subdivision_code || ""}
+              <FullLabelSelect id={`${id}-subdivision`} className={FORM_CONTROL_CLASS} required value={form.subdivision_code || ""}
                 onChange={(e) => setForm((f) => ({ ...f, subdivision_code: e.target.value }))}>
                 {AU_STATES.map((r) => <option key={r.value} value={r.value}>{r.value ? r.label : "Choose a state or territory"}</option>)}
-              </select>
+              </FullLabelSelect>
             </Field>
           )}
           <div className="flex items-end gap-2 sm:col-span-2">
@@ -390,7 +410,7 @@ function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
                     <span>{s.label}</span>
                   </label>
                   <span className="text-xs font-semibold">
-                    {SALE_STATE[s.state] || s.state}{s.waiting_for ? ` (${s.waiting_for})` : ""}
+                    {s.waiting_for ? `Waiting for ${s.waiting_for}` : SALE_STATE[s.state] || s.state}
                     {s.state === "rejected" && s.reason ? <span className="block font-normal text-red-800">Reason: {s.reason}</span> : null}
                   </span>
                 </li>
@@ -473,7 +493,7 @@ function ProductsStep({ id, step, tax, editable, onDone }) {
                   <td className="py-2 pr-3">{p.name}{p.code ? <span className={`block text-xs ${MUTED}`}>{p.code}</span> : null}
                     {p.billed_by ? <span className="block text-xs font-medium text-slate-700">{BILLED_BY[p.billed_by]}</span> : null}</td>
                   <td className="py-2">
-                    {p.state === "waiting" ? <span className="text-amber-900">Waiting for approval</span> : (
+                    {p.state === "waiting" ? <span className="text-amber-900">Waiting for {p.waiting_for || "your Finance Approver"}</span> : (
                       <Select aria-label={`Tax code for ${p.name}`} disabled={!editable} placeholder="Choose a tax code"
                         value={choice[p.product_id] || ""} onChange={(v) => setChoice((c) => ({ ...c, [p.product_id]: v }))}
                         options={codes.map((c) => ({ value: c.tax_code_id, label: `${c.code}: ${c.name}` }))} />

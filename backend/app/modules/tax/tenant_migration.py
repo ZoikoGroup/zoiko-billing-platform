@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException, NotFoundException
 from app.database import Base
+from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.tax.enums import EntityTaxRegime
 
 
@@ -162,6 +163,10 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
                        "Approved and backed by a published pack, an approved tenant rate or a provider." if eligibility["would_qualify"]
                        else "; ".join(eligibility["unmet_conditions"]), "/billing/tax/activations"))
 
+    from app.modules.tax.country_setup import THIS, billed_by
+
+    # Item 79: this company's customers and products only, the same way "Set up a country" counts them.
+    billed = billed_by(db, organization_id, entity)
     custs = (db.query(BillingCustomer.id, BillingCustomer.display_name, BillingCustomer.billing_country)
              .filter(BillingCustomer.organization_id == organization_id, BillingCustomer.deleted_at.is_(None),
                      BillingCustomer.is_active.is_(True)).all())
@@ -170,22 +175,40 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
         CustomerTaxAddress.country_code.isnot(None)).all()}
     # UK Part D, D4: only a confirmed (structured) tax address counts. The free-text billing country is not evidence:
     # a governed quote ignores it, so counting it here said "ready" when the invoice would be held.
-    no_loc = [c for c in custs if c.id not in located]
-    items.append(_item("customers_tax_location", "Customers have a tax location", "warning" if no_loc else "ok", len(no_loc),
-                       "These customers have no confirmed tax address, so a governed quote for them would be NOT DETERMINED until "
-                       "one is confirmed." if no_loc
-                       else "Every active customer has a confirmed tax address.", "/billing/tax/governance/country-setup",
-                       [c.display_name for c in no_loc[:10]]))
+    from app.modules.tax.models import SellerLegalEntity
+
+    # With one company, everything the organization has is this company's, billed or not.
+    only = db.query(SellerLegalEntity.id).filter(SellerLegalEntity.organization_id == organization_id,
+                                                 SellerLegalEntity.is_active.is_(True)).count() == 1
+
+    def belongs(kind, record_id):
+        return only or billed[kind].get(record_id) == THIS
+
+    mine = [c for c in custs if belongs("customers", c.id)]
+    no_loc = [c for c in mine if c.id not in located]
+    unbilled = [] if mine else [c for c in custs if c.id not in located]
+    items.append(_item("customers_tax_location", "Customers of this company have a tax location",
+                       "warning" if no_loc or unbilled else "ok", len(no_loc),
+                       "These customers have no confirmed tax address, so tax on their invoices can't be worked out until "
+                       "one is confirmed." if no_loc else
+                       "This company has not billed a customer yet. Confirm a tax address for the ones it will bill." if unbilled
+                       else "Every active customer of this company has a confirmed tax address.", "/billing/tax/governance/country-setup",
+                       [c.display_name for c in (no_loc or unbilled)[:10]]))
 
     classified = {pid for (pid,) in db.query(ProductTaxClassification.product_id).filter(
         ProductTaxClassification.organization_id == organization_id,
         ProductTaxClassification.status == TenantApprovalStatus.APPROVED).all()}
     prods = db.query(Product.id, Product.name).filter(Product.organization_id == organization_id, Product.is_active.is_(True),
                                                       Product.deleted_at.is_(None)).all()
-    unclassified = [p for p in prods if p.id not in classified]
-    items.append(_item("products_tax_class", "Products have an approved tax class", "warning" if unclassified else "ok", len(unclassified),
-                       "A line with no tax class makes the governed quote NOT DETERMINED." if unclassified else "Every active product is classified.",
-                       "/billing/tax/classifications", [p.name for p in unclassified[:10]]))
+    sold = [p for p in prods if belongs("products", p.id)]
+    unclassified = [p for p in sold if p.id not in classified]
+    unsold = [] if sold else [p for p in prods if p.id not in classified]
+    items.append(_item("products_tax_class", "Products this company sells have an approved tax code",
+                       "warning" if unclassified or unsold else "ok", len(unclassified),
+                       "Tax can't be worked out for a line whose product has no tax code." if unclassified else
+                       "This company has not billed a product yet. Give the ones it will sell a tax code." if unsold
+                       else "Every active product this company sells has a tax code.",
+                       "/billing/tax/classifications", [p.name for p in (unclassified or unsold)[:10]]))
 
     drafts = db.query(Invoice.id).filter(Invoice.organization_id == organization_id, Invoice.deleted_at.is_(None),
                                          Invoice.status == InvoiceStatus.DRAFT, Invoice.seller_entity_id == entity.id).count()
@@ -193,9 +216,10 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
                        "They keep their draft status. Each is re-quoted with governed tax when it is finalized; nothing is repriced before that."
                        if drafts else "None.", "/billing/invoices?status=draft"))
 
-    subs = db.query(Subscription.id).filter(Subscription.organization_id == organization_id,
-                                            Subscription.status == BillingSubscriptionStatus.ACTIVE,
-                                            Subscription.current_term_end >= effective).count()
+    subs = sum(1 for s in db.query(Subscription).filter(Subscription.organization_id == organization_id,
+                                                        Subscription.status == BillingSubscriptionStatus.ACTIVE,
+                                                        Subscription.current_term_end >= effective)
+               if _renews_with(db, organization_id, s, entity))
     items.append(_item("renewals", "Subscriptions that renew on or after the effective date", "info", subs,
                        "Renewals on or after the effective date are taxed with governed tax; earlier ones keep legacy tax." if subs else "None.",
                        "/billing/subscriptions"))
@@ -207,6 +231,13 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
     return {"seller_entity_id": entity.id, "entity": entity.display_name or entity.legal_name, "current_regime": entity.tax_regime.name,
             "effective_date": effective.isoformat(), "ready": not blockers and entity.tax_regime != EntityTaxRegime.GOVERNED,
             "blockers": blockers, "items": items}
+
+
+def _renews_with(db: Session, organization_id: int, sub, entity) -> bool:
+    """Whether this subscription's next invoice is issued by this company (the same rule the renewal itself uses)."""
+    from app.modules.tax.legal_entity_service import LegalEntityService
+
+    return LegalEntityService(db).renewal_entity(organization_id, sub).id == entity.id
 
 
 def numbering_clash(db: Session, organization_id: int, entity) -> list:
@@ -283,9 +314,10 @@ def dry_run(db: Session, organization_id: int, entity_id: int, actor, *, limit: 
     ent = _entity(db, organization_id, entity_id)
     assert ent.tax_regime == original_regime
     horizon = _now().date() + timedelta(days=35)
-    renewals = db.query(Subscription).filter(Subscription.organization_id == organization_id,
+    renewals = [s for s in db.query(Subscription).filter(Subscription.organization_id == organization_id,
                                              Subscription.status == BillingSubscriptionStatus.ACTIVE,
-                                             Subscription.current_term_end <= horizon).order_by(Subscription.current_term_end).limit(limit).all()
+                                             Subscription.current_term_end <= horizon).order_by(Subscription.current_term_end).all()
+                if _renews_with(db, organization_id, s, ent)][:limit]
     return {"seller_entity_id": entity.id, "saved": False, "invoices": rows,
             "summary": {"checked": len(rows), "differ": sum(1 for r in rows if r["differs"]),
                         "not_determined": sum(1 for r in rows if r["not_determined"])},
@@ -356,16 +388,15 @@ def approve(db: Session, organization_id: int, actor, migration_id: int, *, appr
     verdict = fb.resolve(db, organization_id, actor, "regime_migration", row.requested_by)
     if not verdict["can"]:
         raise ForbiddenException(verdict["reason"])
-    if not approve_it and len((reason or "").strip()) < 3:
-        raise BadRequestException("A reason is needed to reject.")
+    reason = require_decision_reason(reason, approve_it)
     if verdict["mode"] == "single_user_self":
         fb.self_gate(db, organization_id, actor.id, confirm=confirm_self, approve=approve_it, entity_type="TenantRegimeMigration",
                      entity_id=row.id, refusal="You requested this; a different person must decide it.")
     row.approver_id, row.approval_route, row.approved_at = actor.id, verdict["mode"], _now()
     row.status = "APPROVED" if approve_it else "REJECTED"
-    row.decision_reason = (reason or "").strip() or None
+    row.decision_reason = reason
     _audit(db, organization_id, actor.id, BillingAuditAction.APPROVE if approve_it else BillingAuditAction.REJECT, row,
-           new_values={"status": row.status, "route": verdict["mode"]})
+           new_values={"status": row.status, "route": verdict["mode"], "reason": reason})
     db.commit()
     return row
 
@@ -377,8 +408,7 @@ def confirm(db: Session, approver, migration_id: int, *, approve_it: bool, reaso
     require_enabled(row.organization_id)
     if row.status != "APPROVED":
         raise BadRequestException(f"This request is {row.status}, not waiting for Zoiko's confirmation.")
-    if not approve_it and len((reason or "").strip()) < 3:
-        raise BadRequestException("A reason is needed to reject.")
+    reason = require_decision_reason(reason, approve_it)
     if before_change is not None:
         before_change()
     # Re-check readiness at the moment of confirming: the facts may have changed since the request.
@@ -388,7 +418,7 @@ def confirm(db: Session, approver, migration_id: int, *, approve_it: bool, reaso
             raise BadRequestException("No longer ready: " + "; ".join(i["label"] for i in ready["items"] if i["status"] == "blocker") + ".")
     row.confirmed_by, row.confirmed_at = approver.id, _now()
     row.status = "CONFIRMED" if approve_it else "REJECTED"
-    row.decision_reason = (reason or "").strip() or row.decision_reason
+    row.decision_reason = reason
     _audit(db, row.organization_id, None, BillingAuditAction.APPROVE if approve_it else BillingAuditAction.REJECT, row,
            new_values={"status": row.status, "confirmed_by_platform_user": approver.id})
     db.commit()

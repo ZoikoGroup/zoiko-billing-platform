@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Button } from "../../components/billing-ui";
-import { InlineError, MUTED, STRONG, TaxStatusBadge } from "../tax-control-center/shared";
+import { DECISION_REASON_MIN, InlineError, MUTED, STRONG, TaxStatusBadge } from "../tax-control-center/shared";
 import {
   cancelMigration, decideMigration, getMigrationReadiness, listMigrations, requestMigration, rollBackMigration, runMigrationDryRun,
 } from "./governanceService";
@@ -116,9 +116,9 @@ export default function MigrationPanel({ entity, user }) {
               <p className={`text-xs ${MUTED}`}>{m.reason}{m.approval_route === "single_user_self" ? " · approved by the only admin" : ""}{m.decision_reason ? ` · ${m.decision_reason}` : ""}</p>
               {m.status === "REQUESTED" && canDecide && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <input aria-label={`Reason for deciding move ${m.id} (needed to reject)`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (needed to reject)" className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
-                  <Button size="sm" disabled={busy} onClick={() => act(() => decideMigration(m.id, true, { reason: note || undefined }), "Approved. Zoiko confirms next.")}>Approve</Button>
-                  <Button size="sm" variant="secondary" disabled={busy || note.trim().length < 3} onClick={() => act(() => decideMigration(m.id, false, { reason: note }), "Rejected.")}>Reject</Button>
+                  <input aria-label="Reason for this decision" value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Reason (at least ${DECISION_REASON_MIN} characters)`} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+                  <Button size="sm" disabled={busy || note.trim().length < DECISION_REASON_MIN} onClick={() => act(() => decideMigration(m.id, true, { reason: note.trim() }), "Approved. Zoiko confirms next.")}>Approve</Button>
+                  <Button size="sm" variant="secondary" disabled={busy || note.trim().length < DECISION_REASON_MIN} onClick={() => act(() => decideMigration(m.id, false, { reason: note.trim() }), "Rejected.")}>Reject</Button>
                 </div>
               )}
               {isAdmin && ["REQUESTED", "APPROVED", "CONFIRMED"].includes(m.status) && (
@@ -127,7 +127,7 @@ export default function MigrationPanel({ entity, user }) {
               {m.status === "APPLIED" && m.rollback && (
                 m.rollback.can ? (isAdmin && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <input aria-label={`Why roll back move ${m.id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (audited)" className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+                    <input aria-label="Why roll back this move" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (audited)" className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
                     <Button size="sm" variant="secondary" disabled={busy || note.trim().length < 5} onClick={() => act(() => rollBackMigration(m.id, note), "Rolled back to legacy tax.")}>Roll back</Button>
                   </div>)) : <p className="mt-2 text-xs text-amber-900" role="note">{m.rollback.reason}</p>
               )}

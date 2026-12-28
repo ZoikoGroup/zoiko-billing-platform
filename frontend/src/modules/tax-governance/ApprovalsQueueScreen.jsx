@@ -1,6 +1,6 @@
 import useCapabilities from "../../hooks/useCapabilities";
 import { useCallback, useEffect, useState } from "react";
-import { ActionBar, InlineError, MUTED, ReasonModal } from "../tax-control-center/shared";
+import { ActionBar, DECISION_REASON_MIN, InlineError, MUTED, ReasonModal } from "../tax-control-center/shared";
 import { fetchAllPages } from "../tax-control-center/taxRegistryService";
 import { PROPOSER_REASON, SectionTitle, canDecide, describeError } from "./common";
 import {
@@ -22,7 +22,7 @@ export default function ApprovalsQueueScreen({ user }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
-  const [rejecting, setRejecting] = useState(null);
+  const [deciding, setDeciding] = useState(null);      // { row, approve }
 
   const load = useCallback(async () => {
     setError(null);
@@ -90,17 +90,18 @@ export default function ApprovalsQueueScreen({ user }) {
               {row.detail && <p className={`text-xs ${MUTED}`}>{row.detail}</p>}
               <div className="mt-2">
                 <ActionBar busyKey={busy} actions={[
-                  { key: `a-${row.key}`, label: "Approve", variant: "primary", reason, onClick: () => decide(row, true) },
-                  { key: `r-${row.key}`, label: "Reject", reason, onClick: () => setRejecting(row) },
+                  { key: `a-${row.key}`, label: "Approve", variant: "primary", reason, onClick: () => setDeciding({ row, approve: true }) },
+                  { key: `r-${row.key}`, label: "Reject", reason, onClick: () => setDeciding({ row, approve: false }) },
                 ]} />
               </div>
             </li>
           );
         })}
       </ul>
-      <ReasonModal open={Boolean(rejecting)} title="Reject this request" submitLabel="Reject" busy={false} error={null}
-                   onCancel={() => setRejecting(null)}
-                   onSubmit={(reason) => { const row = rejecting; setRejecting(null); decide(row, false, reason); }} />
+      <ReasonModal open={Boolean(deciding)} title={deciding?.approve ? "Approve this request" : "Reject this request"}
+                   submitLabel={deciding?.approve ? "Approve" : "Reject"} busy={false} error={null} minLength={DECISION_REASON_MIN}
+                   onCancel={() => setDeciding(null)}
+                   onSubmit={(reason) => { const { row, approve } = deciding; setDeciding(null); decide(row, approve, reason); }} />
     </div>
   );
 }

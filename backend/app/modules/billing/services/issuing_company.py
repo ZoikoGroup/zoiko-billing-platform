@@ -1,0 +1,137 @@
+"""The company that issues a document (28 Dec 2026, items 77 and 82).
+
+An organization can have several companies (seller legal entities). A customer must see the company that bills them, not the
+organization: on the PDF, in the email and on the public page. Billing Settings holds one set of details, those of the
+organization's own (default) company, so this module puts the issuing company's details over them:
+
+  * a further company (not the default), or any company on governed tax: its trading or legal name, address and tax number;
+  * the default company on manual tax: Billing Settings as before (that is where its details are kept).
+
+Read-only. Nothing is stored: an issued invoice's record, amounts and tax are never touched.
+"""
+from typing import Any, Optional
+
+from sqlalchemy.orm import Session, object_session
+
+from app.core.exceptions import BadRequestException
+
+
+def _clean(value: Any) -> str:
+    return str(value).strip() if value is not None else ""
+
+
+def check_own_company(db: Session, organization_id: int, entity_id: Optional[int]) -> None:
+    """"Sold by" / "Billed by" must be one of this organization's own active companies. None is allowed (not chosen)."""
+    if entity_id is None:
+        return
+    from app.modules.tax.models import SellerLegalEntity
+
+    if db.query(SellerLegalEntity.id).filter(SellerLegalEntity.id == entity_id,
+                                             SellerLegalEntity.organization_id == organization_id,
+                                             SellerLegalEntity.is_active.is_(True)).first() is None:
+        raise BadRequestException("Choose one of your organization's own active companies.")
+
+
+def issuing_entity(db: Optional[Session], organization_id: Optional[int], document):
+    """The company whose details replace Billing Settings on this document, or None to keep Billing Settings."""
+    organization_id = organization_id or getattr(document, "organization_id", None)
+    if db is None:
+        try:
+            db = object_session(document)
+        except Exception:  # noqa: BLE001 - a plain object (preview, test) has no session
+            db = None
+    if db is None or not organization_id:
+        return None
+    from app.modules.billing.services.document_identifiers import _invoice_seller_entity_id
+    from app.modules.tax.enums import EntityTaxRegime
+    from app.modules.tax.models import SellerLegalEntity
+
+    entity_id = _invoice_seller_entity_id(db, organization_id, document)
+    if not isinstance(entity_id, int):
+        return None
+    entity = db.query(SellerLegalEntity).filter(SellerLegalEntity.id == entity_id,
+                                                SellerLegalEntity.organization_id == organization_id).first()
+    if entity is None or (entity.is_default and entity.tax_regime != EntityTaxRegime.GOVERNED):
+        return None
+    return entity
+
+
+def _country_name(code: Any) -> str:
+    from app.modules.billing.services.uk_vat_document import _country_name as name
+
+    return name(_clean(code).upper())
+
+
+def _trading_name(entity) -> str:
+    """The company's own trading name, else its legal name. The default company's record starts with the organization's
+    name as its display name; that is not a trading name once the legal name says something else."""
+    display, legal = _clean(entity.display_name), _clean(entity.legal_name)
+    if not display or display == legal or not legal:
+        return display or legal
+    from app.modules.organizations.models import Organization
+
+    db = object_session(entity)
+    row = db.query(Organization.organization_name, Organization.display_name).filter(
+        Organization.id == entity.organization_id).first() if db is not None else None
+    return legal if row and display in {_clean(row[0]), _clean(row[1])} else display
+
+
+def _details(entity) -> dict:
+    """The issuing company's own values, under Billing Settings' field names. A further company never falls back to the
+    organization's address or tax numbers: they belong to another company."""
+    label = _clean(entity.primary_tax_id_type)
+    number = _clean(entity.primary_tax_id) or None
+    kind = label.upper()
+    out = {"company_name": _trading_name(entity), "legal_name": _clean(entity.legal_name)}
+    if _clean(entity.address_line1) or not entity.is_default:
+        out.update(address_line1=entity.address_line1, address_line2=entity.address_line2, city=entity.city, state=None,
+                   postal_code=entity.postal_code, country=_country_name(entity.country_code) or None)
+    if number or not entity.is_default:
+        gst = number if "GST" in kind else None
+        vat = number if number and not gst and ("VAT" in kind or (not kind and entity.country_code == "GB")) else None
+        out.update(gst_number=gst, vat_number=vat, pan_number=None, tin_number=None, tax_number=number,
+                   tax_id_label=label or None)
+    if _clean(entity.registration_number) or not entity.is_default:
+        out["business_registration_number"] = _clean(entity.registration_number) or None
+    return out
+
+
+class _IssuerConfig:
+    """Billing Settings with the issuing company's details over them; everything else reads through."""
+
+    def __init__(self, base, over: dict):
+        self._base, self._over = base, over
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if name in self._over:
+            return self._over[name]
+        return getattr(self._base, name)
+
+
+def issuing_config(db: Optional[Session], document, org_config):
+    """What a PDF prints in its heading, seller block and footer."""
+    if isinstance(org_config, _IssuerConfig):
+        return org_config
+    entity = issuing_entity(db, getattr(org_config, "organization_id", None), document)
+    return org_config if entity is None else _IssuerConfig(org_config, _details(entity))
+
+
+def issuer_branding(db: Optional[Session], organization_id: Optional[int], document) -> dict:
+    """What a customer email and the public page show: {} = the organization's own Billing Settings."""
+    entity = issuing_entity(db, organization_id, document)
+    if entity is None:
+        return {}
+    d = _details(entity)
+    legal = d["legal_name"] or d["company_name"]
+    numbers = [f"company registration no. {entity.registration_number}"] if _clean(entity.registration_number) else []
+    if _clean(entity.primary_tax_id):
+        kind = _clean(entity.primary_tax_id_type).upper()
+        word = "ABN" if "ABN" in kind else "GST" if "GST" in kind else "VAT" if "VAT" in kind or entity.country_code == "GB" else "Tax"
+        numbers.append(f"{word} no. {_clean(entity.primary_tax_id)}")
+    out = {"company_name": d["company_name"], "legal_entity": legal + (f" — {', '.join(numbers)}" if numbers else "")}
+    if "address_line1" in d:
+        out["billing_address"] = ", ".join(_clean(d[k]) for k in ("address_line1", "address_line2", "city", "postal_code", "country")
+                                           if _clean(d[k]))
+    return out

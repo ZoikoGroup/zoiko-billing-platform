@@ -166,6 +166,7 @@ class CustomerCreate(BaseModel):
     credit_days: Optional[int] = None
     price_list: Optional[str] = None
     price_list_id: Optional[int] = None  # pricing engine: the customer's price list
+    billed_by_entity_id: Optional[int] = None  # the company that bills this customer (null = not chosen)
     billing_address: Optional[str] = None
     shipping_address: Optional[str] = None
     billing_country: Optional[str] = None
@@ -304,6 +305,7 @@ class CustomerUpdate(BaseModel):
     credit_days: Optional[int] = None
     price_list: Optional[str] = None
     price_list_id: Optional[int] = None  # pricing engine: the customer's price list
+    billed_by_entity_id: Optional[int] = None  # the company that bills this customer (null = not chosen)
     billing_address: Optional[str] = None
     shipping_address: Optional[str] = None
     billing_country: Optional[str] = None
@@ -443,6 +445,7 @@ class CustomerResponse(BaseModel):
     credit_days: Optional[int]
     price_list: Optional[str]
     price_list_id: Optional[int] = None  # pricing engine: the customer's price list
+    billed_by_entity_id: Optional[int] = None  # the company that bills this customer (null = not chosen)
     credit_balance: Decimal
     outstanding_balance: Decimal
     total_revenue: Decimal
@@ -643,6 +646,7 @@ def validate_product_name(value):
 _PRODUCT_BLANKABLE = {
     "code", "category_id", "unit_label", "currency", "original_price", "cost_price", "tax_percentage",
     "tax_category_id", "country", "gst_vat_group", "image_url", "brand", "default_discount", "invoice_description",
+    "sold_by_entity_id",
 }
 
 
@@ -670,6 +674,7 @@ class ProductCreate(BaseModel):
     tax_category_id: Optional[int] = Field(None, ge=1, le=2147483647)
     country: Optional[str] = Field(None, max_length=100)
     gst_vat_group: Optional[str] = Field(None, max_length=50)
+    sold_by_entity_id: Optional[int] = Field(None, ge=1, le=2147483647)
     tax_inclusive: bool = False
     is_subscribable: bool = False
     is_usage_billable: bool = False
@@ -718,6 +723,7 @@ class ProductUpdate(BaseModel):
     tax_category_id: Optional[int] = Field(None, ge=1, le=2147483647)
     country: Optional[str] = Field(None, max_length=100)
     gst_vat_group: Optional[str] = Field(None, max_length=50)
+    sold_by_entity_id: Optional[int] = Field(None, ge=1, le=2147483647)
     tax_inclusive: Optional[bool] = None
     is_subscribable: Optional[bool] = None
     is_usage_billable: Optional[bool] = None
@@ -766,6 +772,7 @@ class ProductResponse(BaseModel):
     tax_category_id: Optional[int] = None
     country: Optional[str] = None
     gst_vat_group: Optional[str] = None
+    sold_by_entity_id: Optional[int] = None
     tax_inclusive: bool
     is_subscribable: bool
     is_usage_billable: bool

@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Save, RefreshCw, AlertCircle, Info, Hash, CalendarClock, Percent, Palette, Send, Users, ExternalLink, FileText,
@@ -400,11 +401,11 @@ export default function InvoiceSettingsPage() {
           </SettingRow>
           <SettingRow label="Format" htmlFor="is-format" muted={!form.auto_generate_invoice_number}
             hint="Whether the number includes the year or month the invoice is issued. The running number is always 5 digits.">
-            <select id="is-format" aria-label="Invoice Numbering Format" value={form.invoice_number_format}
+            <FullLabelSelect id="is-format" aria-label="Invoice Numbering Format" value={form.invoice_number_format}
               onChange={(e) => updateField("invoice_number_format", e.target.value)} className={settingControlCls(errors.format)}>
               {NUMBER_FORMATS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
               {!NUMBER_FORMATS.some((f) => f.value === form.invoice_number_format) && <option value={form.invoice_number_format}>{form.invoice_number_format}</option>}
-            </select>
+            </FullLabelSelect>
             <FieldError>{errors.format}</FieldError>
             {!errors.prefix && !errors.format && (
               <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -416,20 +417,20 @@ export default function InvoiceSettingsPage() {
           </SettingRow>
           <SettingRow label="Restart numbering" htmlFor="is-reset" muted={!form.auto_generate_invoice_number}
             hint="When the running number goes back to 00001. Pick a period your format includes (e.g. a yearly restart with a format that shows the year) so numbers stay unique.">
-            <select id="is-reset" aria-label="Restart Numbering" value={form.invoice_sequence_reset}
+            <FullLabelSelect id="is-reset" aria-label="Restart Numbering" value={form.invoice_sequence_reset}
               onChange={(e) => updateField("invoice_sequence_reset", e.target.value)} className={settingControlCls(false)}>
               {SEQUENCE_RESETS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
         </SettingsSection>
 
         <SettingsSection icon={CalendarClock} title="Due dates, reminders and late fees" description="When payment is due, when the reminder email goes out, and what an overdue invoice costs.">
           <SettingRow label="Payment terms" htmlFor="is-terms"
             hint={<>Pre-selected on new invoices and printed on them{termDays != null ? <> ({termDays === 0 ? "due the day it's issued" : `due ${termDays} days after issue`})</> : null}. Also the default for new {entityPluralLower} in Customer settings.</>}>
-            <select id="is-terms" aria-label="Default Payment Terms" value={form.default_payment_terms}
+            <FullLabelSelect id="is-terms" aria-label="Default Payment Terms" value={form.default_payment_terms}
               onChange={(e) => updateField("default_payment_terms", e.target.value)} className={settingControlCls(false)}>
               {PAYMENT_TERMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Default due days" htmlFor="is-due"
             hint={`Used only when an invoice has no payment terms (neither on the invoice nor on the ${entitySingularLower}). Days from the issue date until payment is due.`}>
@@ -494,12 +495,12 @@ export default function InvoiceSettingsPage() {
 
         <SettingsSection icon={Palette} title="Invoice appearance" description="How the invoice PDF, email and public invoice page look.">
           <SettingRow label="Layout" htmlFor="is-template" hint="Standard shows every column. Compact is tighter, for invoices with many lines.">
-            <select id="is-template" aria-label="Invoice Template" value={form.invoice_template}
+            <FullLabelSelect id="is-template" aria-label="Invoice Template" value={form.invoice_template}
               onChange={(e) => updateField("invoice_template", e.target.value)} className={settingControlCls(false)}>
               <option value="standard">Standard</option>
               <option value="compact">Compact</option>
               {!knownTemplate && <option value={form.invoice_template}>{form.invoice_template} (shown as Standard)</option>}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Invoice logo" htmlFor="is-logo"
             hint={orgLogo ? "A logo just for invoices and quotes. Leave empty to use your organization logo from Billing settings." : "A logo for invoices and quotes, as a web address (https://…). Leave empty for no logo."}>
@@ -514,7 +515,7 @@ export default function InvoiceSettingsPage() {
               </div>
             )}
           </SettingRow>
-          <SettingRow label="Watermark" htmlFor="is-watermark" hint="Text across the PDF and public page, e.g. COPY. Leave empty to show DRAFT, PAID or VOID automatically by status.">
+          <SettingRow label="Watermark" htmlFor="is-watermark" hint="Typed text prints on EVERY invoice, whatever its status, on the PDF and the public page (e.g. COPY). Leave empty to show DRAFT, PAID or VOID automatically; an issued invoice then has no watermark.">
             <input id="is-watermark" type="text" aria-label="Invoice Watermark" maxLength={40} placeholder="Automatic (DRAFT / PAID / VOID)"
               value={form.invoice_watermark} onChange={(e) => updateField("invoice_watermark", e.target.value)}
               aria-invalid={errors.watermark ? "true" : undefined} className={settingControlCls(errors.watermark)} />
@@ -541,11 +542,11 @@ export default function InvoiceSettingsPage() {
             hint={issueNow
               ? "Issue immediately: the invoice gets its number and is issued on save (an invoice with no lines stays a draft)."
               : "Save as draft: the invoice stays a draft so someone can review it and issue it later."}>
-            <select id="is-draft" aria-label="Draft Behaviour" value={form.draft_behaviour}
+            <FullLabelSelect id="is-draft" aria-label="Draft Behaviour" value={form.draft_behaviour}
               onChange={(e) => updateField("draft_behaviour", e.target.value)} className={settingControlCls(false)}>
               <option value="save_as_draft">Save as draft</option>
               <option value="auto_finalize">Issue immediately</option>
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Email on issue" hint={`Automatically send invoices to ${entityPluralLower} when finalized. Off: send each invoice yourself with Send.`}>
             <SwitchBox checked={form.auto_send_invoices} onChange={(v) => updateField("auto_send_invoices", v)}
@@ -559,10 +560,10 @@ export default function InvoiceSettingsPage() {
 
         <SettingsSection icon={Users} title="Customer terminology" description="What you call the people you bill, everywhere in billing.">
           <SettingRow label="Call them" htmlFor="is-terminology" hint="Only labels change, e.g. “New Client” instead of “New Customer”. Data, links and emails are unaffected.">
-            <select id="is-terminology" aria-label="Entity Terminology" value={form.relationship_terminology}
+            <FullLabelSelect id="is-terminology" aria-label="Entity Terminology" value={form.relationship_terminology}
               onChange={(e) => updateField("relationship_terminology", e.target.value)} className={settingControlCls(false)}>
               {TERMINOLOGY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
         </SettingsSection>
 

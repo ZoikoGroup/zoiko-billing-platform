@@ -196,7 +196,7 @@ def test_an_activation_waiting_for_the_finance_approver_is_theirs_not_zoikos(cli
     body = client_for(w["checker"]).get("/api/v1/approvals").json()
     assert body["waiting_for_zoiko"]["count"] == 0
     assert [(i["type"], i["can_decide"]) for i in body["items"]] == [("activation", True)]
-    assert client_for(w["checker"]).post(f"{T}/activations/{act.id}/check/approve", json={"reason": "ours"}).status_code == 200
+    assert client_for(w["checker"]).post(f"{T}/activations/{act.id}/check/approve", json={"reason": "checked and agreed"}).status_code == 200
     assert _waiting(client_for(w["checker"]))["count"] == 1
 
 

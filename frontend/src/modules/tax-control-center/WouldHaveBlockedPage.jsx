@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../components/FullLabelSelect";
 import DateInput from "../../components/DateInput";
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
@@ -47,9 +48,9 @@ export default function WouldHaveBlockedPage() {
         <label className={`text-sm ${STRONG}`}><span className="block">To</span>
           <DateInput compact className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <label className={`text-sm ${STRONG}`}><span className="block">Flag</span>
-          <select className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={flag} onChange={(e) => setFlag(e.target.value)}>
+          <FullLabelSelect className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={flag} onChange={(e) => setFlag(e.target.value)}>
             {FLAGS.map((f) => <option key={f} value={f}>{f || "All flags"}</option>)}
-          </select></label>
+          </FullLabelSelect></label>
         {data && <span className={`text-xs ${MUTED}`}>{data.total} in range{data.truncated ? " (list truncated)" : ""}</span>}
       </div>
       <div className={`${PANEL} overflow-x-auto`}>

@@ -34,6 +34,7 @@ from app.modules.billing.models import (
     QuoteStatus,
 )
 from app.modules.billing.services.audit_service import BillingAuditService
+from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.tax.enums import PlatformVersionStatus, SupplyCategory, TaxContextStatus, TenantApprovalStatus
 from app.modules.tax.models import ProductTaxClassification, TaxClassificationCounter
 from app.modules.tax.policy_models import TaxCode
@@ -174,6 +175,7 @@ class ClassificationService:
             raise BadRequestException(f"Classification {row.id} is {row.status.name}, not PROPOSED.")
         if row.proposed_by is not None and row.proposed_by == actor_id:
             raise ForbiddenException("You proposed this classification; a different user must approve or reject it.")
+        reason = require_decision_reason(reason, approve)
         now = _now()
         stale_quotes = []
         if approve:
@@ -201,7 +203,7 @@ class ClassificationService:
             organization_id, actor_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
             "ProductTaxClassification", row.id,
             new_values={"status": row.status.name, "classification_version": row.classification_version,
-                        "stale_quote_ids": stale_quotes},
+                        "stale_quote_ids": stale_quotes, "reason": reason},
         )
         self.db.commit()
         return row

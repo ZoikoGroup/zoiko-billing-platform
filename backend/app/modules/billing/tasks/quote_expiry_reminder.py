@@ -10,6 +10,7 @@ is never reminded twice and a missed day is caught up on the next run.
 Organisations without the setting are untouched. Failures are isolated per quote.
 """
 
+from app.modules.billing.services.issuing_company import issuer_branding
 from app.core.time_utils import utc_now_naive
 import logging
 import time
@@ -90,6 +91,7 @@ def _send_reminder(db, quote: Quotation, days_left: int) -> bool:
     when = "today" if days_left == 0 else ("tomorrow" if days_left == 1 else f"in {days_left} days")
     fmt = lambda d: d.strftime("%d %b %Y").lstrip("0") if d else "N/A"  # noqa: E731
     return bool(send_quote_email(
+        issuer=issuer_branding(db, quote.organization_id, quote),
         email=email,
         customer_name=customer.display_name or customer.company_name,
         recipient_first_name=customer.first_name or "",

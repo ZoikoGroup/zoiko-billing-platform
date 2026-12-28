@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useRef, useState, useEffect } from "react";
 import { Save, RefreshCw, AlertCircle, FileText, Hash, FilePlus2, ShieldCheck, Info, Image } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
@@ -237,10 +238,10 @@ export default function QuotationSettingsPage() {
             <FieldError>{errors.prefix}</FieldError>
           </SettingRow>
           <SettingRow label="Number format" htmlFor="qs-format" hint="What follows the prefix. Dated formats make it easy to see when a quotation was raised.">
-            <select id="qs-format" aria-label="Quote number format" value={form.quote_number_format}
+            <FullLabelSelect id="qs-format" aria-label="Quote number format" value={form.quote_number_format}
               onChange={(e) => updateField("quote_number_format", e.target.value)} className={settingControlCls(false)}>
               {NUMBER_FORMATS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            </FullLabelSelect>
             {!errors.prefix && (
               <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 Your next quotation will be
@@ -249,10 +250,10 @@ export default function QuotationSettingsPage() {
             )}
           </SettingRow>
           <SettingRow label="Restart numbering" htmlFor="qs-reset" hint={reset?.hint}>
-            <select id="qs-reset" aria-label="Quote sequence reset" value={form.quote_sequence_reset}
+            <FullLabelSelect id="qs-reset" aria-label="Quote sequence reset" value={form.quote_sequence_reset}
               onChange={(e) => updateField("quote_sequence_reset", e.target.value)} className={settingControlCls(false)}>
               {RESET_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
         </SettingsSection>
 
@@ -270,11 +271,11 @@ export default function QuotationSettingsPage() {
           </SettingRow>
           <SettingRow label="Currency" htmlFor="qs-currency"
             hint={`Used when the ${customerWord} has no currency of their own. "Organization currency" follows your billing settings${orgInfo.currency ? ` (${orgInfo.currency})` : ""}.`}>
-            <select id="qs-currency" aria-label="Default quotation currency" value={x.default_currency}
+            <FullLabelSelect id="qs-currency" aria-label="Default quotation currency" value={x.default_currency}
               onChange={(e) => updatePref("default_currency", e.target.value)} className={settingControlCls(false)}>
               <option value="">Organization currency{orgInfo.currency ? ` (${orgInfo.currency})` : ""}</option>
               {getCurrencySelectOptions().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Terms & conditions" htmlFor="qs-terms"
             hint="Printed on a new quotation when you don't write terms for it. You can still edit them on each quotation.">
@@ -302,11 +303,11 @@ export default function QuotationSettingsPage() {
             hint={x.require_customer_acceptance
               ? `A quotation must be marked accepted by the ${customerWord} before it can be converted to an invoice.`
               : "Sent quotations can be converted to an invoice straight away. Drafts still can't."}>
-            <select id="qs-accept" aria-label="Customer acceptance required" value={String(x.require_customer_acceptance)}
+            <FullLabelSelect id="qs-accept" aria-label="Customer acceptance required" value={String(x.require_customer_acceptance)}
               onChange={(e) => updatePref("require_customer_acceptance", e.target.value === "true")} className={settingControlCls(false)}>
               <option value="true">Required before invoicing</option>
               <option value="false">Not required</option>
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Discount approval" htmlFor="qs-threshold"
             hint={x.discount_approval_threshold === "" || errors.threshold
@@ -336,11 +337,11 @@ export default function QuotationSettingsPage() {
           </SettingRow>
           <SettingRow label="Version history" htmlFor="qs-versions"
             hint="Keeps a copy of a draft quotation each time it's edited, so you can see what changed. Listed on the quotation page.">
-            <select id="qs-versions" aria-label="Version history" value={String(x.version_history)}
+            <FullLabelSelect id="qs-versions" aria-label="Version history" value={String(x.version_history)}
               onChange={(e) => updatePref("version_history", e.target.value === "true")} className={settingControlCls(false)}>
               <option value="true">Keep earlier versions</option>
               <option value="false">Off</option>
-            </select>
+            </FullLabelSelect>
           </SettingRow>
         </SettingsSection>
       </div>

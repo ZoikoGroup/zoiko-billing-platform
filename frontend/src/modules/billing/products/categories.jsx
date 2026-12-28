@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Folder, FolderOpen, Search, Plus, X, ChevronDown, ChevronRight, Package, AlertCircle, CheckCircle, Trash2, Pencil, Boxes, Layers, FolderX, Calendar, Network } from "lucide-react";
@@ -597,7 +598,7 @@ export default function CategoriesPage() {
             </div>
             <div>
               <label htmlFor="category-parent" className="block text-sm font-medium text-slate-700 mb-1">Parent Category</label>
-              <select id="category-parent" value={form.parent_id} onChange={(e) => setForm((p) => ({ ...p, parent_id: e.target.value }))}
+              <FullLabelSelect id="category-parent" value={form.parent_id} onChange={(e) => setForm((p) => ({ ...p, parent_id: e.target.value }))}
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="">None (root category)</option>
                 {/* Every category (not just roots), indented by depth. When
@@ -606,7 +607,7 @@ export default function CategoriesPage() {
                 {flatten(categories)
                   .filter((c) => !editCategory || !subtreeIds(editCategory, categories).has(c.id))
                   .map((c) => <option key={c.id} value={c.id}>{"  ".repeat(c.depth)}{c.name}</option>)}
-              </select>
+              </FullLabelSelect>
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Description</label>

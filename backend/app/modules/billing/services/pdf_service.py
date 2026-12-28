@@ -7,6 +7,7 @@ payslip-generation precedent).
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
 from typing import Any, List, Optional
+from app.modules.billing.services.issuing_company import issuing_config
 from app.modules.billing.services.document_prefs import prefs_from_config
 
 from app.modules.billing.utils.currency_utils import get_currency_decimal_digits, round_money
@@ -664,7 +665,7 @@ def invoice_watermark_text(prefs, status) -> Optional[str]:
     organizations keep their current, watermark-free PDFs)."""
     if not prefs.applied:
         return None
-    if prefs.watermark:
+    if (prefs.watermark or "").strip():
         return prefs.watermark.strip()[:40]
     st = str(getattr(status, "value", status) or "").lower()
     return {"draft": "DRAFT", "paid": "PAID", "cancelled": "VOID", "void": "VOID"}.get(st)
@@ -1597,10 +1598,13 @@ def _build_quote_document(
     return buffer.getvalue()
 
 
-def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None) -> bytes:
+def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, status=None) -> bytes:
     """Render an invoice PDF matching the on-screen React preview design.
     `items` is a list of InvoiceItem rows; `db` is optional and only used to
-    look up product codes / HSN for the items table."""
+    look up product codes / HSN for the items table. `status` is the status the
+    document will have when its reader gets it: the email that issues a draft
+    attaches the PDF before the invoice is stored as SENT, and must not print DRAFT."""
+    org_config = issuing_config(db, invoice, org_config)        # item 77: the company that issues it
     org_name = getattr(org_config, "company_name", None) or ""
     if not org_name and db is not None:
         from app.modules.organizations.models import Organization
@@ -1813,7 +1817,7 @@ def _build_invoice_pdf_with_prefs(v: dict) -> bytes:
         org_footer_lines=v["org_footer_lines"],
         trial=_org_on_trial(db, getattr(invoice, "organization_id", None)),
         shipping=getattr(invoice, "shipping_amount", None),
-        watermark=invoice_watermark_text(prefs_from_config(org_config), getattr(invoice, "status", None)),
+        watermark=invoice_watermark_text(prefs_from_config(org_config), v["status"] or getattr(invoice, "status", None)),
         tax_split=v["tax_split"],
         einvoice=v["einvoice"],
         **_uk_invoice_kwargs(v["uk"], invoice),
@@ -1833,6 +1837,7 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     """Render a simple, clean credit note PDF. Credit notes have no line
     items (a single lump-sum amount, unlike invoices/quotes) so the "items"
     table gets one synthetic row summarizing the credit."""
+    org_config = issuing_config(db, credit_note, org_config)        # item 77: the company that issues it
     org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
     org_address_lines = _org_address_lines(org_config)
     org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
@@ -1947,6 +1952,7 @@ def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, d
 def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invoice_number: Optional[str] = None) -> bytes:
     """Render a governed debit note PDF (P1-6): one row per debited line, the India GST split when the snapshot
     has it, and the IRN/signed QR when the note has an IRP record. All amounts come from the stored note."""
+    org_config = issuing_config(db, debit_note, org_config)        # item 77: the company that issues it
     org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
     currency = _document_currency(debit_note.currency, org_config)
     status = debit_note.status
@@ -2007,6 +2013,7 @@ def generate_refund_pdf(refund, customer, org_config=None) -> bytes:
     """Render a simple, clean refund receipt PDF. Refunds have no line items
     (a single lump-sum amount, like credit notes) so the "items" table gets
     one synthetic row summarizing the refund."""
+    org_config = issuing_config(None, refund, org_config)        # item 77: the company that issues it
     org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
     org_address_lines = _org_address_lines(org_config)
     org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
@@ -2070,6 +2077,7 @@ def generate_write_off_pdf(write_off, customer, org_config=None) -> bytes:
     """Render a simple, clean write-off notice PDF. Write-offs have no line
     items (a single lump-sum amount, like credit notes/refunds) so the
     "items" table gets one synthetic row summarizing the write-off."""
+    org_config = issuing_config(None, write_off, org_config)        # item 77: the company that issues it
     org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
     org_address_lines = _org_address_lines(org_config)
     org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
@@ -2128,6 +2136,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
     design language (`_build_quote_document`). `items` is a list of
     QuotationItem rows; `db` is optional and only used to look up product
     codes / HSN for the items table and the org name when unset."""
+    org_config = issuing_config(db, quote, org_config)        # item 77: the company that issues it
     org_name = getattr(org_config, "company_name", None) or ""
     if not org_name and db is not None:
         from app.modules.organizations.models import Organization

@@ -94,7 +94,7 @@ describe("tabs and filters", () => {
 
   it("shows the customer in its own column", async () => {
     const before = window.matchMedia;
-    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });   // desktop: the table
+    window.matchMedia = (q) => ({ matches: !q.includes("max-width"), addEventListener() {}, removeEventListener() {} });   // desktop: the table
     try {
     listApprovals.mockResolvedValue({ items: [item({ summary: "Goodwill", customer: { id: 3, name: "Acme Ltd" } })], counts: {} });
     renderPage();
@@ -106,7 +106,7 @@ describe("tabs and filters", () => {
 
   it("Decided lists approved and rejected items with who decided, when and why; 'Only my requests' asks the server", async () => {
     const before = window.matchMedia;
-    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });   // desktop: the table
+    window.matchMedia = (q) => ({ matches: !q.includes("max-width"), addEventListener() {}, removeEventListener() {} });   // desktop: the table
     try {
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     listApprovalHistory.mockImplementation(({ mine } = {}) => Promise.resolve({ statuses: ["approved", "rejected", "expired"], items: [
@@ -174,10 +174,10 @@ describe("tabs and filters", () => {
 
 describe("table and cards", () => {
   afterEach(() => { delete window.matchMedia; });
-  const mm = (matches) => { window.matchMedia = () => ({ matches, addEventListener() {}, removeEventListener() {} }); };
+  const mm = (width) => { window.matchMedia = (q) => ({ matches: q.includes("max-width") ? width <= parseFloat(q.match(/([\d.]+)px/)[1]) : width >= parseFloat(q.match(/([\d.]+)px/)[1]), addEventListener() {}, removeEventListener() {} }); };
 
   it("desktop: a table with Request, Amount, Requested by, Age, Status and Review", async () => {
-    mm(true);
+    mm(1440);
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     renderPage();
     const table = await screen.findByTestId("approvals-table");
@@ -187,11 +187,12 @@ describe("table and cards", () => {
     expect(screen.queryByTestId("approvals-cards")).toBeNull();
   });
 
-  it("below 768px: cards instead of the table", async () => {
-    mm(false);
+  it.each([390, 768, 1024, 1099])("at %ipx: cards, so Review is never behind a sideways scroll (item 81)", async (width) => {
+    mm(width);
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     renderPage();
-    expect(await screen.findByTestId("approvals-cards")).toBeInTheDocument();
+    const cards = await screen.findByTestId("approvals-cards");
+    expect(within(cards).getByRole("button", { name: /Review/ })).toBeInTheDocument();
     expect(screen.queryByTestId("approvals-table")).toBeNull();
   });
 

@@ -163,7 +163,7 @@ class SubscriptionProration:
                 f"{charge} less unused old plan {credit}")
         invoice = Invoice(
             organization_id=organization_id,
-            seller_entity_id=LegalEntityService(self.db).resolve_issuing_entity(organization_id).id,
+            seller_entity_id=LegalEntityService(self.db).renewal_entity(organization_id, sub).id,
             customer_id=sub.customer_id, subscription_id=sub.id, contract_id=getattr(sub, "contract_id", None),
             invoice_number=number, status=InvoiceStatus.DRAFT, issue_date=today, due_date=today, currency=currency,
             exchange_rate=Decimal("1"), notes=note, subtotal=net, discount_amount=Decimal("0"), tax_amount=Decimal("0"),

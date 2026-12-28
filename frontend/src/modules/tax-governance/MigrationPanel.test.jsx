@@ -72,7 +72,7 @@ describe("Migration panel on the Regime screen", () => {
     svc.listMigrations.mockResolvedValue({ items: [{ id: 2, status: "APPLIED", effective_date: "2026-12-01", reason: "Earlier", rollback: { can: true } }] });
     svc.rollBackMigration.mockResolvedValue({});
     show({ role: "org_admin" }, { id: 5, tax_regime: "GOVERNED" });
-    await userEvent.type(await screen.findByLabelText(/Why roll back move 2/), "Paused by finance");
+    await userEvent.type(await screen.findByLabelText(/Why roll back this move/), "Paused by finance");
     await userEvent.click(screen.getByRole("button", { name: "Roll back" }));
     await waitFor(() => expect(svc.rollBackMigration).toHaveBeenCalledWith(2, "Paused by finance"));
   });

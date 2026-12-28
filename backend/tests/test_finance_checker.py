@@ -59,7 +59,7 @@ def test_enforce_without_a_finance_approver_is_todays_flow(w, monkeypatch, count
 def test_finance_approver_approves_and_the_registration_becomes_effective(w, monkeypatch):
     mode(monkeypatch, "tax_registration.checker", "enforce")
     reg = registration(w)
-    done = TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["approver"].id, reg.id, approve=True)
+    done = TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["approver"].id, reg.id, approve=True, reason="checked by a second person")
     assert done.status == RegistrationStatus.ACTIVE and done.check_state == "approved" and done.checked_by == w["approver"].id
     assert done.pending_changes is None
 
@@ -68,7 +68,7 @@ def test_the_proposer_cannot_approve_their_own_registration(w, monkeypatch):
     mode(monkeypatch, "tax_registration.checker", "enforce")
     reg = registration(w)
     with pytest.raises(ForbiddenException):
-        TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["proposer"].id, reg.id, approve=True)
+        TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["proposer"].id, reg.id, approve=True, reason="checked by a second person")
 
 
 def test_rejection_needs_a_reason_and_keeps_the_registration_not_effective(w, monkeypatch):
@@ -80,7 +80,7 @@ def test_rejection_needs_a_reason_and_keeps_the_registration_not_effective(w, mo
     done = svc.decide_registration_check(w["org"].id, w["approver"].id, reg.id, approve=False, reason="wrong number")
     assert done.status == RegistrationStatus.PENDING and done.check_state == "rejected"
     with pytest.raises(BadRequestException):
-        svc.decide_registration_check(w["org"].id, w["approver"].id, reg.id, approve=True)      # already decided
+        svc.decide_registration_check(w["org"].id, w["approver"].id, reg.id, approve=True, reason="checked by a second person")      # already decided
 
 
 def test_a_change_to_an_existing_registration_waits_and_the_registration_stays_effective(w, monkeypatch):
@@ -93,7 +93,7 @@ def test_a_change_to_an_existing_registration_waits_and_the_registration_stays_e
     assert held.pending_changes == {"valid_to": "2027-01-01", "status": "SUSPENDED"}
     with pytest.raises(BadRequestException):                       # no second change while one waits
         svc.update_registration(w["org"].id, w["proposer"].id, existing.id, notes="x")
-    done = svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=True)
+    done = svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=True, reason="checked by a second person")
     assert done.status == RegistrationStatus.SUSPENDED and done.valid_to == date(2027, 1, 1) and done.check_state == "approved"
 
 
@@ -102,7 +102,7 @@ def test_a_rejected_change_leaves_the_registration_as_it_was(w, monkeypatch):
     mode(monkeypatch, "tax_registration.checker", "enforce")
     svc = TenantTaxService(w["db"])
     svc.update_registration(w["org"].id, w["proposer"].id, existing.id, status=RegistrationStatus.DEREGISTERED)
-    done = svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=False, reason="not yet")
+    done = svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=False, reason="not yet, checked twice")
     assert done.status == RegistrationStatus.ACTIVE and done.check_state == "rejected" and done.pending_changes is None
 
 
@@ -112,7 +112,7 @@ def test_another_tenants_registration_cannot_be_decided(w, monkeypatch):
     from app.core.exceptions import NotFoundException
 
     with pytest.raises(NotFoundException):
-        TenantTaxService(w["db"]).decide_registration_check(w["other"].id, w["approver"].id, reg.id, approve=True)
+        TenantTaxService(w["db"]).decide_registration_check(w["other"].id, w["approver"].id, reg.id, approve=True, reason="checked by a second person")
 
 
 # ── activations: tenant Finance Approver first, then Zoiko's tenant tax approver ──
@@ -145,8 +145,8 @@ def test_activation_enforce_needs_the_finance_approver_before_the_platform(w, mo
         tenant_approvals.decide(w["db"], w["reviewer"], "activation", act.id, approve=True, reason=None)
     svc = TenantTaxService(w["db"])
     with pytest.raises(ForbiddenException):                        # nor the proposer as checker
-        svc.decide_activation_check(w["org"].id, w["proposer"].id, act.id, approve=True)
-    checked = svc.decide_activation_check(w["org"].id, w["approver"].id, act.id, approve=True)
+        svc.decide_activation_check(w["org"].id, w["proposer"].id, act.id, approve=True, reason="checked by a second person")
+    checked = svc.decide_activation_check(w["org"].id, w["approver"].id, act.id, approve=True, reason="checked by a second person")
     assert checked.tenant_check_state == "approved" and checked.status == TenantApprovalStatus.PROPOSED
 
 
@@ -156,7 +156,7 @@ def test_activation_rejected_by_the_finance_approver_is_closed(w, monkeypatch):
     svc = TenantTaxService(w["db"])
     with pytest.raises(BadRequestException):
         svc.decide_activation_check(w["org"].id, w["approver"].id, act.id, approve=False)
-    done = svc.decide_activation_check(w["org"].id, w["approver"].id, act.id, approve=False, reason="not ready")
+    done = svc.decide_activation_check(w["org"].id, w["approver"].id, act.id, approve=False, reason="not ready, checked twice")
     assert done.status == TenantApprovalStatus.REJECTED and done.tenant_check_state == "rejected"
 
 

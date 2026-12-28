@@ -60,7 +60,7 @@ export const listProviderConnections = ({ seller_entity_id, cursor } = {}) =>
   api.get(`${T}/provider-connections`, page({ seller_entity_id, cursor }));
 
 // ── T6 product classification ──────────────────────────────────────────
-export const listClassifications = ({ cursor } = {}) => api.get(`${T}/product-classifications`, page({ cursor }));
+export const listClassifications = ({ cursor, product_id } = {}) => api.get(`${T}/product-classifications`, page({ cursor, product_id }));
 export const proposeClassification = (body) => api.post(`${T}/product-classifications`, body);
 export const previewClassificationImpact = (productIds) =>
   api.post(`${T}/product-classifications/impact-preview`, { product_ids: productIds });

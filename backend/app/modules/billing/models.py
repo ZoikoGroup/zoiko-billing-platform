@@ -593,6 +593,9 @@ class BillingCustomer(Base):
     price_list        = Column(String(100), nullable=True)
     # Price list the pricing engine uses for this customer (before the org default).
     price_list_id     = Column(Integer, ForeignKey("price_lists.id", ondelete="SET NULL"), nullable=True, index=True)
+    # "Billed by" (item 82): the company that bills this customer; empty = not chosen
+    billed_by_entity_id = Column(Integer, ForeignKey("seller_legal_entities.id", ondelete="SET NULL",
+                                                     name="fk_billing_customers_billed_by_entity_id", use_alter=True), nullable=True)
     stripe_customer_id = Column(String(255), nullable=True, index=True)
 
     outstanding_balance = Column(Money(15, 3), default=0)
@@ -740,6 +743,9 @@ class Product(Base):
     tax_category_id   = Column(Integer, nullable=True)
     country           = Column(String(100), nullable=True)
     gst_vat_group     = Column(String(50), nullable=True)
+    # "Sold by" (item 82): the company that sells this product; empty = not chosen
+    sold_by_entity_id = Column(Integer, ForeignKey("seller_legal_entities.id", ondelete="SET NULL", name="fk_products_sold_by_entity_id",
+                                                   use_alter=True), nullable=True)
     deleted_at        = Column(DateTime, nullable=True)
     created_by        = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     updated_by        = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

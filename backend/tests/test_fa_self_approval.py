@@ -19,18 +19,18 @@ def test_a_user_moved_to_finance_approver_cannot_approve_the_registration_they_c
     w["proposer"].role = UserRole.FINANCE_APPROVER           # the maker is later given the checker role
     w["db"].commit()
     with pytest.raises(ForbiddenException):
-        TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["proposer"].id, held.id, approve=True)
+        TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["proposer"].id, held.id, approve=True, reason="checked by a second person")
 
 
 def test_a_user_who_proposed_the_pending_edit_cannot_approve_it(w, held):
     held.check_proposed_by = w["approver"].id                 # the last editor of the pending change
     w["db"].commit()
     with pytest.raises(ForbiddenException):
-        TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["approver"].id, held.id, approve=True)
+        TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["approver"].id, held.id, approve=True, reason="checked by a second person")
 
 
 def test_a_different_finance_approver_still_can(w, held):
-    done = TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["approver"].id, held.id, approve=True)
+    done = TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["approver"].id, held.id, approve=True, reason="checked by a second person")
     assert done.check_state == "approved"
 
 
@@ -42,18 +42,18 @@ def test_approving_one_change_does_not_stop_the_same_approver_approving_the_next
     from datetime import date
 
     svc.update_registration(w["org"].id, w["proposer"].id, existing.id, valid_to=date(2027, 1, 1))
-    svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=True)   # sets updated_by = approver
+    svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=True, reason="checked by a second person")   # sets updated_by = approver
     svc.update_registration(w["org"].id, w["proposer"].id, existing.id, status=RegistrationStatus.SUSPENDED)
-    assert svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=True).status == RegistrationStatus.SUSPENDED
+    assert svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=True, reason="checked by a second person").status == RegistrationStatus.SUSPENDED
 
 
 def test_the_proposer_of_a_change_cannot_approve_it(w, held):
     with pytest.raises(ForbiddenException):
-        TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["proposer"].id, held.id, approve=True)
+        TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["proposer"].id, held.id, approve=True, reason="checked by a second person")
 
 
 def test_another_organizations_approver_cannot_reach_it(w, held):
     from app.core.exceptions import NotFoundException
 
     with pytest.raises(NotFoundException):
-        TenantTaxService(w["db"]).decide_registration_check(w["other"].id, w["approver"].id, held.id, approve=True)
+        TenantTaxService(w["db"]).decide_registration_check(w["other"].id, w["approver"].id, held.id, approve=True, reason="checked by a second person")

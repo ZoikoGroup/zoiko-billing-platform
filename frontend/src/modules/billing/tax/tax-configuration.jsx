@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Save, RefreshCw, AlertCircle, CheckCircle, Globe, Shield, Plus, X, Trash2 } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
@@ -206,14 +207,14 @@ export default function TaxConfigurationPage() {
             <input type="text" placeholder="Jurisdiction name" aria-label="Jurisdiction name" value={newJurisdiction.name}
               onChange={(e) => setNewJurisdiction((p) => ({ ...p, name: e.target.value }))}
               className="flex-1 min-w-[200px] px-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            <select aria-label="Jurisdiction type" value={newJurisdiction.type} onChange={(e) => setNewJurisdiction((p) => ({ ...p, type: e.target.value }))}
+            <FullLabelSelect aria-label="Jurisdiction type" value={newJurisdiction.type} onChange={(e) => setNewJurisdiction((p) => ({ ...p, type: e.target.value }))}
               className="px-4 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               {JURISDICTION_TYPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <select aria-label="Tax rule" value={newJurisdiction.tax_rule} onChange={(e) => setNewJurisdiction((p) => ({ ...p, tax_rule: e.target.value }))}
+            </FullLabelSelect>
+            <FullLabelSelect aria-label="Tax rule" value={newJurisdiction.tax_rule} onChange={(e) => setNewJurisdiction((p) => ({ ...p, tax_rule: e.target.value }))}
               className="px-4 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               {TAX_RULE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            </FullLabelSelect>
             <button onClick={addJurisdiction} disabled={!newJurisdiction.name}
               className="flex items-center gap-1 px-4 py-2 border border-brand-200 bg-white text-brand-700 rounded-lg text-sm font-medium hover:bg-brand-50 disabled:opacity-50 max-sm:min-h-11">
               <Plus size={16} /> Add
@@ -263,13 +264,13 @@ export default function TaxConfigurationPage() {
             <input type="text" placeholder="Description" aria-label="Exemption description" value={newExemption.description}
               onChange={(e) => setNewExemption((p) => ({ ...p, description: e.target.value }))}
               className="flex-1 min-w-[180px] px-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            <select aria-label="Tax rate" value={newExemption.tax_rate_id} onChange={(e) => setNewExemption((p) => ({ ...p, tax_rate_id: e.target.value }))}
+            <FullLabelSelect aria-label="Tax rate" value={newExemption.tax_rate_id} onChange={(e) => setNewExemption((p) => ({ ...p, tax_rate_id: e.target.value }))}
               className="px-4 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               <option value="">No specific rate</option>
               {taxRates.filter((r) => r.is_active !== false).map((r) => (
                 <option key={r.id} value={r.id}>{r.name} ({formatTaxRate(r.rate)}%)</option>
               ))}
-            </select>
+            </FullLabelSelect>
             <button onClick={addExemption} disabled={!newExemption.name}
               className="flex items-center gap-1 px-4 py-2 border border-brand-200 bg-white text-brand-700 rounded-lg text-sm font-medium hover:bg-brand-50 disabled:opacity-50 max-sm:min-h-11">
               <Plus size={16} /> Add

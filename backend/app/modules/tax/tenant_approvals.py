@@ -28,8 +28,9 @@ from typing import Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
+from app.core.exceptions import ForbiddenException, NotFoundException
 from app.modules.organizations.models import Organization
+from app.modules.tax.decision_reason import DECISION_REASON_MIN, require_decision_reason  # noqa: F401
 from app.modules.tax.einvoice_models import EInvoiceObligation
 from app.modules.tax.enums import RegistrationStatus, TaxQuoteStatus, TenantApprovalStatus
 from app.modules.tax.identifier_crypto import last4, mask_from_last4
@@ -41,8 +42,6 @@ from app.modules.tax.quote_models import TaxQuote
 from app.modules.tax.tenant_tax_service import TenantTaxService
 
 KINDS = ("activation", "regime_change", "legal_basis", "einvoice_obligation")
-#: Item 67 (28 Dec 2026): approve and reject both say why, at least this many characters (the tax registry's own minimum).
-DECISION_REASON_MIN = 10
 BLOCKING_QUOTE_STATUSES = (
     TaxQuoteStatus.NEEDS_EVIDENCE, TaxQuoteStatus.UNSUPPORTED, TaxQuoteStatus.STALE,
     TaxQuoteStatus.PROVIDER_UNAVAILABLE, TaxQuoteStatus.REVIEW_REQUIRED,
@@ -358,10 +357,7 @@ def decide(db: Session, user, kind: str, proposal_id: int, *, approve: bool, rea
 
         if tenant_has_finance_approver(db, organization_id):
             raise ForbiddenException("The organization's Finance Approver has not approved this activation yet.")
-    reason = (reason or "").strip()
-    if len(reason) < DECISION_REASON_MIN:
-        raise BadRequestException(f"A reason of at least {DECISION_REASON_MIN} characters is required to "
-                                  f"{'approve' if approve else 'reject'} this request.")
+    reason = require_decision_reason(reason, approve)
     if before_change is not None:
         before_change()
     svc = TenantTaxService(db)

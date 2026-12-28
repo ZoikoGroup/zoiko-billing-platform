@@ -60,17 +60,17 @@ def live(j, client_for):
     bad = as_("admin").post(f"{CS}/AU/registration", json=body)
     assert bad.status_code == 400 and "check digits" in bad.json()["message"]
     reg = ok(as_("admin").post(f"{CS}/AU/registration", json={**body, "registration_number": "51 824 753 556"}))
-    ok(as_("checker").post(f"{T}/registrations/{reg['registration_id']}/check/approve", json={"reason": "seen"}))
+    ok(as_("checker").post(f"{T}/registrations/{reg['registration_id']}/check/approve", json={"reason": "checked and agreed"}))
     items = ok(as_("admin").post(f"{CS}/AU/activations", json={"seller_entity_id": eid, "sale_types": SALE_TYPES,
                                                                "effective_from": "2026-01-01"}))["items"]
     assert [i["result"] for i in items] == ["created"] * 4
     for i in items:
-        ok(as_("checker").post(f"{T}/activations/{i['activation_id']}/check/approve", json={"reason": "ours"}))
+        ok(as_("checker").post(f"{T}/activations/{i['activation_id']}/check/approve", json={"reason": "checked and agreed"}))
         ok(as_("tta").post(f"{T}/activations/{i['activation_id']}/approve", json={"reason": "checked and agreed"}))
     saas = _product(j, "SAASAU", "SaaS subscription")
     dig = next(c for c in ok(as_("maker").get(f"{CS}/tax-codes"))["items"] if c["code"] == "DIG")
     prop = ok(as_("maker").post(f"{CS}/products", json={"items": [{"product_id": saas.id, "tax_code_id": dig["tax_code_id"]}]}))
-    ok(as_("checker").post(f"{T}/product-classifications/{prop['items'][0]['proposal_id']}/approve", json={}))
+    ok(as_("checker").post(f"{T}/product-classifications/{prop['items'][0]['proposal_id']}/approve", json={"reason": "checked and agreed"}))
     buyer = _customer(j, "Melbourne Buyer Pty", country="Australia")
     res = ok(as_("maker").post(f"{CS}/customers", json={"items": [{
         "customer_id": buyer.id, "country_code": "AU", "subdivision_code": "VIC", "postal_code": "3000", "city": "Melbourne"}]}))

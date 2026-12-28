@@ -1353,7 +1353,7 @@ class SubscriptionService:
 
         invoice = Invoice(
             organization_id=organization_id,
-            seller_entity_id=LegalEntityService(self.db).resolve_issuing_entity(organization_id).id,
+            seller_entity_id=LegalEntityService(self.db).renewal_entity(organization_id, sub).id,
             customer_id=sub.customer_id,
             subscription_id=sub.id,
             contract_id=getattr(sub, 'contract_id', None),

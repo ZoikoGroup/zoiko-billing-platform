@@ -343,7 +343,7 @@ def test_payload_builder_maps_the_statutory_fields(w, monkeypatch):             
     tc = db.query(TaxCode).filter(TaxCode.id == ClassificationService(db).current(w["org"].id, item.product_id).tax_code_id).one()
     cls = ClassificationService(db)
     row = cls.propose(w["org"].id, w["maker"].id, product_id=item.product_id, tax_code_id=tc.id, hsn_sac_code="998314")
-    cls.decide(w["org"].id, w["checker"].id, row.id, approve=True)
+    cls.decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="Checked and agreed")
     svc = EInvoiceService(db)
     q = _quote(item.product_id, item.id, _comps(("IN-CGST", "9", "90.00"), ("IN-SGST", "9", "90.00")))
     payload = svc.build_payload(w["org"].id, inv, q)

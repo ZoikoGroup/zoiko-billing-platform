@@ -60,14 +60,14 @@ def test_a_manual_resolution_needs_evidence_and_a_second_person_then_quotes(w):
 
     row = propose(w, c, a)
     with pytest.raises(BadRequestException, match="evidence"):
-        svc(w).decide(w["org"].id, w["checker"].id, row.id, approve=True)
+        svc(w).decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="checked against the map")
     svc(w).attach_evidence(w["org"].id, w["maker"].id, row.id, content=PDF, media_type="application/pdf")
     with pytest.raises(ForbiddenException):
-        svc(w).decide(w["org"].id, w["maker"].id, row.id, approve=True)
+        svc(w).decide(w["org"].id, w["maker"].id, row.id, approve=True, reason="checked against the map")
     _, still = quote_for(w, c)
     assert still.status == TaxQuoteStatus.NEEDS_EVIDENCE             # nothing counts before approval
 
-    svc(w).decide(w["org"].id, w["checker"].id, row.id, approve=True)
+    svc(w).decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="checked against the map")
     resolution = latest_resolution(w["db"], w["org"].id, a.id)
     assert (resolution.status, resolution.precision, resolution.resolver_name) == ("RESOLVED", "MANUAL", "manual")
     assert resolution.source == f"manual:{row.id}" and resolution.jurisdiction_codes == CODES
@@ -141,14 +141,14 @@ def test_a_changed_address_invalidates_the_proposal(w):
                                                  country_code="US", subdivision_code="CA", postal_code="90012",
                                                  city="Los Angeles", line1="6 Other St")
     with pytest.raises(BadRequestException, match="replaced"):
-        svc(w).decide(w["org"].id, w["checker"].id, row.id, approve=True)
+        svc(w).decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="checked against the map")
 
 
 def test_a_manual_resolution_expires_like_any_other(w, monkeypatch):
     c, a = ambiguous_buyer(w)
     row = propose(w, c, a)
     svc(w).attach_evidence(w["org"].id, w["maker"].id, row.id, content=PDF, media_type="application/pdf")
-    svc(w).decide(w["org"].id, w["checker"].id, row.id, approve=True)
+    svc(w).decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="checked against the map")
     monkeypatch.setattr(settings, "TAX_ADDRESS_RESOLUTION_VALID_DAYS", 0)
     _, q = quote_for(w, c)
     assert q.status == TaxQuoteStatus.NEEDS_EVIDENCE
@@ -163,7 +163,7 @@ def test_another_tenant_cannot_see_or_decide_a_proposal(w, db_session):
     row = propose(w, c, a)
     other = make_organization(db_session, code="P4DDX", name="Other")
     with pytest.raises(NotFoundException):
-        svc(w).decide(other.id, w["checker"].id, row.id, approve=True)
+        svc(w).decide(other.id, w["checker"].id, row.id, approve=True, reason="checked against the map")
     assert svc(w).list(other.id) == []
 
 

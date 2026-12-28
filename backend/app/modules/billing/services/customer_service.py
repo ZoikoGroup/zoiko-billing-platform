@@ -29,6 +29,7 @@ from app.modules.billing.repositories.customer import (
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.document_sequence import DocumentSequenceService
 from app.modules.billing.services.settings_service import BillingConfigurationService
+from app.modules.billing.services.issuing_company import check_own_company
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
 from app.modules.billing.utils.currency_utils import money_json
 from app.modules.billing.utils.validators import contains_emoji, validate_gst_format, validate_pan_format
@@ -53,7 +54,7 @@ CUSTOMER_ALLOWED_FIELDS = {
     "billing_address", "shipping_address",
     "billing_country", "shipping_country",
     "payment_terms",
-    "currency", "credit_limit", "credit_days", "price_list", "price_list_id",
+    "currency", "credit_limit", "credit_days", "price_list", "price_list_id", "billed_by_entity_id",
     "customer_type", "status", "is_active", "notes",
     "tags", "custom_fields",
 }
@@ -217,6 +218,7 @@ class CustomerService:
     ) -> BillingCustomer:
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
         self._validate_price_list(organization_id, data.get("price_list_id"))
+        check_own_company(self.db, organization_id, data.get("billed_by_entity_id"))
         config = BillingConfigurationService(self.db).get_configuration(organization_id)
         self._enforce_required_fields(organization_id, data)
         # Resolve empty/missing currency to organization base currency
@@ -293,9 +295,14 @@ class CustomerService:
     def update_customer(
         self, customer_id: int, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingCustomer:
+        clear_company = "billed_by_entity_id" in data and data["billed_by_entity_id"] is None
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
+        if clear_company:
+            data["billed_by_entity_id"] = None      # "Not chosen" can be chosen again
         self._validate_price_list(organization_id, data.get("price_list_id"))
         customer = self.repo.get_by_id(customer_id, organization_id)
+        if data.get("billed_by_entity_id") != customer.billed_by_entity_id:
+            check_own_company(self.db, organization_id, data.get("billed_by_entity_id"))
         self._enforce_required_fields(organization_id, data, current=customer)
         old_values = {
             "company_name": customer.company_name,

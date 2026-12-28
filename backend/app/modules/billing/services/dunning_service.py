@@ -33,6 +33,7 @@ from app.modules.billing.repositories.settings import BillingConfigurationReposi
 from app.modules.billing.utils.currency_utils import money_json, percentage_of, round_money
 from app.modules.billing.utils.date_utils import days_overdue as compute_days_overdue
 from app.modules.billing.repositories.invoice import InvoiceCommunicationRepository, InvoiceRepository
+from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
 from app.modules.billing.services.customer_service import CustomerService
@@ -510,6 +511,7 @@ class DunningService:
                                 if customer and customer.email:
                                     email_sent_to = customer.email
                                     email_delivered = send_dunning_reminder_email(
+                                        issuer=issuer_branding(self.db, organization_id, inv),
                                         email=customer.email,
                                         customer_name=customer.display_name or customer.company_name,
                                         invoice_number=inv.invoice_number,
@@ -521,7 +523,7 @@ class DunningService:
                                         db=self.db,
                                         custom_body=final_notice_template if is_final_notice else custom_template,
                                         subject_override=(
-                                            f"Final Notice — Invoice {inv.invoice_number} | Zoiko Billing"
+                                            f"Final notice: invoice {inv.invoice_number} from {{{{company_name}}}}"
                                             if is_final_notice else None
                                         ),
                                         smtp_connection=bulk.get(),
@@ -614,6 +616,7 @@ class DunningService:
                         if customer and customer.email:
                             email_sent_to = customer.email
                             email_delivered = send_dunning_reminder_email(
+                                issuer=issuer_branding(self.db, organization_id, inv),
                                 email=customer.email,
                                 customer_name=customer.display_name or customer.company_name,
                                 invoice_number=inv.invoice_number,
@@ -624,7 +627,7 @@ class DunningService:
                                 organization_id=organization_id,
                                 db=self.db,
                                 custom_body=getattr(config, "dunning_email_template", None),
-                                subject_override=f"Upcoming Payment Reminder — Invoice {inv.invoice_number} | Zoiko Billing",
+                                subject_override=f"Payment reminder: invoice {inv.invoice_number} from {{{{company_name}}}}",
                                 smtp_connection=bulk.get(),
                                 # one email per invoice per pre-due slot (days before due); every slot passes days_overdue "0"
                                 event_id=f"dunning_pre_due:{organization_id}:{inv.id}:{days_until}",
@@ -692,6 +695,7 @@ class DunningService:
             if customer and customer.email:
                 email_sent_to = customer.email
                 email_delivered = send_dunning_reminder_email(
+                    issuer=issuer_branding(self.db, organization_id, invoice),
                     email=customer.email,
                     customer_name=customer.display_name or customer.company_name,
                     invoice_number=invoice.invoice_number,
@@ -748,7 +752,7 @@ class DunningService:
             "overdue_amount": money_json(invoice.balance_due, invoice.currency),
             "currency": invoice.currency or self._org_currency(organization_id),
             "late_fee": money_json(fee["total_fee"], invoice.currency),
-            "subject": f"Payment Reminder — Invoice {invoice.invoice_number} | Zoiko Billing",
+            "subject": f"Payment reminder: Invoice {invoice.invoice_number} is {case.days_overdue or 0} days overdue",
             "channels": {
                 "email": True,
                 "sms": bool(getattr(config, "reminder_sms_enabled", False)),

@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Save, RefreshCw, AlertCircle, CheckCircle, Hash, Package, Store, X, Info, ArrowUpRight, AlertTriangle, KeyRound, Percent, Coins } from "lucide-react";
@@ -275,7 +276,7 @@ export default function ProductSettingsPage() {
             <FieldError>{errors.prefix}</FieldError>
           </SettingRow>
           <SettingRow label="Format" htmlFor="ps-format" muted={skuRequired} hint="Number is a 5-digit counter that continues from your last product.">
-            <select id="ps-format" aria-label="Product numbering format" disabled={skuRequired}
+            <FullLabelSelect id="ps-format" aria-label="Product numbering format" disabled={skuRequired}
               value={customFormat ? "custom" : form.product_numbering_format}
               onChange={(e) => {
                 if (e.target.value === "custom") { setCustomFormat(true); return; }
@@ -285,7 +286,7 @@ export default function ProductSettingsPage() {
               className={settingControlCls(false)}>
               {FORMAT_PRESETS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
               <option value="custom">Custom pattern…</option>
-            </select>
+            </FullLabelSelect>
             {customFormat && (
               <input type="text" aria-label="Custom numbering pattern" disabled={skuRequired} placeholder="e.g. SKU-{PREFIX}{NUMBER}"
                 value={form.product_numbering_format} onChange={(e) => updateField("product_numbering_format", e.target.value)}
@@ -307,15 +308,15 @@ export default function ProductSettingsPage() {
             hint={categories.length === 0
               ? <>No categories yet. <Link to="/billing/products/categories" className="font-medium text-brand-600 hover:underline">Create one</Link> to pick a default.</>
               : "Where new products are filed when no category is chosen."}>
-            <select id="ps-category" aria-label="Default category" value={form.default_category_id} onChange={(e) => updateField("default_category_id", e.target.value)} className={settingControlCls(false)}>
+            <FullLabelSelect id="ps-category" aria-label="Default category" value={form.default_category_id} onChange={(e) => updateField("default_category_id", e.target.value)} className={settingControlCls(false)}>
               <option value="">None</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Currency" htmlFor="ps-currency" hint="Price currency for new products. This is the same Default Currency as in Billing settings; changing it here changes it there.">
-            <select id="ps-currency" aria-label="Default currency" value={form.default_currency} onChange={(e) => updateField("default_currency", e.target.value)} className={settingControlCls(false)}>
+            <FullLabelSelect id="ps-currency" aria-label="Default currency" value={form.default_currency} onChange={(e) => updateField("default_currency", e.target.value)} className={settingControlCls(false)}>
               {CURRENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Tax rate" htmlFor="ps-tax" hint="As a percentage: enter 18 for 18%. Leave empty to set tax on each product or let tax rules decide.">
             <div className="relative">
@@ -335,10 +336,10 @@ export default function ProductSettingsPage() {
           </SettingRow>
           <SettingRow label="Usage unit" htmlFor="ps-unit"
             hint={<>For usage-based products created without a unit (what each metered quantity counts). Meters are managed in <Link to="/billing/usage-billing" className="inline-flex items-center gap-0.5 font-medium text-brand-600 hover:underline">Usage Billing <ArrowUpRight size={11} /></Link>.</>}>
-            <select id="ps-unit" aria-label="Usage billing default unit" value={form.usage_billing_unit} onChange={(e) => updateField("usage_billing_unit", e.target.value)} className={settingControlCls(false)}>
+            <FullLabelSelect id="ps-unit" aria-label="Usage billing default unit" value={form.usage_billing_unit} onChange={(e) => updateField("usage_billing_unit", e.target.value)} className={settingControlCls(false)}>
               {!USAGE_UNITS.some((u) => u.value === form.usage_billing_unit) && <option value={form.usage_billing_unit}>{form.usage_billing_unit}</option>}
               {USAGE_UNITS.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
         </SettingsSection>
       </div>

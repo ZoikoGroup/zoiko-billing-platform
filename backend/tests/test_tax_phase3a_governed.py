@@ -246,7 +246,7 @@ def product(w, code, tax_code):
     tc = next(c for c in active_code_set(db).codes if c.code == tax_code)
     cls = ClassificationService(db)
     row = cls.propose(w["org"].id, w["maker"].id, product_id=p.id, tax_code_id=tc.id)
-    cls.decide(w["org"].id, w["checker"].id, row.id, approve=True)
+    cls.decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="Checked and agreed")
     return p
 
 
@@ -369,7 +369,7 @@ def test_arch_t01_unresolved_buyer_address_blocks(w):
 
 def test_no_quote_means_no_issue(w):
     inv = draft(w, [(w["svc_product"], 100, 1, False)])
-    with pytest.raises(TaxIssuanceBlocked, match="request a governed tax quote"):
+    with pytest.raises(TaxIssuanceBlocked, match="work the tax out on the invoice page"):
         finalize(w, inv)
 
 
@@ -685,7 +685,7 @@ def test_arch_t19_classification_change_makes_the_quote_stale(w):
     dig = next(c for c in active_code_set(w["db"]).codes if c.code == "DIG")
     cls = ClassificationService(w["db"])
     row = cls.propose(w["org"].id, w["maker"].id, product_id=w["svc_product"].id, tax_code_id=dig.id)
-    cls.decide(w["org"].id, w["checker"].id, row.id, approve=True)
+    cls.decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="Checked and agreed")
     with pytest.raises(TaxIssuanceBlocked, match="Tax facts changed"):
         finalize(w, inv)
     w["db"].refresh(q)
@@ -702,7 +702,7 @@ def test_classification_decision_survives_autoflush(db_session):
         dig = next(c for c in active_code_set(db_session).codes if c.code == "DIG")
         cls = ClassificationService(db_session)
         row = cls.propose(w["org"].id, w["maker"].id, product_id=w["svc_product"].id, tax_code_id=dig.id)
-        decided = cls.decide(w["org"].id, w["checker"].id, row.id, approve=True)
+        decided = cls.decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="Checked and agreed")
         assert (decided.status, decided.approved_by) == (TenantApprovalStatus.APPROVED, w["checker"].id)
         inv = draft(w, [(w["svc_product"], 100, 1, False)])
         quote(w, inv)
