@@ -1001,7 +1001,7 @@ def _build_invoice_document(
     right_cells.append(p(invoice_number, invoice_number_style))
     right_cells.append(Spacer(1, 3 * mm))
     right_cells.append(Table(
-        [meta_block("PO Number", po_number), meta_block("Currency", currency)],
+        ([] if uk is not None and uk.seller.is_gb and not po_number else [meta_block("PO Number", po_number)]) + [meta_block("Currency", currency)],
         colWidths=[35 * mm, 35 * mm],
         hAlign="RIGHT",
     ))
@@ -1039,7 +1039,7 @@ def _build_invoice_document(
         meta_rows.append(meta_block("Tax point (time of supply)", tax_point))
     meta_rows += [
         meta_block("Due Date", due_date),
-        meta_block("Payment Terms", payment_terms),
+        *([] if uk is not None and uk.seller.is_gb and not payment_terms else [meta_block("Payment Terms", payment_terms)]),
         [p("Balance Due", meta_label_style), p(_fmt_inr(balance_due, currency), balance_style)],
     ]
     meta_grid = Table(meta_rows, colWidths=[36 * mm, 36 * mm])
@@ -1390,7 +1390,7 @@ def _build_quote_document(
     right_cells.append(p(quote_number, quote_number_style))
     right_cells.append(Spacer(1, 3 * mm))
     right_cells.append(Table(
-        [meta_block("Reference", reference), meta_block("Currency", currency)],
+        ([] if tax_word == "VAT" and not reference else [meta_block("Reference", reference)]) + [meta_block("Currency", currency)],
         colWidths=[35 * mm, 35 * mm],
         hAlign="RIGHT",
     ))
@@ -1471,7 +1471,7 @@ def _build_quote_document(
     table_data, item_col_widths = _drop_tax_column(table_data, item_col_widths)
     table_data, item_col_widths = _compact_columns(table_data, item_col_widths)
     align_from = _align_from()
-    if tax_word and align_from == 3:            # Australia: HSN/SAC is an Indian code, so its column goes to Description
+    if tax_word and align_from == 3:            # UK, Australia: HSN/SAC is an Indian code, so its column goes to Description
         table_data = [row[:2] + row[3:] for row in table_data]
         item_col_widths = [item_col_widths[0], item_col_widths[1] + item_col_widths[2]] + item_col_widths[3:]
         align_from = 2
@@ -2200,11 +2200,13 @@ def generate_write_off_pdf(write_off, customer, org_config=None) -> bytes:
     )
 
 
-def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> bytes:
+def generate_quote_pdf(quote, customer, items, org_config=None, db=None, status=None) -> bytes:
     """Render an estimate/quote PDF matching the on-screen invoice preview's
     design language (`_build_quote_document`). `items` is a list of
     QuotationItem rows; `db` is optional and only used to look up product
-    codes / HSN for the items table and the org name when unset."""
+    codes / HSN for the items table and the org name when unset. `status` is the
+    status the reader gets: the email that sends a draft attaches the PDF before
+    the quotation is stored as SENT, and must not print "Draft" (as for invoices)."""
     org_config = issuing_config(db, quote, org_config)        # item 77: the company that issues it
     org_name = getattr(org_config, "company_name", None) or ""
     if not org_name and db is not None:
@@ -2244,7 +2246,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
     from app.modules.billing.services.document_prefs import prefs_from_config
 
     registration = prefs_from_config(org_config).registration_line   # Tax tab: "GSTIN: ..."
-    # UK Part A, G4: a GB seller's quote only gets the wrong 'GSTIN' labels fixed; nothing else changes.
+    # UK Part A, G4: a GB seller without a VAT number only gets the wrong 'GSTIN' labels fixed.
     from app.modules.billing.services import uk_vat_document as ukdoc
 
     q_seller = ukdoc.seller(db, getattr(quote, "organization_id", None), quote, org_config)
@@ -2275,7 +2277,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
         customer_lines.append(f"GSTIN: {customer_gstin}")
 
     currency = _document_currency(quote.currency, org_config)
-    status = quote.status
+    status = status or quote.status
     status_label = (status.value if hasattr(status, "value") else str(status)).replace("_", " ").title()
 
     # Product codes / HSN lookup (optional, requires db) — mirrors the invoice PDF.
@@ -2325,7 +2327,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
         getattr(org_config, "billing_phone", None) or getattr(org_config, "phone", None),
     ]
 
-    if q_seller.au_layout:      # Australia: the company that sells (legal name, address, ABN), not the general settings
+    if q_seller.tax_layout:     # UK, Australia: the company that sells (legal name, address, VAT no. / ABN), not the general settings
         org_lines = ukdoc.seller_block_lines(q_seller, org_config)
         customer_lines = quote_contact_lines + ukdoc.buyer_lines(db, getattr(quote, "organization_id", None), customer,
                                                                  q_seller.terms)
@@ -2341,7 +2343,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
                 row["total"] = _D(str(row["total"])) - _D(str(row["tax"] or 0))
     return _build_quote_document(
         vat_held=vat_held,
-        tax_word=q_seller.terms.tax if q_seller.au_layout else None,
+        tax_word=q_seller.terms.tax if q_seller.tax_layout else None,
         org_name=org_name,
         org_lines=org_lines,
         customer_name=customer_name,

@@ -1271,6 +1271,45 @@ def create_tax_quote(
     return view_quote(quote)
 
 
+class EstimateLine(_PydBase):
+    product_id: Optional[int] = None
+    quantity: Decimal = Field(..., ge=0, max_digits=15)
+    unit_price: Decimal = Field(..., ge=0, max_digits=20)
+    original_amount: Optional[Decimal] = Field(None, ge=0, max_digits=20)
+    exchange_rate: Optional[Decimal] = Field(None, gt=0, max_digits=24)
+    discount_percentage: Decimal = Field(Decimal("0"), ge=0, le=100)
+    is_tax_inclusive: bool = False
+    resolved_price_type: Optional[str] = Field(None, max_length=30)
+
+
+class EstimateRequest(_PydBase):
+    customer_id: int
+    seller_entity_id: Optional[int] = None
+    currency: str = Field(..., min_length=3, max_length=3)
+    tax_date: date
+    discount_percentage: Decimal = Field(Decimal("0"), ge=0, le=100)
+    shipping_amount: Decimal = Field(Decimal("0"), max_digits=18)
+    round_off: Decimal = Field(Decimal("0"), max_digits=18)
+    items: list[EstimateLine] = Field(..., min_length=1, max_length=500)
+
+
+@router.post("/invoices/estimate", summary="The governed tax an unsaved invoice would get (nothing is stored)",
+             dependencies=[Depends(get_current_billing_admin)])
+def estimate_unsaved_invoice_tax(
+    data: EstimateRequest,
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+):
+    """For the invoice wizard (items 85 and 86). An estimate only: the invoice is worked out again when it is saved. Same
+    permission as POST /quotes. A manual-tax seller answers "not_governed"."""
+    from app.modules.tax.estimate import estimate_invoice_tax
+
+    try:
+        return estimate_invoice_tax(db, organization_id, **data.model_dump())
+    finally:
+        db.rollback()
+
+
 @router.post("/invoices/{invoice_id}/ensure-quote", summary="Work out governed tax for a draft if it is not current",
              dependencies=[Depends(get_current_billing_admin)])
 def ensure_invoice_tax_quote(

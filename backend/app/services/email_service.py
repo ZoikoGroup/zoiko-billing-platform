@@ -862,7 +862,8 @@ def _deliver_smtp_standalone(
             reply_to = branding.get("support_email") or None
         else:
             sender_name = from_display_name_override or full_context.get("company_name") or PLATFORM_SENDER_NAME
-            reply_to = full_context.get("support_email")
+            # an issuing company without an address of its own prints none; replies still reach the organization
+            reply_to = full_context.get("support_email") or branding.get("support_email")
 
         msg = _build_email_message(subject, header_from, sender_name, email, reply_to, body, attachments)
 
@@ -1392,7 +1393,7 @@ def _email_tax_label() -> str:
     return current_prefs()["tax_label"] or "Tax"
 
 
-def _render_quote_items_html(line_items, currency: str = "USD") -> str:
+def _render_quote_items_html(line_items, currency: str = "USD", tax_label: str = "") -> str:
     """Render the line-item table (header + rows) as email-safe HTML.
 
     Every value arrives pre-formatted from the billing service (see
@@ -1406,7 +1407,7 @@ def _render_quote_items_html(line_items, currency: str = "USD") -> str:
     from app.modules.billing.utils.money_display import current_prefs
 
     hide_tax = current_prefs()["hide_tax_column"]
-    tax_header = _email_tax_label().upper()
+    tax_header = (tax_label or _email_tax_label()).upper()
     columns = [(tax_header if label == "TAX" else label, align) for label, align in _ITEM_COLUMNS
                if not (hide_tax and label == "TAX")]
     head = "".join(
@@ -1474,18 +1475,18 @@ def _discount_label(discount_percentage) -> str:
 
 
 def _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amount, currency: str = "USD",
-                              discount_percentage: str = "") -> str:
+                              discount_percentage: str = "", tax_label: str = "") -> str:
     rows = [_total_row("Subtotal", subtotal)]
     if discount_amount:
         rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
-    rows.append(_total_row(_email_tax_label(), tax_amount))
+    rows.append(_total_row(tax_label or _email_tax_label(), tax_amount))
     rows.append(_grand_row(f"Total ({currency or ''})", total_amount))
     return "".join(rows)
 
 
 def _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, currency: str = "USD",
                                 discount_amount: str = "", discount_percentage: str = "",
-                                total_amount: str = "", shipping_amount: str = "") -> str:
+                                total_amount: str = "", shipping_amount: str = "", tax_label: str = "") -> str:
     """Same order as the public invoice page: Subtotal -> Discount (%) ->
     Tax -> Invoice Total -> Amount paid -> Balance due. Values are
     pre-formatted by the billing service; nothing is calculated here."""
@@ -1493,7 +1494,7 @@ def _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, 
     if discount_amount:
         rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
     if tax_amount:  # empty when Invoicing -> Show tax breakdown is off
-        rows.append(_total_row(_email_tax_label(), tax_amount))
+        rows.append(_total_row(tax_label or _email_tax_label(), tax_amount))
     if shipping_amount:
         rows.append(_total_row("Shipping", shipping_amount))
     if total_amount:
@@ -1579,12 +1580,12 @@ def send_invoice_email(
         "notes": notes,
         "review_url": review_url,
         "cta_url": cta_url,
-        "line_items_html": _render_quote_items_html(line_items, currency),
+        "line_items_html": _render_quote_items_html(line_items, currency, (issuer or {}).get("tax_name") or ""),
         "discount_amount": discount_amount,
         "totals_html": _render_invoice_totals_html(
             subtotal, tax_amount, amount_paid, balance_due, currency,
             discount_amount=discount_amount, discount_percentage=discount_percentage, total_amount=total_amount,
-            shipping_amount=shipping_amount,
+            shipping_amount=shipping_amount, tax_label=(issuer or {}).get("tax_name") or "",
         ),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="invoice.sent",
        event_id=event_id, target_record_id=target_record_id)
@@ -1762,9 +1763,10 @@ def send_quote_email(
         "notes": notes,
         "review_url": review_url,
         "cta_url": cta_url,
-        "line_items_html": _render_quote_items_html(line_items, currency),
+        "line_items_html": _render_quote_items_html(line_items, currency, (issuer or {}).get("tax_name") or ""),
         "totals_html": _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amount, currency,
-                                                 discount_percentage=discount_percentage),
+                                                 discount_percentage=discount_percentage,
+                                                 tax_label=(issuer or {}).get("tax_name") or ""),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="quote.expiry_reminder" if subject_prefix else "quote.sent", event_id=str(quote_number), target_record_id=str(quote_number))
 
 

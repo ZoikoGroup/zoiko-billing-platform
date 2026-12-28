@@ -39,6 +39,7 @@
         </p>
         <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
         {{#if invoice_footer}}<p style="color: #6b7280; font-size: 16px;">{{invoice_footer}}</p>{{/if}}
+        {{#if issuer_line}}<p style="color: #6b7280; font-size: 16px;">{{issuer_line}}</p>{{/if}}
         <p style="color: #6b7280; font-size: 16px;">This is an automated billing message sent by {{company_name}}.{{#if support_email}} Questions? Contact <a href="mailto:{{support_email}}" style="color: #0891B2;">{{support_email}}</a>.{{/if}}</p>
       </td></tr>
     </table>

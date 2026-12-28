@@ -132,12 +132,31 @@ describe("Set up a country", () => {
     await chooseUk();
     const waitingBox = screen.getByRole("checkbox", { name: SALE[0].label });
     expect(waitingBox).toBeDisabled();
+    expect(waitingBox).toBeChecked();
     expect(screen.queryByText(/goods to/i)).not.toBeInTheDocument();
     const send = screen.getByRole("button", { name: "Send for approval" });
     expect(send).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: SALE[3].label }));
     fireEvent.click(send);
     await waitFor(() => expect(m.sale).toHaveBeenCalledWith("GB", expect.objectContaining({ seller_entity_id: 7, sale_types: ["B2C_DIGITAL"] })));
+  });
+
+  it("an approved sale type is ticked and locked; one that was rejected can be ticked again", async () => {
+    m.detail.mockResolvedValue(detail({ registration: { registration_id: 1, number: "•••••6789", state: "recorded", valid_from: "2026-01-01" },
+      saleStates: { B2B_SERVICES: "approved", B2C_SERVICES: "approved", B2B_DIGITAL: "rejected" } }));
+    renderScreen();
+    await chooseUk();
+    for (const s of [SALE[0], SALE[1]]) {
+      const box = screen.getByRole("checkbox", { name: s.label });
+      expect(box).toBeChecked();
+      expect(box).toBeDisabled();
+    }
+    for (const s of [SALE[2], SALE[3]]) {
+      const box = screen.getByRole("checkbox", { name: s.label });
+      expect(box).not.toBeChecked();
+      expect(box).toBeEnabled();
+    }
+    expect(screen.getByRole("button", { name: "Send for approval" })).toBeDisabled();       // nothing new was picked
   });
 
   it("a customer's address is saved only after a person ticks Confirm", async () => {

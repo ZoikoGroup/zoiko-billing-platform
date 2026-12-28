@@ -88,6 +88,9 @@ class SellerLegalEntity(Base):
     primary_tax_id_last4 = Column(String(4), nullable=True)
     primary_tax_id_type  = Column(String(50), nullable=True)
     registration_number  = Column(String(100), nullable=True)
+    # Printed on this company's PDFs and emails (item 87). Optional; empty prints none, never the organization's.
+    contact_email        = Column(String(255), nullable=True)
+    contact_phone        = Column(String(50), nullable=True)
 
     is_merchant_of_record = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     tax_regime           = Column(

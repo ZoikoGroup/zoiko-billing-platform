@@ -119,7 +119,8 @@ export function OverviewScreen({ user, onHowItWorks }) {
 // ── T2 Legal entities ───────────────────────────────────────────────────
 
 const ENTITY_FIELDS = ["entity_code", "legal_name", "country_code", "subdivision_code", "timezone",
-                       "address_line1", "city", "postal_code", "primary_tax_id"];
+                       "address_line1", "city", "postal_code", "primary_tax_id", "contact_email", "contact_phone"];
+const CONTACT_FIELDS = ["contact_email", "contact_phone"];      // optional; can be emptied again
 
 function EntityFormModal({ open, existing, onClose, onDone }) {
   const base = useId();
@@ -141,6 +142,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
     if (Object.keys(problems).length) { setError("Check the highlighted fields."); return; }
     setBusy(true);
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
+    CONTACT_FIELDS.forEach((f) => { if (existing?.[f] && !String(form[f] ?? "").trim()) body[f] = null; });
     if (form.country_code !== "IN" || form.aggregate_turnover_band === (existing?.aggregate_turnover_band || "unknown")) delete body.aggregate_turnover_band;   // sent only when India and changed
     try {
       onDone(existing ? await updateLegalEntity(existing.id, { ...body, expected_version: existing.version })
@@ -156,7 +158,8 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
   const set = (patch) => setForm((v) => ({ ...v, ...patch }));
   const labels = { entity_code: "Entity code", legal_name: "Legal name", country_code: "Country",
                    subdivision_code: "State / province", timezone: "Timezone", address_line1: "Address",
-                   city: "City", postal_code: "Postal code", primary_tax_id: "Primary tax ID" };
+                   city: "City", postal_code: "Postal code", primary_tax_id: "Primary tax ID",
+                   contact_email: "Contact email (optional)", contact_phone: "Contact phone (optional)" };
   const textField = (f) => (
     <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")} error={fieldErrors[f]}>
       <input id={`${base}-${f}`} className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
@@ -173,7 +176,11 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
       <FormGrid>
         {["entity_code", "legal_name"].map((f) => textField(f))}
         <LocationFields base={base} form={form} set={set} errors={fieldErrors} countryLabel="Country" />
-        {["address_line1", "city", "postal_code", "primary_tax_id"].map((f) => textField(f))}
+        {["address_line1", "city", "postal_code", "primary_tax_id", ...CONTACT_FIELDS].map((f) => textField(f))}
+        <p className="text-xs text-slate-600 dark:text-slate-300 sm:col-span-2">
+          The contact email and phone are printed on this company's invoices, quotations and emails. If they are empty, none are
+          printed for a further company. The default company on manual tax prints the contact details from Billing settings.
+        </p>
         {form.country_code === "IN" && (
           <>
             <Field label="Aggregate turnover, previous financial year" htmlFor={`${base}-band`}

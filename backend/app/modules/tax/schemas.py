@@ -1,4 +1,5 @@
 """Pydantic contracts for the tax domain API (ZB-TAX-ARCH-001 §09)."""
+import re
 from datetime import datetime
 from typing import List, Literal, Optional
 
@@ -20,11 +21,29 @@ class _EntityFields(BaseModel):
     primary_tax_id: Optional[str] = Field(None, max_length=100)
     primary_tax_id_type: Optional[str] = Field(None, max_length=50)
     registration_number: Optional[str] = Field(None, max_length=100)
+    contact_email: Optional[str] = Field(None, max_length=255, description="Printed on this company's PDFs and emails")
+    contact_phone: Optional[str] = Field(None, max_length=50, description="Printed on this company's PDFs and emails")
     is_merchant_of_record: Optional[bool] = None
     tax_regime: Optional[EntityTaxRegime] = None
     aggregate_turnover_band: Optional[Literal["upto_5cr", "above_5cr", "unknown"]] = Field(
         None, description="India: aggregate turnover band for the SAC digits rule (78/2020-CT). unknown keeps the 6-digit rule.")
     notes: Optional[str] = None
+
+    @field_validator("contact_email")
+    @classmethod
+    def _contact_email(cls, value):
+        value = (value or "").strip()
+        if value and not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", value):
+            raise ValueError("Enter one email address, for example accounts@example.com.")
+        return value or None
+
+    @field_validator("contact_phone")
+    @classmethod
+    def _contact_phone(cls, value):
+        value = (value or "").strip()
+        if value and not re.fullmatch(r"\+?[0-9 ().\-]{5,}", value):
+            raise ValueError("Enter a phone number, for example +44 20 7946 0000.")
+        return value or None
 
 
 class SellerLegalEntityCreate(_EntityFields):
@@ -55,6 +74,8 @@ class SellerLegalEntityResponse(BaseModel):
     primary_tax_id: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
     primary_tax_id_type: Optional[str] = None
     registration_number: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
     is_merchant_of_record: bool
     tax_regime: EntityTaxRegime
     aggregate_turnover_band: str = "unknown"

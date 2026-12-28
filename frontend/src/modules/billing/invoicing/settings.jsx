@@ -455,7 +455,7 @@ export default function InvoiceSettingsPage() {
             {!errors.reminder && <p className="mt-1 text-xs text-slate-500">{reminderDays === 0 ? "No reminder is sent." : `Sent ${reminderDays} ${reminderDays === 1 ? "day" : "days"} before the due date.`}</p>}
           </SettingRow>
           <SettingRow label="Late fee" htmlFor="is-fee-pct"
-            hint={<>Charged once when an invoice becomes overdue, as a separate invoice numbered <span className="font-mono">…-LATE</span>. Percentage of the unpaid balance plus a flat amount; leave both empty for no fee. If your <a href="/billing/dunning/levels" className="font-medium text-brand-600 hover:underline">dunning levels</a> set their own fees, those are used instead.</>}>
+            hint={<>Charged once when an invoice becomes overdue, as a separate invoice numbered <span className="font-mono">…-LATE</span>. Percentage of the unpaid balance plus a flat amount; leave both empty for no fee. If your <a href="/billing/dunning/levels" className="font-medium text-brand-600 hover:underline">dunning levels</a> set their own fees, those are used instead. This is an organization default{currency ? <> with the flat amount shown in {currency}</> : null}. An invoice in another currency is charged the same number in its own currency, not converted.</>}>
             <div className="grid grid-cols-2 gap-2">
               <div className="relative">
                 <input id="is-fee-pct" type="number" aria-label="Late Payment Fee (%)" min="0" max="100" step="0.01" inputMode="decimal" placeholder="0"
@@ -483,12 +483,12 @@ export default function InvoiceSettingsPage() {
 
         <SettingsSection icon={Percent} title="Tax on new invoices" description="The rate a new invoice line gets when none is chosen.">
           <SettingRow label="Default tax rate"
-            hint={taxRateHint || `Applied to new lines without a rate. A ${entitySingularLower}'s own tax rules and a line's own rate always win. Set in Tax settings.`}>
+            hint={<>{taxRateHint || `Applied to new lines without a rate. A ${entitySingularLower}'s own tax rules and a line's own rate always win. Set in Tax settings.`}{" "}Not used by a company on governed tax: its rate comes from the approved rules.</>}>
             <ReadOnlyValue
               value={savedTaxRate ? `${savedTaxRate.name} (${formatTaxRatePercent(savedTaxRate.rate)})${savedTaxRate.is_active === false ? " - inactive" : ""}` : "None (rate marked default on Tax Rates)"}
               href="/billing/tax/settings" linkText="Change in tax settings" />
           </SettingRow>
-          <SettingRow label="Tax label and prices" hint="What tax is called on invoices and whether prices include it. Set organization-wide.">
+          <SettingRow label="Tax label and prices" hint="Organization default: what tax is called on invoices and whether prices include it. A company on governed tax uses its own tax name instead, for example VAT in the United Kingdom or GST in Australia.">
             <ReadOnlyValue value={`“${taxLabel}”, prices ${taxMethod} of tax`} href="/billing/settings" linkText="Change in billing settings" />
           </SettingRow>
         </SettingsSection>

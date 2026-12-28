@@ -16,6 +16,9 @@ from sqlalchemy.orm import Session, object_session
 from app.core.exceptions import BadRequestException
 
 
+TAX_NAMES = {"GB": "VAT", "AU": "GST"}
+
+
 def _clean(value: Any) -> str:
     return str(value).strip() if value is not None else ""
 
@@ -93,6 +96,12 @@ def _details(entity) -> dict:
                    tax_id_label=label or None)
     if _clean(entity.registration_number) or not entity.is_default:
         out["business_registration_number"] = _clean(entity.registration_number) or None
+    if not entity.is_default:      # never the organization's phone, email and website
+        out.update(dict.fromkeys(("billing_phone", "phone", "billing_email", "support_email", "email", "website")))
+    if _clean(entity.contact_email):
+        out.update(dict.fromkeys(("billing_email", "support_email", "email"), _clean(entity.contact_email)))
+    if _clean(entity.contact_phone):
+        out.update(dict.fromkeys(("billing_phone", "phone"), _clean(entity.contact_phone)))
     return out
 
 
@@ -134,4 +143,34 @@ def issuer_branding(db: Optional[Session], organization_id: Optional[int], docum
     if "address_line1" in d:
         out["billing_address"] = ", ".join(_clean(d[k]) for k in ("address_line1", "address_line2", "city", "postal_code", "country")
                                            if _clean(d[k]))
+    # the short emails (credit note, receipt, reminder...) have no company block: they print this one line
+    out["issuer_line"] = ", ".join(_clean(v) for v in (out["legal_entity"], out.get("billing_address")) if _clean(v))
+    # Its own contact details, or none. With no email of its own nothing is printed, and a reply still goes to the
+    # organization's address (email_service).
+    out.update({k: _clean(d[k]) for k in ("support_email", "billing_phone", "website") if k in d})
+    # What the tax is called in this company's emails and public page (item 88); other countries keep the Billing Settings label
+    out["tax_name"] = TAX_NAMES.get(_clean(entity.country_code).upper(), "")
     return out
+
+
+def payment_issuer_branding(db: Optional[Session], organization_id: int, payment) -> dict:
+    """issuer_branding() for a payment receipt. A payment is recorded before it is put against an invoice, so the company is
+    the one that issued every open invoice of this customer (in the payment's currency), else the customer's "Billed by"
+    company. When neither says, {} = Billing Settings, as before: a company is never guessed between two."""
+    from types import SimpleNamespace
+
+    from app.modules.billing.models import BillingCustomer, Invoice, InvoiceStatus
+    from app.modules.tax.models import SellerLegalEntity
+
+    default_id = (db.query(SellerLegalEntity.id).filter(SellerLegalEntity.organization_id == organization_id,
+                                                        SellerLegalEntity.is_default.is_(True)).scalar())
+    sellers = {seller or default_id for (seller,) in db.query(Invoice.seller_entity_id).filter(
+        Invoice.organization_id == organization_id, Invoice.customer_id == payment.customer_id,
+        Invoice.currency == payment.currency, Invoice.deleted_at.is_(None),
+        Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE])).distinct()}
+    if len(sellers) == 1:
+        entity_id = sellers.pop()
+    else:
+        entity_id = db.query(BillingCustomer.billed_by_entity_id).filter(
+            BillingCustomer.id == payment.customer_id, BillingCustomer.organization_id == organization_id).scalar()
+    return issuer_branding(db, organization_id, SimpleNamespace(seller_entity_id=entity_id)) if entity_id else {}
