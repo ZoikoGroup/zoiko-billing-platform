@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Button, Select } from "../../components/billing-ui";
-import { approveInboxItem, getStagedRate, getStagedRateComparison, listApprovalsHistory, listApprovalsInbox } from "./taxRegistryService";
+import {
+  approveInboxItem, fetchAllPages, getStagedRate, getStagedRateComparison, listApprovalsHistory, listApprovalsInbox, listTaxCodeSets,
+} from "./taxRegistryService";
 import {
   DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, OptionalReasonInput, PANEL, ReasonModal, STRONG,
   TaxStatusBadge, ValidationList, formatDateTime, formatShortDateTime, humanize, optionalReasonBody, useCursorList,
   usePeopleNames, useStepUp,
 } from "./shared";
+import { CodesTable } from "./TaxCodesScreen";
 import { RegressionPanel } from "./RegressionPanel";
 import { RetroPreviewPanel } from "./RetroScreens";
 import { formatRate } from "../../utils/rateFormat";
@@ -20,7 +23,7 @@ const KINDS = [
   { value: "staged_rate", label: "Rates", section: "rates" },
   { value: "market_availability", label: "Market availability", section: "availability" },
   { value: "rule_pack", label: "Rule packs", section: "rule-packs" },
-  { value: "tax_code_set", label: "Tax-code sets", section: null },
+  { value: "tax_code_set", label: "Tax-code sets", section: "tax-codes" },
   { value: "activation_cancel", label: "Activation cancellations", section: null },
   { value: "rollback", label: "Emergency rollbacks", section: null },
 ];
@@ -33,6 +36,7 @@ const PANEL_KIND = { staged_rate: "rate", rule_pack: "rule_pack" };    // kinds 
 export function InboxReview({ item, user }) {
   const [rate, setRate] = useState(null);
   const [cmp, setCmp] = useState(null);
+  const [codeSet, setCodeSet] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
     if (item.kind !== "staged_rate") return undefined;
@@ -42,11 +46,26 @@ export function InboxReview({ item, user }) {
       .catch((err) => { if (!cancelled) setError(err?.message || "Couldn't load the proposal."); });
     return () => { cancelled = true; };
   }, [item.kind, item.id]);
+  useEffect(() => {
+    if (item.kind !== "tax_code_set") return undefined;
+    let cancelled = false;
+    fetchAllPages(listTaxCodeSets)
+      .then((sets) => {
+        const found = sets.find((s) => s.id === item.id);
+        if (cancelled) return;
+        if (found) setCodeSet(found); else setError("Couldn't find this tax-code set.");
+      })
+      .catch((err) => { if (!cancelled) setError(err?.message || "Couldn't load the tax codes."); });
+    return () => { cancelled = true; };
+  }, [item.kind, item.id]);
   const source = cmp?.source;
   return (
     <div className="space-y-3" data-testid="inbox-review">
       <InlineError message={error} />
       {item.kind === "staged_rate" && !rate && !error && <p className={`text-sm ${MUTED}`}>Loading the proposal…</p>}
+      {item.kind === "tax_code_set" && !codeSet && !error && <p className={`text-sm ${MUTED}`}>Loading the tax codes…</p>}
+      {codeSet && <CodesTable set={codeSet} />}
+      {codeSet?.notes && <p className={`text-sm ${STRONG}`}><strong>Notes:</strong> {codeSet.notes}</p>}
       {rate && (
         <DefinitionList rows={[
           ["Rate", formatRate(rate.rate_percent)],

@@ -142,7 +142,7 @@ export function approveInboxItem(kind, id, body) {
   if (kind === "staged_rate") return stagedRateAction(id, "approve", body);
   if (kind === "market_availability") return availabilityAction(id, "approve", body);
   if (kind === "rule_pack") return rulePackAction(id, "approve", body);
-  if (kind === "tax_code_set") return api.post(`${BASE}/tax-code-sets/${id}/approve`, body);
+  if (kind === "tax_code_set") return taxCodeSetAction(id, "approve", body);
   throw new Error(`Unknown approval kind: ${kind}`);
 }
 
@@ -158,6 +158,15 @@ export const getPlatformDuplicates = () => api.get(`${BASE}/reports/duplicate-ta
 const REF = "/api/v1/tax";            // reference reads: published data, any signed-in user
 export const getReadiness = () => api.get(`${BASE}/readiness`);
 export const listTaxCodeSets = ({ cursor } = {}) => api.get(`${BASE}/tax-code-sets`, { params: { cursor } });
+/** body: { code: "ZB-TC", notes }. The new version starts with the codes of the published one. */
+export const draftTaxCodeSet = (body) => api.post(`${BASE}/tax-code-sets`, body);
+/** Add a code, or replace the one with the same code: { code, name, supply_category, registry_product_scope, parent_code, description }. */
+export const upsertTaxCode = (setId, body) => api.put(`${BASE}/tax-code-sets/${setId}/codes`, body);
+export const removeTaxCode = (setId, code) => api.delete(`${BASE}/tax-code-sets/${setId}/codes/${encodeURIComponent(code)}`);
+/** action: validate | submit | approve | reject | publish */
+export function taxCodeSetAction(id, action, body = {}) {
+  return api.post(`${BASE}/tax-code-sets/${id}/${action}`, body);
+}
 export const listCoverage = ({ cursor } = {}) => api.get(`${REF}/coverage`, { params: { cursor, limit: 200 } });
 /** Published reference rates for one jurisdiction on a date: never an amount owed, never an implied 0%. */
 export const lookupReferenceRates = ({ jurisdiction_id, as_of }) =>

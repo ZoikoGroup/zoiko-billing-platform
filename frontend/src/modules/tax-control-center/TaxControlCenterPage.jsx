@@ -15,7 +15,8 @@ import RatesScreen from "./RatesScreen";
 import MarketAvailabilityScreen from "./MarketAvailabilityScreen";
 import RulePacksScreen from "./RulePacksScreen";
 import ProviderOperationsScreen, { FindingsScreen } from "./ProviderOperationsScreen";
-import { ExplorerScreen, OverviewScreen, TaxCodeCatalogueScreen } from "./ReadOnlyScreens";
+import { ExplorerScreen, OverviewScreen } from "./ReadOnlyScreens";
+import TaxCodesScreen from "./TaxCodesScreen";
 import ShadowSelectionScreen from "./ShadowSelectionScreen";
 import RetroAnalysesScreen from "./RetroScreens";
 import SourceMonitoringScreen from "./SourceMonitoringScreen";
@@ -38,7 +39,7 @@ export const TAX_SECTIONS = [
   { key: "availability", label: "Market availability", icon: Map, element: MarketAvailabilityScreen },
   { key: "rule-packs", label: "Rule packs", icon: BookOpenCheck, element: RulePacksScreen },
   { key: "explorer", label: "Jurisdictions & rates", icon: Globe2, element: ExplorerScreen },
-  { key: "tax-codes", label: "Tax codes", icon: ListTree, element: TaxCodeCatalogueScreen },
+  { key: "tax-codes", label: "Tax codes", icon: ListTree, element: TaxCodesScreen },
   { key: "providers", label: "Provider operations", icon: Activity, element: ProviderOperationsScreen },
   // D6 tabs, empty-state stubs until P1-1 / P1-9 / P2-1 fill them.
   { key: "fx-policy", label: "Statutory FX policy", icon: Coins, element: FxPolicyScreen },

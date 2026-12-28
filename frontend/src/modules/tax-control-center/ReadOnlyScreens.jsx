@@ -3,14 +3,14 @@ import { Link } from "react-router-dom";
 
 import { RateLookup } from "./RateLookup";
 import {
-  EvidenceExport, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
+  InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
 import {
-  fetchAllPages, getEvidenceBundle, getProviderHealth, getReadiness, listApprovalsInbox, listCoverage,
-  listJurisdictions, listTaxCodeSets, lookupReferenceRates,
+  fetchAllPages, getProviderHealth, getReadiness, listApprovalsInbox, listCoverage,
+  listJurisdictions, lookupReferenceRates,
 } from "./taxRegistryService";
 
 /* Read-only console screens (Phase 5c PR 3, minimum): P1 overview, P4
- * jurisdictions and rates explorer, P5 tax-code catalogue. Approvals stay in
+ * jurisdictions and rates explorer. Approvals stay in
  * the inbox; nothing here changes the registry. */
 
 function Card({ title, children, to }) {
@@ -132,69 +132,6 @@ export function ExplorerScreen() {
         </table>
       </div>
       <LoadMore list={list} noun="jurisdictions" />
-    </section>
-  );
-}
-
-// ── P5 tax-code catalogue ───────────────────────────────────────────────
-
-export function TaxCodeCatalogueScreen() {
-  const list = useCursorList(({ cursor }) => listTaxCodeSets({ cursor }), []);
-  return (
-    <section className={`${PANEL} space-y-4`} aria-labelledby="p5-title">
-      <div>
-        <h2 id="p5-title" className={`text-lg font-bold ${STRONG}`}>Tax-code catalogue</h2>
-        <p className={`text-sm ${MUTED}`}>
-          Tax-code set versions and their codes, read-only. Approving and publishing a set happens in the{" "}
-          <Link to="/super-admin/tax/inbox" className="underline">approvals inbox</Link>.
-        </p>
-      </div>
-      <InlineError message={list.error} />
-      {!list.loading && !list.items.length && !list.error && <p className={`text-sm ${MUTED}`}>No tax-code sets yet.</p>}
-      <ul className="space-y-3">
-        {list.items.map((set) => (
-          <li key={set.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className={`text-sm font-semibold ${STRONG}`}>{set.code} v{set.version}</span>
-              <TaxStatusBadge status={set.status} />
-            </div>
-            <p className={`text-xs ${MUTED}`}>
-              {set.codes.length} code(s){set.published_at ? ` · published ${formatDateTime(set.published_at)}` : ""}
-              {set.superseded_at ? ` · superseded ${formatDateTime(set.superseded_at)}` : ""}
-            </p>
-            {set.codes.length > 0 && (
-              <div className="mt-2 overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <caption className="sr-only">Codes in {set.code} v{set.version}</caption>
-                  <thead>
-                    <tr className={`border-b border-slate-200 text-xs uppercase dark:border-slate-700 ${MUTED}`}>
-                      {["Code", "Name", "Supply category", "Registry scope", "Parent"].map((h) => (
-                        <th key={h} scope="col" className="px-2 py-1 font-semibold">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {set.codes.map((c) => (
-                      <tr key={c.id} className="border-b border-slate-100 dark:border-slate-800">
-                        <td className={`px-2 py-1 font-semibold ${STRONG}`}>{c.code}</td>
-                        <td className={`px-2 py-1 ${STRONG}`}>{c.name}</td>
-                        <td className={`px-2 py-1 ${STRONG}`}>{humanize(c.supply_category)}</td>
-                        <td className={`px-2 py-1 ${STRONG}`}>{c.registry_product_scope || "—"}</td>
-                        <td className={`px-2 py-1 ${MUTED}`}>{c.parent_code || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <div className="mt-2">
-              <EvidenceExport noun="tax-code set" filename={`tax-evidence-tax_code_set-${set.id}`}
-                              fetchBundle={(format) => getEvidenceBundle("tax_code_set", set.id, format)} />
-            </div>
-          </li>
-        ))}
-      </ul>
-      <LoadMore list={list} noun="sets" />
     </section>
   );
 }
