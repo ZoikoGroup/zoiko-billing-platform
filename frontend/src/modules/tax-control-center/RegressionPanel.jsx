@@ -10,18 +10,18 @@ import { platformRolesOf } from "../../config/roles";
  * through the engine before and after this version and lists every change.
  * Approval is refused without a current report; the backend decides. */
 
-export function RegressionPanel({ kind, id, user, onStatus }) {
+export function RegressionPanel({ kind, id, user, onStatus, reloadKey = 0, onRan, hideRun = false }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const load = useCallback(() => {
     getRegression(kind, id).then(setData).catch((err) => setError(err?.message || "Couldn't load the regression report."));
   }, [kind, id]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, reloadKey]);
   const run = async () => {
     setBusy(true);
     setError(null);
-    try { await runRegression(kind, id); load(); } catch (err) { setError(err?.message || "The regression failed."); }
+    try { await runRegression(kind, id); load(); onRan?.(); } catch (err) { setError(err?.message || "The regression failed."); }
     finally { setBusy(false); }
   };
   const report = data?.report;
@@ -55,7 +55,7 @@ export function RegressionPanel({ kind, id, user, onStatus }) {
           )}
         </div>
       )}
-      {canWriteTaxRegistry(platformRolesOf(user)) && (
+      {!hideRun && canWriteTaxRegistry(platformRolesOf(user)) && (
         <Button size="sm" loading={busy} onClick={run}>{report ? "Run regression again" : "Run regression"}</Button>
       )}
     </div>

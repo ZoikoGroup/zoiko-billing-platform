@@ -24,6 +24,7 @@ const STATUS_STYLES = {
   ACTIVE: { icon: CheckCircle2, label: "Active", tone: "green" },
   PUBLISHED: { icon: CheckCircle2, label: "Published", tone: "green" },
   PASSED: { icon: CheckCircle2, label: "Passed", tone: "green" },
+  SIGNED: { icon: CheckCircle2, label: "Signed", tone: "green" },
   CAPTURED: { icon: CheckCircle2, label: "Evidence captured", tone: "green" },
   APPROVED: { icon: BadgeCheck, label: "Approved", tone: "blue" },
   SCHEDULED: { icon: Clock, label: "Scheduled", tone: "blue" },
@@ -347,12 +348,14 @@ export function errorNode(message) {
   return message ? <ErrorText message={message} /> : null;
 }
 
-/** A simple step line: done steps ticked, the current one highlighted (aria-current="step"). */
-export function StepLine({ steps, current, label = "Progress" }) {
+/** A simple step line: done steps ticked, the current one highlighted (aria-current="step"). `skipped` (indexes) lists
+ *  steps behind the current one that were not done, so they are never shown as ticked. */
+export function StepLine({ steps, current, label = "Progress", skipped = [] }) {
   return (
     <ol className="flex flex-wrap items-center gap-x-1 gap-y-2 text-sm" aria-label={label}>
       {steps.map((s, i) => {
-        const done = i < current;
+        const passed = i < current && skipped.includes(i);
+        const done = i < current && !passed;
         const now = i === current;
         return (
           <li key={s} className="flex items-center gap-1" aria-current={now ? "step" : undefined}>
@@ -362,6 +365,7 @@ export function StepLine({ steps, current, label = "Progress" }) {
               <span>{s}</span>
               {done && <span className="sr-only">(done)</span>}
               {now && <span className="sr-only">(current step)</span>}
+              {passed && <span className="text-xs font-normal">(not done)</span>}
             </span>
             {i < steps.length - 1 && <span aria-hidden="true" className={MUTED}>→</span>}
           </li>
@@ -784,7 +788,8 @@ export function EvidenceExport({ fetchBundle, filename, noun = "record" }) {
 export function DetailModal({ open, onClose, title, description, children }) {
   return (
     <Modal open={open} onClose={onClose} title={title} description={description} size="lg" ariaLabel={title}>
-      <div className="space-y-5">{children}</div>
+      {/* relative: screen-reader-only text stays inside the scrolling body instead of stretching the dialog */}
+      <div className="relative space-y-5">{children}</div>
     </Modal>
   );
 }

@@ -27,15 +27,26 @@ export const FACT_LABELS = {
 
 export const factLabel = (code) => FACT_LABELS[code] || humanize(code);
 
-/** "Address is ambiguous  ADDRESS_AMBIGUOUS", one per line. */
+/** "15 required facts" with Show all; then "Address is ambiguous  ADDRESS_AMBIGUOUS", one per line (item 32). */
 export function RequiredFacts({ facts }) {
+  const [all, setAll] = useState(false);
   if (!facts?.length) return <span className={MUTED}>None declared</span>;
   return (
-    <ul className="space-y-0.5">
-      {facts.map((f) => (
-        <li key={f}>{factLabel(f)} <code className={`text-[11px] ${MUTED}`}>{f}</code></li>
-      ))}
-    </ul>
+    <span className="block">
+      {facts.length} required fact{facts.length === 1 ? "" : "s"}
+      <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all}
+        aria-label={all ? "Show fewer required facts" : "Show all required facts"}
+        className="ml-2 text-xs font-semibold text-brand-700 underline dark:text-brand-300">
+        {all ? "Show less" : "Show all"}
+      </button>
+      {all && (
+        <ul className="mt-1 space-y-0.5">
+          {facts.map((f) => (
+            <li key={f}>{factLabel(f)} <code className={`text-[11px] ${MUTED}`}>{f}</code></li>
+          ))}
+        </ul>
+      )}
+    </span>
   );
 }
 
