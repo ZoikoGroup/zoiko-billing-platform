@@ -118,5 +118,6 @@ Roles: a person with the **tax_reviewer** role prepares; you act as **tax_publis
 6. **Review comments and fixtures, in the app** (Tax Control Center, Rule packs, open the pack, section **Review in the app**; shown while the pack is not yet approved):
    - Under **Rules**, each draft rule has a comment thread. A tax reviewer or a tax publisher can add a comment and reply. Use it for your questions; they are kept in the audit log.
    - Under **Fixtures**, each fixture shows the expected values and the code result side by side. As tax publisher choose **Sign** (MFA check) when they agree, or **Reject** with a reason when they do not. **Sign** is greyed out, with the reason beside it, if you drafted the pack or if the values differ.
+   - The fixtures and code results belong to the version you opened: version 3 runs version 3's own code and also lists DRAFT-UKB5-001 to 008. A decision made earlier on another version's results does not count; decide it again.
    - **Review status** at the top counts fixtures signed, rejected and pending.
    - A signature records who, when, the fixture id and version, expected and actual values, the pack version and its code hash. It never approves, publishes or activates the pack: that stays steps 2 and 3.

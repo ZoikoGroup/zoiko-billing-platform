@@ -31,10 +31,10 @@ export function rejectBlockedReason(user, pack) {
 }
 const isAuthor = (user, pack) => user?.id != null && [pack?.maker_user_id, pack?.created_by_user_id].some((id) => id != null && id === user.id);
 
-/** Latest decision per fixture. */
+/** Latest decision per fixture. A stale one was made on another version's results, so it does not count. */
 export function latestDecisions(decisions = []) {
   const map = {};
-  decisions.forEach((d) => { map[d.fixture_id] = d; });
+  decisions.filter((d) => !d.stale).forEach((d) => { map[d.fixture_id] = d; });
   return map;
 }
 
@@ -48,7 +48,7 @@ export function reviewSummary(fixtures = [], decisions = []) {
   return { signed, rejected, pending };
 }
 
-const lines = (v) => (v?.lines || []).map((l, i) => `Line ${i + 1}: ${l.outcome}, rate ${l.rate}%, tax ${l.tax}`);
+const lines = (v) => (v?.lines || []).map((l, i) => (l.tax == null ? `Line ${i + 1}: ${l.outcome}, no tax worked out` : `Line ${i + 1}: ${l.outcome}, rate ${l.rate}%, tax ${l.tax}`));
 
 function ValueBox({ title, value, tone }) {
   return (
@@ -128,7 +128,7 @@ function FixtureRow({ fixture, decision, user, pack, onDecide, busyKey }) {
       </div>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         <ValueBox title="Expected (pending signature)" value={fixture.expected} tone="border-slate-200 dark:border-slate-700" />
-        <ValueBox title="Actual (code today)" value={fixture.actual}
+        <ValueBox title={fixture.code_version ? `Actual (version ${fixture.code_version} code today)` : "Actual (code today)"} value={fixture.actual}
                   tone={fixture.matches ? "border-emerald-300 dark:border-emerald-700" : "border-red-300 dark:border-red-700"} />
       </div>
       <p className={`mt-1 text-xs ${MUTED}`}>
@@ -203,6 +203,9 @@ export function RulePackReviewPanel({ pack, user }) {
             </ul>
           )}
           <h4 className={`text-sm font-semibold ${STRONG}`}>Fixtures</h4>
+          {data.decisions.some((d) => d.stale) && (
+            <p className={`text-xs ${MUTED}`}>Earlier decisions made on another version's results are kept in the audit log and do not count here. Decide those fixtures again.</p>
+          )}
           {data.fixtures.length === 0 ? <p className={`text-sm ${MUTED}`}>No signable fixture exists for this pack.</p> : (
             <ul className="space-y-2">
               {data.fixtures.map((f) => (

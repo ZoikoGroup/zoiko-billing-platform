@@ -22,6 +22,7 @@ from app.modules.tax.rule_packs import UkVatDomesticServicesV2
 from app.modules.tax.rule_packs.gb_vat_v3 import UkVatDomesticServicesV3
 from app.modules.tax.tenant_tax_service import TenantTaxService
 from tests.conftest import make_customer
+from tests.test_tax_phase1_registry import people, registry  # noqa: F401
 from tests.test_tax_phase3b_packs import GATES, GOLDEN, NATIVE, _source, build_world, draft, govern, issue, product, quote
 from tests.test_tax_treatments import patch_rows, rate_row
 
@@ -168,12 +169,41 @@ def test_version_three_is_registered_by_version_and_is_not_the_default():
     assert set(cov["treatments"]) == {"GENERAL", "REDUCED", "ZERO_RATED", "EXEMPT"}
 
 
-def test_version_three_is_not_in_retention():
-    import json
-    import pathlib
-    import app.modules.tax.rule_packs as packs
-    data = json.loads((pathlib.Path(packs.__file__).parent / "retention.json").read_text(encoding="utf-8"))
-    assert not any(v.get("code") == CODE and str(v.get("version")) == "3" for v in data["versions"])
+def test_version_three_is_the_only_uk_version_in_retention_with_its_exact_hash():
+    """Team decision, 28 Dec 2026: the UK pilot uses version 3. Listing it only lets the approved version be published."""
+    from app.modules.tax.rule_pack_retention import load_manifest
+
+    listed = {version: item for (code, version), item in load_manifest().items() if code == CODE}
+    assert set(listed) == {"3"} and not listed["3"].get("retired")
+    assert listed["3"]["code_hash"] == compute_hash(UkVatDomesticServicesV3)
+
+
+def test_with_the_retention_gate_on_v3_publishes_after_two_people_and_v1_is_refused(w, monkeypatch):
+    from app.config import settings
+    from app.modules.tax.registry_service import MakerCheckerError, RegistryStateError
+
+    monkeypatch.setattr(settings, "TAX_RULE_PACK_RETENTION_REQUIRED", True)
+    svc, rev, pub = RulePackService(w["db"]), w["reviewer"].id, w["publisher"].id
+
+    def submitted(version):
+        row = svc.register(actor_id=rev, code=CODE, version=version)
+        svc.amend(actor_id=rev, version_id=row.id, changes={"golden_test_report": GOLDEN})
+        svc.validate(actor_id=rev, version_id=row.id)
+        svc.submit(actor_id=rev, version_id=row.id, reason="pilot")
+        return row
+
+    v1 = submitted("1")
+    svc.approve(actor_id=pub, version_id=v1.id)
+    with pytest.raises(RegistryStateError, match="not in rule_packs/retention.json"):
+        svc.publish(actor_id=pub, version_id=v1.id)
+    v3 = submitted("3")
+    with pytest.raises(RegistryStateError):                                 # listed, but nobody approved it yet
+        svc.publish(actor_id=pub, version_id=v3.id)
+    with pytest.raises(MakerCheckerError):                                  # the author cannot approve it
+        svc.approve(actor_id=rev, version_id=v3.id)
+    svc.approve(actor_id=pub, version_id=v3.id)
+    svc.publish(actor_id=pub, version_id=v3.id)
+    assert v3.status.name == "ACTIVE" and v1.status.name == "APPROVED"
 
 
 def test_other_packs_do_not_include_the_new_module():
@@ -372,6 +402,51 @@ def test_a_buyer_with_no_country_is_held(v3):
 
 
 # ── draft golden cases (never signed evidence) ───────────────────────────────────────────────────────────────────
+
+def _draft_fixtures(name):
+    import json
+    import pathlib
+
+    path = pathlib.Path(__file__).resolve().parent / "fixtures" / "golden_draft" / f"{name}.json"
+    return {f["id"]: f for f in json.loads(path.read_text(encoding="utf-8"))["fixtures"]}
+
+
+UKB5 = _draft_fixtures("uk_b5_draft_v3")
+SHARED = _draft_fixtures("uk_au_draft_v1")
+
+
+def _run_on_v3(db, reg, people_, fx, case, expected):
+    """Run the pack itself on the case and compare outcome, rate and tax. A mismatch is a finding: never edit the file."""
+    from app.modules.tax.regression import runner
+    from tests.test_golden_draft_uk_au import _publish_rates
+
+    _publish_rates(reg, people_, fx)
+    db.commit()
+    got = runner.run_case(db, case, UkVatDomesticServicesV3)
+    lines = expected.get("lines") or [{"outcome": expected["outcome"], "rate": None, "tax": None}] * len(case["lines"])
+    assert got["tax"] == expected["tax"], (case["id"], got)
+    assert [(l["outcome"], l["rate"], l["tax"]) for l in got["lines"]] == \
+        [(l["outcome"], l["rate"], l["tax"]) for l in lines], (case["id"], got)
+
+
+@pytest.mark.parametrize("fid", [f"DRAFT-UKB5-00{n}" for n in range(1, 9)])
+def test_ukb5_fixture_runs_on_version_three(db_session, registry, people, fid):  # noqa: F811
+    fx = UKB5[fid]
+    _run_on_v3(db_session, registry, people, fx, fx["case"], fx["expected"])
+
+
+@pytest.mark.parametrize("fid,index", [("DRAFT-UK-001", None), ("DRAFT-UK-003", None), ("DRAFT-UK-009", None),
+                                       ("DRAFT-UK-005", 0), ("DRAFT-UK-005", 1),
+                                       ("DRAFT-UK-007", 0), ("DRAFT-UK-007", 1)])
+def test_shared_uk_fixture_runs_on_version_three(db_session, registry, people, fid, index):  # noqa: F811
+    fx = SHARED[fid]
+    c = fx if index is None else fx["cases"][index]
+    _run_on_v3(db_session, registry, people, fx, c["case"], c["expected"])
+
+
+def test_every_ukb5_fixture_is_executed():
+    assert set(UKB5) == {f"DRAFT-UKB5-00{n}" for n in range(1, 9)}           # a ninth case must be added to the run above
+
 
 def test_draft_golden_cases_are_draft_unsigned_and_cite_register_rows():
     import json

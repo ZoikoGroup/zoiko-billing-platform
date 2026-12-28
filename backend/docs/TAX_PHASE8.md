@@ -423,7 +423,11 @@ when no known-good earlier state exists; see the runbook's decision tree.
 - **Manifest:** `app/modules/tax/rule_packs/retention.json` lists every
   published version with its code hash. Entries are never deleted; a
   version that may stop shipping is marked `"retired": "<reason, date>"`.
-  It starts empty: no pack has been published anywhere.
+  It started empty. A version is added, with its code hash, in a reviewed
+  change **before** it is published; listing it publishes nothing (the
+  in-app two-person approval still decides). First entry:
+  `GB-VAT-DOMESTIC-SERVICES` v3 (28 Dec 2026, UK pilot decision). From then
+  on its pack modules are frozen: a change needs a new pack version.
 - **CI** (`tests/test_tax_rule_pack_retention.py`, its own step): every
   non-retired entry's module ships with that hash, and no entry on
   `origin/main` was removed. Removing an old module fails CI.
