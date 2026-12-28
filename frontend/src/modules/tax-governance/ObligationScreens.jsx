@@ -273,6 +273,7 @@ export function ActivationsScreen({ user }) {
               {a.registration_id ? ` · registration #${a.registration_id}` : a.legal_basis_id ? ` · legal basis #${a.legal_basis_id}` : ""}
               {" "}· proposed by {nameOf(a.proposed_by)}{a.approved_by ? " · decided by Zoiko tax approval" : ""}{a.decision_reason ? ` · decision: ${a.decision_reason}` : ""}
             </p>
+            {a.routing_note && <p data-testid="routing-note" className={`text-xs ${MUTED}`}>{a.routing_note}</p>}
             {a.verification_label && <p className="text-xs text-amber-900 dark:text-amber-200">{a.verification_label}</p>}
             {a.status === "APPROVED" && <Effective activation={a} />}
             <DecisionBar user={user} record={a} proposerId={a.proposed_by} noun="activation" zoikoApproval

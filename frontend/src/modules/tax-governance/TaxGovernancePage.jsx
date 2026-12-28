@@ -152,7 +152,7 @@ function GovernanceShell({ user }) {
       </nav>
 
       {subItems.length > 1 ? (
-        <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
           <nav aria-label={`${currentGroup} pages`} data-testid="group-subnav">
             <ScrollRow activeKey={current.key} scrollerClassName="overflow-x-auto lg:overflow-visible">
             <ul className="flex gap-1 lg:flex-col">

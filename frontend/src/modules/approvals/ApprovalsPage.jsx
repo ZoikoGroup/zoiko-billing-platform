@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Info, RotateCw, Search, X, XCircle } from "lucide-react";
@@ -251,6 +252,53 @@ function Card({ item, onReview, now }) {
   );
 }
 
+/** Tax setup requests of this organization that Zoiko decides (28 Dec 2026, item 57): the real count and the requests themselves,
+ * including the ones that went straight to Zoiko because there was no Finance Approver. */
+function WaitingForZoiko({ data, now }) {
+  const zoiko = data.waiting_for_zoiko;
+  const other = data.other_tax_approvals;
+  const items = zoiko?.items || [];
+  const link = zoiko?.link || other?.link;
+  if (!link) return null;
+  return (
+    <section id="waiting-for-zoiko" aria-labelledby="waiting-for-zoiko-title" data-testid="other-tax-approvals"
+      className="scroll-mt-24 space-y-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 id="waiting-for-zoiko-title" className="font-semibold text-slate-900">
+          {zoiko ? `Waiting for Zoiko: ${zoiko.count} tax setup request${zoiko.count === 1 ? "" : "s"}` : "Tax setup requests"}
+        </h2>
+        <span>Tax setup requests (activations, regime changes) are decided by Zoiko.</span>
+        <Link to={link} className="inline-flex min-h-11 items-center gap-1 font-semibold text-blue-800 underline md:min-h-0">
+          View status <ChevronRight size={14} aria-hidden="true" />
+        </Link>
+      </div>
+      {items.length ? (
+        <ul className="divide-y divide-slate-100 border-t border-slate-100" aria-label="Requests waiting for Zoiko">
+          {items.map((i) => (
+            <li key={i.key} className="py-2.5" data-testid={`zoiko-${i.key}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Link to={i.link || link} className="min-w-0 wrap-anywhere font-semibold text-slate-900 hover:underline">{i.title}</Link>
+                <StatusPill tone="amber" icon={Clock}>Waiting for Zoiko</StatusPill>
+              </div>
+              <p className="wrap-anywhere text-xs text-slate-600">
+                {[i.summary, i.created_by ? `requested by ${i.created_by}` : null].filter(Boolean).join(" · ")}
+                {i.created_at ? <> · <span title={fullDate(i.created_at)}>{ageText(i.created_at, now)}</span></> : null}
+              </p>
+              {i.note ? <p className="mt-0.5 text-xs font-medium text-slate-800" data-testid="routing-note">{i.note}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {other?.count > 0 && other.link ? (
+        <p className="border-t border-slate-100 pt-2">
+          {other.count} other tax approval{other.count === 1 ? "" : "s"} for your organization to decide.{" "}
+          <Link to={other.link} className="font-semibold text-blue-800 underline">Open {other.destination || "Tax governance"}</Link>
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 const dayOf = (iso) => (iso ? String(iso).slice(0, 10) : "");
 
 export default function ApprovalsPage({ onChanged }) {
@@ -382,7 +430,7 @@ export default function ApprovalsPage({ onChanged }) {
         </div>
       </ScrollRow>
 
-      <div role="search" aria-label="Filter approvals" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9rem_9rem_auto] lg:items-end">
+      <div role="search" aria-label="Filter approvals" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9rem_9rem_auto] xl:items-end">
         <div>
           <label htmlFor="ap-q" className="block text-xs font-medium text-slate-700">Search</label>
           <div className="relative">
@@ -400,11 +448,11 @@ export default function ApprovalsPage({ onChanged }) {
         </div>
         <div>
           <label htmlFor="ap-from" className="block text-xs font-medium text-slate-700">From</label>
-          <input id="ap-from" type="date" value={from} onChange={(e) => setParam("from", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
+          <DateInput compact id="ap-from" value={from} onChange={(e) => setParam("from", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
         </div>
         <div>
           <label htmlFor="ap-to" className="block text-xs font-medium text-slate-700">To</label>
-          <input id="ap-to" type="date" value={to} onChange={(e) => setParam("to", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
+          <DateInput compact id="ap-to" value={to} onChange={(e) => setParam("to", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
         </div>
         <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(); if (p.get("tab")) n.set("tab", p.get("tab")); return n; }, { replace: true })} disabled={!filtered}
           className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-blue-800 underline disabled:text-slate-500 disabled:no-underline md:min-h-10">
@@ -491,15 +539,7 @@ export default function ApprovalsPage({ onChanged }) {
         )) : null}
       </div>
 
-      {data?.other_tax_approvals ? (
-        <p className="flex flex-wrap items-center gap-x-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" data-testid="other-tax-approvals">
-          <span>Tax setup requests (activations, regime changes) are decided by Zoiko.</span>
-          <Link to={data.other_tax_approvals.link} className="inline-flex min-h-11 items-center gap-1 font-semibold text-blue-800 underline md:min-h-0">
-            View status <ChevronRight size={14} aria-hidden="true" />
-          </Link>
-          {typeof data.other_tax_approvals.count === "number" ? <span className="text-slate-600">({data.other_tax_approvals.count})</span> : null}
-        </p>
-      ) : null}
+      {data ? <WaitingForZoiko data={data} now={now} /> : null}
 
       {review ? <ReviewDrawer item={review} suspended={Boolean(dialog)} onClose={() => setReview(null)} onDecide={(item, mode) => { setDialogError(null); setDialog({ item, mode }); }} /> : null}
       {dialog && (
