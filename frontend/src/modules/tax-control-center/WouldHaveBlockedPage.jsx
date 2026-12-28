@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 
@@ -42,9 +43,9 @@ export default function WouldHaveBlockedPage() {
       <InlineError message={error} />
       <div className="flex flex-wrap items-end gap-4">
         <label className={`text-sm ${STRONG}`}><span className="block">From</span>
-          <input type="date" className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <DateInput compact className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className={`text-sm ${STRONG}`}><span className="block">To</span>
-          <input type="date" className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <DateInput compact className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <label className={`text-sm ${STRONG}`}><span className="block">Flag</span>
           <select className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={flag} onChange={(e) => setFlag(e.target.value)}>
             {FLAGS.map((f) => <option key={f} value={f}>{f || "All flags"}</option>)}

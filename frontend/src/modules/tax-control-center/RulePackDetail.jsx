@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, Copy, Minus, X } from "lucide-react";
 
@@ -176,7 +177,7 @@ function StartDateModal({ open, pack, onClose, onDone }) {
                submitLabel="Save"
                description="The local legal date from which this version decides tax. Leave it empty to replace the current version from the same start.">
       <Field label="In force from" htmlFor={`${id}-from`}>
-        <input id={`${id}-from`} type="date" className={FORM_CONTROL_CLASS} value={value} onChange={(e) => setValue(e.target.value)} />
+        <DateInput id={`${id}-from`} className={FORM_CONTROL_CLASS} value={value} onChange={(e) => setValue(e.target.value)} />
       </Field>
     </FormModal>
   );

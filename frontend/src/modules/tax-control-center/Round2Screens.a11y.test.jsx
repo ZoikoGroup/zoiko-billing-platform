@@ -324,7 +324,7 @@ describe("open item 2 (keyboard): operation by keyboard, focus into and back out
     const open = await screen.findByRole("button", { name: "Change platform role for sig@x.test" });
     open.focus();
     await user.keyboard("{Enter}");
-    const heading = await screen.findByRole("heading", { name: /Platform roles for sig@x.test/ });
+    const heading = await screen.findByRole("heading", { name: /Edit roles for sig@x.test/ });
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 

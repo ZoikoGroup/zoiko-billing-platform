@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useId, useState } from "react";
 import { Search } from "lucide-react";
 
@@ -43,7 +44,7 @@ export function RateLookup({ listJurisdictions, lookupRates, idPrefix = "rates",
         </div>
         <div className="w-48">
           <Field label="On date" htmlFor={`${base}-d`} hint="Leave empty for today">
-            <input id={`${base}-d`} type="date" className={FORM_CONTROL_CLASS} value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+            <DateInput id={`${base}-d`} className={FORM_CONTROL_CLASS} value={asOf} onChange={(e) => setAsOf(e.target.value)} />
           </Field>
         </div>
         <Button type="submit" size="sm" icon={Search} loading={busy}>Look up</Button>
