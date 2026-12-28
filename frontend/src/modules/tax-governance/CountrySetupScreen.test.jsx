@@ -84,6 +84,24 @@ describe("Set up a country", () => {
     expect(screen.getByText(/has not opened these sale types yet/)).toBeInTheDocument();
   });
 
+  it("opens on the country and company last worked on, with its progress in the list (item 73)", async () => {
+    m.countries.mockResolvedValue({ items: [{ ...COUNTRIES.items[0], progress: { seller_entity_id: 7, company: "Albion UK Ltd", done: 3, total: 7, finished: false } }, COUNTRIES.items[1]],
+      resume: { country: "GB", seller_entity_id: 7 } });
+    renderScreen();
+    await waitFor(() => expect(m.detail).toHaveBeenLastCalledWith("GB", "7"));
+    expect(screen.getByRole("radio", { name: /United Kingdom/ })).toBeChecked();
+    expect(screen.getByText(/In progress: 3 of 7 steps/)).toBeInTheDocument();
+  });
+
+  it("names who a sale type and a product tax code wait for (item 74)", async () => {
+    m.detail.mockResolvedValue(detail({ registration: { registration_id: 1, number: "•••••6789", state: "recorded", valid_from: "2026-01-01" },
+      products: { done: false, total: 1, missing: 1, items: [{ product_id: 4, name: "Team plan", state: "waiting", proposed: "DIG", waiting_for: "your Finance Approver (Fay Finance)" }] } }));
+    renderScreen();
+    await chooseUk();
+    const step = await screen.findByText(/Waiting for your Finance Approver \(Fay Finance\)/);
+    expect(step).toBeInTheDocument();
+  });
+
   it("lists only companies in that country, with the country name", async () => {
     renderScreen();
     fireEvent.click(await screen.findByRole("radio", { name: /United Kingdom/ }));

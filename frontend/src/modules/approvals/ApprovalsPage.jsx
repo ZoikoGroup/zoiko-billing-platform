@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../components/FullLabelSelect";
 import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -17,7 +18,7 @@ import { ageText, firstSentence, fullDate, money } from "./approvalsUi";
  * lets anyone decide their own item: the buttons only reflect that. This page only presents the existing API response. */
 
 export const TYPE_LABELS = {
-  credit: "Credit notes, refunds & write-offs", debit: "Debit notes & tax adjustments", tax: "Tax registrations & activations",
+  credit: "Credit notes, refunds & write-offs", debit: "Debit notes & tax adjustments", tax: "Tax registrations, activations & product tax codes",
   period: "Period close & limits", export: "Accounting export setup & corrections",
 };
 const TYPE_ORDER = ["credit", "debit", "tax", "period", "export"];
@@ -28,6 +29,21 @@ const writeCollapsed = (v) => { try { window.localStorage.setItem(SETUP_KEY, v ?
 function useIsDesktop() {
   const q = "(min-width: 768px)";
   const [yes, setYes] = useState(() => (typeof window.matchMedia === "function" ? window.matchMedia(q).matches : true));
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const m = window.matchMedia(q);
+    const on = () => setYes(m.matches);
+    on();
+    m.addEventListener?.("change", on);
+    return () => m.removeEventListener?.("change", on);
+  }, []);
+  return yes;
+}
+
+/** Below 1100px. A max-width query, so without matchMedia (tests) the desktop table is used. */
+function useIsNarrow() {
+  const q = "(max-width: 1099.98px)";
+  const [yes, setYes] = useState(() => (typeof window.matchMedia === "function" ? window.matchMedia(q).matches : false));
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return undefined;
     const m = window.matchMedia(q);
@@ -54,7 +70,10 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
   }, [busy, onCancel]);
-  const valid = rejecting ? reason.trim().length >= 3 : !needsMfa || (override.trim().length >= 20 && code.trim().length >= 6);
+  // Every tax decision says why, both ways (item 75); the server says which ones with `reason_min`.
+  const min = item.reason_min || (rejecting ? 3 : 0);
+  const asksReason = rejecting || min > 0;
+  const valid = reason.trim().length >= min && (!needsMfa || (override.trim().length >= 20 && code.trim().length >= 6));
   return (
     <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-lg sm:rounded-xl sm:p-6">
@@ -67,9 +86,9 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
             {item.confirmation_question || "You are the only admin. Approve your own entry?"}
           </p>
         )}
-        {rejecting && (
+        {asksReason && (
           <div className="mt-4">
-            <label htmlFor={`${titleId}-reason`} className="block text-sm font-medium text-slate-800">Reason (required)</label>
+            <label htmlFor={`${titleId}-reason`} className="block text-sm font-medium text-slate-800">Reason (required{min > 3 ? `, at least ${min} characters` : ""})</label>
             <textarea id={`${titleId}-reason`} ref={firstRef} rows={3} value={reason} onChange={(e) => setReason(e.target.value)}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
@@ -94,7 +113,7 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
         )}
         {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-          <button type="button" ref={rejecting || needsMfa ? undefined : firstRef} onClick={onCancel} disabled={busy}
+          <button type="button" ref={asksReason || needsMfa ? undefined : firstRef} onClick={onCancel} disabled={busy}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50">Cancel</button>
           <button type="button" disabled={busy || !valid}
             onClick={() => onSubmit({ reason: reason.trim(), override_reason: override.trim(), code: code.trim() })}
@@ -321,6 +340,7 @@ export default function ApprovalsPage({ onChanged }) {
   const [decidedMine, setDecidedMine] = useState(false);
   const [sideError, setSideError] = useState(null);
   const desktop = useIsDesktop();
+  const narrow = useIsNarrow();                     // below 1100px a table would hide "Review" behind a sideways scroll (item 81)
   const now = useMemo(() => Date.now(), [data]);    // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
@@ -342,6 +362,7 @@ export default function ApprovalsPage({ onChanged }) {
       if (mode === "reject") await rejectItem(item.type, item.id, reason, item.version);
       else await approveItem(item.type, item.id, {
         version: item.version,
+        ...(item.reason_min ? { reason } : {}),
         ...(item.needs_mfa ? { override_reason, code } : {}),
         ...(item.needs_confirmation ? { confirm_self_approval: true } : {}),
       });
@@ -441,10 +462,10 @@ export default function ApprovalsPage({ onChanged }) {
         </div>
         <div>
           <label htmlFor="ap-type" className="block text-xs font-medium text-slate-700">Type</label>
-          <select id="ap-type" value={type} onChange={(e) => setParam("type", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10">
+          <FullLabelSelect id="ap-type" value={type} onChange={(e) => setParam("type", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10">
             <option value="">All types</option>
             {TYPE_ORDER.map((k) => <option key={k} value={k}>{TYPE_LABELS[k]}</option>)}
-          </select>
+          </FullLabelSelect>
         </div>
         <div>
           <label htmlFor="ap-from" className="block text-xs font-medium text-slate-700">From</label>
@@ -496,7 +517,7 @@ export default function ApprovalsPage({ onChanged }) {
             )}
           </div>
         ) : null}
-        {listReady && items.length > 0 && isDecided ? (desktop ? (
+        {listReady && items.length > 0 && isDecided ? (desktop && !narrow ? (
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <table className="w-full text-left" data-testid="decided-table">
               <caption className="sr-only">Decided approval requests</caption>
@@ -516,7 +537,7 @@ export default function ApprovalsPage({ onChanged }) {
         ) : (
           <ul className="space-y-3" data-testid="decided-cards">{items.map((i) => <DecidedCard key={i.key} item={i} now={now} />)}</ul>
         )) : null}
-        {listReady && items.length > 0 && !isDecided ? (desktop ? (
+        {listReady && items.length > 0 && !isDecided ? (desktop && !narrow ? (
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <table className="w-full text-left" data-testid="approvals-table">
               <caption className="sr-only">Approval requests</caption>

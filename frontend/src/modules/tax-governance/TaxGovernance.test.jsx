@@ -319,18 +319,42 @@ describe("activations (T4)", () => {
 // ── T5 ──────────────────────────────────────────────────────────────────
 
 describe("regime (T5)", () => {
-  it("shows eligibility, warns that drafts go stale and issued invoices never change, and proposes", async () => {
+  it("warns that drafts go stale and issued invoices never change, and proposes for a company that qualifies", async () => {
     current.user = ADMIN;
+    svc.getRegimeEligibility.mockResolvedValue({ would_qualify: true, unmet_conditions: [], effective_activations: [1], backing_activations: [1] });
     svc.proposeRegimeChange.mockResolvedValue({ id: 60, status: "PROPOSED" });
     const { container } = renderAt("regime");
-    expect(await screen.findByText("no approved activation in a calculating mode is in effect")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Propose switch to governed" }));
-    const dialog = await screen.findByRole("dialog");
+    const open = await screen.findByRole("button", { name: "Propose switch to governed" });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const dialog = await screen.findByRole("dialog", { name: /Propose switching Acme Ltd to governed tax/ });     // item 71
+    expect(dialog).not.toHaveTextContent("MAIN");
     expect(within(dialog).getByText(/tax quotes go stale and must be re-quoted/)).toBeInTheDocument();
     expect(within(dialog).getByText(/invoices already issued never change/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Propose switch" }));
     await waitFor(() => expect(svc.proposeRegimeChange).toHaveBeenCalledWith(10, { tax_regime: "GOVERNED" }));
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("does not offer the switch for a company that doesn't qualify: one reason and the way to fix it (69, 70)", async () => {
+    current.user = ADMIN;
+    svc.getRegimeEligibility.mockResolvedValue({ would_qualify: false, unmet_conditions: ["This company has no approved tax activation yet."],
+      effective_activations: [], backing_activations: [] });
+    const { container } = renderAt("regime");
+    const why = await screen.findByTestId("not-qualified");
+    expect(why).toHaveTextContent("This company has no approved tax activation yet.");
+    expect(within(why).getByRole("link", { name: /Request an activation for this company in Set up a country/ }))
+      .toHaveAttribute("href", "/billing/tax/governance/country-setup?country=GB&entity=10");
+    expect(screen.getByRole("button", { name: "Propose switch to governed" })).toBeDisabled();
+    expect(container.textContent).not.toMatch(/\/api\//);
+  });
+
+  it("opens on the company whose card was clicked (68)", async () => {
+    current.user = ADMIN;
+    svc.listLegalEntities.mockImplementation(() => page([legacyEntity, { ...legacyEntity, id: 17, entity_code: "UK1", legal_name: "Brightwater UK Ltd", is_default: false }]));
+    renderAt("regime?entity=17");
+    expect(await screen.findByRole("option", { name: /Brightwater UK Ltd/, selected: true })).toBeInTheDocument();
+    await waitFor(() => expect(svc.listRegimeChanges).toHaveBeenCalledWith(expect.objectContaining({ seller_entity_id: 17 })));
   });
 
   it("waits for Zoiko's tax approver instead of offering a decision (P0-9)", async () => {

@@ -1461,6 +1461,7 @@ export function FormModal({
   error = null,
   errorId,
   submitLabel = "Save",
+  submitDisabled = false,
   submitIcon: SubmitIcon = Check,
   cancelLabel = "Cancel",
   children,
@@ -1484,7 +1485,7 @@ export function FormModal({
           <Button variant="secondary" onClick={guardedClose} disabled={busy}>
             {cancelLabel}
           </Button>
-          <Button variant="primary" type="submit" form={formId} loading={busy} icon={busy ? undefined : SubmitIcon}>
+          <Button variant="primary" type="submit" form={formId} loading={busy} disabled={submitDisabled} icon={busy ? undefined : SubmitIcon}>
             {submitLabel}
           </Button>
         </>
@@ -1504,7 +1505,7 @@ export function FormModal({
         id={formId}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) onSubmit?.(e);
+          if (!busy && !submitDisabled) onSubmit?.(e);
         }}
       >
         <fieldset disabled={busy} className="space-y-4">

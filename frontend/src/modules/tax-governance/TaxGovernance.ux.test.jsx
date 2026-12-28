@@ -192,7 +192,7 @@ describe("Step track logic", () => {
     svc.listRegimeChanges.mockResolvedValue({ items: [{ id: 3, status: "PROPOSED" }], next_cursor: null });
     mount("overview");
     const notice = await screen.findByTestId("pending-1");
-    expect(within(notice).getByRole("link", { name: /View request/ })).toHaveAttribute("href", "/billing/tax/governance/regime");
+    expect(within(notice).getByRole("link", { name: /View request/ })).toHaveAttribute("href", `/billing/tax/governance/regime?entity=${ent().id}`);
     // The amber notice already says governed tax is on: no second "Governed tax is on for this company." line under it.
     const card = screen.getByTestId("company-1");
     await waitFor(() => expect(within(card).getAllByText(/Governed tax is on/)).toHaveLength(1));

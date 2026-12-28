@@ -42,7 +42,7 @@ describe("setup steps (derived from the existing readiness data)", () => {
   it("activation approved, still legacy: step 5 is next (to do, by you)", () => {
     const steps = setupSteps(ent(), { incomplete: false, progress: P({ registrations: [{ status: "APPROVED" }], activations: [{ status: "APPROVED" }] }) });
     expect(steps.map((s) => s.state)).toEqual(["done", "done", "done", "done", "todo"]);
-    expect(steps[4]).toMatchObject({ action: "Switch to Governed", to: "/billing/tax/governance/regime" });
+    expect(steps[4]).toMatchObject({ action: "Switch to Governed", to: `/billing/tax/governance/regime?entity=${ent().id}` });
   });
 
   it("a regime switch already requested: step 5 waits for Zoiko", () => {

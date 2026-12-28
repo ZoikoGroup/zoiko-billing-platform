@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const svc = vi.hoisted(() => ({
@@ -31,7 +31,10 @@ describe("Finance Approver queue", () => {
     expect(screen.getByText("Debit note")).toBeInTheDocument();
     expect(screen.queryByText(/#2/)).toBeNull();                                  // an unheld registration is not listed
     fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
-    await waitFor(() => expect(svc.decideRegistrationCheck).toHaveBeenCalledWith(1, true, {}));
+    const why = await screen.findByRole("dialog");
+    fireEvent.change(within(why).getByRole("textbox"), { target: { value: "Checked and agreed" } });
+    fireEvent.click(within(why).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(svc.decideRegistrationCheck).toHaveBeenCalledWith(1, true, { reason: "Checked and agreed" }));
   });
 
   it("blocks the requester and every other role, with the reason", async () => {
