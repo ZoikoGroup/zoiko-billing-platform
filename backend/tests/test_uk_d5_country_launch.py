@@ -20,7 +20,8 @@ def test_the_uk_launch_list_has_the_nine_rows_each_with_an_owner_and_a_link(db_s
     assert by["rule_pack"]["done"] is False                         # version 3 not published
     assert by["stripe_connect"]["done"] is False and by["stripe_connect"]["detail"] == "no"
     assert by["sources"]["done"] is False                            # UK-04 / UK-06 not in this register
-    assert pilot_service.readiness(db_session, "AU")["launch"] is None
+    assert pilot_service.readiness(db_session, "AU")["launch"]["name"] == "Australia"      # since 28 Dec 2026
+    assert country_launch(db_session, "IN") is None
 
 
 def test_rows_follow_the_records_and_no_tax_number_or_customer_data_is_shown(w):

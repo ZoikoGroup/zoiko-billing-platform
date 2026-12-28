@@ -27,6 +27,13 @@ const UK_REGIONS = [
   { value: "", label: "Not known yet" }, { value: "ENG", label: "England" }, { value: "SCT", label: "Scotland" },
   { value: "WLS", label: "Wales" }, { value: "NIR", label: "Northern Ireland" },
 ];
+const AU_STATES = [
+  { value: "", label: "Not known yet" }, { value: "ACT", label: "Australian Capital Territory" }, { value: "NSW", label: "New South Wales" },
+  { value: "NT", label: "Northern Territory" }, { value: "QLD", label: "Queensland" }, { value: "SA", label: "South Australia" },
+  { value: "TAS", label: "Tasmania" }, { value: "VIC", label: "Victoria" }, { value: "WA", label: "Western Australia" },
+];
+// The region list shown next to a customer's country.
+const REGIONS = { GB: ["UK region", UK_REGIONS], AU: ["State or territory", AU_STATES] };
 const today = () => new Date().toISOString().slice(0, 10);
 
 function Chip({ status }) {
@@ -233,6 +240,8 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
   const [error, setError] = useState(null);
   const company = data.company;
   const name = data.config.name;
+  const inName = data.config.in_name || `the ${name}`;
+  const australia = country === "AU";
   const save = async () => {
     setBusy(true); setError(null);
     try {
@@ -241,12 +250,12 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
     } catch (e) { setError(describeError(e, "The company could not be added.")); }
     finally { setBusy(false); }
   };
-  const fields = [["legal_name", "Legal name"], ["entity_code", "Short code (for example UK1)"], ["address_line1", "Address"],
+  const fields = [["legal_name", "Legal name"], ["entity_code", `Short code (for example ${australia ? "AU1" : "UK1"})`], ["address_line1", "Address"],
     ["city", "Town or city"], ["postal_code", "Postcode"]];
   return (
     <Step n={2} id={id} title="Company" done={!!data.steps?.company?.done}
       summary={company?.name || company?.legal_name || "The company that issues the invoices"}>
-      <p className={MUTED}>The company that issues your invoices in the {name}.</p>
+      <p className={MUTED}>The company that issues your invoices in {inName}.</p>
       {companies.length > 0 ? (
         <Field label="Company" htmlFor={`${id}-entity`}>
           <select id={`${id}-entity`} className={FORM_CONTROL_CLASS} value={entityId} onChange={(e) => setEntityId(e.target.value)}>
@@ -254,11 +263,11 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
             {companies.map((c) => <option key={c.id} value={c.id}>{c.name} · {name}</option>)}
           </select>
         </Field>
-      ) : <p>You have no company in the {name} yet.</p>}
+      ) : <p>You have no company in {inName} yet.</p>}
       {company?.missing_fields?.length > 0 && (
         <CompleteCompany id={id} company={company} editable={editable} onDone={() => onDone(company.id)} />
       )}
-      {editable && !adding && <Button variant="secondary" onClick={() => setAdding(true)}>Add a company in the {name}</Button>}
+      {editable && !adding && <Button variant="secondary" onClick={() => setAdding(true)}>Add a company in {inName}</Button>}
       {adding && (
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="New company">
           {fields.map(([k, label]) => (
@@ -267,6 +276,14 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
                 onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
             </Field>
           ))}
+          {australia && (
+            <Field label="State or territory" htmlFor={`${id}-subdivision`} required>
+              <select id={`${id}-subdivision`} className={FORM_CONTROL_CLASS} required value={form.subdivision_code || ""}
+                onChange={(e) => setForm((f) => ({ ...f, subdivision_code: e.target.value }))}>
+                {AU_STATES.map((r) => <option key={r.value} value={r.value}>{r.value ? r.label : "Choose a state or territory"}</option>)}
+              </select>
+            </Field>
+          )}
           <div className="flex items-end gap-2 sm:col-span-2">
             <Button type="submit" variant="primary" loading={busy}>Add company</Button>
             <Button onClick={() => setAdding(false)}>Cancel</Button>
@@ -487,13 +504,13 @@ function CustomersStep({ id, step, country, editable, onDone }) {
               <div className="mt-2 grid gap-2 sm:grid-cols-5">
                 <Field label="Country code" htmlFor={`${id}-cc-${c.customer_id}`}>
                   <input id={`${id}-cc-${c.customer_id}`} className={FORM_CONTROL_CLASS} maxLength={2} disabled={!editable}
-                    value={value(c, "country_code")} onChange={(e) => set(c.customer_id, "country_code", e.target.value.toUpperCase())} />
+                    value={value(c, "country_code")} onChange={(e) => { set(c.customer_id, "country_code", e.target.value.toUpperCase()); set(c.customer_id, "subdivision_code", ""); }} />
                 </Field>
-                {value(c, "country_code") === "GB" && (
-                  <Field label="UK region" htmlFor={`${id}-rg-${c.customer_id}`}>
+                {REGIONS[value(c, "country_code")] && (
+                  <Field label={REGIONS[value(c, "country_code")][0]} htmlFor={`${id}-rg-${c.customer_id}`}>
                     <select id={`${id}-rg-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
                       value={value(c, "subdivision_code")} onChange={(e) => set(c.customer_id, "subdivision_code", e.target.value)}>
-                      {UK_REGIONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                      {REGIONS[value(c, "country_code")][1].map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                     </select>
                   </Field>
                 )}
