@@ -3085,6 +3085,7 @@ class CreditNoteResponse(BaseModel):
     approved_by: Optional[int] = None
     voided_at: Optional[datetime]
     voided_reason: Optional[str]
+    adjustment_note_warning: Optional[str] = None  # Australia: the reason is missing; set only when one is opened
     is_active: bool
     created_by: Optional[int]
     updated_by: Optional[int]

@@ -290,6 +290,33 @@ class CreditNoteService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "CreditNote", cn_id)
         return updated
 
+    def _adjustment_check(self, cn: CreditNote) -> tuple:
+        from app.modules.billing.services import au_gst_document as au
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+
+        return au.adjustment_check(self.db, cn.organization_id, cn,
+                                   BillingConfigurationService(self.db).get_configuration(cn.organization_id))
+
+    def _require_adjustment_reason(self, cn: CreditNote, approving: bool = False) -> None:
+        """Australia, automatic GST: no adjustment note without a brief reason (AU-19 s 4(1)(e))."""
+        message, blocks = self._adjustment_check(cn)
+        if message and blocks:
+            if approving:                      # read by the Finance Approver, who cannot edit the note
+                raise BadRequestException(
+                    f"Credit note {cn.credit_note_number} can't be approved: its reason is missing or too short. {message} "
+                    "Reject it and give this as the reason, or ask the person who created it to add one.")
+            raise BadRequestException(message + " Void this credit note and create it again with a reason.")
+
+    def adjustment_note_warning(self, cn: CreditNote) -> Optional[str]:
+        """For the credit note page: the missing reason, while the note can still be issued or has been. None for every
+        other seller, and once the note is voided or used up."""
+        if cn.status in (CreditNoteStatus.VOIDED, CreditNoteStatus.FULLY_APPLIED):
+            return None
+        message, blocks = self._adjustment_check(cn)
+        if message is None or cn.status not in (CreditNoteStatus.DRAFT, CreditNoteStatus.APPROVED):
+            return message
+        return message + (" It can't be approved or issued until a reason is added." if blocks else " You can still issue it.")
+
     def get_credit_note(self, cn_id: int, organization_id: int) -> CreditNote:
         return self.repo.get_by_id(cn_id, organization_id)
 
@@ -339,6 +366,7 @@ class CreditNoteService:
                 "Ask another Finance Approver to review it."
             ))
         self._validate_status_transition(cn.status, CreditNoteStatus.APPROVED)
+        self._require_adjustment_reason(cn, approving=True)      # an approved note can no longer be edited: ask for it now
         old_status = cn.status.value
         cn.status = CreditNoteStatus.APPROVED
         cn.approved_at = utc_now_naive()
@@ -405,6 +433,7 @@ class CreditNoteService:
     def issue_credit_note(self, cn_id: int, organization_id: int, updated_by: int) -> CreditNote:
         cn = self.repo.get_by_id(cn_id, organization_id)
         self._validate_status_transition(cn.status, CreditNoteStatus.ISSUED)
+        self._require_adjustment_reason(cn)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.ISSUED
         from app.modules.zoikosuite import recording as zs_recording
