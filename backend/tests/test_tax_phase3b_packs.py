@@ -182,6 +182,8 @@ def build_world(db, org_code="P3B"):
     }
     w["uk"] = LegalEntityService(db).ensure_default_entity(org.id)
     w["uk"].country_code = "GB"
+    w["uk"].address_line1, w["uk"].city, w["uk"].postal_code = "1 Fixture Street", "London", "EC1A 1AA"
+    w["uk"].primary_tax_id = "GB123456789"               # what a governed UK company must print (T08)
     w["au"] = LegalEntityService(db).create_entity(org.id, w["maker"].id, entity_code="AU1",
                                                    legal_name="Fixture AU Pty Ltd", country_code="AU")
     w["gb"] = _market(w, "GB", "Europe/London", "VAT", "GB-HMRC", "GB-VAT", "S11", "20", date(2011, 1, 4))

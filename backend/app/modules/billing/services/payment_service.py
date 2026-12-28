@@ -210,7 +210,7 @@ class PaymentService:
                 # Recording on: the payment and its ZoikoSuite effect are written and committed together.
                 payment = Payment(organization_id=organization_id, customer_id=customer_id,
                                   payment_number=payment_number, amount=amount, payment_date=payment_date,
-                                  net_amount=amount, transaction_id=idempotency_key, cleared_at=cleared_at, **data)
+                                  net_amount=amount, transaction_id=idempotency_key or tx_id, cleared_at=cleared_at, **data)
                 self.db.add(payment)
                 self.db.flush()
                 zs_recording.record_payment(self.db, payment)
@@ -221,7 +221,7 @@ class PaymentService:
                     organization_id, customer_id=customer_id,
                     payment_number=payment_number, amount=amount,
                     payment_date=payment_date, net_amount=amount,
-                    transaction_id=idempotency_key, cleared_at=cleared_at,
+                    transaction_id=idempotency_key or tx_id, cleared_at=cleared_at,
                     **data,
                 )
         except IntegrityError:
@@ -230,7 +230,9 @@ class PaymentService:
             # pre-check above.
             self.db.rollback()
             existing = self.repo.get_first(organization_id, transaction_id=idempotency_key or tx_id)
-            if existing:
+            # A reference typed by a person is a replay only when it is the same payment; otherwise it is a mistake.
+            if existing and (idempotency_key or (existing.customer_id == customer_id
+                                                 and Decimal(str(existing.amount)) == Decimal(str(amount)))):
                 return existing
             raise AlreadyExistsException("Payment", "transaction_id")
         email_sent_to = None

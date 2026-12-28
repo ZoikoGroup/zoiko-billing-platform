@@ -52,6 +52,8 @@ COUNTRY_CURRENCY_IMPLEMENTATION_REPORT.md
 ZOIKO_BILLING_ORGANIZATION_INITIALIZATION_AUDIT.md
 docs/*
 !docs/tax-implementation/
+!docs/tax/
+docs/tax/uk_pilot_evidence/samples/
 !docs/zoikosuite/
 !docs/ux/
 !docs/help/
