@@ -401,11 +401,12 @@ def test_publish_gate_and_runtime_retention_check(w, monkeypatch):
     monkeypatch.setattr(settings, "TAX_RULE_PACK_RETENTION_REQUIRED", True)
     row = approved_pack(w, valid_from=date(2032, 1, 1), version="3")
     db.commit()
+    listed = {}                          # this test's own manifest: its version 3 is a test class, not the shipped one
+    monkeypatch.setattr(retention, "load_manifest", lambda text=None: dict(listed))
     with pytest.raises(RegistryStateError, match="not in rule_packs/retention.json"):
         RulePackService(db).publish(actor_id=w["publisher"].id, version_id=row.id)
     db.rollback()
-    listed = {(CODE, "3"): {"code": CODE, "version": "3", "code_hash": row.code_hash}}
-    monkeypatch.setattr(retention, "load_manifest", lambda text=None: dict(listed))
+    listed[(CODE, "3")] = {"code": CODE, "version": "3", "code_hash": row.code_hash}
     RulePackService(db).publish(actor_id=w["publisher"].id, version_id=row.id)
     assert row.status == S.ACTIVE
     assert rpi.check_active(db) == []

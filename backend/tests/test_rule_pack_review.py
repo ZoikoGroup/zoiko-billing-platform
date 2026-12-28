@@ -175,3 +175,91 @@ def test_comment_list_carries_the_rules_and_whether_commenting_is_open(db_sessio
     pack.status = PlatformVersionStatus.ACTIVE
     db_session.commit()
     assert rr.list_rule_pack_comments(pack.id, db=db_session, current_user=people["maker"])["commentable"] is False
+
+
+# ── the panel runs the version under review, never the catalogue default (28 Dec 2026) ──
+UKB5 = {f"DRAFT-UKB5-00{n}" for n in range(1, 9)}
+SHARED = {"DRAFT-UK-001", "DRAFT-UK-003", "DRAFT-UK-009"}
+
+
+@pytest.fixture()
+def packs(db_session, registry, people):  # noqa: F811
+    _publish(registry, people, rate="20", valid_from=date(2011, 1, 4))
+    svc = RulePackService(db_session)
+    rows = {v: svc.register(actor_id=people["maker"].id, code=PACK, version=v) for v in ("1", "3")}
+    db_session.commit()
+    return rows
+
+
+def _fixtures(db, row, who):
+    return {f["fixture_id"]: f for f in rr.list_rule_pack_fixtures(row.id, db=db, current_user=who)["fixtures"]}
+
+
+def test_each_version_lists_its_own_fixtures(db_session, packs, people):  # noqa: F811
+    assert set(_fixtures(db_session, packs["1"], people["maker"])) == SHARED
+    v3 = _fixtures(db_session, packs["3"], people["maker"])
+    assert set(v3) == SHARED | UKB5
+    assert all(f["code_version"] == "3" and f["matches"] is True for f in v3.values()), v3
+
+
+def test_a_v3_panel_never_runs_or_shows_v1(db_session, packs, people, monkeypatch):  # noqa: F811
+    from app.modules.tax.regression import runner
+    from app.modules.tax.rule_packs import UkVatDomesticServices, UkVatDomesticServicesV3
+
+    ran, real = [], runner.run_case
+    monkeypatch.setattr(runner, "run_case", lambda db, case, cls, *a, **k: ran.append(cls) or real(db, case, cls, *a, **k))
+    v3 = _fixtures(db_session, packs["3"], people["maker"])
+    assert len(ran) == len(v3) and set(ran) == {UkVatDomesticServicesV3}
+    ran.clear()
+    _fixtures(db_session, packs["1"], people["maker"])
+    assert set(ran) == {UkVatDomesticServices}
+    # Three cases where version 1 answers differently: showing its result would be visible here.
+    v1_says = {fid: real(db_session, next(f for _n, f in rpr._load() if f["id"] == fid)["case"], UkVatDomesticServices)["tax"]
+               for fid in ("DRAFT-UKB5-001", "DRAFT-UKB5-002", "DRAFT-UKB5-006")}
+    assert v1_says == {"DRAFT-UKB5-001": None, "DRAFT-UKB5-002": None, "DRAFT-UKB5-006": "20.00"}
+    assert {fid: v3[fid]["actual"]["tax"] for fid in v1_says} == \
+        {"DRAFT-UKB5-001": "20.00", "DRAFT-UKB5-002": "20.00", "DRAFT-UKB5-006": None}
+
+
+def test_a_v3_signature_records_v3_code_and_v1_refuses_a_v3_fixture(db_session, packs, people, monkeypatch):  # noqa: F811
+    from app.modules.tax.rule_pack_integrity import compute_hash
+    from app.modules.tax.rule_packs import UkVatDomesticServicesV3
+
+    _no_mfa(monkeypatch)
+    out = _decide(db_session, people["checker"], packs["3"], fixture="DRAFT-UKB5-006")
+    assert (out["code_version"], out["code_class"]) == ("3", "UkVatDomesticServicesV3")
+    assert out["code_hash"] == compute_hash(UkVatDomesticServicesV3) and out["fixture_version"] == "uk_b5_draft_v3"
+    assert out["actual"]["tax"] is None and out["actual"]["lines"][0]["outcome"] == "NOT_DETERMINED"
+    assert [d["stale"] for d in rpr.list_decisions(db_session, version_id=packs["3"].id)] == [False]
+    with pytest.raises(BadRequestException):
+        _decide(db_session, people["checker"], packs["1"], fixture="DRAFT-UKB5-006")
+
+
+def test_nothing_is_signed_when_the_running_code_is_not_the_recorded_code(db_session, packs, people, monkeypatch):  # noqa: F811
+    from app.modules.tax import engines
+
+    _no_mfa(monkeypatch)
+    monkeypatch.setattr("app.modules.tax.rule_pack_integrity.code_hash", lambda cls: "0" * 64)
+    with pytest.raises(ConflictException, match="code hash differs"):
+        _decide(db_session, people["checker"], packs["3"])
+    monkeypatch.undo()
+    _no_mfa(monkeypatch)
+    monkeypatch.delitem(engines.RULE_PACK_VERSIONS, (PACK, "3"))            # version 3 no longer ships: no fallback to v1
+    shown = _fixtures(db_session, packs["3"], people["maker"])["DRAFT-UK-001"]
+    assert "not in the running code" in shown["actual"]["error"] and shown["matches"] is False
+    with pytest.raises(ConflictException):
+        _decide(db_session, people["checker"], packs["3"])
+    assert rpr.list_decisions(db_session, version_id=packs["3"].id) == []
+
+
+def test_an_old_decision_made_on_v1_results_is_stale_on_v3_only(db_session, packs, people):  # noqa: F811
+    from app.modules.super_admin.audit_service import PlatformAuditService
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    for row in packs.values():                                             # the shape recorded before 28 Dec 2026
+        PlatformAuditService(db_session).log_no_commit(
+            actor_id=people["checker"].id, actor_role="tax_publisher", action=PlatformAuditAction.SIGN,
+            entity_type=rpr.FIXTURE_ENTITY, entity_id=row.id,
+            new_values={"decision": "signed", "fixture_id": "DRAFT-UK-001", "code_hash": row.code_hash})
+    assert [d["stale"] for d in rpr.list_decisions(db_session, version_id=packs["1"].id)] == [False]
+    assert [d["stale"] for d in rpr.list_decisions(db_session, version_id=packs["3"].id)] == [True]

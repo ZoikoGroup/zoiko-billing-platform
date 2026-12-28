@@ -94,8 +94,13 @@ def run_case(db: Session, case: dict, pack_cls, rate_lookup=None) -> dict:
         return {"error": f"{pack_cls.country} {pack_cls.tax_type} is not in the registry"}
     activation = SimpleNamespace(id=None, jurisdiction=jurisdiction, tax_type=tax_type, jurisdiction_id=jurisdiction.id,
                                  tax_type_id=tax_type.id)
+    billing = {"country_code": case["buyer_country"]}
+    if case.get("buyer_postcode"):
+        billing["postal_code"] = case["buyer_postcode"]
+    # A line without its own supply category takes the one its transaction class names (B2C_DIGITAL -> DIGITAL).
+    default_category = case["transaction_class"].split("_")[-1]
     facts = {"seller_entity": {"country_code": case["seller_country"]},
-             "buyer": {"addresses": {"BILLING": {"country_code": case["buyer_country"]}},
+             "buyer": {"addresses": {"BILLING": billing},
                        "business_status": "BUSINESS" if case.get("business") else "CONSUMER"}}
     tax_date = date.fromisoformat(case["tax_date"])
     pack = pack_cls()
@@ -104,7 +109,7 @@ def run_case(db: Session, case: dict, pack_cls, rate_lookup=None) -> dict:
         request = EngineRequest(
             db=db, tax_date=tax_date, currency=case["currency"], facts=facts,
             line=LineInput(line_id=n, line_number=n, product_id=None, tax_code="SVC",
-                           supply_category=SupplyCategory[line.get("supply_category", "SERVICES")],
+                           supply_category=SupplyCategory[line.get("supply_category", default_category)],
                            registry_product_scope=line.get("scope", "GENERAL"),
                            transaction_class=TransactionClass[case["transaction_class"]], is_tax_inclusive=False),
             activations=[activation], business_buyer=bool(case.get("business")), rate_lookup=rate_lookup)

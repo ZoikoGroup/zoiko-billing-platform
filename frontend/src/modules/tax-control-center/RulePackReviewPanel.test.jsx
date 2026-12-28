@@ -132,6 +132,22 @@ describe("fixtures", () => {
     expect(btn("Reject DRAFT-UK-001")).toBeEnabled();
   });
 
+  it("shows which version's code produced the results, and a held case in words", async () => {
+    const held = { tax: null, lines: [{ outcome: "NOT_DETERMINED", rate: null, tax: null }] };
+    setup({ fixtures: [fx({ fixture_id: "DRAFT-UKB5-006", code_version: "3", expected: held, actual: held })] });
+    await show(publisher);
+    expect(screen.getByText("Actual (version 3 code today)")).toBeInTheDocument();
+    expect(screen.getAllByText("Line 1: NOT_DETERMINED, no tax worked out").length).toBe(2);
+    expect(btn("Sign DRAFT-UKB5-006")).toBeEnabled();
+  });
+
+  it("a decision made on another version's results does not count as signed", async () => {
+    setup({ decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7, at: "2026-12-18T10:00:00Z", stale: true }] });
+    await show(publisher);
+    expect(screen.getByRole("status")).toHaveTextContent("0 signed, 0 rejected, 1 pending");
+    expect(screen.getByText(/do not count here/)).toBeInTheDocument();
+  });
+
   it("a failed decision shows the error and records nothing locally", async () => {
     svc.decideFixture.mockRejectedValue(new Error("The decision was refused."));
     await show(publisher);

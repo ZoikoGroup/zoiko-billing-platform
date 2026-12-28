@@ -35,6 +35,6 @@ for _pack in (UkVatDomesticServicesV2, AuGstDomesticServicesV2):
     register_rule_pack(_pack, catalogue_default=False)
 
 # UK Part B, B5/B6: version 3 (digital services within the UK, Northern Ireland services, Channel Islands/Gibraltar held),
-# registered by exact version only. Not the catalogue default and not in retention.json: it is a draft until the tax
-# adviser and Tax Lead review it and a reviewed change publishes it.
+# registered by exact version only. Not the catalogue default. The UK pilot uses it (team decision,
+# 28 Dec 2026), so retention.json lists it; it still decides nothing until the in-app two-person approval publishes it.
 register_rule_pack(UkVatDomesticServicesV3, catalogue_default=False)
