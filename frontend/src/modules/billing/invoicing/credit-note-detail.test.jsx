@@ -119,10 +119,14 @@ describe("CreditNoteDetailPage — happy path", () => {
     fireEvent.click(approveBtn);
     expect(mockApprove).not.toHaveBeenCalled();
     expect(screen.getByText(/can then be issued/i)).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: "too short" } });       // 9 characters
+    expect(dialog.getByRole("button", { name: "Approve" })).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: "Amounts checked" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Approve" }));
 
     await waitFor(() => expect(mockApprove).toHaveBeenCalledTimes(1));
-    expect(mockApprove).toHaveBeenCalledWith(77);
+    expect(mockApprove).toHaveBeenCalledWith(77, "Amounts checked");
   });
 
   it("a credit note waiting for approval says so instead of showing Draft", async () => {
@@ -151,6 +155,46 @@ describe("CreditNoteDetailPage — happy path", () => {
 
     await waitFor(() => expect(mockIssue).toHaveBeenCalledTimes(1));
     expect(mockIssue).toHaveBeenCalledWith(77);
+  });
+});
+
+describe("CreditNoteDetailPage — a credit reversed from its invoice (items 94 to 96, 99)", () => {
+  const GOVERNED = { status: "approved", governed_tax: true, invoice_id: 2, invoice_number: "INV/2026/00002", currency: "GBP",
+    approved_by_name: "Ravi Kumar", created_at: "2026-12-28T10:00:00Z", issue_date: "2026-12-28" };
+
+  it("issues and applies in one step, and says plainly what is next", async () => {
+    await loadPage(GOVERNED);
+    expect(screen.getByTestId("next-step")).toHaveTextContent("Approved by Ravi Kumar. Next: issue it and apply it to INV/2026/00002.");
+    fireEvent.click(screen.getByRole("button", { name: "Issue and apply to INV/2026/00002" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Issue and apply" }));
+    await waitFor(() => expect(mockIssue).toHaveBeenCalledWith(77, { apply: true }));
+  });
+
+  it("says created until it is issued, shows the status once and what is not applied yet", async () => {
+    await loadPage(GOVERNED);
+    expect(screen.getAllByText(/created 28 Dec 2026|created Dec 28, 2026/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/issued (28 Dec|Dec 28)/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Approved")).toHaveLength(1);
+    expect(screen.getByText(/^Not yet applied: .*110\.00/)).toBeInTheDocument();
+  });
+
+  it("then says which invoice it was applied to", async () => {
+    mockGet.mockResolvedValue(baseCreditNote({ ...GOVERNED, status: "fully_applied", remaining_amount: 0 }));
+    mockListApplications.mockResolvedValue([{ id: 1, invoice_id: 2, invoice_number: "INV/2026/00002", amount: 110 }]);
+    mockGetTimeline.mockResolvedValue({ entries: [] });
+    mockListCommunications.mockResolvedValue([]);
+    mockGetCustomerBalance.mockResolvedValue(null);
+    mockGetConfig.mockResolvedValue({ relationship_terminology: "customer" });
+    renderPage();
+    expect(await screen.findByText(/^Applied to INV\/2026\/00002: .*110\.00/)).toBeInTheDocument();
+    expect(screen.queryByText(/Not yet applied/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("next-step")).not.toBeInTheDocument();
+  });
+
+  it("a typed credit keeps its two steps", async () => {
+    await loadPage({ status: "approved", invoice_id: 2, invoice_number: "INV-2", approved_by_name: "Ravi Kumar" });
+    expect(screen.getByTestId("next-step")).toHaveTextContent("Approved by Ravi Kumar. Next: issue it to the customer.");
+    expect(screen.getByRole("button", { name: "Issue" })).toBeInTheDocument();
   });
 });
 

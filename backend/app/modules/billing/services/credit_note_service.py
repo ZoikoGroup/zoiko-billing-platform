@@ -39,6 +39,7 @@ from app.modules.billing.models import NumberFormat, SequenceReset
 from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.invoice_service import InvoiceService
 from app.modules.billing.utils.currency_utils import format_amount, round_money, check_amount_decimals
+from app.modules.tax.decision_reason import require_decision_reason
 from app.services.email_service import send_credit_note_email
 
 logger = logging.getLogger("zoiko_billing")
@@ -183,6 +184,13 @@ class CreditNoteService:
                     "This invoice's tax was determined by the governed tax engine. Create its credit note "
                     "from the invoice page, so the tax is reversed from the original invoice."
                 )
+        elif not data.get("invoice_id"):
+            from app.modules.billing.services.credit_note_flow import needs_invoice_message
+
+            refusal = needs_invoice_message(self.db, organization_id,
+                                            self.customer_service.get_customer(customer_id, organization_id))
+            if refusal:
+                raise BadRequestException(refusal)
 
         # Resolve currency from invoice if linked
         if not data.get("currency") and data.get("invoice_id"):
@@ -307,6 +315,13 @@ class CreditNoteService:
             status=status, credit_note_type=credit_note_type,
         )
 
+    def with_approver(self, cn: CreditNote) -> CreditNote:
+        """For the credit note page: "Approved by <name>". A plain attribute; nothing is saved."""
+        from app.modules.tax.approval_notices import person_name
+
+        cn.approved_by_name = person_name(self.db, cn.approved_by)
+        return cn
+
     def _is_governed_credit(self, cn_id: int, organization_id: int) -> bool:
         from app.modules.tax.quote_models import CreditNoteTaxLine
 
@@ -339,6 +354,7 @@ class CreditNoteService:
                 "You cannot approve a credit note you created yourself. "
                 "Ask another Finance Approver to review it."
             ))
+        reason = require_decision_reason(reason, True)
         self._validate_status_transition(cn.status, CreditNoteStatus.APPROVED)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.APPROVED
@@ -347,7 +363,7 @@ class CreditNoteService:
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.APPROVED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "CreditNote", cn_id)
-        self._notify_decided(organization_id, cn, True, reason)
+        self._notify_decided(organization_id, cn, True, reason, updated_by)
         return cn
 
     def reject_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: str,
@@ -365,8 +381,7 @@ class CreditNoteService:
             ))
         if cn.status != CreditNoteStatus.DRAFT:
             raise BadRequestException(f"Only a draft credit note can be rejected; this one is {cn.status.value}.")
-        if len((reason or "").strip()) < 3:
-            raise BadRequestException("Say why you are rejecting it.")
+        reason = require_decision_reason(reason, False)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.VOIDED
         cn.voided_at = utc_now_naive()
@@ -374,7 +389,7 @@ class CreditNoteService:
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.VOIDED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "CreditNote", cn_id)
-        self._notify_decided(organization_id, cn, False, reason)
+        self._notify_decided(organization_id, cn, False, reason, updated_by)
         return cn
 
     def _apply_period_close(self, organization_id, invoice_id, issue_date):
@@ -396,12 +411,46 @@ class CreditNoteService:
                            entity_type="CreditNote", entity_id=cn.id)
         self.db.commit()
 
-    def _notify_decided(self, organization_id, cn, approved, reason) -> None:
+    def _notify_decided(self, organization_id, cn, approved, reason, decided_by=None) -> None:
         from app.modules.tax.approval_notices import approval_decided
 
         approval_decided(self.db, organization_id, cn.created_by, f"Credit note {cn.credit_note_number}", approved,
-                         reason=reason, entity_type="CreditNote", entity_id=cn.id)
+                         reason=reason, entity_type="CreditNote", entity_id=cn.id, link=f"/billing/credit-notes/{cn.id}",
+                         decided_by=decided_by, number=cn.credit_note_number, next_step="issue it")
         self.db.commit()
+
+    def _locked(self, cn_id: int, organization_id: int) -> CreditNote:
+        """The credit note, read again and locked until the next commit: two people (or a double click) act one after the other."""
+        cn = self.repo.get_by_id(cn_id, organization_id)
+        return (self.db.query(CreditNoteModel).filter(CreditNoteModel.id == cn_id, CreditNoteModel.organization_id == organization_id)
+                .with_for_update().populate_existing().first()) or cn
+
+    def issue_and_apply(self, cn_id: int, organization_id: int, updated_by: int) -> CreditNote:
+        """Issue an approved credit note and take it off its own invoice in one step (item 94): both happen, or neither.
+        When the invoice has less left to pay than the credit, the rest stays on the credit note."""
+        cn = self._locked(cn_id, organization_id)
+        if cn.invoice_id is None:
+            raise BadRequestException("This credit note is not for one invoice. Issue it, then choose the invoice to apply it to.")
+        self._validate_status_transition(cn.status, CreditNoteStatus.ISSUED)
+        invoice = self.invoice_repo.get_by_id(cn.invoice_id, organization_id)
+        amount = min(Decimal(str(cn.remaining_amount)), Decimal(str(invoice.balance_due or 0)))
+        if amount <= 0 or invoice.status in (InvoiceStatus.CANCELLED, InvoiceStatus.REFUNDED):
+            return self.issue_credit_note(cn_id, organization_id, updated_by)      # nothing left to pay: it stays as credit
+        from app.modules.zoikosuite import recording as zs_recording
+
+        old_status, cn.status = cn.status.value, CreditNoteStatus.ISSUED
+        self.db.add(CreditNoteStatusHistory(organization_id=organization_id, credit_note_id=cn.id, from_status=old_status,
+                                            to_status=CreditNoteStatus.ISSUED.value, changed_by=updated_by))
+        try:
+            self.db.flush()
+            zs_recording.record_credit_note_issued(self.db, cn)    # same transaction; off unless the rollout flag is on
+            self.apply_to_invoice(cn_id, organization_id, cn.invoice_id, amount, updated_by)
+        except Exception:
+            self.db.rollback()
+            raise
+        email_result = self._send_email_best_effort(cn, organization_id, updated_by, trigger="issued")
+        self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "CreditNote", cn_id, new_values=email_result)
+        return cn
 
     def issue_credit_note(self, cn_id: int, organization_id: int, updated_by: int) -> CreditNote:
         cn = self.repo.get_by_id(cn_id, organization_id)
@@ -441,6 +490,20 @@ class CreditNoteService:
             **result,
         }
 
+    def _email_details(self, cn: CreditNote, organization_id: int) -> Dict[str, Any]:
+        """The same facts as the PDF: the invoice it is against, net and tax, and whether it was taken off that invoice."""
+        from app.modules.billing.services.credit_note_flow import tax_name_of
+        from app.modules.billing.services.pdf_service import _against_invoice
+
+        tax = Decimal(str(cn.tax_amount or 0))
+        applied = {a.invoice_number for a in self.app_repo.list_by_credit_note(organization_id, cn.id) if a.invoice_number}
+        seller = cn.invoice.seller_entity_id if cn.invoice is not None else None
+        applied_to = ", ".join(sorted(applied))
+        return {"against_invoice": _against_invoice(self.db, cn) or "", "applied_to": applied_to,
+                "not_applied": "" if applied_to else "yes", "tax_name": tax_name_of(self.db, organization_id, seller),
+                "net_amount": format_amount(Decimal(str(cn.total_amount or 0)) - tax, cn.currency) if tax else "",
+                "tax_amount": format_amount(tax, cn.currency) if tax else ""}
+
     def _send_email_best_effort(
         self, cn: CreditNote, organization_id: int, actor_id: int, trigger: str,
         raise_on_missing_email: bool = False,
@@ -475,6 +538,7 @@ class CreditNoteService:
                 total_amount=format_amount(cn.total_amount or 0, cn.currency),
                 currency=cn.currency or "USD",
                 reason=cn.reason or "",
+                details=self._email_details(cn, organization_id),
                 organization_id=organization_id,
                 db=self.db,
                 pdf_bytes=pdf_bytes,
@@ -533,11 +597,9 @@ class CreditNoteService:
         self, cn_id: int, organization_id: int, invoice_id: int,
         amount: Decimal, created_by: int,
     ) -> CreditNoteApplication:
-        cn = self.repo.get_by_id(cn_id, organization_id)
         # P6: the credit note row is locked, fresh, before its remaining amount is read, so one note applied twice at
         # once cannot spend its credit twice (the invoice balance is changed by one atomic UPDATE in record_payment).
-        cn = (self.db.query(CreditNoteModel).filter(CreditNoteModel.id == cn_id, CreditNoteModel.organization_id == organization_id)
-              .with_for_update().populate_existing().first()) or cn
+        cn = self._locked(cn_id, organization_id)
         if cn.status not in (CreditNoteStatus.ISSUED, CreditNoteStatus.PARTIALLY_APPLIED):
             raise BadRequestException("Credit note cannot be applied in its current status")
         invoice = self.invoice_repo.get_by_id(invoice_id, organization_id)
@@ -556,7 +618,8 @@ class CreditNoteService:
             raise BadRequestException(
                 f"Application amount {amount} exceeds remaining invoice balance {remaining_invoice}"
             )
-        app = self.app_repo.create(organization_id, credit_note_id=cn_id, invoice_id=invoice_id, amount=amount, created_by=created_by)
+        # Not committed here: the application, the spent credit and the invoice balance are saved together below.
+        app = self.app_repo.create_no_commit(organization_id, credit_note_id=cn_id, invoice_id=invoice_id, amount=amount, created_by=created_by)
         old_status = cn.status.value
         cn.remaining_amount -= amount
         if cn.remaining_amount <= 0:

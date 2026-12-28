@@ -1,5 +1,6 @@
 import { ROLE_LABELS } from "../../../config/roles";
 import ConfirmDialog from "../../../components/ConfirmDialog";
+import DecisionReasonDialog from "../../../components/DecisionReasonDialog";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
@@ -205,6 +206,17 @@ export default function CreditNoteDetailPage() {
   const isDraft = cn.status === "draft";
   const isApproved = cn.status === "approved";
   const canApply = cn.status === "issued" || cn.status === "partially_applied";
+  // A credit reversed from its invoice is issued and taken off that invoice in one step; typed credits keep both steps (item 94).
+  const oneStep = isApproved && Boolean(cn.governed_tax && cn.invoice_id);
+  const isIssued = canApply || cn.status === "fully_applied";
+  const dated = isIssued ? `issued ${formatDisplayDate(cn.issue_date)}` : `created ${formatDisplayDate(cn.created_at || cn.issue_date)}`;
+  const amount = (v) => formatDisplayCurrency(v, "—", currency);
+  const approvedBy = cn.approved_by_name ? `Approved by ${cn.approved_by_name}.` : "Approved.";
+  const nextStep = isApproved ? `${approvedBy} Next: ${oneStep ? `issue it and apply it to ${cn.invoice_number}` : "issue it to the customer"}.`
+    : canApply && Number(cn.remaining_amount) > 0
+      ? (cn.governed_tax && cn.status === "partially_applied"
+        ? `${amount(cn.remaining_amount)} is left as credit for the customer.` : "Next: apply it to an invoice.")
+      : null;
   const canEmail = cn.status === "issued" || cn.status === "partially_applied" || cn.status === "fully_applied";
   const canVoid = cn.status !== "voided" && cn.status !== "fully_applied";
 
@@ -243,7 +255,7 @@ export default function CreditNoteDetailPage() {
         <PageHeader
           crumbs={[{ label: "Billing", href: "/billing" }, { label: "Credit Notes", href: "/billing/credit-notes" }, { label: cn.credit_note_number || `#${id}` }]}
           title={cn.credit_note_number || `#${id}`}
-          description={`${cn.customer_name || `${singular} #${cn.customer_id || "—"}`} · ${currency} · ${(cn.credit_note_type || "").replace(/_/g, " ")} · issued ${formatDisplayDate(cn.issue_date)}`}
+          description={`${cn.customer_name || `${singular} #${cn.customer_id || "—"}`} · ${currency} · ${(cn.credit_note_type || "").replace(/_/g, " ")} · ${dated}`}
           icon={Receipt}
           meta={<StatusBadge status={cn.status} options={STATUS_OPTIONS} />}
           actions={
@@ -271,7 +283,7 @@ export default function CreditNoteDetailPage() {
                 <p className={labelClass}>Credit Note Summary</p>
                 <h2 className="mt-1 text-xl font-bold text-slate-900">{cn.customer_name || `${singular} #${cn.customer_id || "—"}`}</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  {cn.credit_note_number || `#${id}`} &middot; {currency} &middot; {(cn.credit_note_type || "").replace(/_/g, " ")} &middot; issued {formatDisplayDate(cn.issue_date)}
+                  {cn.credit_note_number || `#${id}`} &middot; {currency} &middot; {(cn.credit_note_type || "").replace(/_/g, " ")} &middot; {dated}
                 </p>
                 {cn.invoice_id && (
                   <button onClick={() => navigate(`/billing/invoices/${cn.invoice_id}`)} className="mt-0.5 text-xs text-brand-600 hover:underline">
@@ -279,8 +291,9 @@ export default function CreditNoteDetailPage() {
                   </button>
                 )}
               </div>
-              <StatusBadge status={cn.status} options={STATUS_OPTIONS} />
             </div>
+            {nextStep && <p data-testid="next-step" className="mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-900">{nextStep}</p>}
+            {cn.governed_tax && <p className="mt-3 text-xs text-slate-600">The tax was taken back from {cn.invoice_number} exactly as it was charged. The amounts can&apos;t be edited.</p>}
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Subtotal</p>
@@ -301,8 +314,11 @@ export default function CreditNoteDetailPage() {
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-lg bg-amber-50 p-4">
-                <p className="text-xs font-medium text-amber-700">Remaining Balance</p>
-                <p className="mt-1 text-lg font-bold text-amber-700 whitespace-nowrap">{formatDisplayCurrency(cn.remaining_amount, "—", currency)}</p>
+                {applications.map((app) => (
+                  <p key={app.id} className="text-sm font-semibold text-slate-900">Applied to {app.invoice_number || "an invoice"}: {amount(app.amount)}</p>
+                ))}
+                {cn.status === "voided" ? <p className="text-sm font-semibold text-slate-700">Voided: nothing is credited</p>
+                  : (Number(cn.remaining_amount) > 0 || applications.length === 0) && <p className="text-sm font-semibold text-amber-800">Not yet applied: {amount(cn.remaining_amount)}</p>}
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Reason</p>
@@ -323,7 +339,7 @@ export default function CreditNoteDetailPage() {
                 </div>
               ))}
               {isApproved && (
-                <Button size="sm" variant="primary" icon={Send} loading={actionLoading === "issue"} onClick={() => setConfirmAction("issue")} className="col-span-2 w-full">Issue</Button>
+                <Button size="sm" variant="primary" icon={Send} loading={actionLoading === "issue"} onClick={() => setConfirmAction("issue")} className="col-span-2 w-full">{oneStep ? `Issue and apply to ${cn.invoice_number}` : "Issue"}</Button>
               )}
               {canApply && (
                 <Button size="sm" variant="primary" icon={Wallet} onClick={() => { setApplyForm({ invoice_id: cn.invoice_id ? String(cn.invoice_id) : "", amount: String(cn.remaining_amount || "") }); setFormError(null); setShowApplyModal(true); }} className="col-span-2 w-full">Apply to Invoice</Button>
@@ -475,20 +491,25 @@ export default function CreditNoteDetailPage() {
         </div>
       )}
 
-      {confirmAction && (
+      {confirmAction === "approve" && (
+        <DecisionReasonDialog title="Approve this credit note?" confirmLabel="Approve"
+          message="Approving confirms the amounts and tax have been checked. It can then be issued."
+          onClose={() => setConfirmAction(null)}
+          onConfirm={(reason) => { setConfirmAction(null); handleAction("approve", () => creditNoteApi.approve(cn.id, reason)); }} />
+      )}
+      {confirmAction === "issue" && (
         <ConfirmDialog
-          title={confirmAction === "approve" ? "Approve this credit note?" : "Issue this credit note?"}
-          message={confirmAction === "approve"
-            ? "Approving confirms the amounts and tax have been checked. It can then be issued."
+          title={oneStep ? `Issue and apply to ${cn.invoice_number}?` : "Issue this credit note?"}
+          message={oneStep
+            ? `The credit note is sent to the customer and taken off ${cn.invoice_number} straight away. An issued credit note cannot be edited, and one that is applied cannot be voided.`
             : "Issuing reduces what the customer owes and reverses the tax on the original invoice. An issued credit note cannot be edited; to undo it you must void it with a reason."}
-          confirmLabel={confirmAction === "approve" ? "Approve" : "Issue credit note"}
+          confirmLabel={oneStep ? "Issue and apply" : "Issue credit note"}
           tone="primary"
-          busy={actionLoading === confirmAction}
+          busy={actionLoading === "issue"}
           onClose={() => setConfirmAction(null)}
           onConfirm={async () => {
-            const which = confirmAction;
             setConfirmAction(null);
-            await handleAction(which, () => (which === "approve" ? creditNoteApi.approve(cn.id) : creditNoteApi.issue(cn.id)));
+            await handleAction("issue", () => (oneStep ? creditNoteApi.issue(cn.id, { apply: true }) : creditNoteApi.issue(cn.id)));
           }}
         />
       )}

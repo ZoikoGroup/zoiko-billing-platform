@@ -208,7 +208,7 @@ def test_r10_a_credit_note_changed_after_it_was_opened_must_be_reviewed_again(wo
     if not deciders(world, setup):
         pytest.skip("no active Finance Approver")
     with pytest.raises(ConflictException) as e:
-        inbox.decide(world["db"], world["org"].id, deciders(world, setup)[0], "credit_note", cn.id, approve=True, reason=None,
+        inbox.decide(world["db"], world["org"].id, deciders(world, setup)[0], "credit_note", cn.id, approve=True, reason="Checked and agreed",
                      version=seen["version"])
     assert e.value.error_code == "APPROVAL_CHANGED" and "changed after you opened it" in str(e.value)
 
@@ -224,7 +224,7 @@ def test_r11_the_second_decision_is_refused_clearly(world, setup, kind):
         pytest.skip("no active Finance Approver")
     inbox.decide(world["db"], world["org"].id, who[0], kind, ids[kind], approve=False, reason="First decision")
     with pytest.raises(ConflictException) as e:
-        inbox.decide(world["db"], world["org"].id, who[-1], kind, ids[kind], approve=True, reason=None)
+        inbox.decide(world["db"], world["org"].id, who[-1], kind, ids[kind], approve=True, reason="Checked and agreed")
     assert e.value.error_code == "APPROVAL_NOT_WAITING" and "already decided" in str(e.value)
 
 
@@ -352,10 +352,10 @@ def test_r15_debit_note_and_tax_adjustment(gw, setup, mode_, action, kind, monke
     req = gw["db"].query(FinanceApprovalRequest).one()
     svc = FinanceApprovalService(gw["db"])
     with pytest.raises(ForbiddenException):                                               # the maker is never the checker
-        svc.decide(gw["org"].id, gw["maker"].id, req.id, approve=True, reason=None, executors=_executors(gw["db"]))
-    assert svc.decide(gw["org"].id, fas[-1].id, req.id, approve=True, reason=None, executors=_executors(gw["db"])).state == "approved"
+        svc.decide(gw["org"].id, gw["maker"].id, req.id, approve=True, reason="Checked and agreed", executors=_executors(gw["db"]))
+    assert svc.decide(gw["org"].id, fas[-1].id, req.id, approve=True, reason="Checked and agreed", executors=_executors(gw["db"])).state == "approved"
     with pytest.raises(BadRequestException):                                              # a second decision is refused
-        svc.decide(gw["org"].id, fas[0].id, req.id, approve=False, reason="late", executors=_executors(gw["db"]))
+        svc.decide(gw["org"].id, fas[0].id, req.id, approve=False, reason="Decided too late", executors=_executors(gw["db"]))
     assert _notes_for(gw, gw["maker"])
     assert gw["db"].query(BillingAuditLog).filter(BillingAuditLog.entity_type == "FinanceApprovalRequest").count() >= 2
 

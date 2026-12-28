@@ -830,7 +830,7 @@ class InvoiceService:
         is_overdue: Optional[bool] = None, owner_id: Optional[int] = None,
         contract_id: Optional[int] = None, subscription_id: Optional[int] = None,
     ) -> Dict[str, Any]:
-        return self.repo.list_paginated(
+        listed = self.repo.list_paginated(
             organization_id=organization_id, page=page, per_page=per_page,
             sort_by=sort_by, sort_order=sort_order,
             search_term=search_term, customer_id=customer_id,
@@ -841,6 +841,10 @@ class InvoiceService:
             owner_id=owner_id, contract_id=contract_id,
             subscription_id=subscription_id,
         )
+        from app.modules.billing.services.invoice_credits import attach_credits
+
+        attach_credits(self.db, organization_id, [i for i in listed["items"] if i.status == InvoiceStatus.PAID])
+        return listed
 
     # ── Enterprise Dashboard ────────────────────────────────────────────────
 
@@ -1564,6 +1568,7 @@ class InvoiceService:
           (dunning_service.level_fee). Not reached yet -> no fee yet; the
           overdue job retries on later runs.
         - Otherwise the Invoicing Settings late payment fee (flat + %).
+        A flat amount counts only for an invoice in the currency it was set in; any other invoice gets the percentage part.
 
         Idempotency: the fee invoice is "<invoice>-LATE". Any invoice with that
         number -- voided, cancelled or soft-deleted included -- means the fee
@@ -1573,7 +1578,7 @@ class InvoiceService:
         """
         from sqlalchemy.exc import IntegrityError
 
-        from app.modules.billing.services.dunning_service import late_fee_level, level_fee, org_has_dunning_fees
+        from app.modules.billing.services.dunning_service import flat_fee, late_fee_level, level_fee, org_has_dunning_fees
 
         inv = self.repo.get_by_id(invoice_id, organization_id)
         if self._is_late_fee_invoice(inv):
@@ -1589,16 +1594,18 @@ class InvoiceService:
             return None
 
         today = utc_now_naive().date()
+        base = self.config_service.get_default_currency(organization_id)
         if org_has_dunning_fees(self.db, organization_id):
             days_overdue = (today - inv.due_date).days if inv.due_date else 0
             level = late_fee_level(self.db, organization_id, days_overdue)
             if level is None:
                 return None
-            raw_fee = level_fee(level, balance)
+            raw_fee = level_fee(level, balance, inv.currency, base)
             source = f"dunning level {level.level_number} ({level.name})"
         else:
             config = self.config_service.get_configuration(organization_id)
-            flat = Decimal(str(getattr(config, "late_payment_fee_flat", 0) or 0))
+            flat = flat_fee(getattr(config, "late_payment_fee_flat", 0), getattr(config, "late_payment_fee_currency", None),
+                            base, inv.currency)
             pct = Decimal(str(getattr(config, "late_payment_fee_percentage", 0) or 0))
             if flat <= 0 and pct <= 0:
                 return None

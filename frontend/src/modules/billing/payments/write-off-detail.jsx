@@ -6,6 +6,7 @@ import { ArrowLeft, ScrollText, RefreshCw, AlertCircle, Loader2, Send, CheckCirc
 import HRPage from "../../../components/HRPage";
 import { Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
+import DecisionReasonDialog from "../../../components/DecisionReasonDialog";
 import { writeOffApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -102,6 +103,7 @@ export default function WriteOffDetailPage() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
 
+  const [approving, setApproving] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [showReverseModal, setShowReverseModal] = useState(false);
@@ -299,7 +301,7 @@ export default function WriteOffDetailPage() {
               )}
               {isPendingApproval && (
                 canApprove ? (
-                  <button onClick={() => handleAction("approve", () => writeOffApi.approve(writeOff.id), `Approve writing off ${formatDisplayCurrency(writeOff.amount, "—", currency)}? This reduces the customer's outstanding balance and cannot be undone from here.`)} disabled={actionLoading === "approve"}
+                  <button onClick={() => setApproving(true)} disabled={actionLoading === "approve"}
                     className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50">
                     {actionLoading === "approve" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Approve
                   </button>
@@ -454,6 +456,13 @@ export default function WriteOffDetailPage() {
             <button onClick={() => setSendResult(null)} className="text-slate-500 hover:text-slate-600 text-xs">✕</button>
           </div>
         </div>
+      )}
+
+      {approving && (
+        <DecisionReasonDialog title={`Approve writing off ${formatDisplayCurrency(writeOff.amount, "—", currency)}?`} confirmLabel="Approve write-off"
+          message="This reduces the customer's outstanding balance and cannot be undone from here."
+          onClose={() => setApproving(false)}
+          onConfirm={(reason) => { setApproving(false); handleAction("approve", () => writeOffApi.approve(writeOff.id, reason)); }} />
       )}
 
       {showReverseModal && (

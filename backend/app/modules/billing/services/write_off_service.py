@@ -25,6 +25,7 @@ from app.modules.billing.models import (
     WriteOffStatusHistory,
 )
 from app.modules.billing.models import WriteOff as WriteOffModel
+from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.billing.repositories.customer import CustomerRepository
 from app.modules.billing.repositories.invoice import InvoiceRepository
 from app.modules.billing.repositories.write_off import (
@@ -297,6 +298,7 @@ class WriteOffService:
                 "You cannot approve a write-off you submitted yourself. "
                 "Ask another Finance Approver to review it."
             ))
+        reason = require_decision_reason(reason, True)
         self._validate_status_transition(write_off.status, WriteOffStatus.APPROVED)
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.APPROVED
@@ -321,8 +323,7 @@ class WriteOffService:
                 "You cannot reject a write-off you submitted yourself. "
                 "Ask another Finance Approver to review it."
             ))
-        if len((reason or "").strip()) < 3:
-            raise BadRequestException("Say why you are rejecting it.")
+        reason = require_decision_reason(reason, False)
         self._validate_status_transition(write_off.status, WriteOffStatus.CANCELLED)
         if write_off.status != WriteOffStatus.PENDING_APPROVAL:
             raise BadRequestException(f"Only a write-off waiting for approval can be rejected; this one is {write_off.status.value}.")
@@ -341,7 +342,7 @@ class WriteOffService:
         from app.modules.tax.approval_notices import approval_decided
 
         approval_decided(self.db, organization_id, write_off.created_by, f"Write-off {write_off.write_off_number}", approved,
-                         reason=reason, entity_type="WriteOff", entity_id=write_off.id)
+                         reason=reason, entity_type="WriteOff", entity_id=write_off.id, link=f"/billing/write-offs/{write_off.id}")
         self.db.commit()
 
     def cancel_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> WriteOff:

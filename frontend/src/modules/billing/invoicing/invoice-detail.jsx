@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import { ArrowLeft, FileText, RefreshCw, AlertCircle, Loader2, Send, CheckCircle, Ban, Repeat, Printer, Copy, CreditCard, Undo2, Mail, X, Receipt, Trash2, RotateCcw, Bell, ShieldAlert, Edit3 } from "lucide-react";
+import { ArrowLeft, FileText, RefreshCw, AlertCircle, Loader2, Send, CheckCircle, Ban, Repeat, Printer, Copy, CreditCard, Undo2, FilePlus2, Mail, X, Receipt, Trash2, RotateCcw, Bell, ShieldAlert, Edit3 } from "lucide-react";
 import { PageHeader, Button, Modal, StickyFooter, OverflowMenu, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import useCapabilities from "../../../hooks/useCapabilities";
@@ -364,7 +364,10 @@ export default function InvoiceDetailPage() {
   const isClosed = ["paid", "cancelled", "written_off", "refunded"].includes(status);
   const invoiceTotal = Number(invoice.total_amount ?? invoice.amount ?? 0);
   const balanceDue = Number(invoice.balance_due ?? invoice.amount_due ?? 0);
-  const paidAmount = Math.max(0, invoiceTotal - balanceDue);
+  const credits = Array.isArray(invoice.credits) ? invoice.credits : [];
+  const creditedAmount = Number(invoice.credited_amount || 0);
+  const shownStatus = invoice.fully_credited ? "credited" : invoice.status;       // settled by credit notes, not money (item 96)
+  const paidAmount = Math.max(0, invoiceTotal - balanceDue - creditedAmount);
   const currency = invoice.currency;
   const hasBalanceDue = balanceDue > 0.005;
   const mayIssue = can("invoice.issue");
@@ -464,7 +467,7 @@ export default function InvoiceDetailPage() {
           title={`Invoice ${invoice.invoice_number || `#${id}`}`}
           description={`${invoice.customer_name || `${singular} #${invoice.customer_id || "—"}`} · ${currency} · ${invoice.payment_terms?.replace(/_/g, " ") || "standard terms"} · issued ${formatDisplayDate(invoice.issue_date || invoice.created_at)}`}
           icon={Receipt}
-          meta={<StatusBadge status={invoice.status} />}
+          meta={<StatusBadge status={shownStatus} />}
           actions={
             <Button variant="secondary" icon={ArrowLeft} onClick={() => navigate("/billing/invoices")}>
               Back
@@ -523,7 +526,7 @@ export default function InvoiceDetailPage() {
                 </p>
                 {invoice.po_number && <p className="mt-0.5 text-xs text-slate-500">PO: {invoice.po_number}</p>}
               </div>
-              <StatusBadge status={invoice.status} />
+              <StatusBadge status={shownStatus} />
             </div>
             <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg bg-slate-50 p-4">
@@ -543,7 +546,7 @@ export default function InvoiceDetailPage() {
               <div className="rounded-lg bg-emerald-50 p-4">
                 <p className="text-xs font-medium text-emerald-700">Paid</p>
                 <p className="mt-1 text-lg font-bold text-emerald-700 whitespace-nowrap">{formatDisplayCurrency(paidAmount, "\u2014", currency)}</p>
-                {invoice.paid_at && <p className="text-xs text-emerald-500 mt-0.5">{formatDisplayDate(invoice.paid_at)}</p>}
+                {invoice.paid_at && !invoice.fully_credited && <p className="text-xs text-emerald-500 mt-0.5">{formatDisplayDate(invoice.paid_at)}</p>}
               </div>
               <div className="rounded-lg bg-amber-50 p-4">
                 <p className="text-xs font-medium text-amber-700">Balance Due</p>
@@ -555,6 +558,16 @@ export default function InvoiceDetailPage() {
                 {invoice.sent_at && <p className="text-xs text-slate-500 mt-0.5">Sent: {formatDisplayDate(invoice.sent_at)}</p>}
               </div>
             </div>
+            {credits.length > 0 && (
+              <ul data-testid="invoice-credits" className="mt-3 space-y-1 rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-800">
+                {credits.map((c, i) => (
+                  <li key={`${c.credit_note_id}-${i}`}>
+                    Credited by <button type="button" onClick={() => navigate(`/billing/credit-notes/${c.credit_note_id}`)} className="font-medium text-brand-700 hover:underline">{c.credit_note_number}</button>: −{formatDisplayCurrency(c.amount, "\u2014", currency)}
+                    {i === credits.length - 1 ? <> · Balance {formatDisplayCurrency(balanceDue, "\u2014", currency)}</> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <DraftSellerEntityCard invoice={invoice} onSaved={() => fetchInvoice({ silent: true })} />
           <div className="rounded-3xl border border-slate-200 bg-white p-5">
@@ -603,12 +616,17 @@ export default function InvoiceDetailPage() {
                   {actionLoading === "duplicate" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />} Duplicate
                 </button>
               )}
-              {(isSent || isPaid || isOverdue || isPartiallyPaid) && (
+              {!invoice.fully_credited && (isSent || isPaid || isOverdue || isPartiallyPaid) && (
                 <button onClick={() => navigate(`/billing/credit-notes?invoice_id=${id}`)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Create credit note for this invoice">
                   <Undo2 className="h-3.5 w-3.5" /> Credit Note
                 </button>
               )}
-              {isPaid && (
+              {invoice.governed_tax && (isSent || isPaid || isOverdue || isPartiallyPaid) && (
+                <button onClick={() => navigate(`/billing/debit-notes?invoice_id=${id}`)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Create debit note for this invoice">
+                  <FilePlus2 className="h-3.5 w-3.5" /> Debit Note
+                </button>
+              )}
+              {isPaid && !invoice.fully_credited && (
                 <button onClick={() => navigate(`/billing/refunds?create=1&invoice_id=${id}`)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Create refund for this invoice">
                   <RotateCcw className="h-3.5 w-3.5" /> Refund
                 </button>
@@ -794,7 +812,7 @@ export default function InvoiceDetailPage() {
                 <span className="text-slate-500">Balance Due</span>
                 <span className="font-bold text-amber-700">{formatDisplayCurrency(balanceDue, "\u2014", currency)}</span>
               </div>
-              {invoice.paid_at && (
+              {invoice.paid_at && !invoice.fully_credited && (
                 <div className="border-t border-slate-100 pt-2">
                   <p className="text-xs text-slate-500">Paid on {formatDisplayDate(invoice.paid_at)}</p>
                 </div>

@@ -2109,6 +2109,7 @@ def send_credit_note_email(
     pdf_filename: str = None,
     event_id: str = None,
     issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
+    details: dict = None,             # against_invoice, net_amount, tax_amount, tax_name, applied_to (each optional)
 ) -> bool:
     attachments = [(pdf_filename or f"{credit_note_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "credit_note_issued.html", {
@@ -2120,6 +2121,7 @@ def send_credit_note_email(
         "total_amount": total_amount,
         "currency": currency,
         "reason": reason,
+        **(details or {}),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="credit_note.issued", event_id=event_id)
 
 

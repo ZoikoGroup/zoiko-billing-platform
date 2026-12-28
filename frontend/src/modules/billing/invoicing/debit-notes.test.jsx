@@ -6,10 +6,13 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 // split and the IRP facts, PDF download, void for the finance approver only, and the role gate.
 
 const m = vi.hoisted(() => ({
-  role: "billing_admin", list: vi.fn(), get: vi.fn(), voidDebit: vi.fn(), pdf: vi.fn(),
+  role: "billing_admin", list: vi.fn(), get: vi.fn(), voidDebit: vi.fn(), pdf: vi.fn(), flow: vi.fn(), invoices: vi.fn(),
 }));
 vi.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ role: m.role }) }));
+vi.mock("../tax/governed-debit-note", () => ({ default: ({ invoiceId, taxLine }) => <div role="dialog">debit form {invoiceId} {taxLine}</div> }));
 vi.mock("../../../service/billingService", () => ({
+  creditNoteApi: { flow: (...a) => m.flow(...a) },
+  invoiceApi: { list: (...a) => m.invoices(...a) },
   governedTaxApi: {
     listDebitNotes: (...a) => m.list(...a), getDebitNote: (...a) => m.get(...a),
     voidDebit: (...a) => m.voidDebit(...a), downloadDebitNotePdf: (...a) => m.pdf(...a),
@@ -30,9 +33,9 @@ const NOTE = {
   einvoice: null,
 };
 
-function renderList() {
+function renderList(at = "/billing/debit-notes") {
   return render(
-    <MemoryRouter initialEntries={["/billing/debit-notes"]}>
+    <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route path="/billing/debit-notes" element={<DebitNotesPage />} />
         <Route path="/billing/debit-notes/:id" element={<div>detail page</div>} />
@@ -71,7 +74,7 @@ describe("debit note list", () => {
     m.list.mockResolvedValue({ items: [], next_cursor: null });
     renderList();
     expect(await screen.findByText("No debit notes yet")).toBeInTheDocument();
-    expect(screen.getAllByText(/Create debit note/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/New debit note/).length).toBeGreaterThan(0);
   });
 
   it("loads the next page", async () => {
@@ -92,6 +95,45 @@ describe("debit note list", () => {
     m.role = "auditor";
     renderList();
     expect(screen.getByRole("alert")).toHaveTextContent(/org admins, billing admins and finance approvers/);
+  });
+});
+
+describe("one way to start a debit note (item 92)", () => {
+  const GOVERNED = { flow: "governed", invoice_id: 11, invoice_number: "INV-11", debit_tax_line: "An additional charge on INV-11. VAT is added at the original 20%." };
+
+  it("opens the invoice's own form when it is started from the invoice", async () => {
+    m.flow.mockResolvedValue(GOVERNED);
+    renderList("/billing/debit-notes?invoice_id=11");
+    expect(await screen.findByText(/debit form 11 An additional charge on INV-11/)).toBeInTheDocument();
+    expect(m.flow).toHaveBeenCalledWith({ invoice_id: "11" });
+  });
+
+  it("offers only invoices with automatic tax from this page", async () => {
+    m.flow.mockResolvedValue(GOVERNED);
+    m.invoices.mockResolvedValue({ items: [
+      { id: 11, invoice_number: "INV-11", customer_name: "Globex", total_amount: "120.00", currency: "GBP", governed_tax: true },
+      { id: 12, invoice_number: "INV-12", customer_name: "Initech", total_amount: "50.00", currency: "GBP", governed_tax: false }] });
+    renderList();
+    fireEvent.click(await screen.findByRole("button", { name: "New debit note" }));
+    const pick = await screen.findByLabelText("Invoice");
+    expect(within(pick).queryByText(/INV-12/)).not.toBeInTheDocument();
+    fireEvent.change(pick, { target: { value: "11" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/debit form 11/)).toBeInTheDocument();
+  });
+
+  it("says what to do for an invoice whose tax was typed by hand", async () => {
+    m.flow.mockResolvedValue({ flow: "manual", invoice_id: 12, invoice_number: "INV-12" });
+    renderList("/billing/debit-notes?invoice_id=12");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/INV-12 was entered by hand.*create a new invoice/);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("is not offered to a finance approver", async () => {
+    m.role = "finance_approver";
+    renderList();
+    await screen.findByText("DN/2026-27/00001");
+    expect(screen.queryByRole("button", { name: "New debit note" })).not.toBeInTheDocument();
   });
 });
 

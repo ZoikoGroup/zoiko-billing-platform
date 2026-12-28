@@ -1755,6 +1755,10 @@ class Invoice(Base):
     status_history      = relationship("InvoiceStatusHistory", back_populates="invoice")
     payment_allocations = relationship("PaymentAllocation", back_populates="invoice")
     credit_note_applications = relationship("CreditNoteApplication", back_populates="invoice")
+
+    @property
+    def governed_tax(self) -> bool:
+        return self.tax_quote_id is not None
     communications           = relationship("InvoiceCommunication", back_populates="invoice")
 
     # E02-MODEL (decided 9 Dec): numbers of GOVERNED sellers come from a per seller + series + period sequence.
@@ -2207,6 +2211,11 @@ class CreditNote(Base):
     @property
     def invoice_number(self):
         return self.invoice.invoice_number if self.invoice else None
+
+    @property
+    def governed_tax(self) -> bool:
+        """Its tax was reversed from a governed invoice's snapshot, never typed."""
+        return bool(self.invoice is not None and self.invoice.tax_quote_id is not None)
 
     status_history       = relationship("CreditNoteStatusHistory", back_populates="credit_note")
     communications       = relationship("CreditNoteCommunication", back_populates="credit_note")
@@ -2689,6 +2698,7 @@ class DunningLevel(Base):
     action_type       = Column(CaseInsensitiveEnum(DunningActionType), nullable=False)
     action_template   = Column(String(500), nullable=True)
     fee_amount        = Column(Money(15, 3), default=0)
+    fee_currency      = Column(String(3), nullable=True)   # the currency fee_amount was set in; empty = base currency
     fee_percentage    = Column(Numeric(5, 2), default=0)
     is_active         = Column(Boolean, default=True)
     created_at        = Column(DateTime(timezone=True), server_default=func.now())
@@ -3203,6 +3213,7 @@ class BillingConfiguration(Base):
     payment_reminder_days_before    = Column(Integer, default=3)
     late_payment_fee_percentage     = Column(Numeric(5, 2), default=0)
     late_payment_fee_flat           = Column(Money(15, 3), default=0)
+    late_payment_fee_currency       = Column(String(3), nullable=True)   # the currency the flat fee was set in; empty = base currency
 
     # ── Currency ──
     base_currency                   = Column(CaseInsensitiveEnum(CurrencyCode), default=CurrencyCode.USD, nullable=False)

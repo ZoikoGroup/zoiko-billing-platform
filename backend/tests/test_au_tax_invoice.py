@@ -192,7 +192,7 @@ def test_a_credit_note_that_adjusts_gst_is_an_adjustment_note_with_every_require
                  "Issue Date December 20, 2026",                                       # (d)
                  "Goodwill",                                                           # (e)
                  "Total credited AUD 55.00",                                           # (g)
-                 f"Original invoice {s.inv.invoice_number}"):
+                 f"Against invoice {s.inv.invoice_number} dated"):
         assert item in flat, item
 
 

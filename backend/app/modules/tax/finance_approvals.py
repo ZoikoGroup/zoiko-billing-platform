@@ -102,7 +102,11 @@ class FinanceApprovalService:
             self_gate(self.db, organization_id, approver_id, confirm=confirm_self, approve=approve,
                       entity_type="FinanceApprovalRequest", entity_id=row.id,
                       refusal="You requested this; a different Finance Approver must approve or reject it.")
-        if not approve and len((reason or "").strip()) < 3:
+        if row.kind in ("debit_note", "tax_adjustment"):
+            from app.modules.tax.decision_reason import require_decision_reason
+
+            reason = require_decision_reason(reason, approve)
+        elif not approve and len((reason or "").strip()) < 3:
             raise BadRequestException("Say why you are rejecting it.")
         if approve:
             row.result_ref = executors[row.kind](row)     # runs the held action as the requester; may raise

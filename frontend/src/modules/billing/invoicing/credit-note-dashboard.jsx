@@ -285,7 +285,7 @@ export default function CreditNoteDashboard() {
         refreshing={refreshing}
         onExportCSV={() => handleExport("csv")}
         onExportJSON={() => handleExport("json")}
-        primaryAction={<Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/credit-notes")}>New Credit Note</Button>}
+        primaryAction={<Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/credit-notes?create=1")}>New Credit Note</Button>}
       />
 
       <BusinessInsights items={insightItems} />

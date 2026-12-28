@@ -21,7 +21,7 @@ vi.mock("../../../service/billingService", () => ({
 }));
 
 import GovernedTaxPanel from "./governed-tax-panel";
-import { fractionFor } from "./governed-credit-note";
+import GovernedCreditNoteModal, { fractionFor } from "./governed-credit-note";
 
 const SENT = {
   invoice_id: 11, governed: true, status: "SENT", currency: "GBP", freshness: { status: "COMMITTED" },
@@ -48,10 +48,11 @@ const PREVIEW_FULL = { invoice_id: 11, currency: "GBP", provider_committed: fals
   ] };
 
 const renderPanel = () => render(<MemoryRouter><GovernedTaxPanel invoiceId={11} currency="GBP" /></MemoryRouter>);
+const TAX_LINE = "VAT is reversed from INV-11 at the original 20%.";
 async function openModal() {
-  renderPanel();
-  fireEvent.click(await screen.findByRole("button", { name: "Create governed credit note" }));
-  const dialog = await screen.findByRole("dialog", { name: /Create governed credit note/ });
+  render(<MemoryRouter><GovernedCreditNoteModal open invoiceId={11} taxLine={TAX_LINE} onClose={() => {}} /></MemoryRouter>);
+  const dialog = await screen.findByRole("dialog", { name: /Create credit note/ });
+  expect(within(dialog).getByText(TAX_LINE)).toBeInTheDocument();
   await within(dialog).findByText(/Full credit of everything not yet credited/);
   return dialog;
 }
@@ -64,24 +65,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("who sees the button", () => {
-  it("shows it on a sent, committed governed invoice for a billing admin", async () => {
-    renderPanel();
-    expect(await screen.findByRole("button", { name: "Create governed credit note" })).toBeInTheDocument();
-  });
-
-  it.each([["auditor"], ["finance_approver"]])("hides it from %s (the credit-note flow's permission)", async (role) => {
+describe("the tax section", () => {
+  it.each([["billing_admin"], ["auditor"], ["finance_approver"]])("only explains the tax for %s: notes start from one place, the Quick actions", async (role) => {
     m.user = { id: 9, role };
     renderPanel();
     await screen.findByText("Governed tax");
-    expect(screen.queryByRole("button", { name: "Create governed credit note" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /credit note|debit note/i })).not.toBeInTheDocument();
   });
+});
 
-  it("hides it on a draft", async () => {
-    m.summary.mockResolvedValue({ ...SENT, status: "DRAFT", freshness: { status: "FRESH" } });
-    renderPanel();
-    await screen.findByText("Governed tax");
-    expect(screen.queryByRole("button", { name: "Create governed credit note" })).not.toBeInTheDocument();
+describe("the amounts", () => {
+  it("cannot be typed: only lines, quantities and a reason", async () => {
+    const dialog = await openModal();
+    expect(within(dialog).queryByLabelText(/amount|subtotal|VAT|tax/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryAllByRole("spinbutton")).toHaveLength(0);
   });
 });
 
@@ -106,6 +103,8 @@ describe("full credit", () => {
     await waitFor(() => expect(m.createCredit).toHaveBeenCalledWith(11,
       { lines: full, reason: "Order cancelled", credit_note_type: "full_credit" }));
     expect(await within(dialog).findByText(/Credit note CN-5 created/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/waiting for approval/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Open the credit note" })).toHaveAttribute("href", "/billing/credit-notes/5");
   });
 
   it("has no axe violations", async () => {

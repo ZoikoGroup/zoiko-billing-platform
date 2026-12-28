@@ -213,8 +213,8 @@ class TestPlane2FinancialLifecycleE2E:
         # org_admin is not in that allow-list at the router layer -- and the
         # service layer additionally blocks same-user approval regardless).
         with pytest.raises(ForbiddenException):
-            refund_svc.approve_refund(refund.id, org_a.id, org_admin.id)
-        refund = refund_svc.approve_refund(refund.id, org_a.id, finance_approver.id)
+            refund_svc.approve_refund(refund.id, org_a.id, org_admin.id, reason="Checked and agreed")
+        refund = refund_svc.approve_refund(refund.id, org_a.id, finance_approver.id, reason="Checked and agreed")
         # approved -> processing -> completed (matches the state machine in
         # refund_service._validate_status_transition and the 3-button UI flow
         # in refund-detail.jsx: Approve, then Start Processing, then Mark
@@ -244,7 +244,7 @@ class TestPlane2FinancialLifecycleE2E:
             invoice_id=invoice_2.id, currency="EUR", reason="Uncollectible small balance",
         )
         write_off = write_off_svc.submit_for_approval(write_off.id, org_a.id, org_admin.id)
-        write_off = write_off_svc.approve_write_off(write_off.id, org_a.id, finance_approver.id)
+        write_off = write_off_svc.approve_write_off(write_off.id, org_a.id, finance_approver.id, reason="Checked and agreed")
         write_off = write_off_svc.execute_write_off(write_off.id, org_a.id, finance_approver.id)
 
         invoice_2 = invoice_svc.get_invoice(invoice_2.id, org_a.id)

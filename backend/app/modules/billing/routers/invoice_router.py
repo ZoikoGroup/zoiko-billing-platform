@@ -42,6 +42,8 @@ from app.modules.billing.schemas import (
     TimelineEntry,
 )
 
+from app.modules.billing.services.invoice_credits import attach_credits
+
 router = APIRouter(prefix="/invoices", tags=["🧾 Invoices"])
 
 
@@ -336,6 +338,7 @@ def get_invoice(
     svc = InvoiceService(db)
     inv = svc.get_invoice(invoice_id=invoice_id, organization_id=current_user.organization_id)
     inv.tax_invoice_warning = svc.tax_invoice_warning(inv)      # plain attribute, not a column: nothing is saved
+    attach_credits(db, current_user.organization_id, [inv])     # the same
     return inv
 
 
