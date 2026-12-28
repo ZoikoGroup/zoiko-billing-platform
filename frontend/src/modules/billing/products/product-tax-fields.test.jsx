@@ -18,8 +18,7 @@ const IN = { id: 2, legal_name: "Brightwater India Pvt Ltd", country_code: "IN",
 
 async function openForm() {
   render(<MemoryRouter><ProductListPage /></MemoryRouter>);
-  await waitFor(() => expect(m.list).toHaveBeenCalled());
-  fireEvent.click(screen.getByRole("button", { name: "Add Product" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add Product" }));      // shown once the list has loaded, not when it is asked for
   return screen.findByRole("dialog");
 }
 const fill = (d) => {
