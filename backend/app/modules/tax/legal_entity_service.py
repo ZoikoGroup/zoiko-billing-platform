@@ -191,6 +191,33 @@ class LegalEntityService:
             raise BadRequestException("Seller legal entity is inactive and cannot issue invoices.")
         return entity
 
+    def default_issuing_entity(self, organization_id: int, customer=None, product_id: Optional[int] = None) -> SellerLegalEntity:
+        """The company a new document starts with when nobody picked one (item 82): the customer's "Billed by", then the
+        product's "Sold by", then the organization's default. An inactive or missing company is skipped, never an error."""
+        chosen = [getattr(customer, "billed_by_entity_id", None)]
+        if product_id is not None and chosen[0] is None:
+            from app.modules.billing.models import Product
+
+            chosen.append(self.db.query(Product.sold_by_entity_id).filter(
+                Product.id == product_id, Product.organization_id == organization_id).scalar())
+        for entity_id in chosen:
+            if entity_id is not None:
+                entity = self._query(organization_id).filter(SellerLegalEntity.id == entity_id,
+                                                             SellerLegalEntity.is_active.is_(True)).first()
+                if entity is not None:
+                    return entity
+        return self.ensure_default_entity(organization_id)
+
+    def renewal_entity(self, organization_id: int, sub) -> SellerLegalEntity:
+        """The company a subscription's next invoice is issued by: the same rule as any other new invoice."""
+        product_id = sub.product_id
+        if product_id is None and sub.pricing_plan_id is not None:
+            from app.modules.billing.models import PricingPlan
+
+            product_id = self.db.query(PricingPlan.product_id).filter(
+                PricingPlan.id == sub.pricing_plan_id, PricingPlan.organization_id == organization_id).scalar()
+        return self.default_issuing_entity(organization_id, sub.customer, product_id)
+
     # ── Mutations ────────────────────────────────────────────────────────
 
     def _guard_regime(self, data: Dict[str, Any]) -> None:
@@ -198,8 +225,7 @@ class LegalEntityService:
             raise BadRequestException(
                 "The governed tax regime cannot be enabled from settings. It requires an approved, "
                 "effective jurisdiction activation backed by a published rule pack or approved tenant "
-                "configuration (ZB-TAX-ARCH-001 §05, §13.2): request it with "
-                "POST /api/v1/tax/legal-entities/{id}/regime after checking .../regime-eligibility."
+                "configuration. Ask for it in Set up a country."
             )
 
     def create_entity(self, organization_id: int, created_by: int, **data: Any) -> SellerLegalEntity:
@@ -250,8 +276,8 @@ class LegalEntityService:
         if "tax_regime" in data and data["tax_regime"] != entity.tax_regime \
                 and entity.tax_regime == EntityTaxRegime.GOVERNED:
             raise BadRequestException(
-                "The governed tax regime cannot be left from settings: propose the change with "
-                "POST /api/v1/tax/legal-entities/{id}/regime; Zoiko's tax approver decides it.")
+                "The governed tax regime cannot be left from settings: propose the change in "
+                "Tax governance > Regime; Zoiko's tax approver decides it.")
         if expected_version is not None and entity.version != expected_version:
             raise BadRequestException("This legal entity was modified by someone else. Reload and try again.")
 

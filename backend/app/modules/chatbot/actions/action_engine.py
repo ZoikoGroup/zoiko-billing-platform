@@ -1118,7 +1118,7 @@ class ActionEngine:
 
         invoice = Invoice(
             organization_id=draft.organization_id,
-            seller_entity_id=LegalEntityService(self.db).resolve_issuing_entity(draft.organization_id).id,
+            seller_entity_id=LegalEntityService(self.db).default_issuing_entity(draft.organization_id, customer_rec).id,
             customer_id=customer_id,
             invoice_number=invoice_number,
             invoice_type="STANDARD",

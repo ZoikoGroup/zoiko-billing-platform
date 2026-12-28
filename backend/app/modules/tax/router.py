@@ -2311,7 +2311,9 @@ class CountrySetupBulk(_CSModel):
 def country_setup_countries(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
     from app.modules.tax import country_setup
 
-    return {"items": country_setup.list_countries(db)}
+    seen = country_setup.progress(db, organization_id)
+    return {"items": [{**c, "progress": seen["countries"].get(c["country"])} for c in country_setup.list_countries(db)],
+            "resume": seen["resume"]}
 
 
 @router.get("/country-setup/tax-codes", summary="Published tax codes a person may choose for a product")

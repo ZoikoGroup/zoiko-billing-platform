@@ -23,6 +23,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
+from app.modules.tax.approval_fallback import finance_approver_label
 from app.modules.tax.enums import (
     PlatformVersionStatus, RateVersionStatus, RegistrationStatus, TaxOperatingMode, TenantApprovalStatus,
     TransactionClass,
@@ -114,6 +115,65 @@ def list_countries(db: Session) -> List[dict]:
     return sorted(rows, key=lambda r: ({READY: 0, PREPARING: 1}.get(r["status"], 2), r["name"]))
 
 
+#: The page has seven steps; choosing the country is the first, the other six are detail()["steps"].
+STEP_COUNT = 7
+
+
+def _worked_on(db: Session, organization_id: int) -> List[tuple]:
+    """(country, company id, when) for every company whose setup was started, newest first. Started = a tax number, a tax
+    request or a move to governed tax was recorded, or a further company was added in a country offered here."""
+    from app.modules.tax.models import EntityTaxActivation, EntityTaxRegistration, SellerLegalEntity
+    from app.modules.tax.registry_models import TaxJurisdiction
+    from app.modules.tax.tenant_migration import TenantRegimeMigration
+
+    seen: Dict[tuple, str] = {}
+
+    def note(country, entity_id, *when):
+        key = ((country or "").upper(), entity_id)
+        if key[0] in COUNTRIES:
+            seen[key] = max([seen.get(key, "")] + [w.strftime("%Y-%m-%dT%H:%M:%S") for w in when if w is not None])
+
+    entities = db.query(SellerLegalEntity).filter(SellerLegalEntity.organization_id == organization_id,
+                                                  SellerLegalEntity.is_active.is_(True)).all()
+    country_of = {e.id: e.country_code for e in entities}
+    for e in entities:
+        if not e.is_default:
+            note(e.country_code, e.id, e.created_at, e.updated_at)
+    for model in (EntityTaxRegistration, EntityTaxActivation):
+        for r, code in (db.query(model, TaxJurisdiction.code).join(TaxJurisdiction, TaxJurisdiction.id == model.jurisdiction_id)
+                        .filter(model.organization_id == organization_id)):
+            if r.seller_entity_id in country_of:
+                note(code, r.seller_entity_id, r.created_at, getattr(r, "updated_at", None))
+    for m in db.query(TenantRegimeMigration).filter(TenantRegimeMigration.organization_id == organization_id):
+        if m.seller_entity_id in country_of:
+            note(country_of[m.seller_entity_id], m.seller_entity_id, m.requested_at, m.approved_at, m.applied_at)
+    return [(c, e, w) for (c, e), w in sorted(seen.items(), key=lambda kv: (kv[1], kv[0][1]), reverse=True)]
+
+
+def progress(db: Session, organization_id: int) -> dict:
+    """Where the organization left off (item 73): {"countries": {code: {...}}, "resume": {...} | None}. One entry per
+    country: its newest company that is not finished, or else its newest finished one. "resume" is the newest unfinished
+    company of all, or else the newest finished one, so the page opens where the person last worked."""
+    countries: Dict[str, dict] = {}
+    newest_done = None
+    resume = None
+    for country, entity_id, when in _worked_on(db, organization_id):
+        if country in countries and not countries[country]["finished"]:
+            continue
+        d = detail(db, organization_id, country, entity_id)
+        done = 1 + sum(1 for s in d["steps"].values() if s["done"])
+        row = {"seller_entity_id": entity_id, "company": d["company"]["name"], "done": done, "total": STEP_COUNT,
+               "finished": done == STEP_COUNT, "last_worked_at": when or None}
+        if country not in countries or not row["finished"]:
+            countries[country] = row
+        here = {"country": country, "seller_entity_id": entity_id}
+        if row["finished"]:
+            newest_done = newest_done or here
+        else:
+            resume = resume or here
+    return {"countries": countries, "resume": resume or newest_done}
+
+
 def _supported(country: str) -> str:
     country = (country or "").upper()
     if country not in COUNTRIES:
@@ -168,10 +228,10 @@ _ACT_WORD = {TenantApprovalStatus.PROPOSED: "waiting", TenantApprovalStatus.APPR
              TenantApprovalStatus.SUPERSEDED: "replaced"}
 
 
-def _activation_view(a) -> dict:
+def _activation_view(a, approver: str = "your Finance Approver") -> dict:
     waiting_for = None
     if a.status == TenantApprovalStatus.PROPOSED:
-        waiting_for = ("your Finance Approver" if getattr(a, "tenant_check_state", None) == "pending"
+        waiting_for = (approver if getattr(a, "tenant_check_state", None) == "pending"
                        else "Zoiko's tax approver")
     return {"activation_id": a.id, "state": _ACT_WORD.get(a.status, a.status.name.lower()), "waiting_for": waiting_for,
             "reason": getattr(a, "decision_reason", None) or getattr(a, "rejection_reason", None)}
@@ -186,12 +246,13 @@ def billed_by(db: Session, organization_id: int, entity) -> dict:
     nobody yet.
 
     The link is the seller recorded on invoices and quotations (cancelled, deleted, rejected and expired ones don't count).
+    A company chosen on the product ("Sold by") or the customer ("Billed by") is used first (item 82).
     A document with no seller, an active subscription and an active contract are billed by the organization's default
     company: that is what LegalEntityService.resolve_issuing_entity gives them. Something billed by two companies counts
     for both, so "this" wins over "other"."""
     from app.modules.billing.models import (
-        BillingSubscriptionStatus, Contract, ContractItem, ContractStatus, Invoice, InvoiceItem, InvoiceStatus, PricingPlan,
-        Quotation, QuotationItem, QuoteStatus, Subscription,
+        BillingCustomer, BillingSubscriptionStatus, Contract, ContractItem, ContractStatus, Invoice, InvoiceItem, InvoiceStatus,
+        PricingPlan, Product, Quotation, QuotationItem, QuoteStatus, Subscription,
     )
     from app.modules.tax.models import SellerLegalEntity
 
@@ -234,6 +295,11 @@ def billed_by(db: Session, organization_id: int, entity) -> dict:
                              Contract.status == ContractStatus.ACTIVE).distinct()):
         mark(customers, cid, None)
         mark(products, pid, None)
+    # "Sold by" and "Billed by", when somebody chose them, come before what the history says (item 82).
+    for into, model, column in ((products, Product, Product.sold_by_entity_id),
+                                (customers, BillingCustomer, BillingCustomer.billed_by_entity_id)):
+        for record_id, seller in db.query(model.id, column).filter(model.organization_id == organization_id, column.isnot(None)):
+            into[record_id] = THIS if seller == entity.id else OTHER
     return {"products": products, "customers": customers}
 
 
@@ -265,9 +331,11 @@ def unclassified_products(db: Session, organization_id: int, who: Dict[int, str]
     prods = (db.query(Product.id, Product.name, Product.code).filter(
         Product.organization_id == organization_id, Product.is_active.is_(True), Product.deleted_at.is_(None))
         .order_by(Product.name, Product.id).all())
+    approver = finance_approver_label(db, organization_id)
     todo = [p for p in prods if p.id not in rows or rows[p.id].status != TenantApprovalStatus.APPROVED]
     return _split([p.id for p in prods], todo, who, lambda p: {
         "product_id": p.id, "name": p.name, "code": p.code, "state": "waiting" if p.id in rows else "missing",
+        "waiting_for": approver if p.id in rows else None,
         "proposal_id": rows[p.id].id if p.id in rows else None}, limit)
 
 
@@ -328,6 +396,7 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
     out["company"] = company
     reg = _registration(db, organization_id, e.id, j, t) if (j and t) else None
     acts = _activations(db, organization_id, e.id, j, t) if (j and t) else {}
+    approver = finance_approver_label(db, organization_id)
     billed = billed_by(db, organization_id, e)
     products = unclassified_products(db, organization_id, billed["products"])
     customers = customers_without_tax_address(db, organization_id, billed["customers"])
@@ -344,14 +413,14 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
             "record": None if reg is None else {
                 "registration_id": reg.id, "number": _masked(reg.registration_number),
                 "state": "waiting" if reg.status == RegistrationStatus.PENDING else "recorded",
-                "waiting_for": "your Finance Approver" if reg.status == RegistrationStatus.PENDING else None,
+                "waiting_for": approver if reg.status == RegistrationStatus.PENDING else None,
                 "valid_from": reg.valid_from.isoformat()},
             "checked_with": None,   # never verified automatically
             "checker_on": vs.is_enabled(vs.HMRC) if country == "GB" else False,
         },
         "sale_types": {
             "done": any(a.status == TenantApprovalStatus.APPROVED for a in acts.values()),
-            "items": [{**s, **(_activation_view(acts[s["key"]]) if s["key"] in acts else
+            "items": [{**s, **(_activation_view(acts[s["key"]], approver) if s["key"] in acts else
                                {"activation_id": None, "state": "not_requested", "waiting_for": None, "reason": None})}
                       for s in cfg["sale_types"]],
         },
