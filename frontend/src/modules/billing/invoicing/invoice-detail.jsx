@@ -1085,7 +1085,7 @@ export default function InvoiceDetailPage() {
 
       {taxChanged && (
         <ConfirmDialog
-          title="The VAT was worked out again"
+          title={`The ${govSummary?.tax_word || "VAT"} was worked out again`}
           message={`The total changed from ${taxChanged.currency || ""} ${taxChanged.oldTotal ?? "?"} to ${taxChanged.currency || ""} ${taxChanged.newTotal ?? "?"}. Nothing has been issued yet. Check the new figures on this page, then confirm to issue with the new total.`}
           confirmLabel="Issue with the new total"
           tone="primary"

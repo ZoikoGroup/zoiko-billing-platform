@@ -19,7 +19,7 @@ const titleize = (value) => String(value || "").replace(/_/g, " ").toLowerCase()
 // invoices of a LEGACY_MANUAL seller entity.
 /** UK Part D, D1: the tax date of a governed DRAFT. Always visible and editable; when it is missing a person must
  *  choose it (the invoice date is offered, never filled in automatically). Saving works the tax out again. */
-export function TaxDateEditor({ invoiceId, taxDate, issueDate, onSaved }) {
+export function TaxDateEditor({ invoiceId, taxDate, issueDate, onSaved, taxWord = "VAT" }) {
   const [value, setValue] = useState(taxDate || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -43,7 +43,7 @@ export function TaxDateEditor({ invoiceId, taxDate, issueDate, onSaved }) {
       {!taxDate && (
         <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-medium">This invoice needs a tax date</p>
-          <p className="text-xs mt-1">Without it, VAT can't be worked out and the invoice can't be issued.</p>
+          <p className="text-xs mt-1">Without it, {taxWord} can't be worked out and the invoice can't be issued.</p>
           {issueDate && (
             <button type="button" disabled={busy} onClick={() => save(issueDate)}
               className="mt-2 inline-flex items-center rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50">
@@ -63,7 +63,7 @@ export function TaxDateEditor({ invoiceId, taxDate, issueDate, onSaved }) {
         </button>
       </div>
       <p id={`${inputId}-help`} className="text-xs text-slate-500">
-        The date that decides which VAT rate applies. For most services it is the invoice date. Ask your accountant if you are unsure.
+        The date that decides which {taxWord} rate applies. For most services it is the invoice date. Ask your accountant if you are unsure.
       </p>
       {error && <p role="alert" className="text-xs text-red-800">{error}</p>}
     </div>
@@ -184,7 +184,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
         {summary.status === "DRAFT" ? (
           <div className="col-span-2 sm:col-span-4">
-            <TaxDateEditor invoiceId={invoiceId} taxDate={summary.tax_date} issueDate={issueDate}
+            <TaxDateEditor taxWord={summary.tax_word || "VAT"} invoiceId={invoiceId} taxDate={summary.tax_date} issueDate={issueDate}
               onSaved={async () => { await load(); onQuoted?.(); }} />
           </div>
         ) : (
