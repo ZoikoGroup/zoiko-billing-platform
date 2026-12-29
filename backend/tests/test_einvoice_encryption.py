@@ -13,9 +13,13 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from cryptography.fernet import Fernet
 
+from app.core.exceptions import BadRequestException
+from app.modules.billing.services.invoice_service import InvoiceService
 from app.modules.tax import identifier_crypto as ic
+from app.modules.tax.document_statutory import EInvoiceQrUnreadable
 from app.modules.tax.einvoice_models import EInvoiceRecord, EInvoiceState
 from app.modules.tax.einvoice_service import EInvoiceService, StatutoryPending, _digest, view_record
+from tests.privacy.conftest import client_for  # noqa: F401  (fixture)
 from tests._db_guard import require_local_database
 from tests.test_tax_india_einvoice import (  # noqa: F401  (fixtures)
     BUYER, SELLER, _cert_flags_off, _op, _ready, _record, fake, finalize, india,
@@ -100,6 +104,83 @@ def test_a_key_rotation_keeps_old_rows_readable(monkeypatch):
     assert t.process_result_value(stored, None) == {"a": [1, "\u20b9"]}
 
 
+# -- a signed QR that cannot be read holds the PDF ------------------------------------
+
+HELD = "The e-invoice QR code couldn't be read; contact support"
+
+
+@pytest.fixture()
+def unreadable_qr(india, fake):                                                         # noqa: F811
+    inv = finalize(india, _ready(india))
+    foreign = ic.PREFIX + Fernet(Fernet.generate_key()).encrypt(b"qr").decode()
+    india["db"].execute(sa.text("UPDATE einvoice_records SET signed_qr = :q"), {"q": foreign})
+    india["db"].commit()
+    india["db"].expire_all()
+    return inv, foreign
+
+
+@pytest.fixture()
+def emails(monkeypatch):
+    sent = []
+    for name in ("send_invoice_email", "send_debit_note_email"):
+        monkeypatch.setattr(f"app.services.email_service.{name}", lambda **k: sent.append(k) or True)
+    return sent
+
+
+def _customer_email(india):                                                              # noqa: F811
+    india["in_buyer"].email = "buyer@example.test"
+    india["db"].commit()
+
+
+def test_the_invoice_pdf_is_held_and_logged_when_its_qr_cannot_be_read(india, unreadable_qr, caplog, client_for):  # noqa: F811
+    from app.modules.auth.models import UserRole
+    from tests.test_tax_phase3a_governed import _user
+
+    inv, foreign = unreadable_qr
+    admin = _user(india["db"], "qr.admin@example.com", UserRole.ORG_ADMIN, india["org"].id)
+    with caplog.at_level(logging.ERROR):
+        r = client_for(admin).get(f"/api/v1/tax/invoices/{inv.id}/pdf")
+    assert r.status_code == 409 and r.json()["message"] == HELD, r.text
+    assert "PDF held" in caplog.text and foreign not in caplog.text
+
+
+def test_an_invoice_whose_qr_cannot_be_read_is_not_emailed(india, unreadable_qr, emails):    # noqa: F811
+    _customer_email(india)
+    with pytest.raises(EInvoiceQrUnreadable) as exc:
+        InvoiceService(india["db"]).send_invoice_via_email(unreadable_qr[0].id, india["org"].id, india["maker"].id)
+    assert exc.value.message == HELD and emails == []
+
+
+def test_a_debit_note_whose_qr_cannot_be_read_is_not_emailed(india, fake, emails, monkeypatch):    # noqa: F811
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+    from tests.privacy.test_india_documents import _debit
+
+    inv = finalize(india, _ready(india))
+    note = _debit(india, inv)
+    _customer_email(india)
+
+    def held(*a, **k):
+        raise EInvoiceQrUnreadable()
+    monkeypatch.setattr("app.modules.tax.document_statutory.einvoice_facts", held)
+    with pytest.raises(EInvoiceQrUnreadable):
+        GovernedDebitService(india["db"]).send_email(india["org"].id, india["maker"].id, note.id)
+    assert emails == []
+
+
+def test_a_draft_that_needs_an_e_invoice_is_finalized_before_it_is_emailed(india, fake, emails):    # noqa: F811
+    """Emailing a draft issues it; it used to skip the registration, so the customer got no IRN and no QR code."""
+    inv = _ready(india)
+    _customer_email(india)
+    svc = InvoiceService(india["db"])
+    with pytest.raises(BadRequestException) as exc:
+        svc.send_invoice_via_email(inv.id, india["org"].id, india["maker"].id)
+    assert exc.value.message == "This invoice needs an e-invoice. Finalize it first, then email it."
+    india["db"].rollback()
+    assert emails == [] and fake.calls == [] and _record(india, inv) is None
+    finalize(india, inv)
+    assert svc.send_invoice_via_email(inv.id, india["org"].id, india["maker"].id)["email_delivered"] and len(emails) == 1
+
+
 # -- migration f4c8e2b6a0d3 --------------------------------------------------------
 
 def _mig():
@@ -179,6 +260,30 @@ def test_migration_encrypts_existing_rows_and_the_way_back_is_exact(conn):
     assert ic.decrypt_identifier(_rows(conn)[0]["signed_qr"]) == "qr." + SELLER
 
 
+def test_the_app_reads_every_row_before_during_and_after_the_switch(conn):
+    """The new code on the old JSON column (before the migration, after a downgrade), on rows left plain, and after."""
+    m = _mig()
+    t = sa.table("einvoice_records", sa.column("id"), sa.column("payload_json", ic.EncryptedJSON()),
+                 sa.column("signed_invoice", ic.EncryptedIdentifier()), sa.column("signed_qr", ic.EncryptedIdentifier()))
+    want = [{**r, "payload_json": json.loads(r["payload_json"])} for r in ROWS]
+    read = lambda: [dict(r) for r in conn.execute(sa.select(t).order_by(t.c.id)).mappings()]      # noqa: E731
+    assert read() == want
+    _run(conn, m.upgrade)
+    assert read() == want
+    conn.execute(sa.text("UPDATE einvoice_records SET payload_json = :p, signed_qr = :q WHERE id = 1"),
+                 {"p": ROWS[0]["payload_json"], "q": ROWS[0]["signed_qr"]})               # written by the old code meanwhile
+    assert read() == want
+    _run(conn, m.downgrade)
+    assert read() == want
+
+
+def test_the_migration_stops_when_anything_is_left_plain(conn, monkeypatch):
+    m = _mig()
+    monkeypatch.setattr(m, "backfill_encrypt", lambda bind: 0)
+    with pytest.raises(RuntimeError, match="not encrypted"):
+        _run(conn, m.upgrade)
+
+
 def test_downgrade_with_the_wrong_key_changes_nothing(conn, monkeypatch):
     m = _mig()
     _run(conn, m.upgrade)
@@ -196,6 +301,6 @@ def test_a_missing_key_in_production_stops_before_any_change(conn, monkeypatch, 
     monkeypatch.setattr(ic, "_production", lambda: True)
     monkeypatch.setattr(ic.settings, "TAX_IDENTIFIER_ENCRYPTION_KEY", "")
     monkeypatch.setattr(ic.settings, "TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS", "")
-    with pytest.raises(ic.IdentifierKeyError):
+    with pytest.raises(ic.IdentifierKeyError, match="TAX_IDENTIFIER_ENCRYPTION_KEY is not set"):
         _run(conn, getattr(m, step))
     assert _rows(conn) == ROWS
