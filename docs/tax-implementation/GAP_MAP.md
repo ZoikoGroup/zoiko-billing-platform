@@ -268,6 +268,7 @@ Plus: approval of the Tenant Tax Approver amendment (see `TAX_ROLES_GUIDE.md`) a
 
 ### Logged later
 
+- [ ] **Run the UK and Australian full-journey tests on PostgreSQL too** (Tax Lead, 29 Dec 2026; after the pilot, not urgent). `tests/privacy/test_uk_d8_full_journey.py` and `test_au_full_journey.py` run on SQLite in CI. The pilot evidence tests already run on PostgreSQL.
 - [ ] **Sources need a second-person approval in the app** (Tax Lead, 28 Dec 2026). Today, capturing a source's evidence records the uploader as its reviewer (`registry_service.attach_evidence`) and the source then counts as approved (`policy_service.source_dependency_status`). For the Australian pilot the checker compares the SHA-256 and signs the table in `docs/tax/AU_PRODUCTION_SETUP.md`, step 1.
 
 ### P2 — expansion

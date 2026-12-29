@@ -80,6 +80,7 @@ class _Problems:
     def __init__(self):
         self.company: list = []
         self.customer: list = []
+        self.advice: list = []                                   # about the customer; never blocks
 
     def text(self, owner: list, value: Optional[str], label: str, low: int, high: int) -> str:
         v = " ".join((value or "").split())
@@ -114,15 +115,26 @@ class _Problems:
             owner.append("the state must be the one in the first two digits of the GSTIN")
         return code
 
-    def raise_if_any(self) -> None:
+    @property
+    def blocks(self) -> bool:
+        return bool(self.company or self.customer)
+
+    def message(self) -> Optional[str]:
+        """Everything to fix and what is recommended, in one list. None when there is nothing to say."""
         parts = [f"{where}: {'; '.join(items)}." for where, items in
-                 (("In your company's details", self.company), ("In the customer's details", self.customer)) if items]
-        if parts:
-            raise StatutoryRejected("This invoice needs an e-invoice, but some details are missing or not accepted. "
-                                    + " ".join(parts), "EINVOICE_DETAILS_INCOMPLETE")
+                 (("In your company's details", self.company), ("In the customer's details", self.customer + self.advice)) if items]
+        if not parts:
+            return None
+        start = "This invoice needs an e-invoice" + (", but some details are missing or not accepted. " if self.blocks else ". ")
+        return start + " ".join(parts)
+
+    def raise_if_blocking(self) -> None:
+        if self.blocks:
+            raise StatutoryRejected(self.message(), "EINVOICE_DETAILS_INCOMPLETE")
 
 
-def _parties(db: Session, organization_id: int, invoice, seller_gstin: str, buyer_gstin: str, pos: str) -> tuple:
+def check_parties(db: Session, organization_id: int, invoice, seller_gstin: str, buyer_gstin: str, pos: str = "") -> tuple:
+    """(problems, SellerDtls, BuyerDtls). Also used on the invoice page, to show the problems before anything is sent."""
     from app.modules.billing.models import BillingCustomer
     from app.modules.tax.enums import AddressRole
     from app.modules.tax.models import CustomerTaxAddress, SellerLegalEntity
@@ -153,10 +165,12 @@ def _parties(db: Session, organization_id: int, invoice, seller_gstin: str, buye
     buyer = {"Gstin": buyer_gstin, "LglNm": p.text(b, customer.legal_name or customer.company_name, "legal name", 3, 100),
              "Pos": pos, "Addr1": p.text(b, a("line1"), "address", 1, 100), "Addr2": p.optional_line2(b, a("line2")),
              "Loc": p.text(b, a("city"), "town or city", 3, 100),
-             # Optional in the form (IN-15 p.7, field 5.9) and in NIC's schema: sent when held, never required.
+             # Optional in the form (IN-15 p.7, field 5.9) and in NIC's schema: recommended, sent when held, never required.
              "Pin": p.pin(b, a("postal_code"), required=False), "Stcd": p.state(b, a("subdivision_code"), buyer_gstin)}
-    p.raise_if_any()
-    return tuple({k: v for k, v in party.items() if v is not None} for party in (seller, buyer))
+    if not (a("postal_code") or "").strip():
+        p.advice.append("adding the PIN code is recommended")
+    seller, buyer = ({k: v for k, v in party.items() if v is not None} for party in (seller, buyer))
+    return p, seller, buyer
 
 
 def _line(ql, item, sac: str, intra_state: bool) -> tuple:
@@ -220,7 +234,8 @@ def build(db: Session, organization_id: int, invoice, quote, *, document_type: s
     if not _DOC_NO.match(number):
         raise StatutoryRejected("An e-invoice number must have 1 to 16 characters (letters, digits, / and -) and cannot start "
                                 "with 0, / or -.", "DOC_NUMBER_INVALID")
-    seller, buyer = _parties(db, organization_id, invoice, seller_gstin, buyer_gstin, pos)
+    problems, seller, buyer = check_parties(db, organization_id, invoice, seller_gstin, buyer_gstin, pos)
+    problems.raise_if_blocking()
 
     items = {i.id: i for i in db.query(InvoiceItem).filter(InvoiceItem.invoice_id == invoice.id,
                                                            InvoiceItem.organization_id == organization_id)}

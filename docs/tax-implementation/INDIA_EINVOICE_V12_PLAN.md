@@ -90,7 +90,7 @@ Not part of this change: exports, SEZ, reverse charge, credit and debit notes, t
 | Switch | Default | Effect |
 |---|---|---|
 | New flag `india_einvoice_inv01_v12` | **OFF** | OFF: today's payload and its digest stay byte-identical. ON: the complete form is built |
-| Setting `INDIA_EINVOICE_SCHEMA_VERSION` | `1.2` | Read only when the flag is ON. `1.1` or `1.2`; any other value refuses the e-invoice. The default follows the notification (IN-28), not NIC's page (IN-W04): to be confirmed before live e-invoicing |
+| Setting `INDIA_EINVOICE_SCHEMA_VERSION` | `1.2` | Read only when the flag is ON. `1.1` or `1.2`; any other value refuses the e-invoice. The default follows the notification (IN-28), not NIC's page (IN-W04). Agreed by the Tax Lead; the test portal must accept it before the flag is switched on (`OPERATIONS_RUNBOOK.md`) |
 | `IRP_LIVE_ENABLED` | **OFF** | Unchanged. Nothing can reach the portal, and the repository has no live gateway |
 | `india_einvoice_exports` | **OFF** | Unchanged. Exports stay refused |
 
@@ -101,7 +101,8 @@ No change to the India rule pack or `retention.json`.
 Code: `backend/app/modules/tax/einvoice_inv01.py`. Tests: `backend/tests/test_tax_india_einvoice_inv01.py`.
 
 - **One message lists every missing or wrong detail**, first the company's, then the customer's. It never quotes a name, an address or a GSTIN.
-- **The customer's PIN code does not block when it is empty.** The form (IN-15 p.7, field 5.9) and NIC's schema make it optional. A wrong one blocks. The company's PIN code is always needed.
+- **An empty customer PIN code is a recommendation, not a block.** The form (IN-15 p.7, field 5.9) and NIC's schema make it optional. A wrong one blocks. The company's PIN code is always needed.
+- **The invoice page shows the same list** while the invoice is a draft, before anything is sent.
 - **Limits of NIC's schema** are checked for names, addresses, descriptions and the document number: length, and no `"` or `\`.
 - **Also refused:** goods, reverse charge, a currency other than INR, a negative amount, more than 1000 lines, and CGST/SGST or IGST that does not fit the states.
 - **A discount on the whole invoice** is shared over the lines, as in the tax quote. It is not sent again in the totals.

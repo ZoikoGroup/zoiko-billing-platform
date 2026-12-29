@@ -277,8 +277,44 @@ def test_everything_missing_is_listed_in_one_message_without_any_value(ind):
     ind["db"].commit()
     text = str(refused(ind, inv, q))
     assert "In your company's details: add the PIN code." in text
-    assert "In the customer's details: add the address; add the town or city; add the state." in text
+    assert "In the customer's details: add the address; add the town or city; add the state; adding the PIN code is recommended." in text
     assert SELLER not in text and BUYER not in text and "Example" not in text
+
+
+def _page(ind, inv):
+    from app.modules.billing.services.invoice_service import InvoiceService
+    return InvoiceService(ind["db"]).tax_invoice_warning(inv)
+
+
+def _obligation(ind):
+    ob = ind["svc"].propose_obligation(ind["org"].id, ind["maker"].id, seller_entity_id=ind["entity"].id, document_types=["invoice"],
+                                       effective_from=date(2020, 1, 1), turnover_evidence_ref="EV-1")
+    ind["svc"].decide_obligation(ind["org"].id, ind["checker"].id, ob.id, approve=True)
+
+
+def test_the_invoice_page_shows_the_list_before_sending(ind):
+    inv, _ = make(ind)
+    set_address(ind, postal_code=None)
+    on(ind)
+    assert _page(ind, inv) is None                                                       # no e-invoice needed
+    _obligation(ind)
+    assert _page(ind, inv) == ("This invoice needs an e-invoice. In the customer's details: adding the PIN code is recommended. "
+                               "You can still issue it.")
+    ind["entity"].postal_code = None
+    ind["db"].commit()
+    assert _page(ind, inv) == ("This invoice needs an e-invoice, but some details are missing or not accepted. In your company's details: "
+                               "add the PIN code. In the customer's details: adding the PIN code is recommended. "
+                               "It can't be issued until this is fixed.")
+    set_flag(ind["db"], ind["org"].id, FLAG, "off")
+    assert _page(ind, inv) is None                                                       # nothing changes with the flag off
+    on(ind)
+    ind["entity"].postal_code = "400001"
+    ind["db"].commit()
+    set_address(ind)
+    assert _page(ind, inv) is None                                                       # complete
+    set_address(ind, postal_code=None)
+    inv.status = InvoiceStatus.SENT
+    assert _page(ind, inv) is None                                                       # only before it is sent
 
 
 def test_the_customers_pin_code_is_optional(ind):
@@ -503,3 +539,13 @@ def test_finalizing_issues_the_invoice_with_the_complete_form(ind, fake, monkeyp
     check_form(rec.payload_json)
 
 
+
+
+def test_the_invoice_page_opens_when_a_gstin_is_wrong(ind):
+    inv, _ = make(ind)
+    on(ind)
+    _obligation(ind)
+    ind["db"].execute(sa.text("UPDATE entity_tax_registrations SET valid_to = '2020-02-01'"))
+    ind["db"].commit()
+    assert _page(ind, inv) == ("The seller entity has no active GSTIN registration for this date. It can't be issued until this is "
+                               "fixed.")

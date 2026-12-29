@@ -247,6 +247,26 @@ class EInvoiceService:
         raise StatutoryRejected("The seller entity has no active GSTIN registration for this date.",
                                 "SELLER_GSTIN_MISSING")
 
+    def details_warning(self, organization_id: int, invoice) -> Optional[tuple]:
+        """(message, blocks) for the page of a draft that needs an e-invoice: what is missing or recommended in the company's and
+        the customer's details, before anything is sent. None with the flag off, or when there is nothing to say."""
+        from app.modules.tax import einvoice_inv01
+
+        if not self._switch_on(einvoice_inv01.FLAG, organization_id):
+            return None
+        try:
+            if not self.needs_irn(organization_id, invoice):
+                return None
+            buyer = self._buyer_gstin(organization_id, invoice.customer_id)
+            if buyer is None:                                    # an export: refused when it is finalized
+                return None
+            seller = self._seller_gstin(organization_id, invoice.seller_entity_id, invoice.issue_date)
+            problems, _, _ = einvoice_inv01.check_parties(self.db, organization_id, invoice, seller, buyer)
+        except StatutoryRejected as exc:
+            return exc.message, True
+        message = problems.message()
+        return (message, problems.blocks) if message else None
+
     def _line_sac(self, organization_id: int, ql) -> str:
         from app.modules.tax.classification_service import ClassificationService
 
