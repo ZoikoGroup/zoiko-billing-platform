@@ -76,6 +76,8 @@ describe("D2: the 1 January 2027 notice (flag india_2027_einvoice_notice)", () =
   });
 });
 
+const BAND_HINT = "Used to decide how many digits your service SAC needs. 6 digits always work. 4 digits are accepted only for a company up to Rs 5 crore (Notification 78/2020-CT), and only when Zoiko has turned this on for your organization. Zoiko sends 6-digit SAC codes on e-invoices.";
+
 describe("D3: the turnover band on the India company", () => {
   const openEdit = async () => {
     renderAt("entities");
@@ -87,8 +89,16 @@ describe("D3: the turnover band on the India company", () => {
     const dialog = await openEdit();
     const band = within(dialog).getByLabelText(/Aggregate turnover/);
     expect(band).toHaveValue("unknown");
-    expect(within(dialog).getByText(/6 above Rs 5 crore, 4 allowed up to Rs 5 crore \(Notification 78\/2020-CT\)/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/E-invoices always carry 6 digits/)).toBeInTheDocument();
+    expect(within(dialog).getByText(BAND_HINT)).toBeInTheDocument();
+  });
+
+  // The screen is never told the SAC flag: test_the_company_screen_gets_the_same_data_with_the_sac_flag_off_and_on
+  // (backend/tests/test_tax_india_d1_d3.py) pins that, so this text is what people see with the flag off and on.
+  it.each(["unknown", "upto_5cr", "above_5cr"])("the hint reads the same for band %s", async (band) => {
+    svc.listLegalEntities.mockImplementation(() => page([{ ...indiaEntity, aggregate_turnover_band: band }]));
+    const dialog = await openEdit();
+    expect(within(dialog).getByLabelText(/Aggregate turnover/)).toHaveValue(band);
+    expect(within(dialog).getByText(BAND_HINT)).toBeInTheDocument();
   });
 
   it("saving unchanged does not send the band; choosing one sends it", async () => {
@@ -114,9 +124,7 @@ describe("D3: the turnover band on the India company", () => {
 
 describe("D3: the SAC messages name the rule", () => {
   it("the SAC error names 78/2020-CT and the Rs 5 crore band; a 4-digit 99xx is left to the server", () => {
-    expect(HSN_SAC_MESSAGES.SAC_INVALID).toMatch(/6 digits and starts with 99/);
-    expect(HSN_SAC_MESSAGES.SAC_INVALID).toMatch(/78\/2020-CT/);
-    expect(HSN_SAC_MESSAGES.SAC_INVALID).toMatch(/Rs 5 crore/);
+    expect(HSN_SAC_MESSAGES.SAC_INVALID).toBe("A service SAC has 6 digits and starts with 99. 4 digits are accepted only for a company up to Rs 5 crore (Notification 78/2020-CT), and only when Zoiko has turned this on for your organization.");
     expect(checkHsnSac("9983", true)).toBeNull();
     expect(checkHsnSac("1234", true)).toBe("SAC_INVALID");
     expect(checkHsnSac("998314", true)).toBeNull();
