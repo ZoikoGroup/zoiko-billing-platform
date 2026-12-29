@@ -54,7 +54,7 @@ def fake():
     irp_contract.register_gateway(None)
 
 
-def _canned_payload(self, organization_id, invoice, quote_, document_type="invoice"):
+def _canned_payload(self, organization_id, invoice, quote_, document_type="invoice", form=None):
     """Stands in for build_payload in flow tests (the GB world's quote has GB components); the seller GSTIN and
     document identity are still the real ones."""
     seller = self._seller_gstin(organization_id, invoice.seller_entity_id, invoice.issue_date)

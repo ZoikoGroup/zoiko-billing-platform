@@ -35,7 +35,7 @@ ENFORCING = {"enforce", "on"}
 LOOSENING_ORDER = {"off": 0, "audit": 1, "on": 2, "enforce": 2}
 PENDING, APPLIED, REJECTED, WITHDRAWN, EXPIRED = "pending", "applied", "rejected", "withdrawn", "expired"
 INHERIT = "inherit"
-INDIA_FLAGS = ("india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice")
+INDIA_FLAGS = ("india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice", "india_einvoice_inv01_v12")
 
 
 class RolloutFlag(Base):
@@ -143,6 +143,8 @@ def _build_registry() -> dict:
                                          kind="india", modes=ONOFF, default="off")
     reg["india_2027_einvoice_notice"] = dict(label="India: show the 1 January 2027 e-invoice scope notice (04/2026-CT). Read-only notice",
                                              kind="india", modes=ONOFF, default="off")
+    reg["india_einvoice_inv01_v12"] = dict(label="India: build the complete e-invoice form (FORM GST INV-01, 05/2026-CT). Nothing is sent: live e-invoicing has its own switch",
+                                           kind="india", modes=ONOFF, default="off")
     return reg
 
 

@@ -1,6 +1,6 @@
 # India e-invoice form version 1.2: what changes and the plan
 
-**Status: DRAFT for the Tax Lead, 29 December 2026.** The Tax Lead answered section 5 the same day (DEC-2026-12-29-IN-EINV-V12). Encryption of the stored form comes first, in its own PR; the complete form follows in a second one. Gap: IN-GAP-09, P0 before live e-invoicing.
+**Status: DRAFT for the Tax Lead, 29 December 2026.** The Tax Lead answered section 5 the same day (DEC-2026-12-29-IN-EINV-V12). Both parts are built: encryption of the stored form in its own PR, then the complete form behind `india_einvoice_inv01_v12`, OFF by default (section 4). Sections 1 to 3 describe what we send while that flag is off. Gap: IN-GAP-09, P0 before live e-invoicing.
 
 ## Summary
 
@@ -51,7 +51,7 @@ The new codes:
 
 ## 3. What we send today against the form
 
-All 158 rows are in [IN28_INV01_V12_COMPARISON.csv](sources/IN28_INV01_V12_COMPARISON.csv). For each one it shows the requirement, whether version 1.2 changes it, what we send, where the value is stored and what to do.
+All 158 rows are in [IN28_INV01_V12_COMPARISON.csv](sources/IN28_INV01_V12_COMPARISON.csv). For each one it shows the requirement, whether version 1.2 changes it, what we send with the flag off and on, where the value is stored and what to do.
 
 **Missing, and always mandatory (13):**
 
@@ -90,10 +90,26 @@ Not part of this change: exports, SEZ, reverse charge, credit and debit notes, t
 | Switch | Default | Effect |
 |---|---|---|
 | New flag `india_einvoice_inv01_v12` | **OFF** | OFF: today's payload and its digest stay byte-identical. ON: the complete form is built |
+| Setting `INDIA_EINVOICE_SCHEMA_VERSION` | `1.2` | Read only when the flag is ON. `1.1` or `1.2`; any other value refuses the e-invoice. The default follows the notification (IN-28), not NIC's page (IN-W04). Agreed by the Tax Lead; the test portal must accept it before the flag is switched on (`OPERATIONS_RUNBOOK.md`) |
 | `IRP_LIVE_ENABLED` | **OFF** | Unchanged. Nothing can reach the portal, and the repository has no live gateway |
 | `india_einvoice_exports` | **OFF** | Unchanged. Exports stay refused |
 
 No change to the India rule pack or `retention.json`.
+
+### As built
+
+Code: `backend/app/modules/tax/einvoice_inv01.py`. Tests: `backend/tests/test_tax_india_einvoice_inv01.py`.
+
+- **One message lists every missing or wrong detail**, first the company's, then the customer's. It never quotes a name, an address or a GSTIN.
+- **An empty customer PIN code is a recommendation, not a block.** The form (IN-15 p.7, field 5.9) and NIC's schema make it optional. A wrong one blocks. The company's PIN code is always needed.
+- **The invoice page shows the same list** while the invoice is a draft, before anything is sent.
+- **Limits of NIC's schema** are checked for names, addresses, descriptions and the document number: length, and no `"` or `\`.
+- **Also refused:** goods, reverse charge, a currency other than INR, a negative amount, more than 1000 lines, and CGST/SGST or IGST that does not fit the states.
+- **A discount on the whole invoice** is shared over the lines, as in the tax quote. It is not sent again in the totals.
+- **A document already sent keeps its form.** After a switch of the flag or the version, the tax authority is asked about it first. Only if it says it does not have the document is the stored form sent again, unchanged. After a rejection the next attempt uses the new form.
+- **NIC's schema is not in the repository**, because no reuse terms were found. The tests hold our own table of the limits of the fields we send.
+
+Not checked by us, because it needs the portal: whether a GSTIN is active, whether the customer is registered as an SEZ unit (we use the customer record), and whether a PIN code belongs to the state.
 
 ### Tests
 
@@ -101,14 +117,14 @@ No change to the India rule pack or `retention.json`.
 |---|---|
 | Flag off | Payload and digest byte-identical to today |
 | Flag on, sale within a state and between states | All 27 fields filled in; one GST rate; totals match the tax quote |
-| Against the form | Every always-mandatory field in the comparison file is present; the output passes NIC's schema, stored as a test fixture |
+| Against the form | Every always-mandatory field in the comparison file is present; every value is within the limits of NIC's schema |
 | Each mandatory value empty | Refused with a message naming the field; nothing stored or sent |
 | GSTIN state differs from the address state | Refused |
 | Discount, and price including tax | Gross amount less discount equals taxable value |
 | Invoice number starting with 0 | Refused |
 | SEZ, export, consumer and foreign seller | Never sent as B2B |
 | Version switch | The version asked for is the one in the payload and digest |
-| Sent before the switch, answer unknown after it | Looked up first; the stored form is not rebuilt or sent again |
+| Sent before the switch, answer unknown after it | Looked up first; nothing is sent while the answer is unknown; the stored form is never rebuilt |
 | Stored form | Encrypted in the database; readable only through the app |
 | Another organization | Cannot read or build the form |
 
@@ -127,5 +143,5 @@ None of this blocks the India pilot: its pre-checks keep out companies that need
 - [x] The Tax Lead has reviewed the sources and answered section 5 (29 December 2026).
 - [ ] An official source confirms the version the portal accepts.
 - [ ] The Gazette copy of 05/2026-CT is in the register.
-- [ ] The complete form is built and tested, with the flag OFF by default.
+- [x] The complete form is built and tested, with the flag OFF by default.
 - [ ] It has been accepted by the official test portal, with sample data only.

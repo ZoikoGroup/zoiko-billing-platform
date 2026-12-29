@@ -404,6 +404,9 @@ class Settings(BaseSettings):
     # Tenant move from legacy to governed tax (17 Dec 2026, Part 3): readiness, dry run, request and switch. Default OFF;
     # also switchable per tenant in Super Admin > Rollout controls (that wins over this value).
     TENANT_REGIME_MIGRATION: bool = False
+    # India e-invoice form version ("1.1" or "1.2"), read only for a tenant with india_einvoice_inv01_v12 on. 05/2026-CT makes it 1.2
+    # from 1 January 2027; NIC's page still says 1.1 (IN-GAP-09). Confirm with NIC or GSTN before live e-invoicing.
+    INDIA_EINVOICE_SCHEMA_VERSION: str = "1.2"
     BILLING_AUTO_EXPIRY_ENABLED: bool = False
     RECURRING_BILLING_INTERVAL_MINUTES: int = 60
     OVERDUE_INVOICE_CHECK_INTERVAL_MINUTES: int = 60

@@ -55,5 +55,17 @@ This key also protects GSTINs, ABNs, VAT numbers and customer tax numbers. Rehea
 
 The lookup hash key is separate: see "R2-7 / R3-10: identifier key rotation" in FINAL_REPORT.md.
 
+## Before switching on `india_einvoice_inv01_v12`
+
+The flag is OFF by default. Do these steps in order, before it is switched on for any organization (Tax Lead, 29 Dec 2026).
+
+1. **The official test portal must accept a version 1.2 form,** using sample data only. No connection to it exists yet, so this step cannot be done today.
+   - It accepts only 1.1: set `INDIA_EINVOICE_SCHEMA_VERSION=1.1` and test again. The code does not change.
+   - Also send a form without the customer's PIN code. If it is rejected, tell engineering: the recommendation becomes a block.
+2. **Record the result** (date, version, who tested, the portal's answer) under IN-GAP-09 in `GAP_MAP.md`. The Tax Lead confirms it.
+3. **Switch it on** for one organization in Super Admin, Rollout controls. A second platform administrator confirms.
+
+This does not send anything. `IRP_LIVE_ENABLED` is a separate switch and stays off until NIC or GSTN confirms the version in writing.
+
 ## Escalation
 No on-call rota, paging tool or named responder exists in the repository. **OPEN: assign.** Until then alerts surface only on the Operations health page and as Attention items.

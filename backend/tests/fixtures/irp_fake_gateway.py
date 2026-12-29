@@ -15,6 +15,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from app.modules.tax.einvoice_inv01 import identity
 from app.modules.tax.irp_contract import (
     CANCEL_WINDOW_HOURS, IrpAck, IrpAmbiguous, IrpCancelRefused, IrpDuplicate, IrpGateway, IrpRejected, IrpTimeout,
 )
@@ -53,6 +54,7 @@ class FakeIrpGateway(IrpGateway):
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     def _register(self, p: dict) -> IrpAck:
+        p = {**identity(p), "Digest": p.get("Digest")}         # either form of the payload
         key = (p["SellerGstin"], p["FinancialYear"], p["DocType"], p["DocNo"])
         if key in self.store:
             raise IrpDuplicate(self.store[key])
@@ -68,7 +70,7 @@ class FakeIrpGateway(IrpGateway):
         return ack
 
     def generate_irn(self, payload: dict) -> IrpAck:
-        self.calls.append(("generate", payload.get("DocNo")))
+        self.calls.append(("generate", identity(payload)["DocNo"]))
         if self.mode == "reject_hsn":
             raise IrpRejected("Invalid HSN/SAC code on an item line.", "IRP_2176")
         if self.mode == "timeout_before":
