@@ -144,17 +144,28 @@ export function InvoiceCreditCell({ invoice, onCreate }) {
   );
 }
 
+export const AU_REASON_HINT = "This will be printed on the adjustment note as the explanation.";
+/** Who reads the reason. `printed`: this company's credit note is an Australian adjustment note (the server says so); the law asks
+ *  for a brief explanation on it, so the note to the customer is printed there, or else the reason. Elsewhere it stays internal. */
+export const reasonHint = (printed, customerNote) => (!printed ? "Your approver sees it; the customer never does."
+  : customerNote?.trim() ? "Your approver sees it. The note to customer is printed on the adjustment note instead." : AU_REASON_HINT);
+export const noteHint = (printed) => (printed ? "Printed on the adjustment note and in its email. Leave it empty to print the reason instead."
+  : "Printed on the credit note and in its email. Leave it empty to print nothing.");
+/** The two rows of a summary: what stays inside and what the customer reads. */
+export const reasonRows = (printed, reason, customerNote) => [
+  [printed && !customerNote ? "Reason" : "Reason (internal)", reason || "—"],
+  ["Note to customer", customerNote || (printed ? "None: the reason is printed" : "None: nothing is printed")]];
+
 const TAX_FROM = { true: "Taken back from the invoice, exactly as it was charged", false: "Typed by the person who asked" };
 
 /** Invoice, net + VAT = total, where the tax comes from, reason, requester: the same facts in the inbox and on the page. */
-export function creditFacts({ invoiceNumber, net, tax, total, taxName = "tax", currency, governed, reason, customerNote, requester }) {
+export function creditFacts({ invoiceNumber, net, tax, total, taxName = "tax", currency, governed, reason, customerNote, reasonPrinted, requester }) {
   const m = (v) => formatDisplayCurrency(v, "—", currency);
   return [
     ["Invoice", invoiceNumber || "None"],
     ["Amount", Number(tax) ? `${m(net)} + ${taxName} ${m(tax)} = ${m(total)}` : `${m(total)} (no tax)`],
     ["Tax", Number(tax) ? TAX_FROM[Boolean(governed)] : null],
-    ["Reason (internal)", reason || "—"],
-    ["Note to customer", customerNote || "None: nothing is printed"],
+    ...reasonRows(reasonPrinted, reason, customerNote),
     ["Requested by", requester || null],
   ].filter(([, v]) => v != null);
 }
