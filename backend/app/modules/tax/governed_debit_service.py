@@ -18,6 +18,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.modules.billing.utils.document_dates import document_date
 from app.core.exceptions import BadRequestException, NotFoundException
 from app.modules.billing.debit_note_models import DebitNote, DebitNoteStatus, DebitNoteTaxLine
 from app.modules.billing.models import BillingAuditAction, Invoice, InvoiceItem, InvoiceStatus
@@ -232,7 +233,7 @@ class GovernedDebitService:
             delivered = bool(send_debit_note_email(
                 issuer=issuer_branding(self.db, organization_id, note),
                 email=email, customer_name=customer.display_name or customer.company_name,
-                debit_note_number=note.debit_note_number, issue_date=str(note.issue_date) if note.issue_date else "",
+                debit_note_number=note.debit_note_number, issue_date=document_date(self.db, organization_id, note, note.issue_date),
                 total_amount=format_amount(note.total_amount or 0, note.currency), currency=note.currency or "USD",
                 reason=note.reason or "", organization_id=organization_id, db=self.db, pdf_bytes=pdf_bytes,
                 pdf_filename=f"{(note.debit_note_number or f'debit-note-{note.id}').replace('/', '-')}.pdf",

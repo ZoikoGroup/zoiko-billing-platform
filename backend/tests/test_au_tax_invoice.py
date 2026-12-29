@@ -226,7 +226,7 @@ def test_a_credit_note_that_adjusts_gst_is_an_adjustment_note_with_every_require
     for item in ("GST credited AUD 5.00",                                              # (a) the effect, (f) the GST
                  "Kangaroo Apps Pty Ltd", PRINTED,                                     # (b)
                  s.cust.display_name or s.cust.company_name, BUYER_PRINTED,            # (c)
-                 "Issue Date December 20, 2026",                                       # (d)
+                 "Issue Date 20-12-2026",                                       # (d)
                  "Goodwill",                                                           # (e)
                  "Total credited AUD 55.00",                                           # (g)
                  f"Against invoice {s.inv.invoice_number} dated"):

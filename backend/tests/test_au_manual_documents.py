@@ -40,11 +40,10 @@ def texts(db, monkeypatch) -> dict:
             credit_note_type="adjustment", status="issued", issue_date=date(2026, 11, 20), reason="Goodwill",
             subtotal=D("100.00"), tax_amount=gst, discount_amount=D("0.00"), total_amount=100 + gst,
             credit_note_number=f"CN-{key}", seller_entity_id=None)
-        out[f"{key}:credit_note"] = uk_docs._text(
-            generate_credit_note_pdf(note, w["customer"], w["config"], db=db)).replace(      # one row since item 100
-                f"Against invoice\n{inv.invoice_number} dated {uk_docs._long(inv.issue_date)}",
-                f"Original invoice\n{inv.invoice_number}\nOriginal invoice date\n{uk_docs._long(inv.issue_date)}").replace(
-                f"{inv.invoice_number} dated {uk_docs._long(inv.issue_date)}", "#<invoice id>")     # number and date since item 100
+        text = uk_docs._text(generate_credit_note_pdf(note, w["customer"], w["config"], db=db))
+        number = re.escape(inv.invoice_number)                                                      # one row since item 100
+        text = re.sub(rf"Against invoice\n({number}) dated ([^\n]+)", r"Original invoice\n\1\nOriginal invoice date\n\2", text)
+        out[f"{key}:credit_note"] = re.sub(rf"{number} dated [^\n]+", "#<invoice id>", text)
         q = make_quotation(db, w["org"].id, w["customer"].id, currency="AUD", quote_number=f"QUO-{key}")
         q.issue_date, q.valid_until, q.created_at = date(2026, 11, 2), date(2026, 12, 2), datetime(2026, 12, 23, 12)
         q.subtotal, q.tax_amount, q.total_amount = D("1000"), gst * 10, 1000 + gst * 10

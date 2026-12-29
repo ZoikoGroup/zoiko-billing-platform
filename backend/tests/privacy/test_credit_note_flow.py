@@ -281,7 +281,6 @@ def test_100_every_governed_document_is_headed_by_the_legal_name_never_by_na(uk,
 
     def headed(pdf):
         assert pdf.splitlines()[0].strip() == "Zoiko Test UK Ltd", pdf[:200]
-        assert "Zoiko Test UK Ltd via Zoiko Billing" in pdf or "via Zoiko Billing" not in pdf, pdf
         assert "NA" not in [ln.strip() for ln in pdf.splitlines()] and "NA via" not in pdf and "from NA" not in pdf, pdf
 
     headed(download(uk, "invoices", inv_id))

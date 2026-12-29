@@ -31,6 +31,7 @@ from app.modules.billing.repositories.credit import (
 )
 from app.modules.billing.repositories.invoice import InvoiceRepository
 from app.modules.billing.services import credit_limit
+from app.modules.billing.services.credit_note_progress import attach_progress
 from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import (
@@ -40,6 +41,7 @@ from app.modules.billing.models import CreditNote as CreditNoteModel
 from app.modules.billing.models import NumberFormat, SequenceReset
 from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.invoice_service import InvoiceService
+from app.modules.billing.utils.document_dates import document_date
 from app.modules.billing.utils.currency_utils import format_amount, round_money, check_amount_decimals
 from app.modules.tax.decision_reason import require_decision_reason
 from app.services.email_service import send_credit_note_email
@@ -59,7 +61,7 @@ CREDIT_NOTE_ALLOWED_FIELDS = {
     "customer_id", "credit_note_number", "credit_note_type",
     "subtotal", "discount_amount", "tax_amount",
     "total_amount", "remaining_amount", "issue_date",
-    "invoice_id", "reason", "status", "is_active",
+    "invoice_id", "reason", "customer_note", "status", "is_active",
     "currency", "exchange_rate",
 }
 
@@ -363,18 +365,20 @@ class CreditNoteService:
         status: Optional[str] = None, credit_note_type: Optional[str] = None,
         sort_by: str = "created_at", sort_order: str = "desc",
     ) -> Dict[str, Any]:
-        return self.repo.list_paginated(
+        listed = self.repo.list_paginated(
             organization_id=organization_id, page=page, per_page=per_page,
-            sort_by=sort_by, sort_order=sort_order,
+            sort_by=sort_by if sort_by in self.SORTABLE else "created_at", sort_order=sort_order,
             search_term=search_term, customer_id=customer_id,
             status=status, credit_note_type=credit_note_type,
         )
+        attach_progress(self.db, organization_id, listed["items"])
+        return listed
 
-    def with_approver(self, cn: CreditNote) -> CreditNote:
-        """For the credit note page: "Approved by <name>". A plain attribute; nothing is saved."""
-        from app.modules.tax.approval_notices import person_name
+    SORTABLE = ("created_at", "credit_note_number", "total_amount", "issue_date", "status")
 
-        cn.approved_by_name = person_name(self.db, cn.approved_by)
+    def with_progress(self, cn: CreditNote) -> CreditNote:
+        """For the credit note page: who did each step and when. Plain attributes; nothing is saved."""
+        attach_progress(self.db, cn.organization_id, [cn])
         return cn
 
     def _is_governed_credit(self, cn_id: int, organization_id: int) -> bool:
@@ -559,12 +563,16 @@ class CreditNoteService:
         """The same facts as the PDF: the invoice it is against, net and tax, and whether it was taken off that invoice."""
         from app.modules.billing.services.credit_note_flow import tax_name_of
         from app.modules.billing.services.pdf_service import _against_invoice
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        from app.modules.billing.utils.document_dates import date_style
 
+        with date_style(self.db, cn, BillingConfigurationService(self.db).get_configuration(organization_id)):
+            against = _against_invoice(self.db, cn) or ""
         tax = Decimal(str(cn.tax_amount or 0))
         applied = {a.invoice_number for a in self.app_repo.list_by_credit_note(organization_id, cn.id) if a.invoice_number}
         seller = cn.invoice.seller_entity_id if cn.invoice is not None else None
         applied_to = ", ".join(sorted(applied))
-        return {"against_invoice": _against_invoice(self.db, cn) or "", "applied_to": applied_to,
+        return {"against_invoice": against, "applied_to": applied_to,
                 "not_applied": "" if applied_to else "yes", "tax_name": tax_name_of(self.db, organization_id, seller),
                 "net_amount": format_amount(Decimal(str(cn.total_amount or 0)) - tax, cn.currency) if tax else "",
                 "tax_amount": format_amount(tax, cn.currency) if tax else ""}
@@ -599,10 +607,10 @@ class CreditNoteService:
                 email=email,
                 customer_name=customer.display_name or customer.company_name,
                 credit_note_number=cn.credit_note_number,
-                issue_date=str(cn.issue_date) if cn.issue_date else "",
+                issue_date=document_date(self.db, organization_id, cn, cn.issue_date),
                 total_amount=format_amount(cn.total_amount or 0, cn.currency),
                 currency=cn.currency or "USD",
-                reason=cn.reason or "",
+                customer_note=(cn.customer_note or "").strip(),          # item 135: never the internal reason
                 details=self._email_details(cn, organization_id),
                 organization_id=organization_id,
                 db=self.db,
@@ -764,15 +772,21 @@ class CreditNoteService:
     # ── Timeline ────────────────────────────────────────────────────────────
 
     def get_timeline(self, cn_id: int, organization_id: int) -> List[Dict[str, Any]]:
-        self.repo.get_by_id(cn_id, organization_id)
+        cn = self.repo.get_by_id(cn_id, organization_id)
         entries = []
+        titles = {"draft": "Created and sent for approval", "approved": "Approved", "issued": "Issued",
+                  "partially_applied": "Partly applied", "fully_applied": "Applied in full", "voided": "Voided"}
 
         for sh in self.history_repo.list_by_credit_note(organization_id, cn_id):
+            status = str(getattr(sh.to_status, "value", sh.to_status))
+            before = str(getattr(sh.from_status, "value", sh.from_status) or "")
+            rejected = status == "voided" and before == "draft" and "Rejected" in (cn.voided_reason or "")
             entries.append({
                 "timestamp": sh.created_at,
                 "event_type": "status_change",
-                "title": f"Status changed to {getattr(sh.to_status, 'value', sh.to_status)}",
-                "description": sh.reason,
+                "title": "Rejected" if rejected else titles.get(status, status.replace("_", " ").capitalize()),
+                # applying writes its own entry below, with the invoice number
+                "description": None if status in ("partially_applied", "fully_applied") else sh.reason,
                 "actor_id": sh.changed_by,
                 "metadata": {
                     "from_status": sh.from_status,
@@ -807,7 +821,7 @@ class CreditNoteService:
             entries.append({
                 "timestamp": app.created_at,
                 "event_type": "applied_to_invoice",
-                "title": f"Applied {app.amount} to invoice #{app.invoice_id}",
+                "title": f"Applied {cn.currency} {format_amount(app.amount, cn.currency)} to {app.invoice_number or 'an invoice'}",
                 "description": None,
                 "actor_id": app.created_by,
                 "metadata": {
@@ -818,6 +832,11 @@ class CreditNoteService:
             })
 
         entries.sort(key=lambda e: e["timestamp"], reverse=True)
+        from app.modules.tax.approval_notices import person_name
+
+        names = {i: person_name(self.db, i) for i in {e["actor_id"] for e in entries if e["actor_id"]}}
+        for e in entries:
+            e["actor_name"] = names.get(e["actor_id"])
         return entries
 
     # ── Dashboard / Reporting ───────────────────────────────────────────────

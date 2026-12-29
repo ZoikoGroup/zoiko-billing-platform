@@ -513,7 +513,7 @@ def test_04_a_private_person_pays_20_percent_and_gets_every_required_detail(uk):
     inv_id = sent(uk, cust, [("SaaS", "100.00", "1"), ("Setup fee", "50.00", "1")])
     assert amounts(invoice(uk, inv_id)) == (D("150"), D("30"), D("180"))
     s = _required_details(uk, inv_id, ("Jane Sample", "5 Sample Road, Leeds, LS1 1AA"), ("SaaS", "Setup fee"))
-    assert s.count("VAT No.") == 1                                           # the seller's only
+    assert s.count("VAT No.") == 2                                           # the seller's only: heading and footer (item 132)
 
 
 def test_05_a_business_customers_vat_number_is_printed(uk):
@@ -521,7 +521,7 @@ def test_05_a_business_customers_vat_number_is_printed(uk):
     inv_id = sent(uk, cust, [("SaaS", "100.00", "1"), ("Setup fee", "50.00", "1")])
     assert amounts(invoice(uk, inv_id)) == (D("150"), D("30"), D("180"))
     s = _required_details(uk, inv_id, ("York Trading Ltd", "5 Sample Road, Leeds, LS1 1AA"), ("SaaS", "Setup fee"))
-    assert re.search(r"VAT No\. GB ?987 ?6543 ?21", s) and s.count("VAT No.") == 2
+    assert re.search(r"VAT No\. GB ?987 ?6543 ?21", s) and s.count("VAT No.") == 3
 
 
 def test_05b_a_vat_registered_business_without_an_address_is_not_invoiced(uk):
@@ -842,3 +842,81 @@ def test_14_the_contact_columns_are_optional_and_the_migration_is_the_only_head(
     cols = {c["name"]: c for c in inspect(uk.db.get_bind()).get_columns("seller_legal_entities")}
     assert cols["contact_email"]["nullable"] and cols["contact_phone"]["nullable"]
     assert len(ScriptDirectory.from_config(Config("alembic.ini")).get_heads()) == 1
+
+
+# ── 15. what the customer reads on a credit note (29 Dec 2026, items 132, 135, 136 and 137) ──────────────────────
+
+def _credited(w, note=None):
+    inv_id = sent(w, customer(w), [("SaaS", "100.00", "1")])
+    item = ok(w.as_("maker").get(f"{INV}/{inv_id}/items"))[0]
+    out = ok(w.as_("maker").post(f"{T}/invoices/{inv_id}/credit-notes", json={
+        "lines": [{"invoice_item_id": item["id"], "fraction": "1"}], "reason": "Sales error, see ticket 4411",
+        **({"customer_note": note} if note is not None else {})}), 201)
+    cn = out["credit_note_id"]
+    ok(w.as_("finance").post(f"{CN}/{cn}/approve", params=WHY))
+    ok(w.as_("maker").post(f"{CN}/{cn}/issue", params={"apply": True}))
+    w.db.expire_all()
+    return inv_id, cn
+
+
+@pytest.mark.parametrize("note", [None, "", "Thank you for telling us <today> & sorry"])
+def test_15_the_internal_reason_never_reaches_the_customer_and_the_note_does(uk, note):
+    _, cn = _credited(uk, note)
+    mail = uk.mails[-1]
+    for content in (flat(download(uk, "credit-notes", cn)), flat(mail.pdf), mail.html):
+        assert "4411" not in content and "Sales error" not in content and "Checked the certificate" not in content, content
+    if note:
+        assert note in flat(download(uk, "credit-notes", cn)) and "Thank you for telling us &lt;today&gt; &amp; sorry" in mail.html
+    else:
+        assert "Notes" not in download(uk, "credit-notes", cn) and "Note from" not in mail.text and "Reason" not in mail.text
+    detail = ok(uk.as_("maker").get(f"{CN}/{cn}"))                         # the reason stays on the page and in the inbox
+    assert detail["reason"] == "Sales error, see ticket 4411" and detail["customer_note"] == (note or None)
+
+
+def test_15b_the_footer_names_the_company_once_with_its_address_and_vat_number(uk):
+    inv_id, cn = _credited(uk)
+    for kind, doc_id in (("credit-notes", cn), ("invoices", inv_id)):
+        lines = [ln.strip() for ln in download(uk, kind, doc_id).splitlines() if ln.strip()]
+        assert "Zoiko Test UK Ltd via Zoiko Billing" not in lines
+        i = next(n for n, ln in enumerate(lines) if ln.startswith("10 Example Street, London"))
+        assert lines[i - 1] == "Zoiko Test UK Ltd" and lines[i - 2] != "Zoiko Test UK Ltd", lines[i - 3:i + 2]
+        assert re.fullmatch(r"VAT .*GB123456789", lines[i + 1]), lines[i + 1]
+
+
+def test_15c_one_date_format_and_the_seller_leads_the_email(uk):
+    inv_id, cn = _credited(uk)
+    day = f"{TODAY.day} {TODAY:%B} {TODAY.year}"
+    invoice_mail, credit_mail = uk.mails[-2], uk.mails[-1]
+    for mail in (invoice_mail, credit_mail):
+        assert day in mail.text and day in flat(mail.pdf), mail.text
+        for other in (TODAY.isoformat(), f"{TODAY:%B} {TODAY.day:02d}, {TODAY.year}", f"{TODAY.day:02d} {TODAY:%b} {TODAY.year}"):
+            assert other not in mail.text and other not in flat(mail.pdf), other
+        assert "zoiko-billing-logo" not in mail.html and "ZOIKO BILLING" not in mail.html
+        assert mail.text.count("Zoiko Billing") == 1 and "Sent via Zoiko Billing" in mail.text, mail.text
+        assert mail.text.index("Zoiko Test UK Ltd") < mail.text.index("Sent via Zoiko Billing")
+
+
+def test_15d_the_pages_get_who_did_each_step_and_what_is_left_to_credit(uk):
+    inv_id, cn = _credited(uk)
+    row = ok(uk.as_("maker").get(CN, params={"status": "fully_applied"}))["items"][0]
+    inv = invoice(uk, inv_id)
+    assert (row["created_by_name"], row["approved_by_name"], row["issued_by_name"]) == ("T maker", "T finance", "T maker")
+    assert row["issued_at"] and row["applied_at"] and row["approval_reason"] == WHY["reason"] and row["seller_country"] == "GB"
+    assert [a["invoice_number"] for a in row["applied_to"]] == [inv["invoice_number"]] and D(row["applied_to"][0]["amount"]) == D("120")
+    assert D(inv["creditable_amount"]) == 0 and inv["seller_country"] == "GB"
+    assert [n["id"] for n in inv["credit_notes"]] == [cn] and inv["credit_notes"][0]["credit_note_number"] == row["credit_note_number"]
+    listed = next(i for i in ok(uk.as_("maker").get(INV))["items"] if i["id"] == inv_id)
+    assert listed["credit_notes"] == inv["credit_notes"] and listed["fully_credited"]
+    titles = [e["title"] for e in ok(uk.as_("maker").get(f"{CN}/{cn}/timeline"))["entries"]]
+    assert f"Applied GBP 120.00 to {inv['invoice_number']}" in titles and not any("#" in t or "Status changed" in t for t in titles)
+
+
+def test_16_a_date_is_written_the_way_the_sellers_country_writes_it():
+    from datetime import date as day
+
+    from app.modules.billing.utils.document_dates import format_date
+
+    d = day(2026, 12, 9)
+    assert format_date(d, "GB") == format_date("2026-12-09", "IN") == format_date("2026-12-09T10:00:00", "AU") == "9 December 2026"
+    assert format_date(d, "US") == format_date(d) == "December 09, 2026"
+    assert format_date(d, "GB", pattern="%d-%m-%Y") == "09-12-2026" and format_date(None) == "" and format_date("N/A", "GB") == "N/A"

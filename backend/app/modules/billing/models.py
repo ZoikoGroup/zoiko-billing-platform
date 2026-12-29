@@ -2201,7 +2201,8 @@ class CreditNote(Base):
     invoice_id          = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True, index=True)
     credit_note_number  = Column(String(50), nullable=False)
     credit_note_type    = Column(CaseInsensitiveEnum(CreditNoteType), nullable=False)
-    reason              = Column(Text, nullable=True)
+    reason              = Column(Text, nullable=True)                  # internal: never on the customer's PDF or email
+    customer_note       = Column(Text, nullable=True)                  # item 135: what the customer reads there
     status              = Column(CaseInsensitiveEnum(CreditNoteStatus), default=CreditNoteStatus.DRAFT, nullable=False, index=True)
     subtotal            = Column(Money(15, 3), default=0)
     discount_amount     = Column(Money(15, 3), default=0)

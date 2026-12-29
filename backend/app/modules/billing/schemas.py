@@ -2544,6 +2544,9 @@ class InvoiceResponse(BaseModel):
     credited_amount: Optional[Decimal] = None  # credit notes applied to this invoice
     fully_credited: bool = False               # credit notes, not money, settled it
     credits: List[Dict[str, Any]] = []         # one invoice only: [{credit_note_id, credit_note_number, amount}]
+    credit_notes: List[Dict[str, Any]] = []    # every credit note that is not voided: [{id, credit_note_number, status, total_amount}]
+    creditable_amount: Optional[Decimal] = None  # what can still be credited
+    seller_country: Optional[str] = None       # how its dates are written
     tax_invoice_warning: Optional[str] = None  # Australia: what the tax invoice is missing; set only when one is opened
     invoice_number: str
     invoice_type: InvoiceType
@@ -2661,6 +2664,10 @@ class InvoiceListItemResponse(BaseModel):
     customer_name: Optional[str] = None
     governed_tax: bool = False                 # which credit and debit note form applies
     fully_credited: bool = False               # settled by credit notes, not money
+    credited_amount: Optional[Decimal] = None
+    credit_notes: List[Dict[str, Any]] = []    # as on InvoiceResponse
+    creditable_amount: Optional[Decimal] = None
+    seller_country: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -2820,6 +2827,7 @@ class TimelineEntry(BaseModel):
     title: str
     description: Optional[str] = None
     actor_id: Optional[int] = None
+    actor_name: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
 
 
@@ -3052,6 +3060,7 @@ class CreditNoteCreate(BaseModel):
     credit_note_number: Optional[str] = Field(None, min_length=1, max_length=50)
     credit_note_type: CreditNoteType
     reason: Optional[str] = None
+    customer_note: Optional[str] = Field(None, max_length=1000)     # printed for the customer; the reason never is
     subtotal: Decimal = Field(default=Decimal("0"), ge=0, le=MAX_MONEY_AMOUNT)
     discount_amount: Decimal = Field(default=Decimal("0"), ge=0, le=MAX_MONEY_AMOUNT)
     tax_amount: Decimal = Field(default=Decimal("0"), ge=0, le=MAX_MONEY_AMOUNT)
@@ -3067,6 +3076,7 @@ class CreditNoteCreate(BaseModel):
 
 class CreditNoteUpdate(BaseModel):
     reason: Optional[str] = None
+    customer_note: Optional[str] = Field(None, max_length=1000)     # printed for the customer; the reason never is
     subtotal: Optional[Decimal] = Field(default=None, ge=0)
     discount_amount: Optional[Decimal] = Field(default=None, ge=0)
     tax_amount: Optional[Decimal] = Field(default=None, ge=0)
@@ -3085,6 +3095,7 @@ class CreditNoteResponse(BaseModel):
     credit_note_number: str
     credit_note_type: CreditNoteType
     reason: Optional[str]
+    customer_note: Optional[str] = None
     status: CreditNoteStatus
     subtotal: Decimal
     discount_amount: Optional[Decimal] = Decimal("0")
@@ -3096,7 +3107,15 @@ class CreditNoteResponse(BaseModel):
     issue_date: date
     approved_at: Optional[datetime] = None
     approved_by: Optional[int] = None
-    approved_by_name: Optional[str] = None       # one credit note only
+    # Where it is, who did each step and when (services/credit_note_progress.py)
+    created_by_name: Optional[str] = None
+    approved_by_name: Optional[str] = None
+    approval_reason: Optional[str] = None
+    issued_at: Optional[datetime] = None
+    issued_by_name: Optional[str] = None
+    applied_at: Optional[datetime] = None
+    applied_to: List[Dict[str, Any]] = []         # [{invoice_id, invoice_number, amount, at, by}]
+    seller_country: Optional[str] = None          # how its dates are written
     governed_tax: bool = False                   # tax reversed from the invoice's approved result, never typed
     voided_at: Optional[datetime]
     voided_reason: Optional[str]

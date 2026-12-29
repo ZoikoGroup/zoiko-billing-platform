@@ -29,8 +29,10 @@ def credit_note(db: Session, organization_id: int, note) -> dict:
     inv = _invoice(db, organization_id, note.invoice_id)
     tax, total = Decimal(str(note.tax_amount or 0)), Decimal(str(note.total_amount))
     governed = inv is not None and inv.tax_quote_id is not None
-    return _facts(inv, net=total - tax, tax=tax, total=total, currency=note.currency, tax_name=_tax_name(db, organization_id, inv),
-                  basis="from_invoice" if governed else "typed")
+    facts = _facts(inv, net=total - tax, tax=tax, total=total, currency=note.currency, tax_name=_tax_name(db, organization_id, inv),
+                   basis="from_invoice" if governed else "typed")
+    # The approver sees what the customer will read; only then does it become part of what they approve (item 135)
+    return {**facts, "customer_note": note.customer_note} if note.customer_note else facts
 
 
 def lump_sum(db: Session, organization_id: int, record) -> Optional[dict]:

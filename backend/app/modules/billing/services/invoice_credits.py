@@ -21,7 +21,20 @@ def attach_credits(db: Session, organization_id: int, invoices: Iterable) -> Non
             .order_by(CreditNoteApplication.id))
     for invoice_id, note_id, number, amount in rows:
         found[invoice_id].append({"credit_note_id": note_id, "credit_note_number": number, "amount": amount})
+    from app.modules.billing.services.credit_limit import ANY
+    from app.modules.billing.services.credit_note_progress import seller_countries
+
+    notes: dict[int, list] = {i: [] for i in found}                       # items 133 and 134: which credit notes there are already
+    for note in (db.query(CreditNote.id, CreditNote.invoice_id, CreditNote.credit_note_number, CreditNote.status, CreditNote.total_amount)
+                 .filter(CreditNote.organization_id == organization_id, CreditNote.invoice_id.in_(list(found)),
+                         CreditNote.status.in_(ANY), CreditNote.deleted_at.is_(None)).order_by(CreditNote.id)):
+        notes[note.invoice_id].append({"id": note.id, "credit_note_number": note.credit_note_number,
+                                       "status": note.status.value, "total_amount": str(note.total_amount)})
+    countries = seller_countries(db, organization_id, [i.seller_entity_id for i in invoices])
     for inv in invoices:
+        inv.credit_notes = notes[inv.id]
+        inv.creditable_amount = max(ZERO, Decimal(str(inv.total_amount or 0)) - sum((Decimal(n["total_amount"]) for n in notes[inv.id]), ZERO))
+        inv.seller_country = countries.get(inv.seller_entity_id)
         inv.credits = found[inv.id]
         inv.credited_amount = sum((Decimal(str(c["amount"])) for c in inv.credits), ZERO)
         inv.fully_credited = (inv.status == InvoiceStatus.PAID and inv.credited_amount > 0
