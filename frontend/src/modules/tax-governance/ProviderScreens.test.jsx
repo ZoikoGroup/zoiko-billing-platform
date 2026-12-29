@@ -387,7 +387,7 @@ describe("T9 reference rates", () => {
     expect(screen.getByText("Reviewed by Zoiko Tax Review on 2026-11-01")).toBeInTheDocument();
     expect(screen.queryByText(/Mara Maker/)).not.toBeInTheDocument();                                // no person's name (B)
     expect(await screen.findByText("Zoiko calculates this market (native rule pack)")).toBeInTheDocument();
-    expect(await screen.findByText("Activated (Native rulepack approved)")).toBeInTheDocument();
+    expect(await screen.findByText("Activated (Native rule pack approved)")).toBeInTheDocument();
     expect(screen.queryByText(/Cleared for billing/)).not.toBeInTheDocument();                       // (A) never shown
     expect(await axe(container)).toHaveNoViolations();
   });

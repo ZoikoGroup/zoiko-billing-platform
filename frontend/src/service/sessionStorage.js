@@ -16,6 +16,8 @@ const TOKEN_KEY = "zoiko_billing_access";
 const REFRESH_KEY = "zoiko_billing_refresh";
 const USER_KEY = "zoiko_billing_user";
 const KEYS = [TOKEN_KEY, REFRESH_KEY, USER_KEY];
+/** The MFA warning was collapsed (item 200): for this sign-in only, so a sign-in and a sign-out both forget it. */
+export const MFA_BANNER_KEY = "zoiko_billing_mfa_banner_collapsed";
 
 // "Remember me" unticked at login keeps the session in sessionStorage instead:
 // it survives reloads but ends when the tab/browser is closed. Reads check
@@ -55,6 +57,7 @@ export function setStoredUser(user) {
 export function setStoredSession({ accessToken, refreshToken, user, persist } = {}) {
   let store = activeStore();
   if (persist !== undefined) {
+    sessionStorage.removeItem(MFA_BANNER_KEY);
     store = persist ? localStorage : sessionStorage;
     const other = persist ? sessionStorage : localStorage;
     KEYS.forEach((key) => other.removeItem(key));
@@ -65,6 +68,7 @@ export function setStoredSession({ accessToken, refreshToken, user, persist } = 
 }
 
 export function clearStoredSession() {
+  sessionStorage.removeItem(MFA_BANNER_KEY);
   KEYS.forEach((key) => {
     localStorage.removeItem(key);
     sessionStorage.removeItem(key);

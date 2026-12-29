@@ -6,6 +6,7 @@ import pytest
 from app.modules.tax.enums import PlatformVersionStatus, TransactionClass
 from app.modules.tax.policy_models import TaxMarketAvailabilityVersion as V
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+from tests.market_gates import draft_market
 from tests.privacy.test_au_pilot_evidence import (  # noqa: F401  (fixtures)
     D, IS_PG, INV, SAAS, T, _credit, au, customer, db_session, download, draft, held, ok, refused, sent, snapshot, template)
 
@@ -91,7 +92,7 @@ def _suspend(w, sale_type, place="AU"):
     row = next(v for v in w.db.query(V).filter_by(status=PlatformVersionStatus.ACTIVE, transaction_class=TransactionClass[sale_type])
                if v.jurisdiction.code == place)
     s, why = MarketAvailabilityService(w.db), "Switched off on purpose"
-    new = s.draft(actor_id=who("market.maker"), jurisdiction_id=row.jurisdiction_id, tax_type_id=row.tax_type_id,
+    new = draft_market(s, actor_id=who("market.maker"), jurisdiction_id=row.jurisdiction_id, tax_type_id=row.tax_type_id,
                   transaction_class=row.transaction_class, mode=TaxOperatingMode.SUSPENDED, tenant_config_permitted=False, gates=row.gates)
     s.validate(actor_id=who("market.maker"), version_id=new.id)
     s.submit(actor_id=who("market.maker"), version_id=new.id, reason=why)

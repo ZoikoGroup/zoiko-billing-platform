@@ -47,6 +47,7 @@ from app.modules.tax.models import TaxClassificationCounter  # noqa: E402
 from app.modules.tax.policy_service import MarketAvailabilityService, TaxCodeSetService  # noqa: E402
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition  # noqa: E402
 from app.modules.tax.tenant_tax_service import TenantTaxService  # noqa: E402
+from tests.market_gates import draft_market
 
 GATES = {g.name: {"status": "PASSED", "evidence_ref": f"EV-{g.name}"} for g in MarketGate}
 
@@ -112,7 +113,7 @@ def world(pg):
 
 def _availability(pg, w, mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED, publish=True):
     svc = MarketAvailabilityService(pg)
-    row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["j"].id, tax_type_id=w["t"].id,
+    row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["j"].id, tax_type_id=w["t"].id,
                     transaction_class=TransactionClass.B2B_SERVICES, mode=mode, gates=GATES)
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="pg")

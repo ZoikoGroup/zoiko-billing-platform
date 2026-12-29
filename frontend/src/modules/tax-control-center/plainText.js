@@ -11,12 +11,14 @@ const FIELDS = [
   ["reviewer_notes", "Reviewer notes"], ["tenant_config_permitted", "\"Tenants may configure their own approved rate\""], ["owner is", "Owner is"],
 ];
 const WORDS = [
-  ["NOT_APPLICABLE", "not applicable"], ["NATIVE_RULEPACK_APPROVED", "\"Native rulepack approved\""], ["TENANT_CONFIG_APPROVED", "\"Tenant config approved\""],
+  ["NOT_APPLICABLE", "not applicable"], ["NATIVE_RULEPACK_APPROVED", "\"Native rule pack approved\""], ["TENANT_CONFIG_APPROVED", "\"Tenant config approved\""],
   ["PROVIDER_APPROVED", "\"Provider approved\""], ["REFERENCE_ONLY", "\"Reference only\""], ["UNSUPPORTED", "\"Unsupported\""], ["SUSPENDED", "\"Suspended\""],
   ["PASSED", "passed"], ["UNKNOWN", "not recorded yet"], ["DENIED", "Denied"], ["ACTIVE", "live"],
 ];
 /** What the check needs → where to do it. The first pattern that fits is used. */
 const FIXES = [
+  [/still contains template text/i, "Fix it with Amend, under Launch gates: replace that text with the real value."],
+  [/names market availability #|must name this market's own number/i, "Fix it with Amend: in gate 07, Insert reference offers this draft's own number."],
   [/^Gate .* cites /i, "Fix it with Amend, under Launch gates: use Insert reference to choose a captured, current source."],
   [/evidence (is )?not captured|redistribution permission|usage rights revoked/i, "Fix it in Source register: open the source and capture its evidence."],
   [/^Source \S+ is not approved: not in the source register/i, "Fix it in Source register: register the source, then capture its evidence."],

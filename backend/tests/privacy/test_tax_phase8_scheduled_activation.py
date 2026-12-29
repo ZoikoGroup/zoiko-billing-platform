@@ -24,6 +24,7 @@ from app.modules.tax.policy_service import (
 )
 from app.modules.tax.registry_service import MakerCheckerError, RegistryStateError
 from app.modules.tax.rule_packs import UkVatDomesticServices
+from tests.market_gates import draft_market
 from tests.pack_signatures import sign_all_fixtures
 from tests.test_tax_phase3b_packs import GATES, GOLDEN, _user, build_world, draft, govern, issue, quote
 
@@ -252,7 +253,7 @@ def test_availability_switches_at_its_time_regardless_of_tax_date(w):
     published_pack(w, version="1")
     govern(w, w["uk"])
     svc = MarketAvailabilityService(db)
-    row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
+    row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
                     tax_type_id=w["gb"]["tax_type"].id, transaction_class=TransactionClass.B2C_SERVICES,
                     mode=TaxOperatingMode.SUSPENDED, gates=GATES)
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
@@ -274,7 +275,7 @@ def test_availability_switches_at_its_time_regardless_of_tax_date(w):
 def test_suspension_published_now_is_immediate(w):
     db = w["db"]
     svc = MarketAvailabilityService(db)
-    row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
+    row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
                     tax_type_id=w["gb"]["tax_type"].id, transaction_class=TransactionClass.B2B_SERVICES,
                     mode=TaxOperatingMode.SUSPENDED, gates=GATES)
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)

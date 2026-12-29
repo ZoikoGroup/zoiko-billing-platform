@@ -407,6 +407,8 @@ class MarketAvailabilityService(_VersionWorkflow):
     model = TaxMarketAvailabilityVersion
     request_type = "tax_market_availability"
     entity_type = "TaxMarketAvailabilityVersion"
+    #: Set only by a country's pause and resume (`market_pause.py`), never by a request.
+    repeats_published = False
 
     def _timezone(self, row) -> Optional[str]:
         jurisdiction = self.db.get(TaxJurisdiction, row.jurisdiction_id)
@@ -497,12 +499,13 @@ class MarketAvailabilityService(_VersionWorkflow):
 
     def _draft_errors(self, row: TaxMarketAvailabilityVersion) -> list[str]:
         """Item 49: an evidence reference must be one (an empty one is already reported by ``errors``). Item 176: a required
-        gate can't rest on a source without evidence, a retired one or a replaced revision."""
+        gate can't rest on a source without evidence, a retired one or a replaced revision. Item 178: no template text, and
+        gate 07 names this market."""
         from app.modules.tax.draft_hygiene import evidence_problems
-        from app.modules.tax.gate_sources import source_errors
+        from app.modules.tax.gate_sources import gate_errors
 
         return [p for p in evidence_problems(row.gates) if not p.endswith("without an evidence reference.")] \
-            + source_errors(self.db, row)
+            + gate_errors(self.db, row, repeats_published=self.repeats_published)
 
     def describe(self, row) -> dict:
         return {
@@ -601,12 +604,14 @@ class TaxCodeSetService(_VersionWorkflow):
 
 def source_dependency_status(db: Session, handoff_ref: str) -> dict:
     """A source-register entry and whether it is approved: evidence captured
-    (server-hashed artifact) and reviewed by a named person."""
-    source = (db.query(TaxLegalSourceRevision).filter(TaxLegalSourceRevision.handoff_ref == handoff_ref)
-              .order_by(TaxLegalSourceRevision.id.desc()).first())
+    (server-hashed artifact) and reviewed by a named person. Several rows can
+    share a reference: `source_lifecycle.revision_in_use` says which counts."""
+    from app.modules.tax.source_lifecycle import revision_in_use
+
+    source, known = revision_in_use(db, handoff_ref)
     if source is None:
         return {"handoff_ref": handoff_ref, "source_id": None, "title": None, "approved": False,
-                "reason": "not in the source register"}
+                "reason": "retired in the source register" if known else "not in the source register"}
     revoked = source.redistribution_permission is not None and source.redistribution_permission.name == "DENIED"
     approved = (not revoked and source.evidence_status is not None and source.evidence_status.name == "CAPTURED"
                 and source.reviewer_user_id is not None and source.reviewed_at is not None)

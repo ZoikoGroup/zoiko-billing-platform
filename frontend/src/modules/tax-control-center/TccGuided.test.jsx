@@ -363,7 +363,7 @@ describe("approvals inbox (items 154 and 155)", () => {
     current.user = PUBLISHER;
     svc.approveInboxItem.mockResolvedValue({ id: 36, status: "APPROVED" });
     show("inbox");
-    expect(await screen.findByTestId("inbox-row-title")).toHaveTextContent("AU-GST standard rate 10% from 1 July 2000, source AU-10");
+    expect(await screen.findByTestId("inbox-row-title")).toHaveAttribute("title", expect.stringContaining("AU-GST standard rate 10% from 1 July 2000, source AU-10"));   // the row says it short (item 202)
     expect(screen.getByText("Reason: Rate as in the Act")).toBeInTheDocument();
     expect(await screen.findByText(/Mara Maker/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Review and approve/ }));

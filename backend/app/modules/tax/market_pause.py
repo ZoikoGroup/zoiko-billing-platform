@@ -48,6 +48,7 @@ class MarketPauseService:
             V.jurisdiction_id.in_(self.places), V.status == S.ACTIVE).distinct().order_by(TaxTypeDefinition.code)]
         self.name = f"{self.label} {', '.join(taxes) or 'tax'}"
         self.svc = MarketAvailabilityService(db)
+        self.svc.repeats_published = True                    # item 178: these gates still name the version they come from
 
     def _rows(self, statuses, lock: bool = False) -> list:
         q = self.db.query(V).filter(V.jurisdiction_id.in_(self.places), V.status.in_(statuses)).order_by(V.id)

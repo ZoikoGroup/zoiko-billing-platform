@@ -65,6 +65,7 @@ from app.modules.tax.registry_models import (
 from app.modules.tax.registry_service import MakerCheckerError, RegistryStateError, TaxRegistryPipeline
 from app.modules.tax.rule_packs import AuGstDomesticServices, UkVatDomesticServices
 from app.modules.tax.tenant_tax_service import TenantTaxService
+from tests.market_gates import draft_market
 from tests.pack_signatures import sign_all_fixtures
 from tests.conftest import make_customer, make_invoice, make_invoice_item, make_organization
 
@@ -143,7 +144,7 @@ def _market(w, country, tz, tax_type, authority_code, component_code, ref, rate,
     rate_version = published_rate(db, component, source, rate, valid_from)
     svc = MarketAvailabilityService(db)
     for cls in SERVICES:
-        row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=jurisdiction.id, tax_type_id=tt.id,
+        row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=jurisdiction.id, tax_type_id=tt.id,
                         transaction_class=cls, mode=NATIVE, gates=GATES)
         svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
         svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="fixture")
@@ -367,18 +368,29 @@ def test_rule_pack_review_is_two_person_and_audited(w):
     assert trail >= 7                                    # register, 3 amends/validations..., submit, approve, publish
 
 
-def test_unapproved_source_blocks_the_pack(w):
+def test_unapproved_source_blocks_the_pack(w, monkeypatch):
     db = w["db"]
     authority = db.query(TaxAuthority).filter(TaxAuthority.code == "GB-HMRC").one()
-    _source(w, authority, "S11", approved=False)            # a newer, unreviewed revision of S11
+    _source(w, authority, "S99", approved=False)            # registered, but its evidence was never captured
+    monkeypatch.setattr(UkVatDomesticServices, "source_refs", ("S99",))
     svc = RulePackService(db)
     row = svc.register(actor_id=w["reviewer"].id, code=UkVatDomesticServices.code)
     assert row.source_dependencies[0]["approved"] is False
     svc.amend(actor_id=w["reviewer"].id, version_id=row.id, changes={"golden_test_report": GOLDEN})
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
-    assert any("Source S11 is not approved" in e for e in row.validation_errors)
+    assert any("Source S99 is not approved" in e for e in row.validation_errors)
     with pytest.raises(RegistryStateError):
         svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="pilot")
+
+
+def test_a_newer_revision_without_evidence_does_not_block_the_pack(w):
+    """29 Dec 2026, item 184: the newest CAPTURED revision counts, so registering the next one changes nothing until its
+    evidence is captured."""
+    db = w["db"]
+    _source(w, db.query(TaxAuthority).filter(TaxAuthority.code == "GB-HMRC").one(), "S11", approved=False)
+    row = RulePackService(db).register(actor_id=w["reviewer"].id, code=UkVatDomesticServices.code)
+    assert row.source_dependencies[0]["approved"] is True
+    assert row.source_dependencies[0]["source_id"] == w["gb"]["source"].id
 
 
 def test_draft_pack_is_never_used_and_never_backs_governed(w):

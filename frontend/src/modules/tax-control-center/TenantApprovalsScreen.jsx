@@ -305,8 +305,8 @@ export default function TenantApprovalsScreen() {
                      title={`${DECISION[deciding.decision].title}: ${humanize(deciding.item.kind)} #${deciding.item.id}`}
                      description={DECISION[deciding.decision].text} onCancel={() => setDeciding(null)}
                      onSubmit={(reason) => { const { item, decision } = deciding; setDeciding(null); decide(item, decision === "approve", reason); }}>
-          <p className={`text-sm font-semibold ${STRONG}`}>
-            {deciding.item.organization_name}{deciding.item.market ? ` · ${marketName(deciding.item.market)}` : ""}
+          <p data-testid="dialog-item" className={`text-sm font-semibold ${STRONG}`}>
+            #{deciding.item.id} · {deciding.item.organization_name}{deciding.item.market ? ` · ${marketName(deciding.item.market)}` : ""}
           </p>
         </ReasonModal>
       )}

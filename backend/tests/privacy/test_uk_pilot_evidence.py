@@ -27,6 +27,7 @@ from app.modules.tax.enums import EntityTaxRegime, TaxOperatingMode, TaxQuoteSta
 from app.modules.tax.legal_entity_service import LegalEntityService
 from app.modules.tax.models import SellerLegalEntity
 from app.modules.tax.quote_models import TaxQuote
+from tests.market_gates import draft_market
 from tests.conftest import make_organization
 from tests.privacy.conftest import make_super_admin
 from tests.privacy.test_uk_vat_full_check import (  # noqa: F401
@@ -768,7 +769,7 @@ def test_t28_suspending_the_uk_market_stops_new_invoices_and_nothing_else(uk):
 
     def publish(mode, gates=None):
         for cls in (TransactionClass.B2B_DIGITAL, TransactionClass.B2C_DIGITAL, TransactionClass.B2B_SERVICES, TransactionClass.B2C_SERVICES):
-            row = svc.draft(actor_id=maker.id, jurisdiction_id=gb.id, tax_type_id=vat.id, transaction_class=cls, mode=mode, gates=gates)
+            row = draft_market(svc, actor_id=maker.id, jurisdiction_id=gb.id, tax_type_id=vat.id, transaction_class=cls, mode=mode, gates=gates)
             svc.validate(actor_id=maker.id, version_id=row.id)
             assert row.validation_errors is None, row.validation_errors
             svc.submit(actor_id=maker.id, version_id=row.id, reason="Pilot paused")

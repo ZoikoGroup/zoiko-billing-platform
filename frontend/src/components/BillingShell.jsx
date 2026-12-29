@@ -580,9 +580,9 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
 // unchanged; this redesign is scoped to super_admin only, see Section 3).
 function FlatSectionLabel({ label }) {
   return (
-    <p className="mb-1.5 mt-4 px-3 text-[10px] font-bold uppercase tracking-[0.22em] text-[#64748B] first:mt-0">
+    <h2 className="mb-1.5 mt-5 border-t border-white/10 px-3 pt-3 text-xs font-bold uppercase tracking-[0.14em] text-[#CBD5E1]">
       {label}
-    </p>
+    </h2>
   );
 }
 
@@ -599,7 +599,7 @@ function FlatNavItem({ href, icon: Icon, label, active, onNavigate, collapsed })
         collapsed ? "justify-center px-2" : "px-3"
       } ${
         active
-          ? "border-brand-500 bg-white/10 text-white"
+          ? "border-brand-400 bg-brand-500/30 text-white"
           : "border-transparent text-[#94A3B8] hover:bg-white/5 hover:text-[#CBD5E1]"
       }`}
     >
@@ -647,7 +647,7 @@ function CockpitLink({ to, icon: Icon, label, badge, badgeVariant, active, onNav
         collapsed ? "justify-center px-2" : "justify-between px-3"
       } ${
         active
-          ? "border-brand-500 bg-white/10 text-white"
+          ? "border-brand-400 bg-brand-500/30 text-white"
           : "border-transparent text-[#94A3B8] hover:bg-white/5 hover:text-[#CBD5E1]"
       }`}
     >
@@ -987,6 +987,12 @@ export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onTog
     SUPER_ADMIN_OVERVIEW_ITEM, ...visibleSuperAdminSections.flatMap((section) => section.items), ...SUPER_ADMIN_OPERATIONS_ITEMS,
   ], pathname, search)?.item.href ?? null;
 
+  // The current page is in view in the menu, however far down it is (item 201).
+  const navRef = useRef(null);
+  useEffect(() => {
+    navRef.current?.querySelector('[data-nav-current="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [currentHref]);
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className={`mb-4 flex shrink-0 items-center gap-3 max-lg:mb-3 ${collapsed ? "justify-center" : "justify-between"}`}>
@@ -1023,8 +1029,8 @@ export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onTog
         </button>
       </div>
 
-      <nav aria-label="Super Admin navigation" className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain pr-1">
-        <div className="cockpit-strip mb-3 space-y-1 border-b border-white/10 pb-4">
+      <nav ref={navRef} aria-label="Super Admin navigation" className="scroll-pb-10 sidebar-nav sidebar-nav-fade flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain pb-8 pr-1.5">
+        <div className="cockpit-strip space-y-1">
           <CockpitLink
             to="/super-admin/dashboard"
             icon={LayoutDashboard}
@@ -1054,7 +1060,7 @@ export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onTog
           </div>
         ))}
 
-        <div className="mt-4 border-t border-white/10 pt-3">
+        <div className={collapsed ? "mt-4 border-t border-white/10 pt-3" : ""}>
           {collapsed ? null : <FlatSectionLabel label="Operations" />}
           <div className="space-y-1">
             <CockpitLink
@@ -1246,7 +1252,7 @@ export default function BillingShell({ children }) {
           <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8">
             {/* Super-admin page headers all take the sidebar's navy. */}
             <NoAccessNotice />
-            <MfaOffBanner role={role} />
+            <MfaOffBanner role={role} path={shellPath} />
             {role === "super_admin" && staffMfaRequired && authUser?.is_verified === false && authUser?.mfa_enrolment_required !== true ? (
               <p role="status" data-testid="mfa-prompt" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                 Your account has no MFA yet. <Link to="/auth/mfa-required" className="font-semibold underline">Set up MFA now</Link>; you can keep working until you do.

@@ -17,6 +17,7 @@ from app.modules.auth.models import PlatformRole, UserRole
 from app.modules.tax.enums import GateStatus, MarketGate, PlatformVersionStatus, TaxOperatingMode, TransactionClass
 from app.modules.tax.policy_service import MarketAvailabilityService
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+from tests.market_gates import draft_market
 from tests.privacy.conftest import make_super_admin
 from tests.test_tax_phase3a_governed import GATES, build_world
 
@@ -42,7 +43,7 @@ def _draft(w, mode, provider_gate, code="XP", cls=TransactionClass.B2B_SERVICES)
     gates = {k: dict(v) for k, v in GATES.items()}
     gates[PROVIDER_GATE] = provider_gate
     avail = MarketAvailabilityService(w["db"])
-    row = avail.draft(actor_id=w["reviewer"].id, jurisdiction_id=j.id, tax_type_id=t.id, transaction_class=cls,
+    row = draft_market(avail, actor_id=w["reviewer"].id, jurisdiction_id=j.id, tax_type_id=t.id, transaction_class=cls,
                       mode=mode, gates=gates)
     return avail, avail.validate(actor_id=w["reviewer"].id, version_id=row.id)
 

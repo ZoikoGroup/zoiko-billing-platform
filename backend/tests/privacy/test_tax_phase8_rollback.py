@@ -26,6 +26,7 @@ from app.modules.tax.registry_service import MakerCheckerError, RegistryImmutabi
 from app.modules.tax import rollback_service as rb
 from app.modules.tax.rollback_service import RollbackService
 from app.modules.tax.rule_packs import UkVatDomesticServices
+from tests.market_gates import draft_market
 from tests.privacy.test_tax_phase8_scheduled_activation import approved_pack, published_pack
 from tests.test_tax_phase3b_packs import GATES, _user, build_world, draft, govern, issue, quote
 
@@ -333,7 +334,7 @@ def test_pending_schedule_needs_acknowledgement_and_is_cancelled_by_approval(w, 
 def test_availability_rollback_is_immediate(w, monkeypatch, emails):
     db = w["db"]
     svc = MarketAvailabilityService(db)
-    p = svc.current_for(svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
+    p = svc.current_for(draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
                                   tax_type_id=w["gb"]["tax_type"].id, transaction_class=TransactionClass.B2C_SERVICES,
                                   mode=TaxOperatingMode.SUSPENDED, gates=GATES))
     v = db.query(TaxMarketAvailabilityVersion).filter(TaxMarketAvailabilityVersion.status == S.PENDING_REVIEW).one()

@@ -49,6 +49,13 @@ export const shortClassLabel = (value) => {
   const label = TRANSACTION_CLASS_LABELS[String(value || "").toUpperCase()];
   return label ? label.replace(/ \(such as [^)]*\)/, "") : String(value || "").replace(/_/g, " ").toLowerCase();
 };
+/** Item 196: "Digital · B2B", for lists; the full name goes on hover (the row's own page shows it in words). */
+export const listClassLabel = (value) => {
+  const [who, what] = String(value || "").toUpperCase().split("_");
+  return { SERVICES: "Services", DIGITAL: "Digital", GOODS: "Goods" }[what] && who ? `${{ SERVICES: "Services", DIGITAL: "Digital", GOODS: "Goods" }[what]} · ${who}` : shortClassLabel(value);
+};
+const LIST_MODES = { NATIVE_RULEPACK_APPROVED: "Native rule pack", TENANT_CONFIG_APPROVED: "Tenant config", PROVIDER_APPROVED: "Provider", REFERENCE_ONLY: "Reference only" };
+export const listModeLabel = (value) => LIST_MODES[value] || null;
 /** The last part of a class is the supply type its tax codes must have. */
 export const SUPPLY_LABELS = { SERVICES: "Services", DIGITAL: "Digital services", GOODS: "Goods" };
 
@@ -64,6 +71,26 @@ export function evidenceProblem(gate, entry) {
   const name = new Set([...wordsOf(gate.label), ...wordsOf(gate.key)]);
   return wordsOf(ref).every((w) => name.has(w))
     ? "This repeats the gate's name. Say where the evidence is: a source, a rule pack or a test report." : null;
+}
+
+/** Item 178: what is left of a template, such as "#<number>" or "<class>", or null. The backend refuses it when the version is
+ *  validated and submitted (gate_sources.template_text); "<10%" and "<https://…>" are no templates. */
+export function templateText(text) {
+  return String(text || "").match(/<(?!https?:|mailto:)(?:[\p{L}_][^<>\n]{0,60}|\s*(?:\.{2,}|…)\s*)>|#\s*<[^<>\s]{0,40}>?/iu)?.[0]?.trim() || null;
+}
+
+/** Why a gate's text can't stay, while a draft is filled in: { field, text } or null. `marketId` is known once it is saved. */
+export function gateTextProblem(gate, entry, marketId) {
+  for (const field of ["evidence_ref", "notes"]) {
+    const left = templateText(entry?.[field]);
+    if (left) return { field, text: `Replace the template text ${left} with the real value.` };
+  }
+  const evidence = String(entry?.evidence_ref || "").trim();
+  if (gate.no !== "07" || !marketId || !evidence || entry?.status === "NOT_APPLICABLE") return null;
+  const named = [...evidence.matchAll(/\bmarket\s+availability\b\s*(?:version\b\s*|no\.?\s*|number\b\s*)?#?\s*(\d+)/gi)].map((m) => Number(m[1]));
+  if (named.includes(Number(marketId)) || (!named.length && new RegExp(`#\\s*${Number(marketId)}(?!\\d)`).test(evidence))) return null;
+  return { field: "evidence_ref", text: named.length ? `This names market availability #${named[0]}, but this market is #${marketId}.`
+    : `Name this market's own number: Market availability #${marketId}.` };
 }
 
 const MANDATORY = ["LEGAL_AUTHORITY_AND_USAGE_RIGHTS", "SOURCE_PROVENANCE_AND_FRESHNESS", "GOLDEN_TESTS_SIGNED_OFF"];

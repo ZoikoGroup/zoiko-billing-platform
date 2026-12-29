@@ -20,6 +20,7 @@ from app.modules.tax.registry_models import (
 from app.modules.tax.registry_seed import seed_registry
 from app.modules.tax.registry_service import MakerCheckerError, RegistryStateError, TaxRegistryPipeline
 from app.modules.tax.rule_pack_review import sign_all, signable_fixtures
+from tests.market_gates import draft_market
 from tests.privacy.conftest import make_super_admin
 
 CODE = "AU-GST-DOMESTIC-SERVICES"
@@ -121,7 +122,7 @@ def markets(db, maker, lead):
     gates = {g.name: {"status": "PASSED", "evidence_ref": GATES[g.name]} if g.name in GATES
              else {"status": "NOT_APPLICABLE", "notes": "No tax provider is used."} for g in MarketGate}
     for name in ("B2B_SERVICES", "B2C_SERVICES", "B2B_DIGITAL", "B2C_DIGITAL"):
-        row = svc.draft(actor_id=maker.id, jurisdiction_id=db.query(TaxJurisdiction).filter_by(code="AU").one().id,
+        row = draft_market(svc, actor_id=maker.id, jurisdiction_id=db.query(TaxJurisdiction).filter_by(code="AU").one().id,
                         tax_type_id=db.query(TaxTypeDefinition).filter_by(code="GST").one().id,
                         transaction_class=TransactionClass[name], mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED, gates=gates)
         svc.validate(actor_id=maker.id, version_id=row.id)
