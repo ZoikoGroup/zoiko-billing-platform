@@ -102,6 +102,11 @@ export function availabilityAction(id, action, body = {}) {
   return api.post(`${BASE}/market-availability/${id}/${action}`, body);
 }
 
+/** Item 111: pause or resume every sale type of a country at once. */
+export const getMarketPause = (country) => api.get(`${BASE}/market-pause/${country}`);
+export const requestMarketPause = (country, body) => api.post(`${BASE}/market-pause/${country}/request`, body);
+export const decideMarketPause = (country, body) => api.post(`${BASE}/market-pause/${country}/decide`, body);
+
 // ── Rule packs (P7) ─────────────────────────────────────────────────────
 export const registerRulePack = (body) => api.post(`${BASE}/rule-packs`, body);
 export const amendRulePack = (id, body) => api.patch(`${BASE}/rule-packs/${id}`, body);

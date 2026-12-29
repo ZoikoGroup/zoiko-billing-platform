@@ -1959,6 +1959,24 @@ class InvoiceFinalizeKey(Base):
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
 
 
+class RequestKey(Base):
+    """Item 110: the key a screen sends with "Send", "Record payment" or "Create credit note". The database UNIQUE constraint
+    guarantees one row per (organization, operation, key); see services/request_keys.py."""
+    __tablename__ = "request_keys"
+    __table_args__ = (UniqueConstraint("organization_id", "operation", "request_key", name="uq_request_key"),)
+
+    id              = Column(Integer, primary_key=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
+    operation       = Column(String(40), nullable=False)
+    request_key     = Column(String(255), nullable=False)
+    request_hash    = Column(String(64), nullable=False)
+    done            = Column(Boolean, default=False, server_default="false", nullable=False)
+    result_id       = Column(Integer, nullable=True)
+    answer          = Column(JSON, nullable=True)
+    created_by      = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class InvoiceStatusHistory(Base):
     __tablename__ = "invoice_status_history"
 
@@ -2362,6 +2380,10 @@ class Refund(Base):
     invoice_id      = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True, index=True)
     payment_id      = Column(Integer, ForeignKey("payments.id", ondelete="SET NULL"), nullable=True, index=True)
     credit_note_id  = Column(Integer, ForeignKey("credit_notes.id", ondelete="SET NULL"), nullable=True, index=True)
+    # Item 108: a full refund removes the payment's links to its invoices, so the refund keeps the company that issued it
+    # and the invoices the money had paid. Empty: worked out as before.
+    seller_entity_id = Column(Integer, ForeignKey("seller_legal_entities.id", ondelete="SET NULL"), nullable=True)
+    paid_invoice_ids = Column(JSON, nullable=True)
     refund_number   = Column(String(50), nullable=False)
     refund_type     = Column(CaseInsensitiveEnum(RefundType), nullable=False)
     refund_source   = Column(CaseInsensitiveEnum(RefundSource), nullable=False, default=RefundSource.PAYMENT)

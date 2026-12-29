@@ -15,12 +15,13 @@ Approving a mapping change:
 Phase 3 tax quotes will also store the context fingerprint, the general
 staleness mechanism (see context_builder.py).
 """
+import re
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.modules.billing.models import (
@@ -220,8 +221,25 @@ class ClassificationService:
         return sorted(quote_ids)
 
 
+STANDARD_RATE_WARNING = "This may not be standard-rated. Check with the Tax Lead before approving."
+_MAYBE_NOT_STANDARD = re.compile(r"\b(training|trainings|educat\w*|(?<!of )courses?|coursework|bundles?|bundled|tuition|"
+                                 r"lessons?|workshops?|teaching)\b", re.IGNORECASE)
+
+
+def approval_warning(row: ProductTaxClassification) -> Optional[str]:
+    """Item 112: the standard-rate code on a product that reads like training, education, a course or a bundle. A warning only:
+    approving stays possible, with the reason every approval needs."""
+    if row.status != TenantApprovalStatus.PROPOSED or row.tax_code is None or row.tax_code.code != "SVC-STD":
+        return None
+    product = object_session(row).query(Product.name, Product.description).filter(
+        Product.id == row.product_id, Product.organization_id == row.organization_id).first()
+    text = " ".join(filter(None, product or ()))
+    return STANDARD_RATE_WARNING if _MAYBE_NOT_STANDARD.search(text) else None
+
+
 def view_classification(row: ProductTaxClassification) -> dict:
     return {
+        "warning": approval_warning(row),
         "id": row.id, "product_id": row.product_id, "tax_code_id": row.tax_code_id,
         "tax_code": row.tax_code.code if row.tax_code else None,
         "supply_category": row.tax_code.supply_category.name if row.tax_code else None,

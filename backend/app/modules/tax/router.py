@@ -1427,22 +1427,31 @@ def create_governed_credit_note(
     db: Session = Depends(get_db),
     organization_id: int = Depends(get_organization_id),
     current_user=Depends(get_current_user),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ):
+    from app.modules.billing.services import request_keys
+    from app.modules.billing.services.credit_note_service import CreditNoteService
     from app.modules.billing.models import CreditNoteType
 
     try:
         note_type = CreditNoteType(data.credit_note_type.lower())
     except ValueError:
         raise BadRequestException(f"Unknown credit_note_type {data.credit_note_type!r}.")
-    credit_note = GovernedCreditService(db).create(
-        organization_id, current_user.id, invoice_id,
-        lines=[l.model_dump() for l in data.lines], credit_note_type=note_type,
-        reason=data.reason, issue_date=data.issue_date,
-    )
-    return {"credit_note_id": credit_note.id, "credit_note_number": credit_note.credit_note_number,
-            "status": credit_note.status.name, "subtotal": credit_note.subtotal,
-            "tax_amount": credit_note.tax_amount, "total_amount": credit_note.total_amount,
-            "tax_lines": view_credit_lines(db, credit_note.id)}
+    def answer(credit_note):
+        return {"credit_note_id": credit_note.id, "credit_note_number": credit_note.credit_note_number,
+                "status": credit_note.status.name, "subtotal": credit_note.subtotal,
+                "tax_amount": credit_note.tax_amount, "total_amount": credit_note.total_amount,
+                "tax_lines": view_credit_lines(db, credit_note.id)}
+
+    user_id = current_user.id
+    return request_keys.run(
+        db, organization_id, user_id, request_keys.CREATE_CREDIT_NOTE, idempotency_key,
+        {"invoice_id": invoice_id, **data.model_dump()},
+        lambda: answer(GovernedCreditService(db).create(
+            organization_id, user_id, invoice_id,
+            lines=[l.model_dump() for l in data.lines], credit_note_type=note_type,
+            reason=data.reason, issue_date=data.issue_date,
+        )), reload=lambda note_id: answer(CreditNoteService(db).get_credit_note(note_id, organization_id)))
 
 
 # ── ARCH-09-API (decided 9 Dec, pending CTO confirmation): commit / void / adjust as their own endpoints ──
@@ -1503,12 +1512,13 @@ def void_governed_invoice(invoice_id: int, data: InvoiceVoidRequest, db: Session
              summary="Adjust an issued invoice with a credit or debit note (tax from its snapshot)",
              dependencies=[Depends(get_current_billing_admin)])
 def adjust_governed_invoice(invoice_id: int, data: InvoiceAdjustRequest, db: Session = Depends(get_db),
-                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user),
+                            idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     if data.kind == "CREDIT":
         return create_governed_credit_note(
             invoice_id, GovernedCreditCreate(lines=data.lines, credit_note_type=data.credit_note_type,
                                              reason=data.reason, issue_date=data.issue_date),
-            db, organization_id, current_user)
+            db, organization_id, current_user, idempotency_key)
     from app.modules.tax.policy_schemas import GovernedDebitCreate
 
     if not data.reason:

@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
 from app.modules.billing.models import CreditNote, CreditNoteStatus, CreditNoteType, Invoice, InvoiceStatus
+from app.modules.billing.services import credit_limit
 from app.modules.tax.determination_service import _q6, _round, round_once
 from app.modules.tax.enums import RemoteCommitState, RoundingRule, TaxQuoteStatus
 from app.modules.tax.quote_models import CreditNoteTaxLine, TaxQuote, TaxQuoteLine
@@ -48,6 +49,11 @@ def _one_per_credit_note(rows: list) -> list:
     for r in rows:
         first.setdefault(r.credit_note_id, r)
     return list(first.values())
+
+
+def _within(amount: Decimal, left: Decimal) -> Decimal:
+    """Rounding a part credit never takes more than what is left on the line (item 103)."""
+    return left if abs(amount) > abs(left) else amount
 
 
 class GovernedCreditService:
@@ -110,7 +116,8 @@ class GovernedCreditService:
                 credited_before = sum((-Decimal(r.credited_base_unrounded) for r in _one_per_credit_note(prior)),
                                       Decimal("0")) / base_u
             if credited_before + fraction > ONE + Decimal("0.0000001"):
-                raise BadRequestException(f"Invoice line {item_id} would be credited beyond 100%.")
+                raise BadRequestException(credit_limit.refusal(inv, credit_limit.notes_on(
+                    self.db, organization_id, inv.id, credit_limit.ANY)))
             completes = credited_before + fraction >= ONE - Decimal("0.0000001")
             planned.append((qline, fraction, prior, completes))
 
@@ -128,7 +135,8 @@ class GovernedCreditService:
         for qline, fraction, prior, completes in planned:
             base_u = -Decimal(qline.taxable_base_unrounded) * fraction
             prior_base_rounded = sum((Decimal(r.credited_base) for r in _one_per_credit_note(prior)), Decimal("0"))
-            base_r = (-Decimal(qline.taxable_base) - prior_base_rounded) if completes else _round(base_u, decimals, mode)
+            base_r = (-Decimal(qline.taxable_base) - prior_base_rounded) if completes else \
+                _within(_round(base_u, decimals, mode), -Decimal(qline.taxable_base) - prior_base_rounded)
             subtotal += base_r
             line_view = {"qline": qline, "fraction": fraction, "credited_base": base_r, "components": []}
             per_line.append(line_view)
@@ -139,7 +147,8 @@ class GovernedCreditService:
                 if completes:
                     tax_r = -Decimal(comp.tax_amount) - prior_tax_rounded
                 else:
-                    tax_r = shared[(qline.id, comp.id)] if shared else _round(tax_u, decimals, mode)
+                    tax_r = _within(shared[(qline.id, comp.id)] if shared else _round(tax_u, decimals, mode),
+                                    -Decimal(comp.tax_amount) - prior_tax_rounded)
                 tax += tax_r
                 line_view["components"].append((comp, tax_r))
                 rows.append(dict(invoice_id=inv.id, tax_quote_id=quote.id, tax_quote_line_id=qline.id,
@@ -226,26 +235,40 @@ class GovernedCreditService:
                issue_date: Optional[date] = None) -> CreditNote:
         from app.modules.billing.services.credit_note_service import CreditNoteService
 
-        inv, quote, rows, subtotal, tax, total, _view = self._plan(organization_id, invoice_id, lines)
-        credit_note = CreditNoteService(self.db).create_credit_note(
+        # Checked first without the lock: a request that cannot pass uses no number.
+        inv, quote, _rows, subtotal, tax, total, _view = self._plan(organization_id, invoice_id, lines)
+        service = self
+
+        class Snapshot:
+            """Worked out again under the invoice lock (item 103), and saved in the same commit as the credit note."""
+
+            def amounts(self):
+                credit_limit.lock_invoice(service.db, organization_id, invoice_id)
+                _inv, _quote, self.rows, subtotal, tax, total, _view = service._plan(organization_id, invoice_id, lines)
+                kind = credit_note_type
+                if kind in (CreditNoteType.FULL_CREDIT, CreditNoteType.PARTIAL_CREDIT):      # item 105: what was credited says it
+                    kind = CreditNoteType.FULL_CREDIT if total == Decimal(str(inv.total_amount)) else CreditNoteType.PARTIAL_CREDIT
+                return -subtotal, -tax, total, kind
+
+            def save(self, credit_note):
+                now = _now()
+                saved = [CreditNoteTaxLine(organization_id=organization_id, credit_note_id=credit_note.id,
+                                           created_by=actor_id, created_at=now, **row) for row in self.rows]
+                service.db.add_all(saved)
+                service.db.flush()
+                if quote.remote_commit_state == RemoteCommitState.COMMITTED:
+                    # Provider-committed invoice: adjust the original provider
+                    # transaction by reference, in the same commit (Phase 4a-2, T15/T18).
+                    from app.modules.tax.provider_issuance import ProviderIssuanceService
+
+                    ProviderIssuanceService(service.db).enqueue_adjust(credit_note, quote, saved, actor_id)
+
+        return CreditNoteService(self.db).create_credit_note(
             organization_id, actor_id, customer_id=inv.customer_id, credit_note_number="auto",
             credit_note_type=credit_note_type, total_amount=total, issue_date=issue_date or _now().date(),
             subtotal=-subtotal, discount_amount=Decimal("0"), tax_amount=-tax, invoice_id=inv.id,
-            reason=reason, currency=inv.currency, _governed_snapshot=True,
+            reason=reason, currency=inv.currency, _governed_snapshot=Snapshot(),
         )
-        now = _now()
-        lines = [CreditNoteTaxLine(organization_id=organization_id, credit_note_id=credit_note.id,
-                                   created_by=actor_id, created_at=now, **row) for row in rows]
-        self.db.add_all(lines)
-        self.db.flush()
-        if quote.remote_commit_state == RemoteCommitState.COMMITTED:
-            # Provider-committed invoice: adjust the original provider
-            # transaction by reference, in the same commit (Phase 4a-2, T15/T18).
-            from app.modules.tax.provider_issuance import ProviderIssuanceService
-
-            ProviderIssuanceService(self.db).enqueue_adjust(credit_note, quote, lines, actor_id)
-        self.db.commit()
-        return credit_note
 
 
 def view_credit_lines(db: Session, credit_note_id: int) -> list:

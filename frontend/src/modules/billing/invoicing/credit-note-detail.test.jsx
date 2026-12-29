@@ -22,6 +22,7 @@ const mockApplyToInvoice = vi.fn();
 const mockSendEmail = vi.fn();
 const mockGetConfig = vi.fn();
 const mockDownloadCreditNotePdf = vi.fn();
+const mockPrintCreditNotePdf = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
   creditNoteApi: {
@@ -38,6 +39,7 @@ vi.mock("../../../service/billingService", () => ({
   },
   governedTaxApi: {
     downloadCreditNotePdf: (...args) => mockDownloadCreditNotePdf(...args),
+    printCreditNotePdf: (...args) => mockPrintCreditNotePdf(...args),
   },
   settingsApi: {
     getConfig: (...args) => mockGetConfig(...args),
@@ -289,6 +291,8 @@ describe("CreditNoteDetailPage — the PDF is the server's (full tax numbers)", 
 
     await waitFor(() => expect(mockDownloadCreditNotePdf).toHaveBeenCalledTimes(1));
     expect(mockDownloadCreditNotePdf).toHaveBeenCalledWith(77, "CN-0077.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));                  // item 104: the same server PDF
+    await waitFor(() => expect(mockPrintCreditNotePdf).toHaveBeenCalledWith(77, "CN-0077.pdf"));
   });
 });
 

@@ -6,7 +6,7 @@ modules/billing/routers/payment_router.py
 from typing import Optional
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.aggregate_cache import cached_aggregate
@@ -131,17 +131,23 @@ def record_payment(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
+    from app.modules.billing.services import request_keys
+
     svc = PaymentService(db)
-    return svc.record_payment(
-        organization_id=current_user.organization_id,
-        customer_id=body.customer_id,
-        payment_number=body.payment_number,
-        amount=body.amount,
-        payment_date=body.payment_date,
-        created_by=current_user.id,
-        **body.model_dump(exclude={"customer_id", "payment_number", "amount", "payment_date"}),
-    )
+    org, user_id = current_user.organization_id, current_user.id
+    return request_keys.run(
+        db, org, user_id, request_keys.RECORD_PAYMENT, idempotency_key, body.model_dump(),
+        lambda: svc.record_payment(
+            organization_id=org,
+            customer_id=body.customer_id,
+            payment_number=body.payment_number,
+            amount=body.amount,
+            payment_date=body.payment_date,
+            created_by=user_id,
+            **body.model_dump(exclude={"customer_id", "payment_number", "amount", "payment_date"}),
+        ), reload=lambda payment_id: svc.get_payment(payment_id, org))
 
 
 @router.get("", response_model=PaymentListResponse)

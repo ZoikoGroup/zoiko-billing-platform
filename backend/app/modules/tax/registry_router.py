@@ -16,7 +16,7 @@ admin_router — /api/v1/super-admin/tax-registry
 """
 import logging
 from datetime import date, datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy.orm import Session
@@ -717,6 +717,46 @@ for _action, _cap, _step_up in (("validate", "tax_registry.write", False), ("sub
         f"/market-availability/{{version_id}}/{_action}", _availability_action(_action, _cap, _step_up),
         methods=["POST"], summary=f"{_action.capitalize()} a market availability version",
     )
+
+
+class MarketPauseRequest(PolicyActionRequest):
+    action: Literal["pause", "resume"]
+
+
+class MarketPauseDecision(PolicyActionRequest):
+    approve: bool
+
+
+@admin_router.get("/market-pause/{country}", summary="Is this country's tax open or paused, and is a request waiting")
+def market_pause_state(country: str, db: Session = Depends(get_db), _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.market_pause import MarketPauseService
+
+    return MarketPauseService(db, country).state()
+
+
+@admin_router.post("/market-pause/{country}/request", status_code=status.HTTP_201_CREATED,
+                   summary="Ask to pause or resume every sale type of a country at once")
+def request_market_pause(country: str, data: MarketPauseRequest, db: Session = Depends(get_db),
+                         current_user=Depends(require_capability("tax_registry.write"))):
+    from app.modules.tax.market_pause import MarketPauseService
+
+    reason = require_decision_reason(data.reason, data.action)
+    answer = MarketPauseService(db, country).request(actor_id=current_user.id, action=data.action, reason=reason)
+    db.commit()
+    return answer
+
+
+@admin_router.post("/market-pause/{country}/decide", summary="Carry out or turn down the waiting request (a different person)")
+def decide_market_pause(country: str, data: MarketPauseDecision, db: Session = Depends(get_db),
+                        current_user=Depends(require_capability("tax_registry.approve"))):
+    from app.modules.tax.market_pause import MarketPauseService
+
+    reason = require_decision_reason(data.reason, "approve" if data.approve else "reject")
+    if data.approve:
+        require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
+    answer = MarketPauseService(db, country).decide(actor_id=current_user.id, approve=data.approve, reason=reason)
+    db.commit()
+    return answer
 
 
 @admin_router.get("/tax-code-sets", summary="List tax-code set versions")

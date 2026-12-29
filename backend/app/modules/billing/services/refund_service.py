@@ -345,9 +345,23 @@ class RefundService:
                 if existing:
                     return self._idempotent_replay(existing, customer_id, amount, data)
             raise
+        self._remember_source(refund)
         self._record_status_history(organization_id, refund.id, None, RefundStatus.DRAFT.value, created_by)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "Refund", refund.id, new_values={**data, **fx_audit})
         return refund
+
+    def _remember_source(self, refund: Refund) -> None:
+        """Item 108: keep the issuing company and the paid invoices on the refund, before a full refund removes the payment's
+        links to them. Never overwritten once known."""
+        from app.modules.billing.models import PaymentAllocation
+        from app.modules.billing.services.document_identifiers import _invoice_seller_entity_id
+
+        if refund.paid_invoice_ids is None and refund.payment_id:
+            refund.paid_invoice_ids = [i for (i,) in self.db.query(PaymentAllocation.invoice_id).filter(
+                PaymentAllocation.payment_id == refund.payment_id,
+                PaymentAllocation.organization_id == refund.organization_id).order_by(PaymentAllocation.id)] or None
+        if refund.seller_entity_id is None:
+            refund.seller_entity_id = _invoice_seller_entity_id(self.db, refund.organization_id, refund)
 
     @staticmethod
     def _idempotent_replay(existing: Refund, customer_id: int, amount: Decimal, data: Dict[str, Any]) -> Refund:
@@ -531,6 +545,7 @@ class RefundService:
             if Decimal(str(refund.amount)) > Decimal(str(credit_note.remaining_amount)):
                 raise BadRequestException("Refund amount exceeds the credit note's remaining balance")
 
+        self._remember_source(refund)                  # a refund made before the company was kept on it
         old_status = refund.status.value
         refund.status = RefundStatus.COMPLETED
         refund.completed_at = utc_now_naive()

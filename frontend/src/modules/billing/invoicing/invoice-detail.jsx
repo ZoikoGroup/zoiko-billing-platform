@@ -5,6 +5,7 @@ import { PageHeader, Button, Modal, StickyFooter, OverflowMenu, ActivityTimeline
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import useCapabilities from "../../../hooks/useCapabilities";
 import { invoiceApi, auditApi, paymentApi, stripeApi, governedTaxApi } from "../../../service/billingService";
+import { outcomeUnknown } from "../../../service/requestKeys";
 import { isEntitlementLimitError } from "../../../service/api";
 import { SubscriptionLimitReached, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { formatDisplayCurrency, formatDisplayDate, deductionSign, parseInstant } from "../../../utils/billing-helpers";
@@ -233,11 +234,13 @@ export default function InvoiceDetailPage() {
     }
   };
 
+  // emailed before, not only issued: then a press is a deliberate second email (item 110)
+  const alreadySent = communications.some((c) => String(c.event_type || "").toLowerCase() === "email_sent");
   const handleSendEmail = async () => {
     if (actionLoading) return;
     setActionLoading("send-email");
     try {
-      const result = await invoiceApi.sendEmail(id);
+      const result = await invoiceApi.sendEmail(id, { again: alreadySent });
       if (result?.email_delivered === false) {
         setFlashMessage({ type: "warning", text: result.message || "Invoice marked as sent, but the email could not be delivered." });
       } else {
@@ -248,7 +251,9 @@ export default function InvoiceDetailPage() {
     } catch (err) {
       setShowSendModal(false);
       if (showTaxChanged(err, () => handleSendEmail())) return;
-      setFlashMessage({ type: "warning", text: err?.detail || err?.message || "Failed to send invoice email" });
+      setFlashMessage({ type: "warning", text: outcomeUnknown(err)
+        ? "No answer yet: the email may have gone out. Press Send once more to check; it will not be sent twice."
+        : err?.detail || err?.message || "Failed to send invoice email" });
     } finally {
       setActionLoading(null);
     }
@@ -608,7 +613,7 @@ export default function InvoiceDetailPage() {
               )}
               {canSendEmail && !isDraft && (
                 <button onClick={() => setShowSendModal(true)} disabled={actionLoading === "send-email"} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
-                  {actionLoading === "send-email" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bell className="h-3.5 w-3.5" />} {isOverdue ? "Reminder" : "Send Email"}
+                  {actionLoading === "send-email" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bell className="h-3.5 w-3.5" />} {isOverdue ? "Reminder" : alreadySent ? "Send again" : "Send Email"}
                 </button>
               )}
               {!isDraft && (
@@ -1024,7 +1029,7 @@ export default function InvoiceDetailPage() {
       <Modal
         open={showSendModal}
         onClose={() => setShowSendModal(false)}
-        title="Send Invoice via Email"
+        title={alreadySent ? "Send this invoice again" : "Send Invoice via Email"}
         icon={Mail}
         footer={
           <>
@@ -1032,7 +1037,7 @@ export default function InvoiceDetailPage() {
               Cancel
             </Button>
             <Button variant="primary" icon={Send} loading={actionLoading === "send-email"} onClick={handleSendEmail}>
-              {actionLoading === "send-email" ? "Sending..." : "Send Invoice"}
+              {actionLoading === "send-email" ? "Sending..." : alreadySent ? "Send again" : "Send Invoice"}
             </Button>
           </>
         }

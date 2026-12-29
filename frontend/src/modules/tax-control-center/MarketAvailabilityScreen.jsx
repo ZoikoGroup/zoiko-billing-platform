@@ -7,6 +7,7 @@ import {
   GATES, GATE_STATUSES, MODES, SUPPLY_LABELS, TRANSACTION_CLASSES, TRANSACTION_CLASS_LABELS, emptyGates, evidenceProblem, gateProblems,
   mandatoryGates, shortClassLabel,
 } from "./gates";
+import MarketPauseCard from "./MarketPauseCard";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
 import {
@@ -441,6 +442,8 @@ export default function MarketAvailabilityScreen({ user }) {
   ];
 
   return (
+    <div className="space-y-4">
+    <MarketPauseCard user={user} onChanged={list.reload} />
     <section className={PANEL} aria-labelledby="availability-title">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -469,5 +472,6 @@ export default function MarketAvailabilityScreen({ user }) {
       <AvailabilityFormModal open={Boolean(form)} existing={form?.existing} onClose={() => setForm(null)}
                              onDone={(saved) => { setForm(null); if (open) setOpen(saved); list.reload(); }} />
     </section>
+    </div>
   );
 }

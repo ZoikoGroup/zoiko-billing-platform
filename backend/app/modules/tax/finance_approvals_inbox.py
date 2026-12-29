@@ -162,6 +162,8 @@ def collect(db: Session, organization_id: int) -> list[dict]:
             consequence="Approving passes it to Zoiko's tax approver (step 2). Rejecting returns it to the proposer."))
 
     # Product tax codes (28 Dec 2026, item 74): only a Finance Approver may approve one, so it must be in their inbox
+    from app.modules.tax.classification_service import approval_warning
+
     for c, name, code in _classifications(db, organization_id, [TenantApprovalStatus.PROPOSED]):
         items.append(_item(
             "product_classification", c.id, f"Tax code for {name}", f"{name} → {code.code}: {code.name}", c.proposed_by, c.created_at,
@@ -171,6 +173,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
             + ([{"field": "Reason given", "old": None, "new": c.reason}] if c.reason else []),
             impact="Tax on this product is worked out from this code once you approve it. Issued invoices never change.",
             consequence="Approving uses this tax code for the product from now on. Rejecting returns it to the person who asked."))
+        items[-1]["warning"] = approval_warning(c)
 
     for c in db.query(CreditNote).filter(CreditNote.organization_id == organization_id, CreditNote.is_active == True,  # noqa: E712
                                          CreditNote.status == CreditNoteStatus.DRAFT).order_by(CreditNote.id):

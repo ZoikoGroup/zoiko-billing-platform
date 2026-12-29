@@ -26,10 +26,10 @@
             <td style="font-size: 16px; color: #6b7280;">Amount</td>
             <td style="font-size: 16px; font-weight: bold; color: #059669;">{{currency}} {{amount}}</td>
           </tr>
-          <tr>
+          {{#if payment_method}}<tr>
             <td style="font-size: 16px; color: #6b7280;">Payment Method</td>
             <td style="font-size: 16px; color: #111827;">{{payment_method}}</td>
-          </tr>
+          </tr>{{/if}}
         </table>
         {{#if payment_notes}}<p style="color: #111827; font-size: 16px; background: #f9fafb; border-radius: 8px; padding: 12px;">{{payment_notes}}</p>{{/if}}
         <p style="color: #6b7280; font-size: 16px;">Thank you for your payment. If you have any questions regarding this transaction, please contact us.</p>

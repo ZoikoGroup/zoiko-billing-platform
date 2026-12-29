@@ -68,6 +68,17 @@ describe("header, badge and states", () => {
   });
 });
 
+it("a product that may not be standard-rated carries a warning in the review and in the approval (item 112)", async () => {
+  const warning = "This may not be standard-rated. Check with the Tax Lead before approving.";
+  listApprovals.mockResolvedValue({ items: [item({ warning })], counts: {} });
+  renderPage();
+  await userEvent.click(await screen.findByRole("button", { name: /Review/ }));
+  const drawer = await screen.findByRole("dialog");
+  expect(within(drawer).getByText(warning)).toBeInTheDocument();
+  await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
+  expect(within(screen.getByRole("dialog", { name: /Approve: Credit note CN-1/ })).getByText(warning)).toBeInTheDocument();
+});
+
 describe("tabs and filters", () => {
   const three = () => ({ items: [item(), item({ key: "refund:2", type: "refund", id: "2", tab: "credit", title: "Refund R-2", created_by_id: 99, created_by: "me@x.com", can_decide: false }),
     item({ key: "debit_note:3", type: "debit_note", id: "3", tab: "debit", title: "Debit D-3", summary: "Globex: late fee", created_at: "2026-12-10T10:00:00Z" })], counts: {} });
