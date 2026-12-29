@@ -554,10 +554,10 @@ export default function RatesScreen({ user }) {
                    sub={r.jurisdiction_code && r.jurisdiction_code !== r.country_code ? `${r.jurisdiction_name} (${r.jurisdiction_code})` : null} />
     ) },
     { key: "component", label: "Component", sort: "text", sortValue: (r) => r.component_code || `#${r.component_id}`, render: (r) => (
-      <span className="whitespace-nowrap">{r.component_code || `#${r.component_id}`}{r.component_name && <span className={`block text-xs ${MUTED}`}>{r.component_name}</span>}</span>
+      <span className="block max-w-[9rem] break-words"><span className="whitespace-nowrap">{r.component_code || `#${r.component_id}`}</span>{r.component_name && <span className={`block text-xs ${MUTED}`}>{r.component_name}</span>}</span>
     ) },
     { key: "tax_code", label: "Tax code", heading: true, sort: "text", render: (r) => (
-      <span className="whitespace-nowrap"><span className="font-semibold">{r.tax_code}</span>{r.tax_code_name && <span className={`block text-xs ${MUTED}`}>{r.tax_code_name}</span>}</span>
+      <span className="block max-w-[8rem] break-words"><span className="font-semibold">{r.tax_code}</span>{r.tax_code_name && <span className={`block text-xs ${MUTED}`}>{r.tax_code_name}</span>}</span>
     ) },
     // Item 17: one short word in the table, the full text as a tooltip (and for screen readers).
     { key: "rate_percent", label: "Rate", heading: true, sort: "number", render: (r) => (r.rate_percent == null

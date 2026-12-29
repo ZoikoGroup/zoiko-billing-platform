@@ -302,7 +302,7 @@ export default function ApprovalsInboxScreen({ user }) {
   }, [found]);
   const columns = [
     { key: "what", label: "What is being approved", heading: true, sort: "text", sortValue: itemText, render: (item) => (
-      <div className="min-w-0 space-y-1 lg:min-w-[18rem]">
+      <div className="min-w-0 space-y-1 xl:min-w-[15rem]">
         <p className={`break-words font-semibold ${STRONG}`} data-testid="inbox-row-title">{itemText(item)}</p>
         <RemovedWarning codes={item.changes?.removed} />
         <p className={`text-xs ${STRONG}`}>{item.reason ? `Reason: ${item.reason}` : "No reason given."}</p>
@@ -313,8 +313,8 @@ export default function ApprovalsInboxScreen({ user }) {
     ) },
     { key: "kind", label: "Kind", sort: "text", sortValue: (i) => kindLabel(i.kind), render: (i) => `${kindLabel(i.kind)} #${i.id}` },
     { key: "country", label: "Country", sort: "text", sortValue: (i) => countryName(i.country_code), render: (i) => (i.country_code ? <CountryCell code={i.country_code} /> : <span className={MUTED}>Not one country</span>) },
-    { key: "submitted_by", label: "Asked by", sort: "text", sortValue: (i) => nameOf(i.submitted_by), render: (i) => <span className="block max-w-[14rem] break-words">{nameOf(i.submitted_by)}</span> },
-    { key: "submitted_at", label: "Asked", nowrap: true, sort: "date", render: (i) => formatShortDateTime(i.submitted_at) },
+    { key: "submitted_by", label: "Asked by", sort: "text", sortValue: (i) => nameOf(i.submitted_by), render: (i) => <span className="block max-w-[11rem] break-words">{nameOf(i.submitted_by)}</span> },
+    { key: "submitted_at", label: "Asked", sort: "date", render: (i) => formatShortDateTime(i.submitted_at) },
     { key: "decide", label: "Decision", render: (item) => {
       const meta = KINDS.find((k) => k.value === item.kind);
       return (

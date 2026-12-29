@@ -79,7 +79,7 @@ const giveReason = (button) => {
   fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: "Signed and checked" } });
   fireEvent.click(screen.getAllByRole("button", { name: button }).at(-1));
 };
-const narrow = () => vi.stubGlobal("matchMedia", (q) => ({ matches: q === "(max-width: 1023.98px)", media: q, addEventListener() {}, removeEventListener() {},
+const narrow = () => vi.stubGlobal("matchMedia", (q) => ({ matches: q === "(max-width: 1279.98px)", media: q, addEventListener() {}, removeEventListener() {},
   addListener() {}, removeListener() {} }));
 
 describe("Approve and Publish wait for signatures (item 36)", () => {
@@ -192,7 +192,7 @@ describe("the registry table (item 41)", () => {
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
-  it("turns into cards below 1024px, each with its Open button", async () => {
+  it("turns into cards below 1280px, each with its Open button", async () => {
     narrow();
     rows = [pack(ACTIVE), pack(DRAFT_V1)];
     const { container } = render(<RulePacksScreen user={PUBLISHER} />, { wrapper: MemoryRouter });

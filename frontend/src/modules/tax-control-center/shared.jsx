@@ -299,12 +299,12 @@ export function CountryCell({ code, name, sub }) {
   if (!code) return <span className={MUTED}>No country</span>;
   const c = String(code).toUpperCase();
   return (
-    <span className="inline-flex items-start gap-2 whitespace-nowrap py-0.5 text-[0.95rem]">
+    <span className="inline-flex items-start gap-2 whitespace-nowrap py-0.5">
       <span className="mt-[3px] shrink-0"><CountryFlag code={c} /></span>
       <span>
         <span className="font-medium">{name || countryName(c)}</span>{" "}
         <span className={`text-xs ${MUTED}`}>{c}</span>
-        {sub && <span className={`block text-xs ${MUTED}`}>{sub}</span>}
+        {sub && <span className={`block max-w-[10rem] whitespace-normal break-words text-xs ${MUTED}`}>{sub}</span>}
       </span>
     </span>
   );
@@ -948,7 +948,8 @@ export function useSuccessToast(testId = "success-toast") {
   return { show: useCallback((text, link) => setToast({ text, link }), []), element };
 }
 
-const BELOW_LG = "(max-width: 1023.98px)";
+// Beside the menu, a 1024 to 1279px window leaves 630 to 890px for a list: too little for eight columns.
+const BELOW_XL = "(max-width: 1279.98px)";
 /** The Country column never gets narrower than a flag, a long name and its code. */
 export const COUNTRY_COLUMN = "min-w-[9.5rem]";
 const columnClass = (c) => `${c.key === "country" ? COUNTRY_COLUMN : ""} ${c.nowrap ? "whitespace-nowrap" : ""}`;
@@ -1018,17 +1019,18 @@ function SortHeading({ column, sort, className }) {
 }
 
 /** A simple accessible table: caption for screen readers, rows clickable via a button. Column options: `nowrap`, and with
- *  `cards` (stacked cards below 1024px, tighter cells above it) `heading`. "Open" stays at the right edge while the rest
+ *  `cards` (stacked cards below 1280px, tighter cells above it) `heading`. "Open" stays at the right edge while the rest
  *  scrolls. `dim(row)` greys a row out (a retired source). `sortName`: the headings of columns with `sort` are clickable, and
  *  the choice is kept under this name (see sorting.js). */
 export function TaxTable({ caption, columns, rows: unsorted, onOpen, empty = "Nothing here yet.", cards = false, dim, sortName }) {
-  const narrow = useMediaQuery(BELOW_LG);
+  const narrow = useMediaQuery(BELOW_XL);
   const sort = useColumnSort(sortName, columns, unsorted);
   const rows = sort.rows;
   const openLabel = (row) => `Open ${row.title || `#${row.id}`}`;
   if (!rows.length) return <p className={`py-6 text-center text-sm ${MUTED}`}>{empty}</p>;
   const cell = cards ? "px-1.5 py-2" : "px-3 py-2";
-  const pinned = `!sticky right-0 bg-white dark:bg-slate-900 ${cards ? "py-2" : cell}`;
+  // The shadow says that columns go on behind it when a list is still wider than its place.
+  const pinned = `!sticky right-0 bg-white shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.25)] dark:bg-slate-900 ${cards ? "py-2" : cell}`;
   if (cards && narrow) return <RowCards caption={caption} columns={columns} rows={rows} onOpen={onOpen} openLabel={openLabel} dim={dim} sort={sortName ? sort : null} />;
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${caption} (scrollable)`}>

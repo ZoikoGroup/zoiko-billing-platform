@@ -7,7 +7,7 @@ import { canWriteTaxRegistry } from "./access";
 import { getEvidenceBundle, listAuthorities, listSourceRevisions, registerSourceRevision, retireSource } from "./taxRegistryService";
 import EvidenceCapture, { EvidenceCaptured, ShaCompare, exactBytes } from "./EvidenceCapture";
 import {
-  ACTION_HELP, FIELD_HELP, GuideBar, GuidedField, GuideLayout, LAST_CHANGE, STEP_CARDS, plainError, useActions, useCountryChoice,
+  ACTION_HELP, FIELD_HELP, GuideBar, GuidedField, GuideLayout, STEP_CARDS, plainError, useActions, useCountryChoice,
   useListTools, withHelp,
 } from "./guide";
 import {
@@ -283,7 +283,7 @@ export default function SourceRegisterScreen({ user }) {
     { key: "title", label: "Title", heading: true, sort: "text", render: (r) => {
       const others = r.retirement ? [] : sameRef(r.handoff_ref, list.items, r.id);
       return (
-        <span className="block min-w-[14rem] max-w-[26rem] whitespace-normal break-words">
+        <span className="block min-w-[11rem] max-w-[26rem] whitespace-normal break-words">
           <span className="font-semibold">{r.title}</span>
           <span className={`block text-xs ${MUTED}`}>#{r.id}{r.redistribution_permission && r.evidence_status === "CAPTURED" ? ` · Redistribution ${humanize(r.redistribution_permission).toLowerCase()}` : ""}</span>
           {others.length > 0 && (
@@ -301,7 +301,6 @@ export default function SourceRegisterScreen({ user }) {
     { key: "evidence_status", label: "Evidence", sort: "status", sortValue: statusOf, render: (r) => <TaxStatusBadge status={statusOf(r)} /> },
     { key: "retrieved_at", label: "Captured", nowrap: true, sort: "date", render: (r) => (r.retrieved_at ? formatShortDate(r.retrieved_at) : <span className={MUTED}>Not yet</span>) },
     { key: "created_at", label: "Registered", nowrap: true, sort: "date", render: (r) => formatShortDate(r.created_at) },
-    { ...LAST_CHANGE },
   ];
 
   return (

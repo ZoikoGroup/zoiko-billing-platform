@@ -30,7 +30,7 @@ const VIEWS = [
   { name: "rule-packs-panel", path: "rule-packs", who: REVIEWER, open: (p) => openRow(p) },
   { name: "tax-codes", path: "tax-codes", who: REVIEWER },
   { name: "tax-codes-panel", path: "tax-codes", who: REVIEWER, open: (p) => openRow(p) },
-  // Items 162-168. Their "before" pictures are of the pages as items 143-161 left them.
+  // Items 162-177. Their "before" pictures are of the pages as items 143-161 left them.
   { name: "new-register-draft", path: "rule-packs", who: REVIEWER, open: async (p) => {
     await p.getByRole("button", { name: /^United Kingdom/ }).click();
     if (PHASE === "after") await p.getByRole("button", { name: "Register draft" }).first().click();
@@ -47,15 +47,19 @@ const VIEWS = [
     await p.getByRole("dialog").getByRole("button", { name: /^Approve/ }).first().click();
   } },
   { name: "new-gate-references", path: "availability", who: REVIEWER, open: async (p) => {
-    await openRow(p, /#2$/);
+    await openRow(p, /#4$/);
     const amend = p.getByRole("dialog").getByRole("button", { name: /^Amend/ }).first();
     if (!(await amend.isVisible())) await p.getByRole("dialog").getByText(/^More/).first().click();        // a phone folds the extra actions
     await amend.click();
-    const pick = p.getByRole("button", { name: PHASE === "after" ? "Insert reference for gate 07" : "Pick the evidence of gate 07 from the registry" });
+    const pick = p.getByRole("button", { name: PHASE === "after" ? "Insert reference for gate 02" : "Pick the evidence of gate 02 from the registry" });
     await pick.scrollIntoViewIfNeeded();
     await pick.click();
   } },
-  { name: "new-tenant-approvals", path: "../tax-approvals", who: PUBLISHER },
+  { name: "new-market-gates", path: "availability", who: REVIEWER, open: async (p) => {
+    await openRow(p, /#4$/);
+    await p.getByRole("dialog").getByRole("heading", { name: /^Launch gates/ }).evaluate((h) => h.scrollIntoView({ block: "start" }));
+  } },
+  { name: "new-tenant-approvals", path: "../tax-approvals", who: PUBLISHER, open: (p) => p.getByText("Activation #2", { exact: true }).first().evaluate((h) => h.scrollIntoView({ block: "center" })) },
 ];
 async function openRow(p, name) {
   const button = p.locator('section[aria-labelledby$="-title"]').getByRole("button", { name: name || /^Open (?!page)/ }).first();
@@ -75,7 +79,7 @@ const scrollBody = (p, y) => p.evaluate((top) => {
 }, y);
 
 for (const view of VIEWS) {
-  test(view.name.replace("new-", "item 162-168: "), async ({ browser }) => {
+  test(view.name.replace("new-", "item 162-177: "), async ({ browser }) => {
     test.setTimeout(120_000);
     const problems = [];
     for (const [width, height] of SIZES) {

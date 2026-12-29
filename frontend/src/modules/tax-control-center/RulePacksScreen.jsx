@@ -43,11 +43,11 @@ const COLUMNS = [
       {r.integrity && r.integrity !== "MATCH" && <span className="block"><TaxStatusBadge status={`INTEGRITY_${r.integrity}`} /></span>}
     </>
   ) },
-  { key: "runs", label: "Runs code", nowrap: true, sort: "text", sortValue: (r) => r.runs?.class_name, render: (r) => (r.runs
-    ? <><RunsCode pack={r} compact />{r.newer_code_versions?.length
+  { key: "runs", label: "Runs code", sort: "text", sortValue: (r) => r.runs?.class_name, render: (r) => (r.runs
+    ? <><span className="block max-w-[8.5rem] [overflow-wrap:anywhere]"><RunsCode pack={r} compact /></span>{r.newer_code_versions?.length
         ? <span className="block text-xs font-semibold text-amber-800 dark:text-amber-200">Newer code: v{r.newer_code_versions[r.newer_code_versions.length - 1]}</span> : null}</>
     : "—") },
-  LAST_CHANGE,
+  { ...LAST_CHANGE, nowrap: false },
 ];
 
 export default function RulePacksScreen({ user }) {
