@@ -6,10 +6,15 @@ the governed snapshot's components, and the IRP e-invoice facts (IRN, acknowledg
 document's e-invoice record. Read only and scoped by organization_id; nothing here computes tax: the amounts are
 the committed snapshot's (invoices) or the debit note's own tax lines.
 """
+import logging
 from decimal import Decimal
 from typing import Iterable, Optional
 
 from sqlalchemy.orm import Session
+
+from app.core.exceptions import ConflictException
+
+logger = logging.getLogger(__name__)
 
 GST_LABELS = {"IN-CGST": "CGST", "IN-SGST": "SGST", "IN-UTGST": "UTGST", "IN-IGST": "IGST"}
 _ORDER = {code: i for i, code in enumerate(GST_LABELS)}
@@ -52,9 +57,23 @@ def debit_note_tax_split(db: Session, organization_id: int, debit_note_id: int) 
     return split_components(rows)
 
 
+class EInvoiceQrUnreadable(ConflictException):
+    """A registered document whose signed QR cannot be read: its PDF is held, never printed without the QR."""
+
+    def __init__(self):
+        super().__init__("The e-invoice QR code couldn't be read; contact support", "EINVOICE_QR_UNREADABLE")
+
+
 def einvoice_facts(db: Session, organization_id: int, document_type: str, document_id: int) -> Optional[dict]:
-    """The IRP record of the document as the tenant may see it (seller GSTIN last 4 only), or None."""
+    """The IRP record to print on the document (seller GSTIN last 4 only), or None. Raises EInvoiceQrUnreadable when the
+    document is registered but its signed QR is empty or cannot be decrypted."""
+    from app.modules.tax.einvoice_models import EInvoiceState
     from app.modules.tax.einvoice_service import EInvoiceService, view_record
 
     row = EInvoiceService(db).record_for(organization_id, document_type, document_id)
-    return view_record(row) if row is not None else None
+    if row is None:
+        return None
+    if row.state == EInvoiceState.REGISTERED and not row.signed_qr:
+        logger.error("PDF held: the signed QR of e-invoice record %s (%s %s) cannot be read", row.id, document_type, document_id)
+        raise EInvoiceQrUnreadable()
+    return view_record(row)
