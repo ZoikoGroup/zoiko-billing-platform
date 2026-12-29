@@ -5,6 +5,7 @@ import { Button, Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { canApproveTaxRegistry, canReadTaxRegistry } from "./access";
 import { decideFixture, getPackFixtures, getRuleComments, addRuleComment, signAllFixtures } from "./rulePackReviewService";
 import { ActionBar, DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, TaxStatusBadge, formatShortDateTime } from "./shared";
+import { plainError } from "./guide";
 
 import { platformRolesOf } from "../../config/roles";
 /* Review of a draft rule pack inside the app: comment threads per rule (tax_reviewer and tax_publisher), and per fixture the
@@ -214,7 +215,7 @@ function FixtureRow({ fixture, decision, blocked, onDecide, busyKey }) {
 const EMPTY = { comments: [], rules: [], commentable: false, fixtures: [], decisions: [] };
 
 /** The review of one version: its data, and the calls that change it. `version` goes up after each change. */
-export function useRulePackReview(pack, user, stepUp) {
+export function useRulePackReview(pack, user, stepUp, onDecided) {
   const [data, setData] = useState(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(null);
@@ -232,7 +233,7 @@ export function useRulePackReview(pack, user, stepUp) {
                 fixtures: f.fixtures || [], decisions: f.decisions || [] });
       setError(null);
     } catch (err) {
-      setError(err?.message || "Couldn't load the review.");
+      setError(plainError(err, "Couldn't load the review."));
     } finally { setLoaded(true); }
   }, [pack.id]);
   // The status too: once the version is decided the server closes the comments.
@@ -247,10 +248,11 @@ export function useRulePackReview(pack, user, stepUp) {
         const made = (done.items || [done]).filter((d) => d?.fixture_id);
         setData((d) => ({ ...d, decisions: [...d.decisions, ...made] }));
         setVersion((n) => n + 1);
+        onDecided?.(made.length, key);
         load();
       }
     } catch (err) {
-      setError(err?.message || "The decision was not recorded.");
+      setError(plainError(err, "The decision was not recorded."));
     } finally { setBusy(null); }
   };
   return {

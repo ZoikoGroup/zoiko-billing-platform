@@ -13,6 +13,7 @@ import { fetchAllPages, listApprovalsInbox, listTaxPeople } from "./taxRegistryS
 import { parseInstant } from "../../utils/billing-helpers";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import { flagUrl } from "./flags";
+import { useColumnSort } from "./sorting";
 
 /* Shared foundations of the Tax Control Center (Phase 5a): cursor lists,
  * status badges (icon + text, never colour alone), the MFA step-up prompt
@@ -47,6 +48,7 @@ const STATUS_STYLES = {
   REJECTED: { icon: XCircle, label: "Rejected", tone: "red" },
   APPLIED: { icon: CheckCircle2, label: "Applied", tone: "amber" },
   SUPERSEDED: { icon: Archive, label: "Superseded", tone: "slate" },
+  PAUSED: { icon: Lock, label: "Paused", tone: "red" },
   RETIRED: { icon: Archive, label: "Retired", tone: "slate" },         // a source nobody captured evidence for (item 148)
   // Tenant Settings → Taxes (Phase 5b)
   PROPOSED: { icon: Clock, label: "Proposed", tone: "amber" },
@@ -103,6 +105,10 @@ const STATUS_STYLES = {
   EXIT_NOT_YET: { icon: Clock, label: "Exit threshold not met yet", tone: "slate" },
   REGRESSION_CURRENT: { icon: CheckCircle2, label: "Regression report current", tone: "green" },
   REGRESSION_MISSING: { icon: AlertTriangle, label: "Regression report needed", tone: "amber" },
+  // Item 160: the retroactive preview has its own words, so it never seems to contradict the regression above it.
+  PREVIEW_REVIEWED: { icon: CheckCircle2, label: "Preview reviewed", tone: "green" },
+  PREVIEW_NOT_RUN: { icon: AlertTriangle, label: "Preview not run yet", tone: "amber" },
+  PREVIEW_OUTDATED: { icon: AlertTriangle, label: "Preview out of date", tone: "amber" },
   // Remediation (Phase 7 PR 4)
   EXECUTED: { icon: CheckCircle2, label: "Executed", tone: "green" },
   REVERSED: { icon: Archive, label: "Reversed", tone: "slate" },
@@ -355,7 +361,9 @@ export function errorNode(message) {
 
 /** A simple step line: done steps ticked, the current one highlighted (aria-current="step"). `skipped` (indexes) lists
  *  steps behind the current one that were not done, so they are never shown as ticked. */
-export function StepLine({ steps, current, label = "Progress", skipped = [] }) {
+/** `button(i)`: the props that make each step a button (guide.jsx opens a card from it). */
+export function StepLine({ steps, current, label = "Progress", skipped = [], button }) {
+  const Chip = button ? "button" : "span";
   return (
     <ol className="flex flex-wrap items-center gap-x-1 gap-y-2 text-sm" aria-label={label}>
       {steps.map((s, i) => {
@@ -364,14 +372,14 @@ export function StepLine({ steps, current, label = "Progress", skipped = [] }) {
         const now = i === current;
         return (
           <li key={s} className="flex items-center gap-1" aria-current={now ? "step" : undefined}>
-            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ${
+            <Chip {...(button ? { type: "button", ...button(i) } : {})} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-left font-medium max-sm:min-h-9 ${button ? "cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2" : ""} ${
               now ? "bg-blue-700 text-white" : done ? "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200" : `bg-slate-100 ${MUTED}`}`}>
               {done && <CheckCircle2 size={14} aria-hidden="true" />}
               <span>{s}</span>
               {done && <span className="sr-only">(done)</span>}
               {now && <span className="sr-only">(current step)</span>}
               {passed && <span className="text-xs font-normal">(not done)</span>}
-            </span>
+            </Chip>
             {i < steps.length - 1 && <span aria-hidden="true" className={MUTED}>→</span>}
           </li>
         );
@@ -606,9 +614,9 @@ export function useApprovalVerdict(kind, version, fallbackReason) {
 /** Approve, reject and publish of a tax change need a reason of at least this many characters (the backend says 400). */
 export const DECISION_REASON_MIN = 10;
 
-/** `initial`: the text it opens with (a suggestion to edit, or what was typed before an error). `optional`: the reason may be left empty, but one that is given still needs `minLength` characters. */
+/** `initial`: the text it opens with (a suggestion to edit, or what was typed before an error). `mustAdd`: the suggestion is only a start ("Please correct: ") and is refused unchanged. `optional`: the reason may be left empty, but one that is given still needs `minLength` characters. */
 export function ReasonModal({ open, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1,
-                              optional = false, initial = "", hint, children }) {
+                              optional = false, initial = "", mustAdd = false, hint, children }) {
   const [reason, setReason] = useState(initial);
   const [short, setShort] = useState(null);
   const id = useId();
@@ -616,6 +624,7 @@ export function ReasonModal({ open, title, description, submitLabel, busy, error
   useEffect(() => { if (open) { setReason(initial); setShort(null); } }, [open]);
   const submit = () => {
     const text = reason.trim();
+    if (mustAdd && text === initial.trim()) { setShort("Say what is wrong and what to correct: the person who asked reads this."); return; }
     if (text.length < minLength && (text || !optional)) {
       setShort(`Enter a reason of at least ${minLength} characters${optional ? ", or leave it empty" : ""}.`);
       return;
@@ -640,20 +649,22 @@ export function ReasonModal({ open, title, description, submitLabel, busy, error
 /**
  * The "Withdraw draft" action and its reason prompt, the same for rates, tax-code sets, market availability and rule
  * packs. The person who drafted it and any Tax Reviewer may do it; the backend checks both that and that the version was
- * never submitted. `onWithdraw(reason)` makes the call. Returns { action, modal }: an ActionBar action and an element.
+ * never submitted. `onWithdraw(reason)` makes the call; `actions` (guide.jsx useActions) opens it again when that fails. Returns { action, modal }: an ActionBar action and an element.
  */
-export function useWithdraw({ version, editable, canWrite, user, noun, onWithdraw }) {
+export function useWithdraw({ version, editable, canWrite, user, noun, onWithdraw, actions }) {
   const [asking, setAsking] = useState(false);
+  const retry = actions?.withdrawRetry;
+  const close = () => { setAsking(false); if (retry) actions.stopAsking(); };
   const mine = user?.id != null && user.id === version.created_by_user_id;
   const hidden = !editable.includes(version.status) || Boolean(version.submitted_at) || !(canWrite || mine);
   return {
     action: { key: "withdraw", label: "Withdraw draft", hidden,
       help: "Closes this draft. The record is kept, but it can't be reopened.", onClick: () => setAsking(true) },
     modal: (
-      <ReasonModal open={asking} busy={false} error={null} minLength={DECISION_REASON_MIN} title={`Withdraw this ${noun}`}
+      <ReasonModal open={asking || Boolean(retry)} busy={false} error={retry?.error || null} initial={retry?.initial || ""} minLength={DECISION_REASON_MIN} title={`Withdraw this ${noun}`}
                    submitLabel="Withdraw draft"
                    description="Nothing is deleted: it stays on record as Withdrawn, with your name and reason, and leaves the list. It can't be reopened."
-                   onCancel={() => setAsking(false)} onSubmit={(reason) => { setAsking(false); onWithdraw(reason); }} />
+                   onCancel={close} onSubmit={(reason) => { close(); onWithdraw(reason); }} />
     ),
   };
 }
@@ -714,7 +725,7 @@ export function optionalReasonBody(value) {
  * A disabled action shows why, as text tied to the button (never only a
  * greyed-out control). The backend enforces the same rules.
  */
-export function ActionBar({ actions, busyKey, fill = false }) {
+export function ActionBar({ actions, busyKey, fill = false, highlight = false }) {
   const visible = actions.filter((a) => !a.hidden);
   if (!visible.length) return null;
   return (
@@ -726,7 +737,8 @@ export function ActionBar({ actions, busyKey, fill = false }) {
             variant={a.variant || "secondary"}
             size="sm"
             title={a.help}
-            className={fill ? "min-h-11 flex-1" : ""}
+            data-main={a.variant === "primary" || undefined}
+            className={`${fill ? "min-h-11 flex-1" : ""} ${highlight && a.variant === "primary" ? "ring-4 ring-amber-400 ring-offset-2" : ""}`}
             onClick={a.onClick}
             disabled={Boolean(a.reason) || a.disabled}
             loading={busyKey === a.key}
@@ -911,7 +923,7 @@ export function NoAccess() {
 const TOAST_MS = 8000;
 /** `show("Approved. Next: Publish.", { to, label })` (the link is optional) and the element to render. The live region is always there, so it is announced; render
  *  it inside the open dialog, because assistive technology ignores what is outside one. */
-export function useSuccessToast() {
+export function useSuccessToast(testId = "success-toast") {
   const [toast, setToast] = useState(null);
   useEffect(() => {
     if (!toast) return undefined;
@@ -919,12 +931,12 @@ export function useSuccessToast() {
     return () => clearTimeout(t);
   }, [toast]);
   const element = (
-    <div role="status" aria-live="polite" data-testid="success-toast"
+    <div role="status" aria-live="polite" data-testid={testId}
       className="pointer-events-none fixed inset-x-0 bottom-28 z-[120] flex justify-center px-4 lg:left-auto lg:right-0 lg:w-[1040px]">
       {toast && (
-        <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-emerald-800 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-lg">
-          <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" />
-          <span>{toast.text}{toast.link && <>{" "}<Link to={toast.link.to} className="whitespace-nowrap underline underline-offset-2">{toast.link.label}</Link></>}</span>
+        <div className={`pointer-events-auto flex items-center gap-2 rounded-xl py-2 ${toast.link?.tone === "amber" ? "bg-amber-900" : "bg-emerald-800"} pl-4 pr-2 text-sm font-semibold text-white shadow-lg`}>
+          {toast.link?.tone === "amber" ? <AlertTriangle size={18} className="shrink-0" aria-hidden="true" /> : <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" />}
+          <span>{toast.text}{toast.link?.to && <>{" "}<Link to={toast.link.to} className="whitespace-nowrap underline underline-offset-2">{toast.link.label}</Link></>}</span>
           <button type="button" aria-label="Dismiss message" onClick={() => setToast(null)}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
             <X size={16} aria-hidden="true" />
@@ -942,12 +954,12 @@ export const COUNTRY_COLUMN = "min-w-[9.5rem]";
 const columnClass = (c) => `${c.key === "country" ? COUNTRY_COLUMN : ""} ${c.nowrap ? "whitespace-nowrap" : ""}`;
 
 /** One card per row, for screens too narrow for the columns. A column with `heading` goes on the card's first line. */
-function RowCards({ caption, columns, rows, onOpen, openLabel, dim }) {
+function RowCards({ caption, columns, rows, onOpen, openLabel, dim, sort }) {
   const value = (c, row) => (c.render ? c.render(row) : row[c.key] ?? "—");
-  return (
+  const cards = (
     <ul className="space-y-3" aria-label={caption}>
       {rows.map((row) => (
-        <li key={row.id ?? row.key} className={`rounded-xl border border-slate-200 p-3 dark:border-slate-700 ${dim?.(row) ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
+        <li key={row.key ?? row.id} className={`rounded-xl border border-slate-200 p-3 dark:border-slate-700 ${dim?.(row) ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
           <div className="flex items-start justify-between gap-3">
             <div className={`min-w-0 break-words text-sm ${STRONG}`}>{columns.filter((c) => c.heading).map((c) => <div key={c.key}>{value(c, row)}</div>)}</div>
             {onOpen && <Button size="sm" className="shrink-0 max-sm:min-h-11" onClick={() => onOpen(row)} aria-label={openLabel(row)}>Open</Button>}
@@ -964,31 +976,75 @@ function RowCards({ caption, columns, rows, onOpen, openLabel, dim }) {
       ))}
     </ul>
   );
+  const sortable = sort ? columns.filter((c) => c.sort) : [];
+  if (!sortable.length) return cards;
+  // Cards have no headings: the same buttons, folded away.
+  return (
+    <>
+      <details className="mb-3 text-sm">
+        <summary className={`inline-flex min-h-11 cursor-pointer items-center rounded font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${STRONG}`}>
+          Sorted by: {sort.column ? <>&nbsp;{sort.column.label} <SortArrow direction={sort.direction(sort.column)} /></> : <>&nbsp;usual order</>}
+        </summary>
+        <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label={`Sort ${caption}`}>
+          {sortable.map((c) => (
+            <button key={c.key} type="button" aria-pressed={sort.column === c} onClick={() => sort.toggle(c.key)}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${
+                sort.column === c ? "border-blue-700 text-blue-800 dark:text-blue-200" : `border-slate-300 dark:border-slate-600 ${STRONG}`}`}>
+              {c.label}<SortArrow direction={sort.direction(c)} />
+            </button>
+          ))}
+        </div>
+      </details>
+      {cards}
+    </>
+  );
+}
+
+const SortArrow = ({ direction }) => (direction === "none" ? null : (
+  <><span aria-hidden="true" className="text-[10px]">{direction === "ascending" ? "▲" : "▼"}</span><span className="sr-only">, {direction}</span></>
+));
+
+/** A heading that sorts by its column (item 159). */
+function SortHeading({ column, sort, className }) {
+  const direction = sort.direction(column);
+  return (
+    <th scope="col" aria-sort={direction} className={className}>
+      <button type="button" onClick={() => sort.toggle(column.key)}
+        className={`-mx-1 inline-flex min-h-6 items-center gap-1 rounded px-1 text-left font-semibold uppercase tracking-wider hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 dark:hover:text-white ${direction === "none" ? "" : STRONG}`}>
+        {column.label}{direction !== "none" && <span aria-hidden="true" className="text-[10px]">{direction === "ascending" ? "▲" : "▼"}</span>}
+      </button>
+    </th>
+  );
 }
 
 /** A simple accessible table: caption for screen readers, rows clickable via a button. Column options: `nowrap`, and with
  *  `cards` (stacked cards below 1024px, tighter cells above it) `heading`. "Open" stays at the right edge while the rest
- *  scrolls. `dim(row)` greys a row out (a retired source). */
-export function TaxTable({ caption, columns, rows, onOpen, empty = "Nothing here yet.", cards = false, dim }) {
+ *  scrolls. `dim(row)` greys a row out (a retired source). `sortName`: the headings of columns with `sort` are clickable, and
+ *  the choice is kept under this name (see sorting.js). */
+export function TaxTable({ caption, columns, rows: unsorted, onOpen, empty = "Nothing here yet.", cards = false, dim, sortName }) {
   const narrow = useMediaQuery(BELOW_LG);
+  const sort = useColumnSort(sortName, columns, unsorted);
+  const rows = sort.rows;
   const openLabel = (row) => `Open ${row.title || `#${row.id}`}`;
   if (!rows.length) return <p className={`py-6 text-center text-sm ${MUTED}`}>{empty}</p>;
   const cell = cards ? "px-1.5 py-2" : "px-3 py-2";
   const pinned = `!sticky right-0 bg-white dark:bg-slate-900 ${cards ? "py-2" : cell}`;
-  if (cards && narrow) return <RowCards caption={caption} columns={columns} rows={rows} onOpen={onOpen} openLabel={openLabel} dim={dim} />;
+  if (cards && narrow) return <RowCards caption={caption} columns={columns} rows={rows} onOpen={onOpen} openLabel={openLabel} dim={dim} sort={sortName ? sort : null} />;
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${caption} (scrollable)`}>
       <table className={`w-full min-w-[640px] text-left ${cards ? "text-[13px]" : "text-sm"}`}>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className={`border-b border-slate-200 text-xs uppercase tracking-wider dark:border-slate-700 ${MUTED}`}>
-            {columns.map((c) => <th key={c.key} scope="col" className={`${cell} font-semibold ${columnClass(c)}`}>{c.label}</th>)}
+            {columns.map((c) => (sortName && c.sort
+              ? <SortHeading key={c.key} column={c} sort={sort} className={`${cell} ${columnClass(c)}`} />
+              : <th key={c.key} scope="col" className={`${cell} font-semibold ${columnClass(c)}`}>{c.label}</th>))}
             {onOpen && <th scope="col" className={pinned}><span className="sr-only">Open</span></th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id ?? row.key} className={`border-b border-slate-100 dark:border-slate-800 ${dim?.(row) ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
+            <tr key={row.key ?? row.id} className={`border-b border-slate-100 dark:border-slate-800 ${dim?.(row) ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
               {columns.map((c) => (
                 <td key={c.key} className={`${cell} align-top ${STRONG} ${columnClass(c)}`}>{c.render ? c.render(row) : row[c.key] ?? "—"}</td>
               ))}

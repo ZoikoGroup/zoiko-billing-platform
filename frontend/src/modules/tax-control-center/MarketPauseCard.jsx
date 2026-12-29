@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/billing-ui";
 import { platformRolesOf } from "../../config/roles";
-import { MAKER_REASON, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
+import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { shortClassLabel } from "./gates";
 import { decideMarketPause, listMarketPauses, requestMarketPause } from "./taxRegistryService";
-import { DECISION_REASON_MIN, InlineError, MUTED, PANEL, ReasonModal, STRONG, formatDateTime, usePeopleNames, useStepUp } from "./shared";
+import { DECISION_REASON_MIN, InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, usePeopleNames, useStepUp, useSuccessToast } from "./shared";
+import { ACTION_HELP, ButtonHelp, REJECT_START, WhoCan, plainError, useActions } from "./guide";
 
 const STATE_TEXT = {
   OPEN: "Open. New invoices can be issued.",
@@ -13,6 +14,12 @@ const STATE_TEXT = {
   SUSPENDED: "Every sale type was suspended separately. Open them one by one below.",
   NOT_OPEN: "Not open yet.",
 };
+const BADGE = { OPEN: "ACTIVE", PAUSED: "PAUSED", PARTLY_PAUSED: "PAUSED", SUSPENDED: "SUSPENDED" };
+const DONE = {
+  pause: "Sent. Next: a Tax Publisher who didn't ask for it approves the pause. Nothing has stopped yet.",
+  resume: "Sent. Next: a Tax Publisher who didn't ask for it approves it. Nothing has opened yet.",
+  approve: "Approved. It is in effect now.", reject: "Rejected. Nothing changed. The person who asked sees your reason.",
+};
 
 /** Item 111: pause or resume every sale type of a country in one request. A Tax Reviewer asks, a different Tax Publisher decides.
  *  One card for each country that is open, paused or waiting for a decision. */
@@ -20,7 +27,7 @@ export default function MarketPauseCard({ user, onChanged }) {
   const [countries, setCountries] = useState([]);
   const [error, setError] = useState(null);
   const load = useCallback(() => listMarketPauses().then((r) => { setCountries(r?.items || []); setError(null); })
-    .catch((e) => setError(e?.message || "Couldn't load which countries are open or paused.")), []);
+    .catch((e) => setError(plainError(e, "Couldn't load which countries are open or paused."))), []);
   useEffect(() => { load(); }, [load]);
   return (
     <>
@@ -32,9 +39,10 @@ export default function MarketPauseCard({ user, onChanged }) {
 
 function CountryPause({ initial, user, onChanged }) {
   const [state, setState] = useState(initial);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(null); // pause | resume | approve | reject
+  const toast = useSuccessToast();
+  const actions = useActions({ onDone: (next) => { setState(next); onChanged?.(); }, toast, done: (key) => DONE[key] });
+  const asking = actions.asking; // pause | resume | approve | reject
+  const busy = Boolean(actions.busy);
   const stepUp = useStepUp();
   const nameOf = usePeopleNames();
   const roles = platformRolesOf(user);
@@ -42,16 +50,21 @@ function CountryPause({ initial, user, onChanged }) {
   const waiting = state.waiting;
   const verb = waiting?.action === "resume" ? "Resume" : "Pause";
   const mine = waiting && user?.id === waiting.requested_by;
-  const submit = async (reason) => {
+  const submit = (reason) => {
     const action = asking;
-    setAsking(null); setBusy(true); setError(null);
-    try {
-      const next = action === "pause" || action === "resume" ? await requestMarketPause(country, { action, reason })
-        : action === "approve" ? await stepUp.run((body) => decideMarketPause(country, { approve: true, reason, ...body }))
-          : await decideMarketPause(country, { approve: false, reason });
-      if (next) { setState(next); onChanged?.(); }
-    } catch (e) { setError(e?.message || "The action failed."); } finally { setBusy(false); }
+    actions.stopAsking();
+    actions.act(action, () => (action === "pause" || action === "resume" ? requestMarketPause(country, { action, reason })
+      : action === "approve" ? stepUp.run((body) => decideMarketPause(country, { approve: true, reason, ...body }))
+        : decideMarketPause(country, { approve: false, reason })), reason);
   };
+  const canAsk = !waiting && canWriteTaxRegistry(roles);
+  const canPause = canAsk && ["OPEN", "PARTLY_PAUSED"].includes(state.state);
+  const canResume = canAsk && ["PAUSED", "PARTLY_PAUSED"].includes(state.state);
+  const canDecide = waiting && canApproveTaxRegistry(roles);
+  const help = [
+    canPause && [`Pause ${name}`, ACTION_HELP.pause.pause], canResume && [`Resume ${name}`, ACTION_HELP.pause.resume],
+    canDecide && ["Reject", ACTION_HELP.pause.reject], canDecide && [`Approve: ${verb.toLowerCase()} ${name}`, ACTION_HELP.pause.approve],
+  ].filter(Boolean);
   const modal = {
     pause: [`Pause ${name}`, `Asks a different person to suspend all ${label} sale types at once. Issued invoices, PDFs and credit notes keep working.`],
     resume: [`Resume ${name}`, "Asks a different person to open again the sale types that this pause closed. Any that were suspended separately stay suspended."],
@@ -63,7 +76,10 @@ function CountryPause({ initial, user, onChanged }) {
     <section className={PANEL} aria-labelledby={`pause-${country}-title`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id={`pause-${country}-title`} className={`text-lg font-bold ${STRONG}`}>{name}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id={`pause-${country}-title`} className={`text-lg font-bold ${STRONG}`}>{name}</h2>
+            {BADGE[state.state] && <TaxStatusBadge status={BADGE[state.state]} />}
+          </div>
           <p className={`text-sm ${STRONG}`} aria-live="polite">{STATE_TEXT[state.state]}</p>
           {state.paused_reason && state.state !== "OPEN" && (
             <p className={`text-sm ${MUTED}`}>Paused {formatDateTime(state.paused_at)}: {state.paused_reason}</p>
@@ -79,31 +95,38 @@ function CountryPause({ initial, user, onChanged }) {
               {verb} requested by {nameOf(waiting.requested_by)} on {formatDateTime(waiting.requested_at)}: {waiting.reason}
             </p>
           )}
-          {waiting && canApproveTaxRegistry(roles) && mine && <p className={`text-sm ${MUTED}`}>{MAKER_REASON}</p>}
+          {waiting && (
+            <div className="mt-1 space-y-1">
+              <p className={`text-sm ${STRONG}`}><span className="font-semibold">Next:</span> approve or reject this request.</p>
+              <WhoCan role="checker" version={{ maker_user_id: waiting.requested_by }} user={user} />
+            </div>
+          )}
           {state.scheduled?.length > 0 && (
             <p className="mt-1 text-sm text-amber-900 dark:text-amber-200">
               A scheduled {label} version (#{state.scheduled.join(", #")}) will take effect at its own time, also during a pause. Cancel it below if it must not.
             </p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {!waiting && canWriteTaxRegistry(roles) && ["OPEN", "PARTLY_PAUSED"].includes(state.state) && (
-            <Button variant="danger" size="sm" disabled={busy} onClick={() => setAsking("pause")}>Pause {name}</Button>)}
-          {!waiting && canWriteTaxRegistry(roles) && ["PAUSED", "PARTLY_PAUSED"].includes(state.state) && (
-            <Button variant="primary" size="sm" disabled={busy} onClick={() => setAsking("resume")}>Resume {name}</Button>)}
-          {waiting && canApproveTaxRegistry(roles) && (
-            <>
-              <Button variant="primary" size="sm" disabled={busy || mine} onClick={() => setAsking("approve")}>Approve: {verb.toLowerCase()} {name}</Button>
-              <Button size="sm" disabled={busy || mine} onClick={() => setAsking("reject")}>Reject</Button>
-            </>
-          )}
+        <div className="space-y-2 max-sm:w-full sm:max-w-sm">
+          <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>*]:min-h-11 max-sm:[&>*]:flex-1">
+            {canPause && <Button variant="danger" size="sm" disabled={busy} title={ACTION_HELP.pause.pause} onClick={() => actions.ask("pause")}>Pause {name}</Button>}
+            {canResume && <Button variant="primary" size="sm" disabled={busy} title={ACTION_HELP.pause.resume} onClick={() => actions.ask("resume")}>Resume {name}</Button>}
+            {canDecide && (
+              <>
+                <Button size="sm" disabled={busy || mine} title={ACTION_HELP.pause.reject} onClick={() => actions.ask("reject", { text: REJECT_START, mustAdd: true })}>Reject</Button>
+                <Button variant="primary" size="sm" disabled={busy || mine} title={ACTION_HELP.pause.approve} onClick={() => actions.ask("approve")}>Approve: {verb.toLowerCase()} {name}</Button>
+              </>
+            )}
+          </div>
+          <ButtonHelp items={help} />
         </div>
       </div>
-      <InlineError message={error} />
-      <ReasonModal open={Boolean(asking)} busy={false} error={null} minLength={DECISION_REASON_MIN} title={modal[0]} description={modal[1]}
+      <InlineError message={actions.error} />
+      <ReasonModal {...actions.dialog} busy={false} minLength={DECISION_REASON_MIN} title={modal[0]} description={modal[1]}
                    submitLabel={{ approve: "Approve", reject: "Reject" }[asking] || "Send for approval"}
-                   onCancel={() => setAsking(null)} onSubmit={submit} />
+                   onCancel={actions.stopAsking} onSubmit={submit} />
       {stepUp.modal}
+      {toast.element}
     </section>
   );
 }

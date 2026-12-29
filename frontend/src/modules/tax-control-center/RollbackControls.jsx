@@ -7,6 +7,7 @@ import { decideRollback, listRollbackCandidates, proposeRollback } from "./taxRe
 import {
   DECISION_REASON_MIN, InlineError, MUTED, OptionalReasonInput, ReasonModal, STRONG, errorNode, optionalReasonBody, usePeopleNames,
 } from "./shared";
+import { plainError } from "./guide";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 3: emergency rollback. A TAX_PUBLISHER proposes with a reason
@@ -57,7 +58,7 @@ function ProposeModal({ open, kind, version, onCancel, onDone }) {
         ...(kind === "rule_pack" && zone ? { timezone: zone } : {}),
       }));
     } catch (err) {
-      setError(err?.message || "Couldn't propose the rollback.");
+      setError(plainError(err, "Couldn't propose the rollback."));
     } finally {
       setBusy(false);
     }
@@ -65,7 +66,7 @@ function ProposeModal({ open, kind, version, onCancel, onDone }) {
   return (
     <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={errorNode(error)} title="Propose an emergency rollback"
                submitLabel="Propose rollback"
-               description="A different TAX_PUBLISHER must approve with MFA; it then applies at once. Issued invoices never change.">
+               description="A different Tax Publisher must approve with MFA; it then applies at once. Issued invoices never change.">
       <Field label="Restore to" htmlFor={`${id}-target`} required>
         <Select id={`${id}-target`} value={target} onChange={setTarget} options={options} placeholder="Choose a version"
                 aria-label="Restore to" />
@@ -115,7 +116,7 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
       const result = await fn();
       if (result) onChanged(toVersion(result));
     } catch (err) {
-      setError(err?.message || "The action failed.");
+      setError(plainError(err, "The action failed."));
     } finally {
       setBusy(false);
     }
@@ -149,19 +150,19 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
           {publisher && user?.id !== open.proposed_by && (
             <div className="mt-2 flex flex-wrap items-end gap-2">
               <OptionalReasonInput value={why} onChange={setWhy} />
-              <Button size="sm" variant="primary" loading={busy}
+              <Button size="sm" disabled={busy} title="Closes the proposal with your reason. Nothing changes." onClick={() => setRejecting(true)}>Reject rollback</Button>
+              <Button size="sm" variant="primary" loading={busy} title="Applies the rollback at once. It can't be undone; a corrected version has to be made."
                       onClick={() => run(() => {
                         const extra = optionalReasonBody(why);
                         return stepUp.run((body) => decideRollback(open.id, "approve", { ...extra, ...body }));
                       }, applied)}>
                 Approve rollback
               </Button>
-              <Button size="sm" disabled={busy} onClick={() => setRejecting(true)}>Reject rollback</Button>
             </div>
           )}
           {user?.id === open.proposed_by && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="text-xs">A different TAX_PUBLISHER must approve it.</span>
+              <span className="text-xs">A different Tax Publisher must approve it.</span>
               <Button size="sm" disabled={busy}
                       onClick={() => run(() => decideRollback(open.id, "withdraw"), () => ({ ...version, rollback: null }))}>
                 Withdraw
@@ -171,7 +172,7 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
         </div>
       )}
       {!open && version.status === "ACTIVE" && publisher && (
-        <Button size="sm" icon={Undo2} onClick={() => setProposing(true)}>Propose rollback</Button>
+        <Button size="sm" icon={Undo2} title="Asks another Tax Publisher to take this live version out of use. Nothing changes until they approve." onClick={() => setProposing(true)}>Propose rollback</Button>
       )}
       {version.status === "ACTIVE" && !publisher && !open && (
         <p className={`text-xs ${MUTED}`}>Emergency rollback is proposed and approved by two TAX_PUBLISHERs.</p>

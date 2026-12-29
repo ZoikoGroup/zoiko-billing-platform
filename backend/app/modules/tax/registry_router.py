@@ -114,11 +114,13 @@ def _staged_context(db: Session, rows) -> dict:
     from app.core.people import person_label
     from app.modules.auth.models import User
     from app.modules.super_admin.models import PlatformAuditLog
-    from app.modules.tax.registry_models import TaxJurisdiction
+    from app.modules.tax.registry_models import TaxChangeApproval, TaxJurisdiction
 
     rows = list(rows)
     if not rows:
         return {}
+    changes = {c.id: c for c in db.query(TaxChangeApproval).filter(
+        TaxChangeApproval.id.in_([r.change_approval_id for r in rows if r.change_approval_id] or [0]))}
     countries = {_country_of(r.component.jurisdiction) for r in rows if r.component is not None}
     country_names = dict(db.query(TaxJurisdiction.code, TaxJurisdiction.name)
                          .filter(TaxJurisdiction.code.in_({c for c in countries if c})).all()) if countries else {}
@@ -159,8 +161,18 @@ def _staged_context(db: Session, rows) -> dict:
                 "by_user_id": log.actor_id,
                 "by": person_label(actors.get(log.actor_id)) if log.actor_id else None,   # None: the seed or a system job
             } if log is not None else None,
+            **_who_decided(r, changes.get(r.change_approval_id)),
         }
     return out
+
+
+def _who_decided(row, change) -> dict:
+    if change is None:
+        return {}
+    rejected = row.status == StagedRateStatus.REJECTED
+    return {"maker_user_id": change.maker_user_id, "submitted_at": change.submitted_at,
+            "checker_user_id": change.checker_user_id, "approved_at": None if rejected else change.decided_at,
+            "publisher_user_id": change.publisher_user_id, "published_at": change.published_at}
 
 
 def staged_view(row, context: Optional[dict] = None) -> dict:
@@ -1030,8 +1042,11 @@ def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
 
     from app.modules.auth.models import PlatformRole, User, UserRole
 
+    def _held(u):
+        return [r for r in (PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER) if u.has_platform_role(r)]
+
     def _tax_role_name(u):
-        held = [r for r in (PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER) if u.has_platform_role(r)]
+        held = _held(u)
         return held[0].name if held else (u.platform_role.name if u.platform_role else None)
 
     rows = db.query(User).filter(
@@ -1041,7 +1056,7 @@ def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
     rows, next_cursor = paginate(rows, page)
     return {"items": [{"id": u.id, "name": f"{u.first_name or ''} {u.last_name or ''}".strip() or u.email or f"User {u.id}",
                        "email": u.email, "label": person_label(u, f"User {u.id}"),
-                       "platform_role": _tax_role_name(u), "active": bool(u.is_active)} for u in rows],
+                       "platform_role": _tax_role_name(u), "platform_roles": [r.name for r in _held(u)], "active": bool(u.is_active)} for u in rows],
             "next_cursor": next_cursor}
 
 

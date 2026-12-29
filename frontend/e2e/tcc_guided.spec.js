@@ -83,3 +83,29 @@ for (const view of VIEWS) {
     if (PHASE === "before") console.log(view.name, problems); else expect(problems).toEqual([]);
   });
 }
+
+// Item 143: at every point of the pinned bar, the bar is what is on top. Before the fix, the text scrolled in its 20px gap.
+test("nothing shows above or through the pinned bar", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await loginAs(ctx, PUBLISHER);
+  const page = await ctx.newPage();
+  await page.goto(`${WEB}/super-admin/tax/rates`);
+  await openRow(page, /AU STANDARD #36/);
+  await scrollBody(page, 380);
+  await page.waitForTimeout(300);
+  const covered = await page.evaluate(() => {
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].pop();
+    const bar = dialog.querySelector("[data-stuck]");
+    const box = bar.getBoundingClientRect();
+    const body = bar.closest(".overflow-y-auto").getBoundingClientRect();
+    const bad = [];
+    for (let y = body.top + 1; y < box.bottom - 1; y += 4) {
+      for (let x = body.left + 4; x < body.right - 24; x += 40) if (!bar.contains(document.elementFromPoint(x, y))) bad.push([Math.round(x), Math.round(y)]);
+    }
+    return { bad: bad.slice(0, 5), background: getComputedStyle(bar).backgroundColor };
+  });
+  expect(covered.bad).toEqual([]);
+  expect(covered.background).not.toMatch(/rgba\(.*, 0(\.\d+)?\)$/);
+  await ctx.close();
+});

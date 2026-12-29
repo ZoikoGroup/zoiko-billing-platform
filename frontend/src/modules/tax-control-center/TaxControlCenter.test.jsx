@@ -10,7 +10,7 @@ const { svc, current, mfaFlags } = vi.hoisted(() => ({
   current: { user: null },
   mfaFlags: { staffRequired: true },
   svc: Object.fromEntries([
-    "listApprovalsInbox", "approveInboxItem", "listSourceRevisions", "registerSourceRevision", "attachSourceEvidence",
+    "listApprovalsInbox", "approveInboxItem", "rejectInboxItem", "retireSource", "compareSourceSha256", "listSourceRevisions", "registerSourceRevision", "attachSourceEvidence",
     "listStagedRates", "getStagedRateComparison", "stagedRateAction", "stageRate", "amendStagedRate", "listRateVersionsForKey",
     "listMarketAvailability", "listMarketPauses", "getClassSupport", "draftAvailability", "amendAvailability", "availabilityAction", "listJurisdictions",
     "listRulePacks", "getRulePackCatalogue", "registerRulePack", "amendRulePack", "rulePackAction", "getStagedRate",
@@ -107,9 +107,10 @@ beforeEach(() => {
     { id: 7, name: "Chen Checker", email: "chen@tax.example", platform_role: "TAX_PUBLISHER", active: true },
   ]));
   svc.listRateVersionsForKey.mockResolvedValue({ items: [] });
+  svc.getStagedRateComparison.mockResolvedValue(null);
   resetPeopleCache();
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 // ── the route guard ─────────────────────────────────────────────────────
 
@@ -190,13 +191,12 @@ describe("approvals inbox", () => {
     expect(svc.approveInboxItem).toHaveBeenCalledTimes(1);
   });
 
-  it("follows next_cursor with Load more", async () => {
+  it("follows next_cursor by itself, so search and counts cover every item", async () => {
     svc.listApprovalsInbox
       .mockImplementationOnce(() => page([inboxItem({ id: 1, title: "First" })], "c1"))
       .mockImplementationOnce(() => page([inboxItem({ id: 2, title: "Second" })], null));
     renderAt("/super-admin/tax/inbox");
     expect(await screen.findByText("First")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(await screen.findByText("Second")).toBeInTheDocument();
     expect(svc.listApprovalsInbox.mock.calls[1][0]).toMatchObject({ cursor: "c1" });
     expect(screen.getByText("First")).toBeInTheDocument();                  // appended, not replaced
@@ -247,7 +247,10 @@ describe("source register", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Authority/), { target: { value: "1" } });
     fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: "VAT Act 1994" } });
     fireEvent.change(within(dialog).getByLabelText(/^Citation/), { target: { value: "VATA 1994 s.2" } });
-    fireEvent.change(within(dialog).getByLabelText(/Permanent URL/), { target: { value: "https://www.legislation.gov.uk/ukpga/1994/23" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Permanent URL/), { target: { value: "https://www.legislation.gov.uk/ukpga/1994/23" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    expect(svc.registerSourceRevision).not.toHaveBeenCalled();                   // the review step comes first (item 147)
+    expect(within(dialog).getByTestId("register-review")).toHaveTextContent(/HM Revenue & Customs · Primary legal instrument · https:\/\/www\.legislation\.gov\.uk/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Register" }));
     await waitFor(() => expect(svc.registerSourceRevision).toHaveBeenCalled());
     // The API enums are lower case: upper case was refused with a 422.
@@ -283,7 +286,6 @@ describe("source register", () => {
     expect(within(done).getByRole("button", { name: "Copy SHA-256" })).toBeInTheDocument();
     expect(within(done).getByText(/S11 VAT rates\.pdf/)).toBeInTheDocument();
     expect(within(done).getByText(/by Rhea Reviewer/)).toBeInTheDocument();
-    expect(within(done).getByText(/Waiting for a second person to approve/)).toBeInTheDocument();
     await waitFor(() => expect(within(done).getByText(/Chen Checker/)).toBeInTheDocument());   // the other Tax Publisher
     expect(within(detail).queryByRole("region", { name: "Capture evidence" })).not.toBeInTheDocument();
   });
@@ -653,14 +655,14 @@ describe("names and pickers (G-5a-1, G-5a-3)", () => {
   it("shows the submitter's name and role in the inbox, not a user id", async () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ submitted_by: 9 })]));
     renderAt("/super-admin/tax/inbox");
-    expect(await screen.findByText(/submitted by Mara Maker \(mara@tax\.example\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Mara Maker \(mara@tax\.example\)/)).toBeInTheDocument();
     expect(screen.queryByText(/user #9/)).not.toBeInTheDocument();
   });
 
   it("falls back to the id for someone who isn't tax staff", async () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ submitted_by: 42 })]));
     renderAt("/super-admin/tax/inbox");
-    expect(await screen.findByText(/submitted by user #42/)).toBeInTheDocument();
+    expect(await screen.findByText(/user #42/)).toBeInTheDocument();
   });
 
   it("shows names in a version's history", async () => {
@@ -687,7 +689,7 @@ describe("names and pickers (G-5a-1, G-5a-3)", () => {
     await waitFor(() => expect(within(dialog).getByRole("option", { name: "GB-VAT — UK VAT (GB VAT)" })).toBeInTheDocument());
     fireEvent.change(within(dialog).getByLabelText(/^Component/), { target: { value: "1" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax code/), { target: { value: "standard" } });
-    await waitFor(() => expect(within(dialog).getByRole("option", { name: "S11 · VAT rates" })).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByRole("option", { name: /^S11 · VAT rates/ })).toBeInTheDocument());
     fireEvent.change(within(dialog).getByLabelText(/^Legal source/), { target: { value: "4" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Stage rate" }));
     await waitFor(() => expect(svc.stageRate).toHaveBeenCalled());
@@ -696,18 +698,26 @@ describe("names and pickers (G-5a-1, G-5a-3)", () => {
                                                             owner: "Rhea Reviewer (rhea@tax.example)" });   // the signed-in reviewer
   });
 
-  it("filters rates and markets by status in the API's lower case", async () => {
+  it("filters rates by status with a chip that counts them (item 153)", async () => {
+    const r = { tax_code: "STANDARD", country_code: "GB", component_id: 1, origin: "MANUAL", created_at: "2026-12-28T10:00:00Z" };
+    svc.listStagedRates.mockImplementation(() => page([{ ...r, id: 1, status: "ACTIVE" }, { ...r, id: 2, status: "PENDING_REVIEW" }]));
     current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer" };
     renderAt("/super-admin/tax/rates");
-    fireEvent.change(await screen.findByLabelText("Filter by status"), { target: { value: "PENDING_REVIEW" } });
-    await waitFor(() => expect(svc.listStagedRates).toHaveBeenLastCalledWith(expect.objectContaining({ status: "pending_review" })));
+    const chips = await screen.findByRole("group", { name: "Filter by status" });
+    expect(await screen.findByRole("button", { name: "Open GB STANDARD #1" })).toBeInTheDocument();
+    fireEvent.click(within(chips).getByRole("button", { name: "Draft 1" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Open GB STANDARD #1" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Open GB STANDARD #2" })).toBeInTheDocument();
   });
 
-  it("filters market availability by status in the API's lower case", async () => {
+  it("filters market availability by status with a chip that counts them (item 153)", async () => {
+    const m = { jurisdiction_code: "GB", tax_type: "VAT", transaction_class: "B2B_SERVICES", mode: "LIVE", gates: {}, created_at: "2026-12-28T10:00:00Z" };
+    svc.listMarketAvailability.mockImplementation(() => page([{ ...m, id: 1, status: "ACTIVE" }, { ...m, id: 2, status: "APPROVED" }]));
     current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer" };
     renderAt("/super-admin/tax/availability");
-    fireEvent.change(await screen.findByLabelText("Filter by status"), { target: { value: "APPROVED" } });
-    await waitFor(() => expect(svc.listMarketAvailability).toHaveBeenLastCalledWith(expect.objectContaining({ status: "approved" })));
+    fireEvent.click(await screen.findByRole("button", { name: "Approved 1" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Open #1" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Open #2" })).toBeInTheDocument();
   });
 });
 
@@ -781,7 +791,7 @@ describe("historical regression", () => {
     await waitFor(() => expect(svc.runRegression).toHaveBeenCalledWith("rate", 31));
     expect(await within(panel).findByText("Regression report current")).toBeInTheDocument();
     expect(within(panel).getByText("GB-B2B-ONE-LINE")).toBeInTheDocument();
-    expect(within(panel).getByText(/tax 20.00 → 21.00 \(rate 20% → 21%\)/)).toBeInTheDocument();
+    expect(within(panel).getByText(/tax 20.00 → 21.00 \(20% → 21%\)/)).toBeInTheDocument();
   });
 
   it("a publisher sees the report but can't run it", async () => {
@@ -823,7 +833,7 @@ describe("scheduled activation", () => {
     fireEvent.click(within(detail).getByRole("button", { name: "Publish" }));
     const modal = await screen.findByRole("dialog", { name: "Publish this rule pack" });
     fireEvent.click(within(modal).getByLabelText("Schedule at a local date and time"));
-    fireEvent.change(within(modal).getByLabelText(/Local date and time/), { target: { value: "2030-06-01T09:00" } });
+    fireEvent.change(within(modal).getByLabelText(/^Local date and time/), { target: { value: "2030-06-01T09:00" } });
     expect(within(modal).getByLabelText(/Time zone/)).toHaveValue("Europe/London");
     expect(within(modal).getByText("2030-06-01 08:00 UTC")).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
@@ -866,7 +876,7 @@ describe("scheduled activation", () => {
     fireEvent.click(within(ask).getByRole("button", { name: "Propose" }));
     await waitFor(() => expect(svc.cancelScheduledActivation).toHaveBeenCalledWith("rule_pack", 21, "law postponed"));
     expect(await within(detail).findByText(/Cancellation proposed/)).toBeInTheDocument();
-    expect(within(detail).getByText(/A different TAX_PUBLISHER must decide it/)).toBeInTheDocument();   // not the proposer
+    expect(within(detail).getByText(/A different Tax Publisher/)).toBeInTheDocument();   // not the proposer
   });
 
   it("a different publisher approves the cancellation with step-up", async () => {
@@ -900,7 +910,7 @@ describe("scheduled activation", () => {
     fireEvent.click(within(detail).getByRole("button", { name: "Publish" }));
     const modal = await screen.findByRole("dialog", { name: "Publish this availability version" });
     fireEvent.click(within(modal).getByLabelText("Schedule at a local date and time"));
-    fireEvent.change(within(modal).getByLabelText(/Local date and time/), { target: { value: "2030-10-27T01:30" } });
+    fireEvent.change(within(modal).getByLabelText(/^Local date and time/), { target: { value: "2030-10-27T01:30" } });
     fireEvent.change(within(modal).getByLabelText(/UTC offset/), { target: { value: "+00:00" } });
     fireEvent.change(within(modal).getByLabelText(/^Reason/), { target: { value: WHY } });
     fireEvent.click(within(modal).getByRole("button", { name: "Schedule" }));
@@ -920,7 +930,7 @@ describe("scheduled activation", () => {
     fireEvent.click(within(confirm).getByLabelText("I checked what this changes"));
     fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("activation_cancel", 4, {}));
-    expect(await screen.findByText(/The version is back to Approved/)).toBeInTheDocument();
+    expect(await screen.findByTestId("inbox-notice")).toHaveTextContent(/The version is back to Approved/);
   });
 });
 
@@ -965,7 +975,7 @@ describe("emergency rollback", () => {
       restore_to_id: 20, reason: "charges 25% instead of 20%", severity: "SEV1", cancel_schedule: false,
       timezone: "Europe/London" }));
     expect(await within(detail).findByText(/SEV1 rollback proposed/)).toBeInTheDocument();
-    expect(within(detail).getByText("A different TAX_PUBLISHER must approve it.")).toBeInTheDocument();
+    expect(within(detail).getByText("A different Tax Publisher must approve it.")).toBeInTheDocument();
   });
 
   it("a version a later one follows can only be quarantined", async () => {
@@ -1019,7 +1029,7 @@ describe("emergency rollback", () => {
     fireEvent.click(within(confirm).getByLabelText("I checked what this changes"));
     fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("rollback", 4, {}));
-    expect(await screen.findByText(/Applied: SEV1 rollback/)).toBeInTheDocument();
+    expect(await screen.findByTestId("inbox-notice")).toHaveTextContent(/Applied: SEV1 rollback/);
   });
 });
 

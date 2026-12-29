@@ -139,7 +139,7 @@ describe("withdraw a draft (item 47)", () => {
     const note = await screen.findByTestId("withdrawn-note");
     expect(note).toHaveTextContent("Withdrawn by Rae Reviewer (rae@zoiko.example)");
     expect(note).toHaveTextContent(`Reason: ${WHY}`);
-    expect(screen.queryByRole("button", { name: /^(Withdraw draft|Validate|Submit for approval|Amend|Add code)$/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^(Withdraw draft|Validate|Submit for approval|Amend|Add code)$/ })).not.toBeInTheDocument());
   });
 
   it.each(["IN_APPROVAL", "APPROVED", "ACTIVE", "REJECTED"])("is not offered when a set is %s", async (status) => {

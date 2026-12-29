@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/billing-ui";
 import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { getRetroPreview, listRetroAnalyses, runRetroPreview } from "./taxRegistryService";
-import { InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList } from "./shared";
+import { ACTION_HELP, plainError } from "./guide";
+import { pastCasesText, retroSummary } from "./plainText";
+import { InlineError, LoadMore, MUTED, PANEL, ResultSummary, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 4: retroactive change analysis, platform side. Aggregates only
@@ -33,44 +35,51 @@ export function AggregateSummary({ aggregates }) {
 }
 
 /* On a staged rate or a pack version: a retroactive version needs a current
- * preview before it can be approved or published (the backend decides). */
-export function RetroPreviewPanel({ kind, id, user, onStatus }) {
+ * preview before it can be approved or published (the backend decides).
+ * Item 160: it says one thing about itself: reviewed (and what it found), or what to run and who can. `regression` is the
+ * regression report shown above it: which past test cases change. */
+export function RetroPreviewPanel({ kind, id, user, onStatus, regression = null, reloadKey = 0, hideRun = false }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const load = useCallback(() => {
-    getRetroPreview(kind, id).then(setData).catch((err) => setError(err?.message || "Couldn't load the preview."));
+    getRetroPreview(kind, id).then(setData).catch((err) => setError(plainError(err, "Couldn't load the preview.")));
   }, [kind, id]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, reloadKey]);
   // Ready for approval: not retroactive, or retroactive with a current preview (the rate screen's progress line).
-  useEffect(() => { if (data && onStatus) onStatus(!data.retroactive || !data.current_problem); }, [data, onStatus]);
+  useEffect(() => { if (data && onStatus) onStatus(!data.retroactive || !data.current_problem, data.preview); }, [data, onStatus]);
   if (!data || (!data.retroactive && !data.preview)) return null;
   const run = async () => {
     setBusy(true);
     setError(null);
-    try { await runRetroPreview(kind, id); load(); } catch (err) { setError(err?.message || "The preview failed."); }
+    try { await runRetroPreview(kind, id); load(); } catch (err) { setError(plainError(err, "The preview failed.")); }
     finally { setBusy(false); }
   };
   const current = !data.current_problem;
+  const found = current && retroSummary(data.preview?.aggregates);
   const canRun = canWriteTaxRegistry(platformRolesOf(user)) || canApproveTaxRegistry(platformRolesOf(user));
   return (
     <div className="space-y-2" role="group" aria-label="Retroactive analysis preview">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className={`text-sm font-bold ${STRONG}`}>Retroactive analysis preview</h3>
-        <TaxStatusBadge status={current ? "REGRESSION_CURRENT" : "REGRESSION_MISSING"} />
+        <TaxStatusBadge status={current ? "PREVIEW_REVIEWED" : data.preview ? "PREVIEW_OUTDATED" : "PREVIEW_NOT_RUN"} />
       </div>
       {data.retroactive && <p className={`text-sm ${STRONG}`}>This version changes tax for past dates.</p>}
       <InlineError message={error} />
       {data.current_problem && (
-        <p className="text-xs text-amber-900 dark:text-amber-200">Approval and publishing are refused until it is current: {data.current_problem}.</p>
+        <p className="text-sm text-amber-900 dark:text-amber-200">
+          {data.retroactive ? "Approval and publishing are refused until it is current: " : "It is out of date: "}{data.current_problem}.{" "}
+          Run it with &quot;{data.preview ? "Run preview again" : "Run preview"}&quot;. A Tax Reviewer or a Tax Publisher can do this.
+        </p>
       )}
       {data.preview && (
         <>
+          {found && <ResultSummary testId="preview-summary" summary={{ ...found, text: [pastCasesText(regression), found.text].filter(Boolean).join(" ") }} />}
           <p className={`text-xs ${MUTED}`}>{data.preview.basis_label}; tax dates {data.preview.range_from || "from the start"} to {data.preview.range_to}; run {formatDateTime(data.preview.created_at)}.</p>
           <AggregateSummary aggregates={data.preview.aggregates} />
         </>
       )}
-      {canRun && <Button size="sm" loading={busy} onClick={run}>{data.preview ? "Run preview again" : "Run preview"}</Button>}
+      {canRun && !hideRun && <Button size="sm" loading={busy} title={ACTION_HELP.rate.preview} onClick={run}>{data.preview ? "Run preview again" : "Run preview"}</Button>}
     </div>
   );
 }

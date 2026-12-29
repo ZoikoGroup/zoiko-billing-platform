@@ -79,13 +79,28 @@ export function regressionSummary(report, { rate = null, tax = "" } = {}) {
   return { text: `${parts.join(", ")}. ${why}`.trim(), unexpected: odd > 0 };
 }
 
+/** "2 past test cases change from no tax to 10%.": the regression's own finding, for the preview's line (item 160). */
+export function pastCasesText(report) {
+  if (!report) return "";
+  const changed = report.changed || [];
+  if (!changed.length) return "No past test case changes.";
+  const words = (side) => (side?.tax == null ? "no tax" : rateOf(side) == null ? "another tax" : formatRate(rateOf(side)));
+  const groups = new Map();
+  for (const c of changed) {
+    const from = words(c.before), to = words(c.after);
+    const key = from === to ? `a different amount at ${to}` : `from ${from} to ${to}`;
+    groups.set(key, (groups.get(key) || 0) + 1);
+  }
+  return `${[...groups].map(([what, n], i) => `${count(n, `${i ? "" : "past test "}case`)} ${n === 1 ? "changes" : "change"} ${what.startsWith("a ") ? `to ${what}` : what}`).join(", ")}.`;
+}
+
 /** The retroactive preview in one line. Any affected invoice is worth a look, so only zero is neutral. */
 export function retroSummary(aggregates) {
   if (!aggregates) return null;
   const { documents = 0, organizations_affected: orgs = 0 } = aggregates;
   return documents === 0
-    ? { text: "No issued invoice would have had a different tax. Nothing to correct.", unexpected: false }
-    : { text: `${count(documents, "issued invoice")} of ${count(orgs, "company", "companies")} would have had a different tax. Issued invoices are not changed: each company sees its own report and decides.`, unexpected: true };
+    ? { text: "No real invoices affected.", unexpected: false }
+    : { text: `${count(documents, "real invoice")} of ${count(orgs, "company", "companies")} would have had a different tax. Issued invoices are not changed: each company sees its own report and decides.`, unexpected: true };
 }
 
 /** The golden-test report in one line. */

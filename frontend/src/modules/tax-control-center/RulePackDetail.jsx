@@ -2,16 +2,20 @@ import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, Copy, Minus, X } from "lucide-react";
 
-import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
+import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
 import { platformRolesOf } from "../../config/roles";
 import { approveBlockedReason, canApproveTaxRegistry, canReadTaxRegistry, canWriteTaxRegistry } from "./access";
 import { amendRulePack, getEvidenceBundle, rulePackAction, runRegression } from "./taxRegistryService";
 import { getRulePackChecklist } from "./rulePackReviewService";
 import {
-  ActionBar, CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, EvidenceExport, InlineError, MUTED, ReasonModal,
-  STRONG, StepLine, TaxStatusBadge, ValidationList, VersionTimeline, errorNode, formatShortDateTime, humanize,
-  WithdrawnNote, useApprovalVerdict, useStepUp, useSuccessToast, useWithdraw,
+  CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, EvidenceExport, InlineError, MUTED, ReasonModal, ResultSummary,
+  STRONG, TaxStatusBadge, ValidationList, VersionTimeline, errorNode, formatShortDateTime, humanize,
+  WithdrawnNote, useApprovalVerdict, usePeopleNames, useStepUp, useSuccessToast, useWithdraw,
 } from "./shared";
+import {
+  ACTION_HELP, BY, GuideBar, GuidedField, GuideLayout, REJECT_START, STEP_CARDS, inboxLink, plainError, useActions, withHelp,
+} from "./guide";
+import { goldenSummary, plainProblem, plainProblems } from "./plainText";
 import { RegressionPanel } from "./RegressionPanel";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
@@ -148,7 +152,7 @@ export function SourceDependencies({ deps }) {
         <li key={d.handoff_ref} className="flex flex-wrap items-center gap-2">
           <TaxStatusBadge status={d.approved ? "PASSED" : "FAILED"} />
           <span className={STRONG}><strong>{d.handoff_ref}</strong>{d.title ? ` ${d.title}` : ""}</span>
-          {!d.approved && <span className={MUTED}>— {d.reason}</span>}
+          {!d.approved && <span className={MUTED}>— {plainProblem(d.reason)}</span>}
         </li>
       ))}
     </ul>
@@ -167,7 +171,7 @@ function StartDateModal({ open, pack, onClose, onDone }) {
     try {
       onDone(await amendRulePack(pack.id, { valid_from: value || null }));
     } catch (err) {
-      setError(err?.message || "Couldn't set the start date.");
+      setError(plainError(err, "Couldn't set the start date."));
     } finally {
       setBusy(false);
     }
@@ -176,9 +180,9 @@ function StartDateModal({ open, pack, onClose, onDone }) {
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} title="Start date (tax dates)"
                submitLabel="Save"
                description="The local legal date from which this version decides tax. Leave it empty to replace the current version from the same start.">
-      <Field label="In force from" htmlFor={`${id}-from`}>
+      <GuidedField label="In force from" htmlFor={`${id}-from`} help="The first tax date this version decides, by the date in the country it covers.">
         <DateInput id={`${id}-from`} className={FORM_CONTROL_CLASS} value={value} onChange={(e) => setValue(e.target.value)} />
-      </Field>
+      </GuidedField>
     </FormModal>
   );
 }
@@ -202,15 +206,18 @@ function GoldenReportModal({ open, pack, onClose, onDone }) {
     try {
       onDone(await amendRulePack(pack.id, { golden_test_report: report }));
     } catch (err) {
-      setError(err?.message || "Couldn't attach the report.");
+      setError(plainError(err, "Couldn't attach the report."));
     } finally {
       setBusy(false);
     }
   };
+  const HELP = { suite: "The name of the test run, for example the test file.", commit: "The code version the tests ran on, as shown in the CI run.",
+                 passed: "How many worked examples gave the right tax.", failed: "How many gave a different tax. It must be 0 before the pack can be validated.",
+                 ci_run_url: "The address of the test run, so the approver can open it." };
   const field = (key, label, props = {}) => (
-    <Field label={label} htmlFor={`${base}-${key}`} required={props.required}>
+    <GuidedField label={label} htmlFor={`${base}-${key}`} required={props.required} help={HELP[key]}>
       <input id={`${base}-${key}`} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
-    </Field>
+    </GuidedField>
   );
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} title="Attach the golden-test report"
@@ -257,26 +264,33 @@ export function skippedSteps(pack, live, step) {
 }
 
 const DONE_TEXT = {
-  approve: (p) => `${p.code} v${p.version} approved · ready to publish`,
-  reject: (p) => `${p.code} v${p.version} rejected`,
-  submit: (p) => `${p.code} v${p.version} submitted for approval`,
+  report: () => `Report attached. Next: Validate. ${BY.maker}`,
+  start: () => `Start date saved. Next: Validate. ${BY.maker}`,
+  validate: (p) => (p.status === "VALIDATED" ? `${p.code} v${p.version} validated. Next: Run regression. ${BY.maker}`
+    : ["Checked. There are problems to fix: they are listed below.", { tone: "amber" }]),
+  regression: () => "Regression finished. Its result is under Checklist, and the next step is at the bottom.",
+  withdraw: (p) => `${p.code} v${p.version} withdrawn. The record is kept under Show withdrawn.`,
+  approve: (p) => `${p.code} v${p.version} approved. Next: Publish. ${BY.checker}`,
+  reject: (p) => `${p.code} v${p.version} rejected. The person who submitted it sees your reason.`,
+  submit: (p) => [`${p.code} v${p.version} submitted. Next: Sign the fixtures, then approve. ${BY.checker}`, inboxLink("rule_pack", p.id)],
   publish: (p) => (p.status === "SCHEDULED" ? `${p.code} v${p.version} scheduled · goes live ${p.activate_at_local} (${p.activate_tz})`
     : `${p.code} v${p.version} published · now Active`),
 };
 
-const REVIEWER = "A Tax Reviewer";
-const OTHER_PUBLISHER = "A Tax Publisher who did not draft or submit it";
+const REVIEWER = "maker";
+const OTHER_PUBLISHER = "checker";
+/** What to do now, and whose step it is ("maker" or "checker"; the step bar turns that into people). */
 export function nextStep(pack, live, step) {
   if (step === DONE) return { what: "Nothing: it goes live at the scheduled time." };
   const f = live?.fixtures;
   return {
-    [REPORT]: { what: "Attach the golden-test report.", who: REVIEWER },
-    [VALIDATE]: { what: `Validate it.${pack.valid_from ? "" : " Set a start date first if it must not apply from the beginning."}`, who: REVIEWER },
-    [REGRESSION]: { what: "Run the regression.", who: REVIEWER },
-    [SUBMIT]: { what: "Submit it for approval, with a reason.", who: REVIEWER },
-    [SIGN]: { what: f?.rejected ? `${f.rejected} fixture(s) rejected, ${f.pending} pending: settle them before approving.` : `Sign the fixtures (${f?.pending} pending).`, who: OTHER_PUBLISHER },
-    [APPROVE]: { what: "Approve or reject it, with a reason.", who: OTHER_PUBLISHER },
-    [PUBLISH]: { what: "Publish it, with a reason.", who: OTHER_PUBLISHER },
+    [REPORT]: { what: "Attach the golden-test report.", role: REVIEWER },
+    [VALIDATE]: { what: `Validate it.${pack.valid_from ? "" : " Set a start date first if it must not apply from the beginning."}`, role: REVIEWER },
+    [REGRESSION]: { what: "Run the regression.", role: REVIEWER },
+    [SUBMIT]: { what: "Submit it for approval, with a reason.", role: REVIEWER },
+    [SIGN]: { what: f?.rejected ? `${f.rejected} fixture(s) rejected, ${f.pending} pending: settle them before approving.` : `Sign the fixtures (${f?.pending} pending), then approve.`, role: OTHER_PUBLISHER },
+    [APPROVE]: { what: "Approve or reject it, with a reason.", role: OTHER_PUBLISHER },
+    [PUBLISH]: { what: "Publish it, with a reason.", role: OTHER_PUBLISHER },
   }[step];
 }
 
@@ -335,20 +349,24 @@ export function Checklist({ data }) {
 
 
 export function PackDetail({ pack, user, onChanged }) {
-  const [busy, setBusy] = useState(null);
-  const [error, setError] = useState(null);
-  const [reasonFor, setReasonFor] = useState(null);
   const [reporting, setReporting] = useState(false);
-  const [publishing, setPublishing] = useState(false);
+  const [publishing, setPublishing] = useState(null);        // null, or what was typed before an error
   const [dating, setDating] = useState(false);
   const [signingAll, setSigningAll] = useState(false);
   const [open, setOpen] = useState({ overview: true, fixtures: true });
   const [live, setLive] = useState(null);
   const [liveError, setLiveError] = useState(null);
   const [regressionRuns, setRegressionRuns] = useState(0);
+  const [regressionReport, setRegressionReport] = useState(null);
+  const onRegression = useCallback((current, report) => setRegressionReport(current ? report : null), []);
   const stepUp = useStepUp();
   const toast = useSuccessToast();
-  const review = useRulePackReview(pack, user, stepUp);
+  const actions = useActions({ toast, done: (key, r) => DONE_TEXT[key]?.(r),
+    onDone: (r, key) => (key === "regression" ? setRegressionRuns((n) => n + 1) : onChanged(r)) });
+  const { act, busy, asking: reasonFor } = actions;
+  const nameOf = usePeopleNames(pack.people);
+  const review = useRulePackReview(pack, user, stepUp, (n, key) => toast.show(key.startsWith("reject") ? "Fixture rejected. The pack can't be approved until it is settled."
+    : `${n === 1 ? "Fixture" : `${n} fixtures`} signed. Next: Approve, once every fixture is signed. ${BY.checker}`));
   const fallback = approveBlockedReason(user, pack);
   const verdict = useApprovalVerdict("rule_pack", pack, fallback);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
@@ -364,31 +382,10 @@ export function PackDetail({ pack, user, onChanged }) {
   // Anything that changes the version, a signature or a regression run changes the checklist.
   useEffect(() => { if (canRead) loadLive(); }, [canRead, loadLive, pack, review.version, regressionRuns]);
 
-  const act = async (key, fn) => {
-    setBusy(key);
-    setError(null);
-    try {
-      const result = await fn();
-      if (result) {
-        onChanged(result);
-        if (DONE_TEXT[key]) toast.show(DONE_TEXT[key](result));
-      }
-    } catch (err) {
-      setError(err?.message || "The action failed.");
-    } finally {
-      setBusy(null);
-    }
-  };
-  const regression = async () => {
-    setBusy("regression");
-    setError(null);
-    try { await runRegression("rule_pack", pack.id); setRegressionRuns((n) => n + 1); } catch (err) {
-      setError(err?.message || "The regression failed.");
-    } finally { setBusy(null); }
-  };
+  const regression = () => act("regression", async () => (await runRegression("rule_pack", pack.id)) || {});
 
-  const withdraw = useWithdraw({ version: pack, editable: EDITABLE, canWrite, user, noun: "rule pack version",
-    onWithdraw: (reason) => act("withdraw", () => rulePackAction(pack.id, "withdraw", { reason })) });
+  const withdraw = useWithdraw({ version: pack, editable: EDITABLE, canWrite, user, noun: "rule pack version", actions,
+    onWithdraw: (reason) => act("withdraw", () => rulePackAction(pack.id, "withdraw", { reason }), reason) });
   const closed = CLOSED.includes(s);
   // The decisions on screen count at once; the checklist's own counts arrive a moment later.
   const counts = review.loaded && review.data.fixtures.length ? reviewSummary(review.data.fixtures, review.data.decisions) : live?.fixtures;
@@ -404,25 +401,45 @@ export function PackDetail({ pack, user, onChanged }) {
   const section = (k) => ({ open: Boolean(open[k]), onToggle: toggle(k) });
   const pending = pendingToSign(review.data);
   const sources = pack.live_sources || pack.source_dependencies || [];
+  const by = (id) => (id == null ? "the system" : nameOf(id));
+  const done = {
+    0: { by: by(pack.created_by_user_id), at: pack.created_at }, [VALIDATE]: pack.validated_at && { at: pack.validated_at },
+    [REGRESSION]: regressionReport && { at: regressionReport.generated_at },
+    [SUBMIT]: pack.submitted_at && { by: by(pack.maker_user_id), at: pack.submitted_at },
+    [APPROVE]: pack.approved_at && { by: by(pack.checker_user_id), at: pack.approved_at },
+  };
+  const tax = pack.markets?.[0]?.tax_type || "";
   const reportLabel = report ? "Replace golden-test report" : "Attach golden-test report";
 
   return (
-    <>
-      <InlineError message={error} />
-      <IntegrityBanner pack={pack} />
-      {closed ? <><ClosedBanner pack={pack} /><InlineError message={liveError} /></> : (
-        <div className="space-y-2" data-testid="pack-progress">
-          <StepLine steps={STEPS} current={step} skipped={skippedSteps(pack, now, step)} label="Steps for this rule pack" />
-          {next && (
-            <p className={`text-sm ${STRONG}`} data-testid="next-step">
-              <span className="font-semibold">Next:</span> {next.what}{next.who ? ` ${next.who} can do this.` : ""}
-            </p>
-          )}
+    <GuideLayout footerTestId="pack-actions">
+      {closed ? <ClosedBanner pack={pack} /> : (
+        <GuideBar cards={STEP_CARDS.pack} error={actions.error} testId="pack-progress" steps={STEPS} current={step} skipped={skippedSteps(pack, now, step)} done={done} label="Steps for this rule pack"
+          next={next} version={pack} user={user} busyKey={busy || review.busy} actions={!OPEN.includes(s) ? [] : withHelp("pack", [
+            { key: "report", label: reportLabel, variant: "primary", hidden: !editable || step !== REPORT, onClick: () => setReporting(true) },
+            { key: "validate", label: "Validate", variant: primary(VALIDATE), hidden: !editable,
+              onClick: () => act("validate", () => rulePackAction(pack.id, "validate")) },
+            { key: "regression", label: live?.regression_current ? "Run regression again" : "Run regression", variant: primary(REGRESSION),
+              hidden: !canWrite || !REVIEWABLE.includes(s), onClick: regression },
+            { key: "submit", label: "Submit for approval", variant: primary(SUBMIT), hidden: !canWrite || s !== "VALIDATED",
+              onClick: () => actions.ask("submit") },
+            { key: "sign-all", label: `Sign all pending (${pending.length})`, variant: primary(SIGN),
+              hidden: !REVIEWABLE.includes(s) || Boolean(rejectBlockedReason(user, pack)) || !pending.length, onClick: () => setSigningAll(true) },
+            { key: "approve", label: "Approve", variant: primary(APPROVE), hidden: !canApprove || s !== "IN_APPROVAL",
+              reason: verdictReason || unsigned("Approve"), disabled: verdict.loading,
+              onClick: () => actions.ask("approve") },
+            { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => actions.ask("reject", { text: REJECT_START, mustAdd: true }) },
+            { key: "publish", label: "Publish", variant: primary(PUBLISH), hidden: !canApprove || s !== "APPROVED", reason: fallback || unsigned("Publish"),
+              onClick: () => setPublishing({}) },
+            withdraw.action,
+          ])}>
           {now?.fixtures.total > 0 && <p className={`text-sm ${MUTED}`} data-testid="fixture-counts">Fixtures: {countsText(now.fixtures)}</p>}
-          <InlineError message={liveError} />
-        </div>
+        </GuideBar>
       )}
-      <ValidationList title="Validation errors" items={pack.validation_errors} />
+      {closed && <InlineError message={actions.error} />}
+      <InlineError message={liveError} />
+      <IntegrityBanner pack={pack} />
+      <ValidationList title="Validation errors" items={plainProblems(pack.validation_errors)} />
       <ScheduleInfo version={pack} />
       <CancelSchedule version={pack} kind="rule_pack" user={user} stepUp={stepUp} onChanged={onChanged} />
       <RollbackControls kind="rule_pack" version={pack} user={user} stepUp={stepUp} onChanged={onChanged} />
@@ -470,8 +487,9 @@ export function PackDetail({ pack, user, onChanged }) {
                 {report.ci_run_url && <> · <a href={report.ci_run_url} target="_blank" rel="noreferrer" className="text-brand-700 underline dark:text-brand-300">CI run</a></>}
               </p>
             ) : <p className={`text-sm ${MUTED}`}>Not attached yet.</p>}
+            {report && <div className="mt-2"><ResultSummary summary={goldenSummary(report)} testId="golden-summary" /></div>}
           </div>
-          <RegressionPanel kind="rule_pack" id={pack.id} user={user} reloadKey={regressionRuns} hideRun closed={closed} />
+          <RegressionPanel kind="rule_pack" id={pack.id} user={user} reloadKey={regressionRuns} hideRun closed={closed} tax={tax} onStatus={onRegression} />
         </Section>
 
         <Section title="Fixtures" summary={counts ? countsText(counts) : ""} {...section("fixtures")}>
@@ -488,56 +506,32 @@ export function PackDetail({ pack, user, onChanged }) {
           <EvidenceExport noun="rule pack" filename={`tax-evidence-rule_pack-${pack.id}`}
                           fetchBundle={(format) => getEvidenceBundle("rule_pack", pack.id, format)} />
         </Section>
-        {OPEN.includes(s) && <RetroPreviewPanel kind="rule_pack" id={pack.id} user={user} />}
+        {OPEN.includes(s) && <RetroPreviewPanel kind="rule_pack" id={pack.id} user={user} regression={regressionReport} />}
       </div>
-
-      {OPEN.includes(s) && (
-        <div role="region" aria-label="Actions" data-testid="pack-actions"
-             // The negative offsets cover the dialog body's own padding, so nothing shows below the bar.
-             className="sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-slate-200 bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:-bottom-5 sm:-mx-6 sm:-mb-5 sm:px-6 dark:border-slate-700 dark:bg-slate-900">
-          <ActionBar busyKey={busy || review.busy} actions={[
-            { key: "report", label: reportLabel, variant: "primary", hidden: !editable || step !== REPORT, onClick: () => setReporting(true) },
-            { key: "validate", label: "Validate", variant: primary(VALIDATE), hidden: !editable,
-              onClick: () => act("validate", () => rulePackAction(pack.id, "validate")) },
-            { key: "regression", label: live?.regression_current ? "Run regression again" : "Run regression", variant: primary(REGRESSION),
-              hidden: !canWrite || !REVIEWABLE.includes(s), onClick: regression },
-            { key: "submit", label: "Submit for approval", variant: primary(SUBMIT), hidden: !canWrite || s !== "VALIDATED",
-              onClick: () => setReasonFor("submit") },
-            { key: "sign-all", label: `Sign all pending (${pending.length})`, variant: primary(SIGN),
-              hidden: !REVIEWABLE.includes(s) || Boolean(rejectBlockedReason(user, pack)) || !pending.length, onClick: () => setSigningAll(true) },
-            { key: "approve", label: "Approve", variant: primary(APPROVE), hidden: !canApprove || s !== "IN_APPROVAL",
-              reason: verdictReason || unsigned("Approve"), disabled: verdict.loading,
-              onClick: () => setReasonFor("approve") },
-            { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
-            { key: "publish", label: "Publish", variant: primary(PUBLISH), hidden: !canApprove || s !== "APPROVED", reason: fallback || unsigned("Publish"),
-              onClick: () => setPublishing(true) },
-            withdraw.action,
-          ]} />
-        </div>
-      )}
 
       <SignAllModal open={signingAll} fixtures={pending} onCancel={() => setSigningAll(false)}
                     onSubmit={(reason, ids) => { setSigningAll(false); review.signAll(ids, reason); }} />
-      <PublishModal open={publishing} version={pack} noun="rule pack" busy={false} error={null}
-                    onCancel={() => setPublishing(false)}
-                    onSubmit={(when) => { setPublishing(false);
-                      act("publish", () => stepUp.run((body) => rulePackAction(pack.id, "publish", { ...when, ...body }))); }} />
+      <PublishModal open={Boolean(publishing)} initial={publishing?.form} version={pack} noun="rule pack" busy={false} error={publishing?.error}
+                    onCancel={() => setPublishing(null)}
+                    onSubmit={(when, form) => { setPublishing(null);
+                      act("publish", () => stepUp.run((body) => rulePackAction(pack.id, "publish", { ...when, ...body }))
+                        .catch((err) => { setPublishing({ form, error: plainError(err) }); return null; })); }} />
       <StartDateModal open={dating} pack={pack} onClose={() => setDating(false)}
-                      onDone={(updated) => { setDating(false); onChanged(updated); }} />
-      <ReasonModal open={Boolean(reasonFor)} busy={false} error={null}
+                      onDone={(updated) => { setDating(false); onChanged(updated); toast.show(DONE_TEXT.start()); }} />
+      <ReasonModal {...actions.dialog} busy={false}
                    minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
                    title={{ reject: "Reject this rule pack", approve: "Approve this rule pack" }[reasonFor] || "Submit for approval"}
-                   description={reasonFor === "approve" ? "Check the details, the regression run and the retroactive preview on this page first. Approving needs MFA." : undefined}
-                   submitLabel={{ reject: "Reject", approve: "Approve" }[reasonFor] || "Submit"} onCancel={() => setReasonFor(null)}
-                   onSubmit={(reason) => { const action = reasonFor; setReasonFor(null);
+                   description={reasonFor === "approve" ? `Check the details, the regression run and the retroactive preview on this page first. Approving needs MFA. ${ACTION_HELP.pack.approve}` : ACTION_HELP.pack[reasonFor]}
+                   submitLabel={{ reject: "Reject", approve: "Approve" }[reasonFor] || "Submit"} onCancel={actions.stopAsking}
+                   onSubmit={(reason) => { const action = reasonFor; actions.stopAsking();
                      act(action, () => (action === "approve"
                        ? stepUp.run((body) => rulePackAction(pack.id, "approve", { reason, ...body }))
-                       : rulePackAction(pack.id, action, { reason }))); }} />
+                       : rulePackAction(pack.id, action, { reason })), reason); }} />
       <GoldenReportModal open={reporting} pack={pack} onClose={() => setReporting(false)}
-                         onDone={(updated) => { setReporting(false); onChanged(updated); }} />
+                         onDone={(updated) => { setReporting(false); onChanged(updated); toast.show(DONE_TEXT.report()); }} />
       {withdraw.modal}
       {stepUp.modal}
       {toast.element}
-    </>
+    </GuideLayout>
   );
 }

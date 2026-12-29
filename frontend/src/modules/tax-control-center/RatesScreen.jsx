@@ -3,18 +3,23 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Info, Plus } from "lucide-react";
 
-import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
+import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
   getEvidenceBundle, amendStagedRate, getStagedRateComparison, listComponents, listJurisdictions, listRateVersionsForKey,
-  listSourceRevisions, listStagedRates, stageRate, stagedRateAction,
+  listSourceRevisions, listStagedRates, runRegression, runRetroPreview, stageRate, stagedRateAction,
 } from "./taxRegistryService";
 import {
-  ActionBar, CountryCell, CountryFilter, CountryFlag, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
-  ReasonModal, STRONG, ShowWithdrawn, WithdrawnNote, useWithdraw, StepLine, TaxStatusBadge, TaxTable, ValidationList, apiEnum, countryName, countryOfJurisdiction,
-  dateInWords, errorNode, formatDateTime, formatRate, formatShortDateTime, humanize, personLabel, useApprovalVerdict, useCursorList,
-  usePeopleNames, useReferenceList, useStepUp, useTaxPeople, withFieldLabels,
+  CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
+  ReasonModal, STRONG, ShowWithdrawn, WithdrawnNote, useWithdraw, TaxStatusBadge, TaxTable, ValidationList, apiEnum, countryName, countryOfJurisdiction,
+  dateInWords, errorNode, formatDateTime, formatRate, formatShortDate, formatShortDateTime, humanize, personLabel, useApprovalVerdict, useCursorList,
+  usePeopleNames, useReferenceList, useStepUp, useSuccessToast, useTaxPeople,
 } from "./shared";
+import {
+  ACTION_HELP, BY, FIELD_HELP, GuideBar, GuidedField, GuideLayout, REJECT_START, STEP_CARDS, needsMyAction, plainError, useActions,
+  useCountryChoice, useListTools, useOpenFromLink, versionDone, withHelp,
+} from "./guide";
+import { plainProblems } from "./plainText";
 import { RegressionPanel } from "./RegressionPanel";
 import { RetroPreviewPanel } from "./RetroScreens";
 
@@ -26,8 +31,6 @@ import { platformRolesOf } from "../../config/roles";
  * next action made primary; field labels in checks; the Amend form picks sources of the row's country, owners as
  * "Name (email)", superseded versions of the same key, and shows dates in words. */
 
-const STATUSES = ["PENDING_REVIEW", "VALIDATION_FAILED", "CONFLICT_ESCALATED", "VALIDATED", "IN_APPROVAL", "APPROVED",
-                  "REJECTED", "PUBLISHED", "WITHDRAWN"];
 const KINDS = ["STANDARD", "REDUCED", "SUPER_REDUCED", "PARKING", "ZERO_RATED"];
 const TAX_CODES = ["STANDARD", "REDUCED", "SUPER_REDUCED", "PARKING", "ZERO", "ZERO_RATED", "EXEMPT"];
 const EDITABLE = ["PENDING_REVIEW", "VALIDATION_FAILED", "CONFLICT_ESCALATED", "VALIDATED"];
@@ -82,19 +85,27 @@ export function currentStep(row, regressionCurrent, retroReady = true) {
 }
 
 const NEXT = [
-  { what: "Fill in the rate, dates, owner and legal source (Amend).", who: "A Tax Reviewer" },
-  { what: "Validate the row.", who: "A Tax Reviewer" },
-  { what: "Run the historical regression (Run regression, below).", who: "A Tax Reviewer or Tax Publisher" },
-  { what: "Run the retroactive preview (below): this rate changes tax for past dates.", who: "A Tax Reviewer or Tax Publisher" },
-  { what: "Submit it for approval.", who: "A Tax Reviewer" },
-  { what: "Review it, then approve or reject it with a reason.", who: "A Tax Publisher who did not make it" },
-  { what: "Publish it, with a reason.", who: "A Tax Publisher who did not make it" },
-  { what: "Nothing: it is live.", who: null },
+  { what: "Fill in the rate, dates, owner and legal source.", role: "maker" },
+  { what: "Validate the rate.", role: "maker" },
+  { what: "Run the regression: it shows which test invoices would change.", role: "maker" },
+  { what: "Run the retroactive preview: this rate changes tax for past dates.", role: "either" },
+  { what: "Submit it for approval.", role: "maker" },
+  { what: "Review it, then approve or reject it with a reason.", role: "checker" },
+  { what: "Publish it, with a reason.", role: "checker" },
+  { what: "Nothing: it is live." },
 ];
 function nextStepText(row) {
-  if (row.status === "WITHDRAWN") return { what: "Nothing: it was withdrawn. Stage a new rate if needed.", who: null };
-  return row.status === "REJECTED" ? { what: "Nothing: it was rejected. Stage a new rate if needed.", who: null } : null;
+  if (row.status === "WITHDRAWN") return { what: "Nothing: it was withdrawn. Stage a new rate if needed." };
+  return row.status === "REJECTED" ? { what: "Nothing: it was rejected. Stage a new rate if needed." } : null;
 }
+const DONE = versionDone("staged_rate", {
+  adopt: () => `Adopted. Next: Validate. ${BY.maker}`, regression: () => "Regression finished. Its result is below, and the next step is at the bottom.",
+  preview: () => `Preview finished. Its result is below. Next: Submit for approval. ${BY.maker}`,
+  validate: (r) => (r?.status === "VALIDATED" ? `Validated. Next: Run regression. ${BY.maker}` : ["Checked. There are problems to fix: they are listed below.", { tone: "amber" }]),
+});
+/** "AU-10 · A New Tax System… · Primary legal instrument · captured 29 Dec 2026" (item 152). */
+export const sourceOption = (s) => [sourceText(s, { rev: false }), s.source_tier && humanize(s.source_tier),
+  s.evidence_status === "CAPTURED" ? `captured${s.retrieved_at ? ` ${formatShortDate(s.retrieved_at)}` : ""}` : "evidence not captured"].filter(Boolean).join(" · ");
 
 const REASON_TITLES = { reject: "Reject this rate", approve: "Approve this rate", publish: "Publish this rate" };
 const STEP_UP_ACTIONS = ["approve", "publish"];
@@ -121,16 +132,16 @@ export function RateTitle({ rate }) {
   );
 }
 
-function DateField({ id, label, value, onChange, required }) {
+function DateField({ id, label, value, onChange, required, help }) {
   const words = dateInWords(value);
   return (
-    <Field label={label} htmlFor={id} required={required}>
+    <GuidedField label={label} htmlFor={id} required={required} help={help}>
       <DateInput compact id={id} className={FORM_CONTROL_CLASS} value={value} onChange={onChange} required={required}
              aria-describedby={`${id}-words`} />
       <span id={`${id}-words`} className={`mt-1 block text-xs ${MUTED}`} data-testid="date-in-words">
         {words ? `${words} (year-month-day ${value})` : "Pick the date from the legal instrument."}
       </span>
-    </Field>
+    </GuidedField>
   );
 }
 
@@ -167,10 +178,12 @@ export function RateFormModal({ open, onClose, onDone, existing, user, fillEmpty
   const component = components.find((c) => String(c.id) === String(form.component_id));
   const country = existing?.country_code || countryOfJurisdiction(existing?.jurisdiction_code || component?.jurisdiction_code) || null;
   // Sources of this country only; for an empty seed rate only sources with captured evidence and permitted redistribution.
+  // A retired source stays only when this rate already cites it.
   const sourceOptions = sources
+    .filter((s) => !s.retirement || String(s.id) === String(form.source_revision_id))
     .filter((s) => !country || !s.country_code || s.country_code === country)
     .filter((s) => !emptySeed || (s.evidence_status === "CAPTURED" && s.redistribution_permission === "PERMITTED"))
-    .map((s) => ({ value: s.id, label: sourceText(s, { rev: false }) + (s.evidence_status === "CAPTURED" ? "" : " (evidence not captured)") }));
+    .map((s) => ({ value: s.id, label: sourceOption(s) }));
 
   const keyComponent = form.component_id, keyCode = form.tax_code, keyScope = form.product_scope;
   useEffect(() => {
@@ -209,16 +222,16 @@ export function RateFormModal({ open, onClose, onDone, existing, user, fillEmpty
       const saved = existing ? await amendStagedRate(existing.id, body) : await stageRate(body);
       onDone(saved);
     } catch (err) {
-      setError(err?.message || "Couldn't save the rate.");
+      setError(plainError(err, "Couldn't save the rate."));
     } finally {
       setBusy(false);
     }
   };
 
   const text = (key, label, props = {}) => (
-    <Field label={label} htmlFor={ids[key]} required={props.required}>
+    <GuidedField label={label} htmlFor={ids[key]} required={props.required} help={FIELD_HELP[key]}>
       <input id={ids[key]} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
-    </Field>
+    </GuidedField>
   );
   const keyLine = existing
     ? `${countryName(country) || existing.jurisdiction_name || ""} (${country || existing.jurisdiction_code || "?"}) · ${existing.component_code || `component #${existing.component_id}`} · ${existing.tax_code}`
@@ -232,39 +245,39 @@ export function RateFormModal({ open, onClose, onDone, existing, user, fillEmpty
                description="Take the rate and its dates from the cited legal source. Saving resets review: validate it again.">
       {keyLine && <p className={`mb-3 text-sm font-semibold ${STRONG}`} data-testid="rate-form-key">{keyLine}</p>}
       <FormGrid>
-        <Field label="Component" htmlFor={ids.component_id} required={!existing}>
+        <GuidedField label="Component" htmlFor={ids.component_id} required={!existing} help={FIELD_HELP.component}>
           <Select id={ids.component_id} value={form.component_id} onChange={set("component_id")} placeholder="Choose…"
                   required={!existing} disabled={Boolean(existing)}
                   options={components.map((c) => ({ value: c.id, label: `${c.code} — ${c.name} (${c.jurisdiction_code} ${c.tax_type})` }))} />
-        </Field>
+        </GuidedField>
         {text("tax_code", "Tax code", { required: !existing, disabled: Boolean(existing), maxLength: 50 })}
         {text("product_scope", "Product scope", { disabled: Boolean(existing), maxLength: 100 })}
-        <Field label="Rate kind" htmlFor={ids.rate_kind} required>
+        <GuidedField label="Rate kind" htmlFor={ids.rate_kind} required help={FIELD_HELP.rate_kind}>
           <Select id={ids.rate_kind} value={form.rate_kind} onChange={set("rate_kind")} options={opts(KINDS)} placeholder="" disabled={Boolean(existing)} />
-        </Field>
+        </GuidedField>
         {text("rate_percent", "Rate %", { inputMode: "decimal", pattern: "^\\d{1,2}(\\.\\d{1,6})?$", title: "A percentage below 100, up to 6 decimals",
                                           required: emptySeed })}
-        <Field label="Legal source" htmlFor={ids.source_revision_id} required
+        <GuidedField label="Legal source" htmlFor={ids.source_revision_id} required help={FIELD_HELP.legal_source} className="sm:col-span-2"
                hint={emptySeed ? "Only sources with captured evidence and permitted redistribution." : country ? `Sources for ${countryName(country)} only.` : undefined}>
           <Select id={ids.source_revision_id} value={form.source_revision_id} onChange={set("source_revision_id")}
                   placeholder="Choose a source…" required options={sourceOptions} />
-        </Field>
-        <DateField id={ids.valid_from} label="Valid from (local legal date)" value={form.valid_from} onChange={set("valid_from")} />
-        <DateField id={ids.valid_to} label="Valid to (exclusive)" value={form.valid_to} onChange={set("valid_to")} />
+        </GuidedField>
+        <DateField id={ids.valid_from} help={FIELD_HELP.valid_from} label="Valid from (local legal date)" value={form.valid_from} onChange={set("valid_from")} />
+        <DateField id={ids.valid_to} help={FIELD_HELP.valid_to} label="Valid to (exclusive)" value={form.valid_to} onChange={set("valid_to")} />
         {versions && versions.length > 0 ? (
-          <Field label="Supersedes version" htmlFor={ids.supersedes_rate_version_id}>
+          <GuidedField label="Supersedes version" htmlFor={ids.supersedes_rate_version_id} help={FIELD_HELP.supersedes}>
             <Select id={ids.supersedes_rate_version_id} value={form.supersedes_rate_version_id} onChange={set("supersedes_rate_version_id")}
                     placeholder={activeVersions.length ? "None (adds a period)" : "No active version to supersede"}
                     options={activeVersions.map((v) => ({
                       value: v.id, label: `#${v.id} · ${formatRate(v.rate_percent)} from ${dateInWords(v.valid_from) || v.valid_from}${v.valid_to ? ` to ${dateInWords(v.valid_to) || v.valid_to}` : ""}`,
                     }))} />
-          </Field>
+          </GuidedField>
         ) : versions ? (
           <p className={`self-end text-sm ${MUTED}`} data-testid="first-rate-for-key">First rate for this key.</p>
         ) : null}
-        <Field label="Owner" htmlFor={ids.owner} required>
+        <GuidedField label="Owner" htmlFor={ids.owner} required help={FIELD_HELP.owner} hint="The person accountable for this rate.">
           <Select id={ids.owner} value={form.owner} onChange={set("owner")} placeholder="Choose…" options={ownerOptions} required />
-        </Field>
+        </GuidedField>
       </FormGrid>
       {notes.seed && (
         <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800" data-testid="seed-note">
@@ -336,75 +349,70 @@ export function lastChange(row) {
   return `${c.by || (row.origin === "SEED" ? "Seed (system)" : "System")}${c.at ? ` · ${formatDateTime(c.at)}` : ""}`;
 }
 
-export function RateDetail({ staged, user, onChanged, onEdit, onFill }) {
+export function RateDetail({ staged, user, onChanged, onEdit, onFill, highlight = 0 }) {
   const [cmp, setCmp] = useState(null);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(null);
-  const [reasonFor, setReasonFor] = useState(null);
-  const [regressionCurrent, setRegressionCurrent] = useState(false);
-  const [retroReady, setRetroReady] = useState(null);
+  const [regression, setRegression] = useState({ current: false, report: null });
+  const [retro, setRetro] = useState({ ready: null, preview: null });
+  const [runs, setRuns] = useState({ regression: 0, preview: 0 });
+  const toast = useSuccessToast();
+  const actions = useActions({ onDone: (r, key) => (key in runs ? setRuns((n) => ({ ...n, [key]: n[key] + 1 })) : onChanged()), done: DONE, toast });
+  const { act, asking: reasonFor, setError } = actions;
   const stepUp = useStepUp();
   const nameOf = usePeopleNames();
   const verdict = useApprovalVerdict("staged_rate", staged, approveBlockedReason(user, staged));
-  const onRegression = useCallback((current) => setRegressionCurrent(current), []);
-  const onRetro = useCallback((ready) => setRetroReady(ready), []);
+  const onRegression = useCallback((current, report) => setRegression({ current, report }), []);
+  const onRetro = useCallback((ready, preview) => setRetro({ ready, preview }), []);
 
   const load = () => getStagedRateComparison(staged.id).then(setCmp).catch((err) => setError(err?.message));
   // Reload after any change to the row (an Amend keeps the status but changes updated_at).
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [staged.id, staged.status, staged.updated_at]);
 
-  const act = async (key, fn) => {
-    setBusy(key);
-    setError(null);
-    try {
-      const result = await fn();
-      if (result) onChanged();
-    } catch (err) {
-      setError(err?.message || "The action failed.");
-    } finally {
-      setBusy(null);
-    }
-  };
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const canApprove = canApproveTaxRegistry(platformRolesOf(user));
   const s = staged.status;
   const publishReason = approveBlockedReason(user, staged);
-  const step = currentStep(staged, regressionCurrent, retroReady);
+  const step = currentStep(staged, regression.current, retro.ready);
   const stale = changedSinceValidation(staged);
   const next = nextStepText(staged) || NEXT[step];
-  const withdraw = useWithdraw({ version: staged, editable: EDITABLE, canWrite, user, noun: "staged rate",
-    onWithdraw: (reason) => act("withdraw", () => stagedRateAction(staged.id, "withdraw", { reason })) });
-  const primary = (k) => (["edit", "validate", null, null, "submit", "approve", "publish"][step] === k ? "primary" : "secondary");
+  const withdraw = useWithdraw({ version: staged, editable: EDITABLE, canWrite, user, noun: "staged rate", actions,
+    onWithdraw: (reason) => act("withdraw", () => stagedRateAction(staged.id, "withdraw", { reason }), reason) });
+  const primary = (k) => (["edit", "validate", "regression", "preview", "submit", "approve", "publish"][step] === k ? "primary" : "secondary");
+  const by = (id) => (id == null ? null : nameOf(id));
+  const done = {
+    0: { by: by(staged.created_by_user_id) || "the seed", at: staged.created_at }, 1: staged.validated_at && { at: staged.validated_at },
+    2: regression.current && regression.report && { at: regression.report.generated_at }, 3: retro.preview && { at: retro.preview.created_at },
+    4: staged.submitted_at && { by: by(staged.maker_user_id), at: staged.submitted_at }, 5: staged.approved_at && { by: by(staged.checker_user_id), at: staged.approved_at },
+    6: staged.published_at && { by: by(staged.publisher_user_id), at: staged.published_at },
+  };
+  // The preview is a step only for a rate that changes the past.
+  const skipped = step > 3 && !retro.preview ? [3] : [];
+  const tax = staged.tax_type || cmp?.component?.tax_type || "";
 
   return (
-    <>
-      <InlineError message={error} />
-      <WithdrawnNote version={staged} />
-      <div className="sticky top-0 z-10 -mx-1 space-y-3 bg-white px-1 pb-3 dark:bg-slate-900" data-testid="rate-actions">
-        {!["REJECTED", "WITHDRAWN"].includes(s) && <StepLine steps={STEPS} current={step} label="Steps for this rate" />}
-        {next && (
-          <p className={`text-sm ${STRONG}`} data-testid="next-step">
-            <span className="font-semibold">Next:</span> {next.what}{next.who ? ` ${next.who} can do this.` : ""}
-          </p>
-        )}
-        <ActionBar busyKey={busy} actions={[
+    <GuideLayout footerTestId="rate-footer">
+      <GuideBar cards={STEP_CARDS.rate} error={actions.error} testId="rate-actions" steps={STEPS} current={step} skipped={skipped} done={done} label="Steps for this rate" next={next} version={staged} user={user}
+        ended={["REJECTED", "WITHDRAWN"].includes(s)} highlight={highlight} busyKey={actions.busy} actions={withHelp("rate", [
           { key: "edit", label: isEmptySeed(staged) ? "Enter the rate" : "Amend", variant: primary("edit"),
             hidden: !canWrite || !EDITABLE.includes(s), onClick: isEmptySeed(staged) ? onFill : onEdit },
           { key: "adopt", label: "Adopt AI proposal", hidden: !canWrite || staged.origin !== "AI_PROPOSAL" || staged.adopted_at,
             onClick: () => act("adopt", () => stagedRateAction(staged.id, "adopt")) },
           { key: "validate", label: "Validate", variant: primary("validate"), hidden: !canWrite || !EDITABLE.includes(s),
             onClick: () => act("validate", () => stagedRateAction(staged.id, "validate")) },
+          { key: "regression", label: "Run regression", variant: primary("regression"), hidden: !canWrite || step !== 2,
+            onClick: () => act("regression", () => runRegression("rate", staged.id)) },
+          { key: "preview", label: "Run preview", variant: primary("preview"), hidden: !(canWrite || canApprove) || step !== 3,
+            onClick: () => act("preview", () => runRetroPreview("rate", staged.id)) },
           { key: "submit", label: "Submit for approval", variant: primary("submit"), hidden: !canWrite || s !== "VALIDATED",
-            onClick: () => setReasonFor("submit") },
+            onClick: () => actions.ask("submit") },
           { key: "approve", label: "Approve", variant: primary("approve"), hidden: !canApprove || s !== "IN_APPROVAL",
             reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading,
-            onClick: () => setReasonFor("approve") },
-          { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
+            onClick: () => actions.ask("approve") },
+          { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => actions.ask("reject", { text: REJECT_START, mustAdd: true }) },
           { key: "publish", label: "Publish", variant: primary("publish"), hidden: !canApprove || s !== "APPROVED", reason: publishReason,
-            onClick: () => setReasonFor("publish") },
+            onClick: () => actions.ask("publish") },
           withdraw.action,
-        ]} />
-      </div>
+        ])} />
+      <WithdrawnNote version={staged} />
       {isEmptySeed(staged) && (
         <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="empty-seed">
           <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -440,9 +448,9 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill }) {
         </p>
       ) : cmp && (
         <>
-          <ValidationList title="Errors" items={(cmp.errors || []).map(withFieldLabels)} />
-          <ValidationList title="Conflicts (escalate to the tax lead)" items={(cmp.conflicts || []).map(withFieldLabels)} />
-          <ValidationList title="Warnings" items={(cmp.warnings || []).map(withFieldLabels)} tone="amber" />
+          <ValidationList title="Errors" items={plainProblems(cmp.errors)} />
+          <ValidationList title="Conflicts (escalate to the tax lead)" items={plainProblems(cmp.conflicts)} />
+          <ValidationList title="Warnings" items={plainProblems(cmp.warnings)} tone="amber" />
         </>
       )}
       {cmp?.active_for_key?.length > 0 && (
@@ -468,26 +476,29 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill }) {
         ["Reviewer notes", staged.reviewer_notes || "None"],
       ]} />
       <ReasonModal
-        open={Boolean(reasonFor)} busy={busy === reasonFor} error={null}
+        {...actions.dialog} busy={false}
         minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
         title={REASON_TITLES[reasonFor] || "Submit for approval"}
         description={STEP_UP_ACTIONS.includes(reasonFor)
-          ? "Check the rate, dates, source, evidence, regression run and retroactive preview on this page first. This needs MFA."
-          : undefined}
+          ? `Check the rate, dates, source, evidence, regression run and retroactive preview on this page first. This needs MFA. ${ACTION_HELP.rate[reasonFor]}`
+          : ACTION_HELP.rate[reasonFor]}
         submitLabel={{ reject: "Reject", approve: "Approve", publish: "Publish" }[reasonFor] || "Submit"}
-        onCancel={() => setReasonFor(null)}
-        onSubmit={(reason) => { const action = reasonFor; setReasonFor(null);
+        onCancel={actions.stopAsking}
+        onSubmit={(reason) => { const action = reasonFor; actions.stopAsking();
           act(action, () => (STEP_UP_ACTIONS.includes(action)
             ? stepUp.run((body) => stagedRateAction(staged.id, action, { reason, ...body }))
-            : stagedRateAction(staged.id, action, { reason }))); }}
+            : stagedRateAction(staged.id, action, { reason })), reason); }}
       />
       {withdraw.modal}
-      {s !== "WITHDRAWN" && <RegressionPanel kind="rate" id={staged.id} user={user} onStatus={onRegression} />}
-      {!["PUBLISHED", "WITHDRAWN"].includes(s) && <RetroPreviewPanel kind="rate" id={staged.id} user={user} onStatus={onRetro} />}
+      {s !== "WITHDRAWN" && <RegressionPanel kind="rate" id={staged.id} user={user} onStatus={onRegression} rate={staged.rate_percent} tax={tax}
+                                         reloadKey={runs.regression} hideRun={step === 2} closed={["PUBLISHED", "REJECTED"].includes(s)} />}
+      {!["PUBLISHED", "WITHDRAWN"].includes(s) && <RetroPreviewPanel kind="rate" id={staged.id} user={user} onStatus={onRetro} regression={regression.current ? regression.report : null}
+                                                                       reloadKey={runs.preview} hideRun={step === 3} />}
       <EvidenceExport noun="rate" filename={`tax-evidence-rate-${staged.id}`}
                       fetchBundle={(format) => getEvidenceBundle("rate", staged.id, format)} />
       {stepUp.modal}
-    </>
+      {toast.element}
+    </GuideLayout>
   );
 }
 
@@ -498,17 +509,17 @@ const byCountryThenCode = (a, b) =>
   || (a.id - b.id);
 
 export default function RatesScreen({ user }) {
-  const [status, setStatus] = useState("");
-  const [country, setCountry] = useState("");
+  const [country, setCountry] = useCountryChoice();
   const [taxCode, setTaxCode] = useState("");
   const [showWithdrawn, setShowWithdrawn] = useState(false);
-  const list = useCursorList(({ cursor }) => listStagedRates({ status: apiEnum(status) || undefined, country, taxCode,
-    includeWithdrawn: showWithdrawn, cursor }), [status, country, taxCode, showWithdrawn]);
+  const list = useCursorList(({ cursor }) => listStagedRates({ country, taxCode,
+    includeWithdrawn: showWithdrawn, cursor }), [country, taxCode, showWithdrawn], { all: true });
   const jurisdictions = useReferenceList(listJurisdictions, true);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
+  const [saves, setSaves] = useState(0);                     // goes up after a save: the next step's button is highlighted
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
-  const baseId = useId();
+  useOpenFromLink(list.items, setOpen, (id) => getStagedRateComparison(id).then((c) => c.staged));
 
   const refreshOpen = async () => {
     list.reload();
@@ -524,29 +535,42 @@ export default function RatesScreen({ user }) {
   const countryCodes = [...jurisdictions.map((j) => j.country_code || countryOfJurisdiction(j.code)), ...list.items.map((r) => r.country_code), country];
   const codeOptions = [...new Set([...TAX_CODES, ...list.items.map((r) => r.tax_code), taxCode].filter(Boolean))];
 
+  const tools = useListTools({
+    items: rows, noun: "staged rates", country, setCountry, countryCodes, countryOf: (r) => r.country_code,
+    searchText: (r) => `#${r.id} ${r.country_name || countryName(r.country_code) || ""} ${r.jurisdiction_code || ""} ${r.component_code || ""} ${r.component_name || ""} ${r.tax_code} ${r.tax_code_name || ""} ${formatRate(r.rate_percent)} ${sourceText(r.source) || ""} ${humanize(r.origin)} ${lastChange(r)}`,
+    needsMe: needsMyAction(user),
+    extra: (
+      <label className="min-w-0 text-sm lg:w-44">
+        <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Tax code</span>
+        <Select value={taxCode} onChange={setTaxCode} options={opts(codeOptions)} placeholder="All tax codes" aria-label="Filter by tax code" />
+      </label>
+    ),
+    more: <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />,
+  });
+
   const columns = [
-    { key: "country", label: "Country", render: (r) => (
+    { key: "country", label: "Country", heading: true, sort: "text", sortValue: (r) => (r.country_code ? r.country_name || countryName(r.country_code) : null), render: (r) => (
       <CountryCell code={r.country_code} name={r.country_name}
                    sub={r.jurisdiction_code && r.jurisdiction_code !== r.country_code ? `${r.jurisdiction_name} (${r.jurisdiction_code})` : null} />
     ) },
-    { key: "component", label: "Component", render: (r) => (
+    { key: "component", label: "Component", sort: "text", sortValue: (r) => r.component_code || `#${r.component_id}`, render: (r) => (
       <span className="whitespace-nowrap">{r.component_code || `#${r.component_id}`}{r.component_name && <span className={`block text-xs ${MUTED}`}>{r.component_name}</span>}</span>
     ) },
-    { key: "tax_code", label: "Tax code", render: (r) => (
+    { key: "tax_code", label: "Tax code", heading: true, sort: "text", render: (r) => (
       <span className="whitespace-nowrap"><span className="font-semibold">{r.tax_code}</span>{r.tax_code_name && <span className={`block text-xs ${MUTED}`}>{r.tax_code_name}</span>}</span>
     ) },
     // Item 17: one short word in the table, the full text as a tooltip (and for screen readers).
-    { key: "rate_percent", label: "Rate", render: (r) => (r.rate_percent == null
+    { key: "rate_percent", label: "Rate", heading: true, sort: "number", render: (r) => (r.rate_percent == null
       ? <span className="whitespace-nowrap font-medium text-amber-800 dark:text-amber-300" title={EMPTY_RATE}>Not set<span className="sr-only"> — needs a value</span></span>
       : <span className="whitespace-nowrap">{formatRate(r.rate_percent)}</span>) },
-    { key: "valid_from", label: "Effective from", render: (r) => (r.valid_from ? dateInWords(r.valid_from) || r.valid_from : <span className={MUTED}>Not set</span>) },
-    { key: "source", label: "Source", render: (r) => (r.source
-      ? <span className="block max-w-[16rem] truncate" title={sourceText(r.source, { rev: false })}>{sourceText(r.source, { rev: false })}</span>
+    { key: "valid_from", label: "Effective from", sort: "date", render: (r) => (r.valid_from ? dateInWords(r.valid_from) || r.valid_from : <span className={MUTED}>Not set</span>) },
+    { key: "source", label: "Source", sort: "text", sortValue: (r) => sourceText(r.source, { rev: false }), render: (r) => (r.source
+      ? <span className="line-clamp-2 max-w-[16rem] break-words" title={sourceText(r.source, { rev: false })}>{sourceText(r.source, { rev: false })}</span>
       : <span className={MUTED}>Not set</span>) },
-    { key: "origin", label: "Origin", render: (r) => humanize(r.origin) },
-    { key: "status", label: "Status", render: (r) => <TaxStatusBadge status={r.status} /> },
+    { key: "origin", label: "Origin", sort: "text", render: (r) => humanize(r.origin) },
+    { key: "status", label: "Status", sort: "status", render: (r) => <TaxStatusBadge status={r.status} /> },
     // Item 17: who on one line (cut with a tooltip), when on the next ("24 Dec 2026, 10:00"): two lines at most.
-    { key: "last_change", label: "Last change by", render: (r) => {
+    { key: "last_change", label: "Last change", sort: "date", sortValue: (r) => r.last_change?.at, render: (r) => {
       const who = r.last_change?.by || (r.origin === "SEED" ? "Seed (system)" : r.last_change ? "System" : "—");
       return (
         <span className="block max-w-[14rem] text-xs" title={lastChange(r)}>
@@ -564,33 +588,23 @@ export default function RatesScreen({ user }) {
           <h2 id="rates-title" className={`text-lg font-bold ${STRONG}`}>Rates and change review</h2>
           <p className={`text-sm ${MUTED}`}>A staged rate is never live until it is approved by a second person and published.</p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <CountryFilter id={`${baseId}-country`} value={country} onChange={setCountry} codes={countryCodes} />
-          <label className="w-44 text-sm">
-            <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Tax code</span>
-            <Select value={taxCode} onChange={setTaxCode} options={opts(codeOptions)} placeholder="All tax codes" aria-label="Filter by tax code" />
-          </label>
-          <label className="w-48 text-sm">
-            <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Status</span>
-            <Select value={status} onChange={setStatus} options={opts(STATUSES)} placeholder="All statuses" aria-label="Filter by status" />
-          </label>
-          <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />
-          {canWrite && <Button variant="primary" size="sm" icon={Plus} onClick={() => setForm({ existing: null })}>Stage rate</Button>}
-        </div>
+        {canWrite && <Button variant="primary" size="sm" icon={Plus} className="max-sm:min-h-11" title="Starts a proposal for a new rate. Nothing goes live until a second person approves it."
+                             onClick={() => setForm({ existing: null })}>Stage rate</Button>}
       </div>
       <InlineError message={list.error} />
-      <TaxTable caption="Staged rates" columns={columns} rows={rows} onOpen={setOpen}
-                empty={country || taxCode || status ? "No staged rates match these filters." : "No staged rates."} />
+      {tools.toolbar}
+      <TaxTable caption="Staged rates" sortName="rates" columns={columns} rows={tools.rows} onOpen={setOpen} cards
+                empty={list.loading ? "Loading…" : tools.active || taxCode ? "No staged rates match these filters." : "No staged rates."} />
       <LoadMore list={list} noun="staged rates" />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} size="drawer" title={open && <RateTitle rate={open} />}
                    label={open ? rateLabel(open) : ""}
                    description={open ? `${open.country_code ? `${countryName(open.country_code)} (${open.country_code}) · ` : ""}${open.component_code ? `${open.component_code} · ` : ""}${open.tax_code} · ${formatRate(open.rate_percent)}` : ""}>
-        {open && <RateDetail staged={open} user={user} onChanged={refreshOpen}
+        {open && <RateDetail key={open.id} staged={open} user={user} onChanged={refreshOpen} highlight={saves}
                              onEdit={() => setForm({ existing: open })} onFill={() => setForm({ existing: open, fillEmpty: true })} />}
       </DetailModal>
       <RateFormModal open={Boolean(form)} existing={form?.existing} fillEmpty={Boolean(form?.fillEmpty)} user={user}
                      onClose={() => setForm(null)}
-                     onDone={(saved) => { setForm(null); if (open) setOpen({ ...open, ...saved }); list.reload(); }} />
+                     onDone={(saved) => { setForm(null); if (saved?.id) { setOpen(open ? { ...open, ...saved } : saved); setSaves((n) => n + 1); } list.reload(); }} />
     </section>
   );
 }

@@ -39,6 +39,11 @@ def _long_date(value) -> str:
     return f"{value.day} {value:%B %Y}" if value else "no start date"
 
 
+def _country(jurisdiction) -> Optional[str]:
+    """"AU" for Australia and for each of its states."""
+    return str(jurisdiction.code).split("-")[0] if jurisdiction is not None else None
+
+
 def _verdict(user, involved: set) -> tuple[bool, Optional[str]]:
     if not has_capability(user, "tax_registry.approve"):
         return False, "Your role cannot approve tax registry changes (TAX_PUBLISHER only)."
@@ -65,6 +70,7 @@ def _staged_rates(db: Session, user) -> list:
             "title": f"{component} {row.tax_code}/{row.product_scope} {rate} from {row.valid_from or '?'}",
             "submitted_by": maker, "submitted_at": _iso(change.submitted_at if change else None),
             "can_approve": can, "reason_if_not": why, "summary": None,             # the title already says all of it
+            "country_code": _country(row.component.jurisdiction) if row.component else None,
             "sentence": f"{component} {_words(row.tax_code)} rate {rate} from {_long_date(row.valid_from)}, source {cites}",
             "reason": change.approval_request.reason if change and change.approval_request else None,
         })
@@ -109,7 +115,7 @@ def _contents(db: Session, kind: str, row) -> dict:
             parts.append(f"Changes: {_short(c['changed'])}")
         sentence = (f"{row.code} v{row.version}: {n} tax code{'' if n == 1 else 's'} for tenants, "
                     f"{len(c['added'])} added, {len(c['changed'])} changed, {len(c['removed'])} removed")
-        return {"changes": c, "sentence": sentence, "summary": f"{row.code} v{row.version} · {n} code{'' if n == 1 else 's'}: {_short(c['codes'])}"
+        return {"changes": c, "country_code": None, "sentence": sentence, "summary": f"{row.code} v{row.version} · {n} code{'' if n == 1 else 's'}: {_short(c['codes'])}"
                                          f" · {' / '.join(parts)}"}
     if kind == "market_availability":
         from app.modules.tax.enums import TRANSACTION_CLASS_LABELS
@@ -120,15 +126,17 @@ def _contents(db: Session, kind: str, row) -> dict:
         place = row.jurisdiction.name if row.jurisdiction else market
         tax = row.tax_type.code if row.tax_type else ""
         sentence = f"{place} {tax}, {what[0].lower()}{what[1:]}: set to \"{_words(row.mode.name).capitalize()}\""
-        return {"summary": f"Market availability #{row.id} · {market} · {what}", "sentence": sentence}
+        return {"country_code": _country(row.jurisdiction), "summary": f"Market availability #{row.id} · {market} · {what}", "sentence": sentence}
     if kind == "rule_pack":
         from app.modules.tax.rule_pack_signoff import fixture_counts
 
         c = fixture_counts(db, row)
         markets = [f"{m.get('jurisdiction_code')} {m.get('tax_type')}" for m in row.markets or []]
         signed = f"{c['signed']} of {c['total']} fixtures signed" if c["total"] else "no fixtures to sign"
+        countries = {str(m.get("jurisdiction_code") or "").split("-")[0] for m in row.markets or []}
         sentence = f"Rule pack {row.code} v{row.version}, which decides {_short(markets, 3) or 'no market'}; {signed}"
-        return {"summary": f"{row.code} v{row.version} · {_short(markets, 3)} · {signed}", "sentence": sentence}
+        return {"country_code": countries.pop() if len(countries) == 1 else None,
+                "summary": f"{row.code} v{row.version} · {_short(markets, 3)} · {signed}", "sentence": sentence}
     return {"summary": None}
 
 

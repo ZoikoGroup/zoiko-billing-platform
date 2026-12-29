@@ -1,17 +1,19 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 
 import { Button, FormModal, Select } from "../../components/billing-ui";
 import {
   approveInboxItem, fetchAllPages, getStagedRate, getStagedRateComparison, listApprovalsHistory, listApprovalsInbox, listMarketAvailability,
-  listRulePacks, listTaxCodeSets,
+  listRulePacks, listTaxCodeSets, rejectInboxItem,
 } from "./taxRegistryService";
 import {
-  DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG,
-  TaxStatusBadge, ValidationList, formatDateTime, formatShortDateTime, humanize, useCursorList,
-  usePeopleNames, useStepUp,
+  CountryCell, DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, PANEL, ReasonModal, ResultSummary, STRONG,
+  TaxStatusBadge, TaxTable, ValidationList, countryName, formatShortDate, formatShortDateTime, humanize, statusText, useCursorList,
+  usePeopleNames, useStepUp, useSuccessToast,
 } from "./shared";
+import { ACTION_HELP, ButtonHelp, REJECT_START, plainError, useCountryChoice, useListTools } from "./guide";
+import { goldenSummary, plainProblems } from "./plainText";
 import { CodesTable, RemovedWarning, SetComparison } from "./TaxCodesScreen";
 import { AvailabilityFacts, GateList } from "./MarketAvailabilityScreen";
 import { CodeHash } from "./RulePackDetail";
@@ -48,6 +50,8 @@ export function InboxReview({ item, user }) {
   const [published, setPublished] = useState(null);
   const [version, setVersion] = useState(null);               // the market availability or rule-pack version
   const [error, setError] = useState(null);
+  const [regression, setRegression] = useState(null);         // the current report: the preview below says what it found
+  const onRegression = useCallback((current, found) => setRegression(current ? found : null), []);
   useEffect(() => {
     if (item.kind !== "staged_rate") return undefined;
     let cancelled = false;
@@ -103,13 +107,14 @@ export function InboxReview({ item, user }) {
           ["Notes", pack.notes || "None"],
         ]} />
       )}
+      {report && <ResultSummary summary={goldenSummary(report)} testId="golden-summary" />}
       {codeSet?.notes && <p className={`text-sm ${STRONG}`}><strong>Notes:</strong> {codeSet.notes}</p>}
       {rate && (
         <DefinitionList rows={[
           ["Rate", formatRate(rate.rate_percent)],
           cmp?.component && ["Where", `${cmp.component.jurisdiction_name} (${cmp.component.jurisdiction_code}) · ${cmp.component.code}`],
           ["Tax code", `${rate.tax_code} · ${rate.product_scope}`],
-          ["Valid from", rate.valid_from || "Not set"], ["Valid to", rate.valid_to || "Open-ended"],
+          ["Valid from", rate.valid_from ? formatShortDate(rate.valid_from) : "Not set"], ["Valid to", rate.valid_to ? `${formatShortDate(rate.valid_to)} (not included)` : "Open-ended"],
           ["Source", source ? `${source.handoff_ref ? `${source.handoff_ref} · ` : ""}${source.title}` : "Not set"],
           ["Evidence", source ? humanize(source.evidence_status) : "No source"],
           cmp?.superseded && ["Replaces", `Version #${cmp.superseded.id} at ${formatRate(cmp.superseded.rate_percent)}`],
@@ -117,16 +122,17 @@ export function InboxReview({ item, user }) {
       )}
       {cmp && (
         <>
-          <ValidationList title="Errors" items={cmp.errors} />
-          <ValidationList title="Conflicts" items={cmp.conflicts} />
-          <ValidationList title="Warnings" items={cmp.warnings} tone="amber" />
+          <ValidationList title="Errors" items={plainProblems(cmp.errors)} />
+          <ValidationList title="Conflicts" items={plainProblems(cmp.conflicts)} />
+          <ValidationList title="Warnings" items={plainProblems(cmp.warnings)} tone="amber" />
         </>
       )}
       <p className={`text-sm ${STRONG}`}><strong>Maker's reason:</strong> {item.reason || "None given"}</p>
       {PANEL_KIND[item.kind] && (
         <>
-          <RegressionPanel kind={PANEL_KIND[item.kind]} id={item.id} user={user} />
-          <RetroPreviewPanel kind={PANEL_KIND[item.kind]} id={item.id} user={user} />
+          <RegressionPanel kind={PANEL_KIND[item.kind]} id={item.id} user={user} onStatus={onRegression} rate={rate?.rate_percent ?? null}
+                           tax={cmp?.component?.tax_type || pack?.markets?.[0]?.tax_type || ""} />
+          <RetroPreviewPanel kind={PANEL_KIND[item.kind]} id={item.id} user={user} regression={regression} />
         </>
       )}
     </div>
@@ -135,11 +141,16 @@ export function InboxReview({ item, user }) {
 
 /** "ZB-TC v2", "Market availability #3": the start of the row's text; the title for kinds that have no summary. */
 const itemName = (item) => (item.summary ? item.summary.split(" · ")[0] : item.title);
+/** What is being decided, in one sentence (item 154). */
+const itemText = (item) => item.sentence || item.summary || item.title;
+/** What the approve dialog opens with. The checker edits it; the two emergency kinds need no reason, so they get none. */
+export const suggestedReason = (item) => (REVIEWED_KINDS.includes(item.kind) ? `Checked: ${itemText(item)}.` : "");
 
 /** The review, then the approval: the reason and the Approve button appear only after the content was shown. */
-function ReviewAndApprove({ item, user, onCancel, onApprove }) {
-  const [confirming, setConfirming] = useState(false);
-  const what = item.summary || item.title;
+/** `again`: { text, error } when the server refused the approval, to try again with what was typed. */
+function ReviewAndApprove({ item, user, again, onCancel, onApprove }) {
+  const [confirming, setConfirming] = useState(Boolean(again));
+  const what = itemText(item);
   const optional = !REVIEWED_KINDS.includes(item.kind);
   if (!confirming) {
     return (
@@ -152,10 +163,11 @@ function ReviewAndApprove({ item, user, onCancel, onApprove }) {
     );
   }
   return (
-    <ReasonModal open busy={false} error={null} minLength={DECISION_REASON_MIN} optional={optional} title={`Approve: ${itemName(item)}`}
+    <ReasonModal open busy={false} error={again?.error || null} initial={again ? again.text : suggestedReason(item)} minLength={DECISION_REASON_MIN} optional={optional} title={`Approve: ${itemName(item)}`}
                  submitLabel="Approve"
                  description={item.kind === "rollback" ? "Approving applies the rollback at once. It needs MFA."
                    : "Approving needs MFA. A second step on its own page publishes it."}
+                 hint={optional ? undefined : "Suggested text: change it to say what you checked."}
                  onCancel={onCancel} onSubmit={onApprove}>
       <p className={`text-sm font-semibold ${STRONG}`}>{what}</p>
       <RemovedWarning codes={item.changes?.removed} />
@@ -176,15 +188,20 @@ function ReviewAndApprove({ item, user, onCancel, onApprove }) {
 /* 24 Dec 2026 (item 19): the decided history. Commit a98035b added one to the tenant Finance Approvals page
  * (/approvals); this inbox (platform tax changes) had none. One row per decision, newest first. */
 function DecidedList({ kind }) {
-  const list = useCursorList(({ cursor }) => listApprovalsHistory({ kind: kind || undefined, cursor }), [kind]);
+  const list = useCursorList(({ cursor }) => listApprovalsHistory({ kind: kind || undefined, cursor }), [kind], { all: true });
+  const tools = useListTools({
+    items: list.items, noun: "decisions", statusOf: (e) => e.outcome,
+    searchText: (e) => `#${e.id} ${e.value || ""} ${e.title} ${e.decided_by_label || ""} ${e.submitted_by_label || ""} ${e.reason || ""} ${statusText(e.outcome)}`,
+  });
   return (
     <>
       <InlineError message={list.error} />
-      {list.items.length === 0 && !list.loading ? (
-        <p className={`py-6 text-center text-sm ${MUTED}`}>No decisions yet.</p>
+      {list.items.length > 0 && tools.toolbar}
+      {tools.rows.length === 0 && !list.loading ? (
+        <p className={`py-6 text-center text-sm ${MUTED}`}>{tools.active ? "No decisions match these filters." : "No decisions yet."}</p>
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-slate-800" aria-label="Decided changes">
-          {list.items.map((e) => {
+          {tools.rows.map((e) => {
             const meta = KINDS.find((k) => k.value === e.kind);
             return (
               <li key={`${e.kind}-${e.id}-${e.outcome}`} className="space-y-1 py-3" data-testid="decided-item">
@@ -215,56 +232,128 @@ function DecidedList({ kind }) {
 
 const TABS = [{ key: "waiting", label: "Waiting" }, { key: "decided", label: "Decided" }];
 
+/** What to do after a decision, and where. */
+function decided(item, approved) {
+  const meta = KINDS.find((k) => k.value === item.kind);
+  const link = meta?.section ? { to: `/super-admin/tax/${meta.section}?open=${item.id}`, label: approved ? "Go to publish" : "Open it" } : undefined;
+  const name = itemName(item);
+  if (item.kind === "activation_cancel") return [approved ? `Approved: ${item.title}. The version is back to Approved.` : `Rejected: ${item.title}. It stays scheduled.`];
+  if (item.kind === "rollback") return [approved ? `Applied: ${item.title}.` : `Rejected: ${item.title}. Nothing changed.`];
+  return approved ? [`Approved: ${name}. Next: Publish it. Who: a Tax Publisher who didn't make it.`, link]
+    : [`Rejected: ${name}. Next: the person who submitted it makes a corrected version.`, link];
+}
+
 export default function ApprovalsInboxScreen({ user }) {
   const [kind, setKind] = useState("");
   const [tab, setTab] = useState("waiting");
-  const list = useCursorList(({ cursor }) => listApprovalsInbox({ kind: kind || undefined, cursor }), [kind]);
+  // From a "Submitted" toast: /super-admin/tax/inbox?item=rule_pack-12 finds the item, and opens it for someone who can decide it.
+  const [params] = useSearchParams();
+  const [wanted, setWanted] = useState(params.get("item"));
+  const list = useCursorList(({ cursor }) => listApprovalsInbox({ cursor }), [], { all: true });
   const stepUp = useStepUp();
+  const toast = useSuccessToast();
   const nameOf = usePeopleNames();
+  const [country, setCountry] = useCountryChoice();
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
-  const [reviewing, setReviewing] = useState(null);
+  const [notice, setNotice] = useState(null);                 // [text, link]: stays until the next decision
+  const [deciding, setDeciding] = useState(null);             // { item, how: "approve" | "reject", again }
 
-  const approve = async (item, reason) => {
+  const decide = async (item, how, reason) => {
+    const approved = how === "approve";
+    setDeciding(null);
     setBusy(`${item.kind}-${item.id}`);
     setError(null);
     setNotice(null);
     try {
-      const result = await stepUp.run((body) => approveInboxItem(item.kind, item.id, reason ? { reason, ...body } : body));
+      const result = approved ? await stepUp.run((body) => approveInboxItem(item.kind, item.id, reason ? { reason, ...body } : body))
+        : await rejectInboxItem(item.kind, item.id, reason);
       if (result) {
-        setNotice(item.kind === "activation_cancel" ? `Approved: ${item.title}. The version is back to Approved.`
-          : item.kind === "rollback" ? `Applied: ${item.title}.`
-            : `Approved: ${itemName(item)}. Publish it from its screen.`);
+        const said = decided(item, approved);
+        setNotice(said);
+        toast.show(...said);
         list.reload();
       }
     } catch (err) {
-      setError(err?.message || "Approval failed.");
+      setDeciding({ item, how, again: { text: reason || "", error: plainError(err, approved ? "Approval failed." : "The rejection failed.") } });
     } finally {
       setBusy(null);
     }
   };
 
+  const kindLabel = (k) => KINDS.find((x) => x.value === k)?.label || humanize(k);
+  const items = list.items.map((i) => ({ ...i, key: `${i.kind}-${i.id}` }));
+  const tools = useListTools({
+    initialSearch: wanted ? `#${wanted.split("-")[1]}` : "",
+    items, noun: "items waiting", country, setCountry, countryOf: (i) => i.country_code, statusOf: (i) => i.kind, statusLabel: kindLabel, needsMe: (i) => i.can_approve,
+    searchText: (i) => `#${i.id} ${itemText(i)} ${i.title} ${i.summary || ""} ${kindLabel(i.kind)} ${nameOf(i.submitted_by) || ""} ${i.reason || ""} ${countryName(i.country_code) || ""}`,
+  });
+  const found = wanted && list.items.find((i) => `${i.kind}-${i.id}` === wanted);
+  useEffect(() => {
+    if (!found) return;
+    setWanted(null);
+    if (found.can_approve) setDeciding({ item: { ...found, key: wanted }, how: "approve" });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found]);
+  const columns = [
+    { key: "what", label: "What is being approved", heading: true, sort: "text", sortValue: itemText, render: (item) => (
+      <div className="min-w-0 space-y-1 lg:min-w-[18rem]">
+        <p className={`break-words font-semibold ${STRONG}`} data-testid="inbox-row-title">{itemText(item)}</p>
+        <RemovedWarning codes={item.changes?.removed} />
+        <p className={`text-xs ${STRONG}`}>{item.reason ? `Reason: ${item.reason}` : "No reason given."}</p>
+        {!item.can_approve && (
+          <p id={`why-${item.key}`} className={`text-xs ${MUTED}`}><strong>Approve unavailable:</strong> {item.reason_if_not}</p>
+        )}
+      </div>
+    ) },
+    { key: "kind", label: "Kind", sort: "text", sortValue: (i) => kindLabel(i.kind), render: (i) => `${kindLabel(i.kind)} #${i.id}` },
+    { key: "country", label: "Country", sort: "text", sortValue: (i) => countryName(i.country_code), render: (i) => (i.country_code ? <CountryCell code={i.country_code} /> : <span className={MUTED}>Not one country</span>) },
+    { key: "submitted_by", label: "Asked by", sort: "text", sortValue: (i) => nameOf(i.submitted_by), render: (i) => <span className="block max-w-[14rem] break-words">{nameOf(i.submitted_by)}</span> },
+    { key: "submitted_at", label: "Asked", nowrap: true, sort: "date", render: (i) => formatShortDateTime(i.submitted_at) },
+    { key: "decide", label: "Decision", render: (item) => {
+      const meta = KINDS.find((k) => k.value === item.kind);
+      return (
+        <div className="flex flex-wrap items-center gap-2 max-sm:[&>*]:min-h-11 lg:w-[15.5rem]">
+          {meta?.section && (
+            <Link to={`/super-admin/tax/${meta.section}?open=${item.id}`} className="inline-flex items-center rounded-lg py-1.5 pr-2 text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300">
+              Open page<span className="sr-only"> of {itemName(item)}</span>
+            </Link>
+          )}
+          <Button size="sm" disabled={!item.can_approve} title={ACTION_HELP.rate.reject} aria-describedby={item.can_approve ? undefined : `why-${item.key}`}
+                  onClick={() => setDeciding({ item, how: "reject" })}>
+            Reject<span className="sr-only">: {itemName(item)}</span>
+          </Button>
+          <Button size="sm" variant="primary" disabled={!item.can_approve} loading={busy === item.key} title="Opens the details first. Nothing is approved until you confirm with a reason."
+                  aria-describedby={item.can_approve ? undefined : `why-${item.key}`} onClick={() => setDeciding({ item, how: "approve" })}>
+            Review and approve<span className="sr-only">: {itemName(item)}</span>
+          </Button>
+        </div>
+      );
+    } },
+  ];
+
   return (
     <section className={PANEL} aria-labelledby="inbox-title">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 id="inbox-title" className={`text-lg font-bold ${STRONG}`}>Approvals inbox</h2>
           <p className={`text-sm ${MUTED}`}>
             {tab === "waiting" ? "Oldest submission first. Items you prepared or submitted are read-only for you."
               : "Every decision, newest first: the outcome, who decided, when and why."}
           </p>
         </div>
-        <label className="w-56 text-sm">
-          <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Kind</span>
-          <Select value={kind} onChange={setKind} options={KINDS} placeholder="All kinds" aria-label="Filter by kind" />
-        </label>
+        {tab === "decided" && (
+          <label className="w-full text-sm sm:w-56">
+            <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Kind</span>
+            <Select value={kind} onChange={setKind} options={KINDS} placeholder="All kinds" aria-label="Filter by kind" />
+          </label>
+        )}
       </div>
       <div role="tablist" aria-label="Approvals" className="mb-4 inline-flex rounded-xl border border-slate-200 p-1 dark:border-slate-700">
         {TABS.map((t) => (
           <button key={t.key} type="button" role="tab" id={`inbox-tab-${t.key}`} aria-selected={tab === t.key}
             aria-controls={`inbox-panel-${t.key}`} onClick={() => setTab(t.key)}
-            className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${tab === t.key
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 max-sm:min-h-11 ${tab === t.key
               ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"}`}>
             {t.label}{t.key === "waiting" && !list.loading ? ` (${list.items.length}${list.hasMore ? "+" : ""})` : ""}
           </button>
@@ -273,62 +362,37 @@ export default function ApprovalsInboxScreen({ user }) {
       {tab === "decided" ? (
         <div role="tabpanel" id="inbox-panel-decided" aria-labelledby="inbox-tab-decided"><DecidedList kind={kind} /></div>
       ) : (
-      <div role="tabpanel" id="inbox-panel-waiting" aria-labelledby="inbox-tab-waiting">
-      <InlineError message={error || list.error} />
-      {notice && <p role="status" className="mb-3 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
-      {list.items.length === 0 && !list.loading ? (
-        <p className={`py-6 text-center text-sm ${MUTED}`}>Nothing is waiting for approval.</p>
-      ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {list.items.map((item) => {
-            const meta = KINDS.find((k) => k.value === item.kind);
-            const key = `${item.kind}-${item.id}`;
-            return (
-              <li key={key} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className={`break-words font-semibold ${STRONG}`} data-testid="inbox-row-title">{item.summary || item.title}</p>
-                  <RemovedWarning codes={item.changes?.removed} />
-                  <p className={`text-xs ${MUTED}`}>
-                    {meta?.label || humanize(item.kind)} #{item.id} · submitted by {nameOf(item.submitted_by)} ·{" "}
-                    {formatDateTime(item.submitted_at)}
-                  </p>
-                  {item.reason && <p className={`text-xs ${STRONG}`}>Reason: {item.reason}</p>}
-                  {!item.can_approve && (
-                    <p id={`why-${key}`} className={`mt-1 text-xs ${MUTED}`}>
-                      <strong>Approve unavailable:</strong> {item.reason_if_not}
-                    </p>
-                  )}
-                </div>
-                <div className="flex shrink-0 flex-wrap items-end gap-2">
-                  {meta?.section && (
-                    <Link to={`/super-admin/tax/${meta.section}`} className="inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300">
-                      Open page<span className="sr-only"> of {meta.label}</span>
-                    </Link>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={!item.can_approve}
-                    loading={busy === key}
-                    aria-describedby={item.can_approve ? undefined : `why-${key}`}
-                    onClick={() => setReviewing(item)}
-                  >
-                    Review and approve<span className="sr-only">: {itemName(item)}</span>
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <div role="tabpanel" id="inbox-panel-waiting" aria-labelledby="inbox-tab-waiting">
+          <InlineError message={error || list.error} />
+          {notice && (
+            <p data-testid="inbox-notice" className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">
+              {notice[0]}{notice[1] && <>{" "}<Link to={notice[1].to} className="font-semibold underline underline-offset-2">{notice[1].label}</Link></>}
+            </p>
+          )}
+          {items.length > 0 && tools.toolbar}
+          <TaxTable caption="Waiting for approval" sortName="inbox" columns={columns} rows={tools.rows} cards
+                    empty={list.loading ? "Loading…" : tools.active && items.length ? "Nothing waiting matches these filters." : "Nothing is waiting for approval."} />
+          {tools.rows.length > 0 && (
+            <div className="mt-3">
+              <ButtonHelp items={[["Review and approve", `Opens the details, then asks for your reason. ${ACTION_HELP.rate.approve}`], ["Reject", ACTION_HELP.rate.reject]]} />
+            </div>
+          )}
+          <LoadMore list={list} noun="items" />
+        </div>
       )}
-      <LoadMore list={list} noun="items" />
-      </div>
+      {deciding?.how === "approve" && (
+        <ReviewAndApprove key={`${deciding.item.key}-${Boolean(deciding.again)}`} item={deciding.item} again={deciding.again} user={user} onCancel={() => setDeciding(null)}
+                          onApprove={(reason) => decide(deciding.item, "approve", reason)} />
       )}
-      {reviewing && (
-        <ReviewAndApprove key={`${reviewing.kind}-${reviewing.id}`} item={reviewing} user={user} onCancel={() => setReviewing(null)}
-                          onApprove={(reason) => { const item = reviewing; setReviewing(null); approve(item, reason); }} />
+      {deciding?.how === "reject" && (
+        <ReasonModal open busy={false} error={deciding.again?.error || null} initial={deciding.again ? deciding.again.text : REJECT_START} mustAdd={!deciding.again}
+                     minLength={DECISION_REASON_MIN} title={`Reject: ${itemName(deciding.item)}`} submitLabel="Reject" description={ACTION_HELP.rate.reject}
+                     onCancel={() => setDeciding(null)} onSubmit={(reason) => decide(deciding.item, "reject", reason)}>
+          <p className={`break-words text-sm font-semibold ${STRONG}`}>{itemText(deciding.item)}</p>
+        </ReasonModal>
       )}
       {stepUp.modal}
+      {toast.element}
     </section>
   );
 }

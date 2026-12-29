@@ -1,20 +1,23 @@
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ChevronDown, HelpCircle, Lock, Search, UserCheck } from "lucide-react";
 
 import useMediaQuery, { BELOW_SM } from "../../hooks/useMediaQuery";
-import { Button, FORM_CONTROL_CLASS, Select } from "../../components/billing-ui";
+import { Button, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { platformRolesOf } from "../../config/roles";
+import { errorReference, errorReferenceFor, rememberErrorReference } from "../../service/errorReference";
 import { parseInstant } from "../../utils/billing-helpers";
 import { MAKER_REASON, approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
-  ActionBar, CountryFilter, MUTED, STRONG, StepLine, TaxStatusBadge, formatShortDate, formatShortDateTime, personLabel, statusText, useTaxPeople,
+  ActionBar, CountryFilter, InlineError, MUTED, STRONG, StepLine, formatShortDate, formatShortDateTime, personLabel, statusText, useTaxPeople,
 } from "./shared";
+import { plainProblem } from "./plainText";
 
 /* Items 143 to 158 (29 Dec 2026): what every Tax Control Center page shares so that it explains itself.
  *  - StickyBar: a bar that stays while a panel scrolls, solid, with a shadow once something is behind it.
  *  - GuideBar: the steps, what to do now, who can do it, and the one main button. On a phone the buttons are a footer.
  *  - GuidedField: a field with a "?" that says in one sentence what it means.
- *  - useListTools: search, remembered country, status chips with counts, sort by last change, "Needs my action".
+ *  - useListTools: search, remembered country, status chips with counts, "Needs my action" (sorting is in the headings).
  * Everything here only presents: who may do what is still decided by access.js and, finally, by the backend. */
 
 // ── 143: a bar that nothing shows through ────────────────────────────────
@@ -152,6 +155,71 @@ export function ButtonHelp({ items, label = "What do these buttons do?" }) {
   );
 }
 
+// ── 155: after an action ─────────────────────────────────────────────────
+
+/** The server's message in plain words. Its reference number, when it sent one, stays with it. */
+export function plainError(err, fallback = "The action failed. Try again.") {
+  const text = plainProblem(err?.message || fallback).replace(/ Fix it with Amend\.$/, "");   // said next to the form itself
+  rememberErrorReference(text, errorReference(err) || errorReferenceFor(err?.message));
+  return text;
+}
+
+/**
+ * The actions of one panel: `act(key, fn, reason)` runs one, then calls onDone(result, key) and shows done(key, result) as a
+ * toast (a text, or [text, link]). When an action with a reason fails, its dialog opens again with what was typed and the
+ * error in it; other errors are in `error`. Spread `dialog` on the ReasonModal.
+ */
+export function useActions({ onDone, done, toast }) {
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  const [asking, setAsking] = useState(null);
+  const act = async (key, fn, reason) => {
+    setBusy(key);
+    setError(null);
+    try {
+      const result = await fn();
+      if (!result) return null;
+      await onDone?.(result, key);
+      const say = done?.(key, result);
+      if (say) toast?.show(...[].concat(say));
+      return result;
+    } catch (err) {
+      if (reason) setAsking({ key, text: reason, error: plainError(err) }); else setError(plainError(err));
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  };
+  return {
+    busy, error, setError, act, asking: asking?.key || null, ask: (key, options) => setAsking({ key, ...options }), stopAsking: () => setAsking(null),
+    withdrawRetry: asking?.key === "withdraw" ? { initial: asking.text, error: asking.error } : null,        // shown by useWithdraw's own dialog
+    dialog: { open: Boolean(asking) && asking.key !== "withdraw", initial: asking?.text || "", mustAdd: Boolean(asking?.mustAdd), error: asking?.error || null },
+  };
+}
+
+/** What a rejection opens with: a start to complete, refused as it stands. */
+export const REJECT_START = "Please correct and send it again: ";
+
+/** Whose step the next one is, for the end of a toast. */
+export const BY = { maker: "Who: a Tax Reviewer.", checker: "Who: a Tax Publisher who didn't make it." };
+/** The link of a "Submitted" toast: the inbox, at this item. `kind` is the inbox's name for it. */
+export const inboxLink = (kind, id) => ({ to: `/super-admin/tax/inbox?item=${kind}-${id}`, label: "Open in Approvals inbox" });
+
+/** "Approved. Next: Publish. Who: …" and the like, for every versioned item. `more` overrides or adds texts. */
+export const versionDone = (kind, more = {}) => (key, result) => {
+  const status = result?.staged_rate?.status || result?.status;
+  if (more[key]) return more[key](result);
+  if (key === "validate" && status !== "VALIDATED") return ["Checked. There are problems to fix: they are listed below.", { tone: "amber" }];
+  return {
+    validate: `Validated. Next: Submit for approval. ${BY.maker}`,
+    submit: ["Submitted. Next: Approve or reject it. " + BY.checker, inboxLink(kind, result?.staged_rate?.id || result?.id)],
+    approve: `Approved. Next: Publish. ${BY.checker}`,
+    reject: "Rejected. The person who submitted it sees your reason. Next: they make a corrected version.",
+    publish: status === "SCHEDULED" ? "Scheduled. It goes live by itself at the time you chose." : "Published. It is live. Nothing more to do.",
+    withdraw: "Withdrawn. The record is kept under Show withdrawn.",
+  }[key];
+};
+
 // ── 144: the steps, what to do now, and who can do it ────────────────────
 
 const involved = (v) => [v?.maker_user_id, v?.created_by_user_id, v?.adopted_by_user_id].filter((id) => id != null);
@@ -178,7 +246,7 @@ export function stepAccess(role, version, user, people) {
   return { you, blocked, who: WHO[role], people: names ?? null, nobody: NOBODY[role] || NOBODY.maker };
 }
 
-function WhoCan({ role, version, user }) {
+export function WhoCan({ role, version, user }) {
   const people = useTaxPeople();
   const a = stepAccess(role, version, user, people);
   if (a.you) {
@@ -220,64 +288,187 @@ function DoneSteps({ steps, done }) {
   );
 }
 
+// ── 161: what each step does, in the card that opens on a step ───────────
+
+const step = (does, role, unlocks) => ({ does, role, unlocks });
+const CHECKED = "Submit for approval.";
+/** For each kind, one card per step of its step line: what it does, whose step it is and what it makes possible. */
+export const STEP_CARDS = {
+  rate: [
+    step("Enter the percentage, its dates, the owner and the legal source.", "maker", "Validate."),
+    step("Checks every field and lists what to fix. Nothing goes live.", "maker", "The regression run."),
+    step("Replays test invoices with and without this rate, to show what would change.", "maker", "Submit for approval, or the retroactive preview if the rate covers past dates."),
+    step("Only for past dates: counts the issued invoices that would have had a different tax. It changes none of them.", "either", CHECKED),
+    step("Sends it to a different person with your reason. It can't be edited after this.", "maker", "Approve or reject."),
+    step("A second person checks the rate against its source and decides.", "checker", "Publish."),
+    step("Makes the rate live for invoices on or after its start date.", "checker", "The tax engine uses the rate."),
+  ],
+  availability: [
+    step("Set the market's mode, and the result and evidence of each launch gate.", "maker", "Validate."),
+    step("Checks the mode against the gates and lists what to fix. Nothing goes live.", "maker", CHECKED),
+    step("Sends it to a different person with your reason. It can't be edited after this.", "maker", "Approve or reject."),
+    step("A second person checks the gates and their evidence and decides.", "checker", "Publish."),
+    step("Makes this the market's setting for every company, now or at the time you choose.", "checker", "Companies can use the market as its mode allows."),
+  ],
+  pack: [
+    step("Adds a version of the coded pack to the registry as a draft. The tax engine ignores a draft.", "maker", "Attach the golden report."),
+    step("Adds the result of the pack's automated tests against worked examples.", "maker", "Validate."),
+    step("Only if the version must not apply from the beginning: sets its first day.", "maker", "Nothing waits for this. The pack can be validated without a date."),
+    step("Checks the report, the sources and the dates, and lists what to fix.", "maker", "The regression run."),
+    step("Replays test invoices with and without this version, to show what would change.", "maker", CHECKED),
+    step("Sends it to a different person with your reason. It can't be edited after this.", "maker", "Signing the fixtures."),
+    step("A second person checks each worked example against the law and signs it in their own name.", "checker", "Approve. It stays blocked until every fixture is signed."),
+    step("A second person decides about the whole version, with a reason.", "checker", "Publish."),
+    step("Makes this version decide tax for its markets, now or at the time you choose.", "checker", "The tax engine uses this version."),
+  ],
+  codes: [
+    step("Add the codes that companies choose for what they sell.", "maker", "Validate."),
+    step("Checks the codes and lists what to fix. Nothing goes live.", "maker", CHECKED),
+    step("Sends the set to a different person with your reason. It can't be edited after this.", "maker", "Approve or reject."),
+    step("A second person checks the codes and decides.", "checker", "Publish."),
+    step("Replaces the set that companies use now.", "checker", "Companies can use these codes."),
+  ],
+  source: [
+    step("Records which law or official page this is. No file yet.", "maker", "Capture evidence."),
+    step("Uploads the official copy. It is permanent, and its SHA-256 is recorded.", "maker", "A rate can use this source."),
+    step("Compares the file's SHA-256 with the one in the manifest. Nobody has to do it.", "either", "Nothing waits for this."),
+    step("Choose this source as the legal source of a rate.", "maker", "The rate can be checked and approved by a different person."),
+  ],
+};
+
+function StepCard({ id, steps, index, current, passed, card, done, version, user, style }) {
+  const people = useTaxPeople();
+  const a = stepAccess(card.role, version, user, people);
+  const finished = index < current && !passed;
+  const when = done && [done.by && `by ${done.by}`, done.at && formatShortDateTime(done.at)].filter(Boolean).join(", ");
+  const rows = [
+    ["Who can do it", a.you ? "You" : `${a.who}${a.people?.length ? `: ${a.people.join(", ")}` : ""}`],
+    ["Status", finished ? `Done${when ? ` ${when}` : ""}` : passed ? "Not done: it was not needed" : index === current ? "This is the step to do now" : "Waits for the steps before it"],
+    ["What it unlocks", card.unlocks],
+  ];
+  return (
+    <div id={id} role="note" data-testid="step-card" style={style}
+      className="absolute z-30 w-80 max-w-full rounded-xl border border-slate-300 bg-white p-3 text-left text-sm shadow-lg dark:border-slate-600 dark:bg-slate-800">
+      <p className={`font-bold ${STRONG}`}>Step {index + 1} of {steps.length}: {steps[index]}</p>
+      <p className={`mt-1 ${STRONG}`}>{card.does}</p>
+      <dl className="mt-2 space-y-1">
+        {rows.map(([term, text]) => (
+          <div key={term} className="break-words"><dt className={`inline font-semibold ${STRONG}`}>{term}: </dt><dd className={`inline ${STRONG}`}>{text}</dd></div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** The step line with a card on each step. A mouse opens it by pointing; a tap, Enter or Space opens it and closes it again. */
+function Steps({ steps, cards, done, version, user, current, skipped = [], label }) {
+  const id = useId();
+  const box = useRef(null);
+  const [open, setOpen] = useState(null);                       // { index, pinned, left, top }
+  const place = (index, pinned, target) => {
+    const wrap = box.current.getBoundingClientRect();
+    const at = target.getBoundingClientRect();
+    setOpen({ index, pinned, left: Math.max(0, Math.min(at.left - wrap.left, wrap.width - 320)), top: at.bottom - wrap.top });
+  };
+  if (!cards) return <StepLine steps={steps} current={current} skipped={skipped} label={label} />;
+  return (
+    <div ref={box} className="relative" onMouseLeave={() => setOpen(null)}
+      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(null); } }}
+      onBlur={(e) => { if (!box.current?.contains(e.relatedTarget)) setOpen(null); }}>
+      <StepLine steps={steps} current={current} skipped={skipped} label={label} button={(i) => ({
+        "aria-expanded": open?.index === i, "aria-controls": open?.index === i ? id : undefined, "aria-label": `Step ${i + 1}, ${steps[i]}: what is this?`,
+        onMouseEnter: (e) => { if (open?.index !== i) place(i, false, e.currentTarget); },
+        onClick: (e) => (open?.index === i && open.pinned ? setOpen(null) : place(i, true, e.currentTarget)),
+      })} />
+      {open && (
+        <StepCard id={id} steps={steps} index={open.index} current={current} passed={skipped.includes(open.index)} card={cards[open.index]} done={done?.[open.index]}
+                  version={version} user={user} style={{ left: open.left, top: open.top }} />
+      )}
+    </div>
+  );
+}
+
 /** Secondary actions left, the main one right; on a phone the main one is full width and the rest open from "More". */
-function Actions({ actions, busyKey }) {
+function Actions({ actions, busyKey, highlight }) {
   const phone = useMediaQuery(BELOW_SM);
   const [more, setMore] = useState(false);
   const visible = actions.filter((a) => !a.hidden);
   const main = visible.filter((a) => a.variant === "primary");
   const rest = visible.filter((a) => a.variant !== "primary");
-  if (!phone || rest.length < 2) return <ActionBar actions={[...rest, ...main]} busyKey={busyKey} fill={phone} />;
+  if (!phone || rest.length < 2) return <ActionBar actions={[...rest, ...main]} busyKey={busyKey} fill={phone} highlight={highlight} />;
   return (
     <div className="space-y-2">
       {more && <div id="more-actions"><ActionBar actions={rest} busyKey={busyKey} /></div>}
       <div className="flex items-start gap-2">
         <Button size="sm" className="min-h-11 shrink-0" icon={ChevronDown} aria-expanded={more} onClick={() => setMore((v) => !v)}>More actions</Button>
-        {main.length > 0 && <div className="min-w-0 flex-1"><ActionBar actions={main} busyKey={busyKey} fill /></div>}
+        {main.length > 0 && <div className="min-w-0 flex-1"><ActionBar actions={main} busyKey={busyKey} fill highlight={highlight} /></div>}
       </div>
     </div>
   );
 }
 
 /**
- * The "what to do now" bar of a rate, rule pack, market or tax-code set.
- * steps / current / skipped / done: the step line. next: { what, role } for the current step, or null at the end.
- * actions: ActionBar actions, the current step's with variant "primary". footer: buttons at the bottom at every size.
+ * The guide of a rate, rule pack, market, tax-code set or source: the steps at the top, and pinned at the bottom of the panel
+ * (item 161) the next step in words, who can do it and its button, so they are in view however long the panel is.
+ * steps / current / skipped / done / cards (STEP_CARDS): the step line. next: { what, role } for the current step, or null.
+ * actions: ActionBar actions, the current step's with variant "primary". error: what went wrong, beside the button.
+ * highlight: a number that goes up after a save (item 152): the next step's button is focused and ringed for a moment.
  */
-export function GuideBar({ steps, current, skipped, done, label, next, version, user, actions = [], busyKey, footer = false, ended = false,
-                           testId, children }) {
+export function GuideBar({ steps, current, skipped, done, cards, label, next, version, user, actions = [], busyKey, error, ended = false,
+                           highlight = 0, testId, children }) {
   const phone = useMediaQuery(BELOW_SM);
-  const below = footer || phone;
   const any = actions.some((a) => !a.hidden);
+  const pinned = any || Boolean(next?.role);                    // nothing to pin once nobody has anything left to do
+  const [glow, setGlow] = useState(false);
+  const here = useRef(null);
+  useEffect(() => {
+    if (!highlight) return undefined;
+    setGlow(true);
+    // After the form dialog closed and gave the focus back.
+    const go = setTimeout(() => {
+      const button = here.current?.closest('[role="dialog"]')?.querySelector("[data-main]");
+      button?.scrollIntoView?.({ block: "nearest" });
+      button?.focus();
+    }, 50);
+    const stop = setTimeout(() => setGlow(false), 4000);
+    return () => { clearTimeout(go); clearTimeout(stop); };
+  }, [highlight]);
+  const line = { steps, cards, done, version, user, current, skipped, label };
+  const what = next && <p className={`text-sm ${STRONG}`} data-testid="next-step"><span className="font-semibold">Next:</span> {next.what}</p>;
   return (
     <>
       <StickyBar data-testid={testId}>
-        {!ended && (phone ? <PhoneSteps steps={steps} current={current} skipped={skipped} label={label} />
-          : <StepLine steps={steps} current={current} skipped={skipped} label={label} />)}
-        {next && (
-          <div className="space-y-1">
-            <p className={`text-sm ${STRONG}`} data-testid="next-step"><span className="font-semibold">Next:</span> {next.what}</p>
-            {next.role && <WhoCan role={next.role} version={version} user={user} />}
-          </div>
-        )}
+        <span ref={here} hidden />
+        {!ended && (phone ? <PhoneSteps {...line} /> : <Steps {...line} />)}
+        {!pinned && what}
         {!ended && <DoneSteps steps={steps} done={done} />}
         {children}
-        {!below && any && <Actions actions={actions} busyKey={busyKey} />}
+        {!pinned && <InlineError message={error} />}
       </StickyBar>
-      {below && any && <FooterSlot><Actions actions={actions} busyKey={busyKey} /></FooterSlot>}
+      {pinned && (
+        <FooterSlot>
+          <div className="space-y-2">
+            <InlineError message={error} />
+            {what}
+            {next?.role && <WhoCan role={next.role} version={version} user={user} />}
+            {any && <Actions actions={actions} busyKey={busyKey} highlight={glow} />}
+          </div>
+        </FooterSlot>
+      )}
     </>
   );
 }
 
 /** "Step 6 of 7: Approve", a bar that fills up, and the whole list on request. */
-function PhoneSteps({ steps, current, skipped, label }) {
+function PhoneSteps(line) {
+  const { steps, current } = line;
   const at = Math.min(current, steps.length - 1);
   return (
     <details className="group">
       <summary className={`cursor-pointer rounded text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${STRONG}`}>
         {current >= steps.length ? `All ${steps.length} steps done` : `Step ${at + 1} of ${steps.length}: ${steps[at]}`}
       </summary>
-      <div className="mt-2"><StepLine steps={steps} current={current} skipped={skipped} label={label} /></div>
+      <div className="mt-2"><Steps {...line} /></div>
       <span aria-hidden="true" className="mt-2 flex gap-1">
         {steps.map((s, i) => <span key={s} className={`h-1.5 flex-1 rounded-full ${i < current ? "bg-emerald-600" : i === current ? "bg-blue-700" : "bg-slate-200 dark:bg-slate-700"}`} />)}
       </span>
@@ -290,8 +481,8 @@ function PhoneSteps({ steps, current, skipped, label }) {
 const FooterContext = createContext(null);
 function FooterSlot({ children }) {
   const set = useContext(FooterContext);
-  useEffect(() => { set?.(children); });
-  useEffect(() => () => set?.(null), [set]);
+  useLayoutEffect(() => { set?.(children); });      // in the same paint: a button must never lag behind its step
+  useLayoutEffect(() => () => set?.(null), [set]);
   return null;
 }
 export function GuideLayout({ children, footerTestId }) {
@@ -337,9 +528,9 @@ export function HelpTip({ label, text, id }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" title={text} aria-label={`Help: ${label}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}
+      <button type="button" title={text} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}
         className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 dark:hover:bg-white/10">
-        <HelpCircle size={15} aria-hidden="true" />
+        <HelpCircle size={15} aria-hidden="true" /><span className="sr-only">What does {label} mean?</span>
       </button>
       <p id={id} hidden={!open} className={`w-full basis-full text-xs normal-case ${STRONG}`}>{text}</p>
     </>
@@ -380,6 +571,23 @@ export function useCountryChoice() {
   return [country, (code) => { set(code); rememberCountry(code); }];
 }
 
+/** Opens the item of a link such as /super-admin/tax/rates?open=36 (from the inbox). `fetchOne(id)` is for a list that may not hold it. */
+export function useOpenFromLink(items, setOpen, fetchOne) {
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("open");
+  const fetchRef = useRef(fetchOne);
+  fetchRef.current = fetchOne;
+  const hit = wanted && items.find((r) => String(r.id) === wanted);
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let cancelled = false;
+    const show = (row) => { if (!cancelled && row) { setOpen(row); setParams({}, { replace: true }); } };
+    if (hit) show(hit); else fetchRef.current?.(wanted).then(show).catch(() => {});
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, Boolean(hit)]);
+}
+
 /** The newest of a version's own dates. */
 export function changedAt(row) {
   const at = [row.last_change?.at, row.retirement?.at, row.withdrawal?.at, row.superseded_at, row.published_at, row.approved_at,
@@ -394,28 +602,17 @@ export function needsMyAction(user) {
     || (["IN_APPROVAL", "APPROVED"].includes(row.status) && !approveBlockedReason(user, row));
 }
 
-/** The status and, under it, when the row last changed: what the "last change" order sorts by. */
-export function StatusCell({ row, children }) {
-  const at = changedAt(row);
-  return (
-    <span className="block">
-      {children || <TaxStatusBadge status={row.status} />}
-      {at && <span className={`mt-0.5 block whitespace-nowrap text-xs ${MUTED}`}>Changed {formatShortDate(at)}</span>}
-    </span>
-  );
-}
-
-const SORTS = [{ value: "newest", label: "Last change, newest first" }, { value: "oldest", label: "Last change, oldest first" }];
+/** The sortable "Last change" column that every list has. */
+export const LAST_CHANGE = { key: "changed", label: "Last change", nowrap: true, sort: "date", sortValue: changedAt, render: (r) => formatShortDate(changedAt(r)) };
 
 /**
- * Filters and sorts loaded rows: { rows, toolbar, active }. `country`/`setCountry` come from useCountryChoice (some lists also
+ * Filters loaded rows: { rows, toolbar, active }. `country`/`setCountry` come from useCountryChoice (some lists also
  * send the country to the server); `countryOf` returns one code or a list; `statusOf` a status that TaxStatusBadge knows.
  */
 export function useListTools({ items, noun, searchText, countryOf, country, setCountry, countryCodes, statusOf = (r) => r.status, statusLabel = statusText,
-                               needsMe, defaultSort = "Usual order", more, extra }) {
-  const [search, setSearch] = useState("");
+                               needsMe, more, extra, initialSearch = "" }) {
+  const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState("");
-  const [sort, setSort] = useState("");
   const [mine, setMine] = useState(false);
   const base = useId();
   const inCountry = items.filter((r) => { if (!country || !countryOf) return true; const c = countryOf(r); return Array.isArray(c) ? c.includes(country) : c === country; });
@@ -427,8 +624,6 @@ export function useListTools({ items, noun, searchText, countryOf, country, setC
   for (const r of pool) counts.set(statusOf(r), (counts.get(statusOf(r)) || 0) + 1);
   if (status && !counts.has(status)) counts.set(status, 0);
   const rows = pool.filter((r) => !status || statusOf(r) === status);
-  const time = (r) => parseInstant(changedAt(r))?.getTime() || 0;
-  if (sort) rows.sort((a, b) => (sort === "newest" ? time(b) - time(a) : time(a) - time(b)));
   const active = Boolean(search || status || mine || (country && countryOf));
   const clear = () => { setSearch(""); setStatus(""); setMine(false); if (countryOf) setCountry(""); };
   const chip = (on) => `inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 max-sm:min-h-11 ${
@@ -446,10 +641,6 @@ export function useListTools({ items, noun, searchText, countryOf, country, setC
         {countryOf && <CountryFilter id={`${base}-country`} value={country} onChange={setCountry}
           codes={[...(countryCodes || items.flatMap((r) => countryOf(r))), country]} />}
         {extra}
-        <label className="min-w-0 text-sm lg:w-60">
-          <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Sort</span>
-          <Select value={sort} onChange={setSort} options={SORTS} placeholder={defaultSort} aria-label="Sort the list" />
-        </label>
         {more}
       </div>
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">

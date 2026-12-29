@@ -65,7 +65,8 @@ describe("progress line (item 29)", () => {
     expect(within(steps).getAllByRole("listitem").map((l) => l.textContent.replace(/→|\(done\)|\(current step\)|\(not done\)/g, ""))).toEqual(STEPS);
     expect(within(steps).getByText("Sign fixtures").closest("li")).toHaveAttribute("aria-current", "step");
     expect(within(steps).getByText("Start date (optional)").closest("li")).toHaveTextContent("(not done)");
-    expect(screen.getByTestId("next-step")).toHaveTextContent("Next: Sign the fixtures (2 pending). A Tax Publisher who did not draft or submit it can do this.");
+    expect(screen.getByTestId("next-step")).toHaveTextContent("Next: Sign the fixtures (2 pending), then approve.");
+    expect(bar()).toHaveTextContent("Who can do this: You");
     expect(within(bar()).getByRole("button", { name: "Sign all pending (2)" }).className).toMatch(/bg-brand|from-brand|bg-blue/);
     expect(within(bar()).getByRole("button", { name: "Approve" }).className).not.toBe(within(bar()).getByRole("button", { name: "Sign all pending (2)" }).className);
   });
@@ -99,7 +100,7 @@ describe("sections (items 24, 25, 28, 30, 32)", () => {
     expect(section("Sources")).toHaveTextContent("2 of 3 passed");
     fireEvent.click(section("Sources"));
     const items = within(screen.getByRole("region", { name: "Sources" })).getAllByRole("listitem").map((l) => l.textContent);
-    expect(items).toEqual(["PassedS11 VAT on services", "FailedUK-04 Notice 700— evidence not captured and reviewed", "PassedUK-06 Notice 741A"]);
+    expect(items).toEqual(["PassedS11 VAT on services", "FailedUK-04 Notice 700— evidence not captured and reviewed. Fix it in Source register: open the source and capture its evidence.", "PassedUK-06 Notice 741A"]);
   });
 
   it("shows the class, version and short hash it runs, and collapsed required facts", async () => {
@@ -127,7 +128,7 @@ describe("sticky actions (item 33)", () => {
   it("shows only what the role may do now", async () => {
     await show(REVIEWER, pack({ status: "VALIDATED" }));
     expect(bar().className).toMatch(/sticky -bottom-4/);
-    expect(names(bar())).toEqual(["Validate", "Run regression again", "Submit for approval", "Withdraw draft"]);
+    expect(names(bar())).toEqual(["Validate", "Run regression again", "Withdraw draft", "Submit for approval"]);
     cleanup();
     await show(PUBLISHER, pack({ status: "APPROVED" }));
     expect(names(bar())).toEqual(["Publish"]);

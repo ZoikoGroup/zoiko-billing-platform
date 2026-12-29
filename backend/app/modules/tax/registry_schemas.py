@@ -235,6 +235,13 @@ class StagedRateResponse(BaseModel):
     source: Optional[dict] = None
     last_change: Optional[dict] = None
     withdrawal: Optional[dict] = None        # {by, at, reason} once withdrawn
+    # 29 Dec 2026 (item 144): who submitted, decided and published it, from its change approval (the step bar names them).
+    maker_user_id: Optional[int] = None
+    submitted_at: Optional[datetime] = None
+    checker_user_id: Optional[int] = None
+    approved_at: Optional[datetime] = None
+    publisher_user_id: Optional[int] = None
+    published_at: Optional[datetime] = None
 
 
 class StagedRateListResponse(BaseModel):

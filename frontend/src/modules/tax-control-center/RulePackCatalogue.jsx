@@ -32,7 +32,7 @@ function PackCard({ pack, canWrite, busy, onRegister }) {
           {country && <CountryFlag code={country} />}<span className="min-w-0 break-words">{pack.code}</span>
         </h5>
         {canWrite && !isDefault?.registered && (
-          <Button size="sm" icon={Plus} loading={busy === pack.code} onClick={() => onRegister(pack.code)}>Register draft</Button>
+          <Button size="sm" icon={Plus} loading={busy === pack.code} title="Adds this version to the registry as a draft. Nothing uses it until a second person approves and publishes it." onClick={() => onRegister(pack.code)}>Register draft</Button>
         )}
       </div>
       <p className={`mt-1 text-xs ${MUTED}`}>
@@ -49,7 +49,7 @@ function PackCard({ pack, canWrite, busy, onRegister }) {
               <code className={MUTED} title={v.code_hash || ""}>{shortHash(v.code_hash)}</code>
               {v.source_refs?.length > 0 && <span className={MUTED}>Sources: {v.source_refs.join(", ")}</span>}
               {canWrite && !v.registered && !v.catalogue_default && (
-                <Button size="sm" loading={busy === `${pack.code}@${v.version}`} onClick={() => onRegister(pack.code, v.version)}>
+                <Button size="sm" loading={busy === `${pack.code}@${v.version}`} title="Adds this version to the registry as a draft. Nothing uses it until a second person approves and publishes it." onClick={() => onRegister(pack.code, v.version)}>
                   Register v{v.version} as a draft
                 </Button>
               )}

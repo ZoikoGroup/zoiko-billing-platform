@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import {
   Activity, BadgeCheck, BookOpenCheck, Coins, Copy, FileSearch, FileStack, Globe2, History, Inbox, Landmark, LayoutDashboard, ListTree, Map, Percent, Radar,
@@ -50,7 +51,16 @@ export const TAX_SECTIONS = [
   { key: "retro", label: "Retroactive analyses", icon: History, element: RetroAnalysesScreen },
 ];
 
+const TOP_BAR_PX = 81;                                       // the app's fixed top bar (65px) and a little air
+
 export default function TaxControlCenterPage() {
+  // Item 143: whatever is scrolled to or focused stops below the fixed top bar, not behind it.
+  useEffect(() => {
+    const root = document.documentElement;
+    const before = root.style.scrollPaddingTop;
+    root.style.scrollPaddingTop = `${TOP_BAR_PX}px`;
+    return () => { root.style.scrollPaddingTop = before; };
+  }, []);
   const { section } = useParams();
   const { staffRequired } = useMfaSettings();      // SUPER_ADMIN_MFA_REQUIRED: the words about MFA follow the server setting
   const user = getStoredUser();
