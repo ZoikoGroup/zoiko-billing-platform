@@ -104,6 +104,9 @@ describe("T. Product pricing plans", () => {
   });
 });
 
+// The date the field holds. Its visible text may be as typed (2026-01-01) or in words (1 Jan 2026), so tests read the ISO value.
+const heldDate = (label) => screen.getByLabelText(label).parentElement.querySelector("[data-date-picker]");
+
 describe("G. Usage billing", () => {
   it("date filter is available, clearable, and refresh keeps it", async () => {
     renderPage(UsageBillingPage);
@@ -114,7 +117,7 @@ describe("G. Usage billing", () => {
     expect(await screen.findByText("No meters match your filters")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(m.usage.mock.calls.length).toBeGreaterThan(2));
-    expect(screen.getByLabelText("Created from date")).toHaveValue("2026-01-01"); // refresh keeps the filter
+    expect(heldDate("Created from date")).toHaveValue("2026-01-01"); // refresh keeps the filter
     fireEvent.click(clearBtn());
     expect(screen.getByLabelText("Created from date")).toHaveValue("");
     expect(screen.getByLabelText("Created to date")).toHaveValue("");
