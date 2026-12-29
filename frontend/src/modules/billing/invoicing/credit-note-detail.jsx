@@ -185,7 +185,7 @@ export default function CreditNoteDetailPage() {
   ];
   const facts = creditFacts({ invoiceNumber: cn.invoice_id ? <Link to={`/billing/invoices/${cn.invoice_id}`} className="font-semibold text-brand-700 underline">{cn.invoice_number}</Link> : null,
     net: Number(cn.total_amount) - Number(cn.tax_amount || 0), tax: cn.tax_amount, total: cn.total_amount, taxName, currency, governed: cn.governed_tax,
-    reason: cn.reason, customerNote: cn.customer_note, requester: cn.created_by_name });
+    reason: cn.reason, customerNote: cn.customer_note, reasonPrinted: cn.reason_is_printed, requester: cn.created_by_name });
 
   return (
     <>

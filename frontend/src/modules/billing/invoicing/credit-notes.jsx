@@ -18,7 +18,7 @@ import useLatestRequest from "../utils/useLatestRequest";
 import { PageHeader, Button, DataTable, OverflowMenu, SearchInput, Select, Modal } from "../../../components/billing-ui";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import ApplyCreditModal from "./apply-credit-modal";
-import { CREDIT_STATUS_FILTERS, CreditStatusBadge, issuedDate, mayWorkOnCredits } from "./credit-note-ui";
+import { CREDIT_STATUS_FILTERS, CreditStatusBadge, issuedDate, mayWorkOnCredits, noteHint, reasonHint } from "./credit-note-ui";
 
 import { currencyStep } from "../../../utils/currency";
 const ITEMS_PER_PAGE = 10;
@@ -215,6 +215,20 @@ export default function CreditNotesPage() {
       .catch(() => { if (live) setNeedsInvoice(null); });        // the server still refuses it, with the same words
     return () => { live = false; };
   }, [showCreateModal, createForm.customer_id, createForm.invoice_id]);
+
+  // Does this company print the reason (an Australian adjustment note)? Asked for the open form; unknown reads as "no".
+  const formInvoice = showCreateModal ? createForm.invoice_id : showEditModal ? selectedCN?.invoice_id : null;
+  const formCustomer = showCreateModal ? createForm.customer_id : showEditModal ? selectedCN?.customer_id : null;
+  const [printsReason, setPrintsReason] = useState(false);
+  useEffect(() => {
+    setPrintsReason(false);
+    if (!formInvoice && !formCustomer) return undefined;
+    let live = true;
+    creditNoteApi.flow(formInvoice ? { invoice_id: formInvoice } : { customer_id: formCustomer })
+      .then((f) => { if (live) setPrintsReason(Boolean(f?.reason_is_printed)); }).catch(() => {});
+    return () => { live = false; };
+  }, [formInvoice, formCustomer]);
+  const createPrints = printsReason && Number(createForm.tax_amount) > 0, editPrints = printsReason && Number(editForm.tax_amount) > 0;
 
   const chooseInvoice = async (invoiceId) => {
     const inv = invoices.find((item) => String(item.id) === invoiceId);
@@ -563,21 +577,21 @@ export default function CreditNotesPage() {
             </div>
             <p className="text-xs text-slate-500">If Subtotal, Discount, or Tax are set, Total Amount must equal Subtotal − Discount + Tax.</p>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Reason (internal)</label>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{createPrints ? "Reason" : "Reason (internal)"}</label>
               <textarea value={createForm.reason} onChange={(e) => setCreateForm((p) => ({ ...p, reason: e.target.value }))} rows={2} placeholder="Reason for credit note" className={inputClass} />
-              <p className="mt-1 text-xs text-slate-600">Your approver sees it; the customer never does.</p>
+              <p className="mt-1 text-xs text-slate-600">{reasonHint(createPrints, createForm.customer_note)}</p>
             </div>
             <div>
               <label htmlFor="credit-new-note" className="block text-xs font-medium text-slate-600 mb-1">Note to customer (optional)</label>
               <textarea id="credit-new-note" value={createForm.customer_note} maxLength={1000} onChange={(e) => setCreateForm((p) => ({ ...p, customer_note: e.target.value }))} rows={2} className={inputClass} />
-              <p className="mt-1 text-xs text-slate-600">Printed on the credit note and in its email. Leave it empty to print nothing.</p>
+              <p className="mt-1 text-xs text-slate-600">{noteHint(createPrints)}</p>
             </div>
             </>)}
           </div>
         </Modal>
 
         {governed && (
-          <GovernedCreditNoteModal open invoiceId={governed.invoice_id} taxLine={governed.tax_line}
+          <GovernedCreditNoteModal open invoiceId={governed.invoice_id} taxLine={governed.tax_line} reasonPrinted={governed.reason_is_printed}
             onClose={() => setGoverned(null)} onCreated={() => { fetchCreditNotes(); fetchOutstanding(); }} />
         )}
         {asking && (
@@ -635,13 +649,14 @@ export default function CreditNotesPage() {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Reason (internal)</label>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{editPrints ? "Reason" : "Reason (internal)"}</label>
               <textarea value={editForm.reason} onChange={(e) => setEditForm((p) => ({ ...p, reason: e.target.value }))} rows={2} className={inputClass} />
+              <p className="mt-1 text-xs text-slate-600">{reasonHint(editPrints, editForm.customer_note)}</p>
             </div>
             <div>
               <label htmlFor="credit-edit-note" className="block text-xs font-medium text-slate-600 mb-1">Note to customer (optional)</label>
               <textarea id="credit-edit-note" value={editForm.customer_note} maxLength={1000} onChange={(e) => setEditForm((p) => ({ ...p, customer_note: e.target.value }))} rows={2} className={inputClass} />
-              <p className="mt-1 text-xs text-slate-600">Printed on the credit note and in its email. Leave it empty to print nothing.</p>
+              <p className="mt-1 text-xs text-slate-600">{noteHint(editPrints)}</p>
             </div>
           </div>
         </Modal>

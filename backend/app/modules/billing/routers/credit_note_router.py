@@ -13,6 +13,7 @@ from app.core.aggregate_cache import cached_aggregate
 from app.database import get_db
 from app.core.dependencies import get_current_user, get_current_billing_admin, get_current_approver_or_fallback
 from app.modules.billing.services import CreditNoteService
+from app.modules.billing.services.au_gst_document import prints_reason
 from app.modules.billing.schemas import (
     CreditNoteCreate,
     CreditNoteUpdate,
@@ -201,6 +202,7 @@ def get_credit_note(
     svc = CreditNoteService(db)
     cn = svc.get_credit_note(cn_id=cn_id, organization_id=current_user.organization_id)
     cn.adjustment_note_warning = svc.adjustment_note_warning(cn)      # plain attribute, not a column: nothing is saved
+    cn.reason_is_printed = bool(cn.tax_amount) and prints_reason(db, current_user.organization_id, cn)
     return svc.with_progress(cn)
 
 

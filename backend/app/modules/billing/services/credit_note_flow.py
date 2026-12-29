@@ -5,6 +5,7 @@
   needs_invoice a standalone credit of a company whose tax is worked out automatically: the tax must come from an invoice
 """
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -39,13 +40,19 @@ def needs_invoice_message(db: Session, organization_id: int, customer) -> Option
             "on a credit note is always taken back from the original invoice.")
 
 
+def _prints_reason(db: Session, organization_id: int, document) -> bool:
+    from app.modules.billing.services.au_gst_document import prints_reason
+
+    return prints_reason(db, organization_id, document)
+
+
 def flow_for(db: Session, organization_id: int, *, invoice_id: Optional[int] = None, customer_id: Optional[int] = None) -> dict:
     if invoice_id is not None:
         from app.modules.billing.services.invoice_service import InvoiceService
 
         inv = InvoiceService(db).get_invoice(invoice_id, organization_id)
         out = {"flow": "manual", "invoice_id": inv.id, "invoice_number": inv.invoice_number, "tax_line": None, "debit_tax_line": None,
-               "message": None}
+               "message": None, "reason_is_printed": _prints_reason(db, organization_id, inv)}
         if inv.tax_quote_id is None:
             return out
         from app.modules.tax.quote_models import TaxQuoteComponent, TaxQuoteLine
@@ -65,4 +72,5 @@ def flow_for(db: Session, organization_id: int, *, invoice_id: Optional[int] = N
         customer = CustomerService(db).get_customer(customer_id, organization_id)
     message = needs_invoice_message(db, organization_id, customer)
     return {"flow": "needs_invoice" if message else "manual", "invoice_id": None, "invoice_number": None, "tax_line": None,
-            "debit_tax_line": None, "message": message}
+            "debit_tax_line": None, "message": message,
+            "reason_is_printed": _prints_reason(db, organization_id, SimpleNamespace(customer_id=customer_id))}
