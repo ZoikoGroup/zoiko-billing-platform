@@ -192,13 +192,23 @@ class EInvoiceService:
         except Exception:  # noqa: BLE001
             return False
 
-    def _export_flag_on(self, organization_id: int) -> bool:
+    def _switch_on(self, key: str, organization_id: int) -> bool:
         from app.core import rollout
 
         try:
-            return rollout.effective(self.db, self.EXPORT_FLAG, organization_id)[0] == "on"
+            return rollout.effective(self.db, key, organization_id)[0] == "on"
         except Exception:  # noqa: BLE001  an unreadable flag never switches new behaviour on
             return False
+
+    def _export_flag_on(self, organization_id: int) -> bool:
+        return self._switch_on(self.EXPORT_FLAG, organization_id)
+
+    def form_for(self, organization_id: int) -> str:
+        """The form a new e-invoice of this tenant is built in: the earlier payload, or (flag india_einvoice_inv01_v12, default
+        OFF) the version of the complete FORM GST INV-01 that is set up."""
+        from app.modules.tax import einvoice_inv01
+
+        return einvoice_inv01.configured_version() if self._switch_on(einvoice_inv01.FLAG, organization_id) else einvoice_inv01.FLAT
 
     def is_export(self, organization_id: int, invoice) -> bool:
         """An export: the buyer has no GSTIN AND the recorded billing address and the supply address (service location, else
@@ -237,9 +247,26 @@ class EInvoiceService:
         raise StatutoryRejected("The seller entity has no active GSTIN registration for this date.",
                                 "SELLER_GSTIN_MISSING")
 
-    def build_payload(self, organization_id: int, invoice, quote, document_type: str = "invoice") -> dict:
-        from app.modules.billing.models import InvoiceItem
+    def _line_sac(self, organization_id: int, ql) -> str:
         from app.modules.tax.classification_service import ClassificationService
+
+        cls = ClassificationService(self.db).current(organization_id, ql.product_id) if ql.product_id else None
+        hsn = getattr(cls, "hsn_sac_code", None)
+        problem = check_hsn_sac(hsn, True)
+        if problem == "SAC_INVALID" and re.match(r"^99\d{2}$", (hsn or "").strip()) and self._sac_flag_active(organization_id):
+            # No SAC relief is ever applied here. Six digits is Zoiko's own choice (DEC-2026-12-29-IN-PARTB), not a legal claim: the
+            # two turnover tests look at different years, so a seller in the 4-digit band can still have to e-invoice.
+            raise StatutoryRejected(f"Line {ql.line_number} has a 4-digit SAC. Zoiko sends 6-digit SAC codes on e-invoices. "
+                                    "Enter the 6-digit SAC on the product.", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE")
+        if problem:
+            raise StatutoryRejected(f"Line {ql.line_number} has no valid SAC ({problem}).", problem)
+        return hsn
+
+    def build_payload(self, organization_id: int, invoice, quote, document_type: str = "invoice",
+                      form: Optional[str] = None) -> dict:
+        """form: only for a document already sent once, to rebuild it in the form it was sent in. Otherwise the tenant's form."""
+        from app.modules.billing.models import InvoiceItem
+        from app.modules.tax import einvoice_inv01
 
         seller = self._seller_gstin(organization_id, invoice.seller_entity_id, invoice.issue_date)
         buyer = self._buyer_gstin(organization_id, invoice.customer_id)
@@ -257,22 +284,18 @@ class EInvoiceService:
         pos = state_code((quote.supply_address or {}).get("subdivision_code"))
         if pos is None:
             raise StatutoryRejected("The place-of-supply state is missing or unknown.", "PLACE_OF_SUPPLY_MISSING")
+        form = form or self.form_for(organization_id)
+        if form != einvoice_inv01.FLAT:
+            return einvoice_inv01.build(self.db, organization_id, invoice, quote, document_type=document_type, version=form,
+                                        seller_gstin=seller, buyer_gstin=buyer, pos=pos,
+                                        sac_for_line=lambda ql: self._line_sac(organization_id, ql))
         items = {i.id: i for i in self.db.query(InvoiceItem).filter(InvoiceItem.invoice_id == invoice.id,
                                                                     InvoiceItem.organization_id == organization_id)}
         lines, totals = [], {"AssVal": Decimal("0"), "CgstVal": Decimal("0"), "SgstVal": Decimal("0"),
                              "IgstVal": Decimal("0"), "TotInvVal": Decimal("0")}
         for ql in sorted(quote.lines, key=lambda x: x.line_number):
             item = items.get(ql.document_line_id)
-            cls = ClassificationService(self.db).current(organization_id, ql.product_id) if ql.product_id else None
-            hsn = getattr(cls, "hsn_sac_code", None)
-            problem = check_hsn_sac(hsn, True)
-            if problem == "SAC_INVALID" and re.match(r"^99\d{2}$", (hsn or "").strip()) and self._sac_flag_active(organization_id):
-                # No SAC relief is ever applied here. Six digits is Zoiko's own choice (DEC-2026-12-29-IN-PARTB), not a legal claim: the
-                # two turnover tests look at different years, so a seller in the 4-digit band can still have to e-invoice.
-                raise StatutoryRejected(f"Line {ql.line_number} has a 4-digit SAC. Zoiko sends 6-digit SAC codes on e-invoices. "
-                                        "Enter the 6-digit SAC on the product.", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE")
-            if problem:
-                raise StatutoryRejected(f"Line {ql.line_number} has no valid SAC ({problem}).", problem)
+            hsn = self._line_sac(organization_id, ql)
             entry = {"SlNo": str(ql.line_number), "PrdDesc": (getattr(item, "description", "") or "")[:300],
                      "HsnCd": hsn, "Qty": str(ql.quantity), "AssAmt": _money(ql.taxable_base),
                      "CgstRt": "0", "CgstAmt": "0.00", "SgstRt": "0", "SgstAmt": "0.00", "IgstRt": "0", "IgstAmt": "0.00",
@@ -347,22 +370,30 @@ class EInvoiceService:
             gateway = self.gateway()
         except IrpUnavailable as exc:
             raise StatutoryPending(f"The tax authority gateway cannot be reached: {exc}", exc.code) from None
-        payload = self.build_payload(organization_id, invoice, quote, document_type)
+        from app.modules.tax import einvoice_inv01
+
+        # A document already sent keeps the form it was sent in, so switching the form or its version never changes the frozen
+        # payload: the authority is asked about it first, as for any unknown outcome.
+        sent = record is not None and record.attempts > 0 and record.state == EInvoiceState.PENDING and record.payload_json
+        payload = self.build_payload(organization_id, invoice, quote, document_type,
+                                     form=einvoice_inv01.form_of(sent) if sent else None)
+        digest = payload.get("Digest") or _digest(payload)           # the complete form is stored exactly as sent, without ours
         now = self.now()
         if record is None:
-            seller = payload["SellerGstin"]
+            ident = einvoice_inv01.identity(payload)
+            seller = ident["SellerGstin"]
             record = EInvoiceRecord(
                 organization_id=organization_id, document_type=document_type, document_id=invoice.id,
                 seller_gstin=seller, seller_gstin_hash=identifier_hash(organization_id, "GSTIN", seller),
-                seller_gstin_last4=last4(seller), financial_year=payload["FinancialYear"], doc_number=payload["DocNo"],
-                state=EInvoiceState.PENDING, payload_json=payload, payload_digest=payload["Digest"], attempts=0,
+                seller_gstin_last4=last4(seller), financial_year=ident["FinancialYear"], doc_number=ident["DocNo"],
+                state=EInvoiceState.PENDING, payload_json=payload, payload_digest=digest, attempts=0,
                 operation_id=operation_id, created_by=actor_id, created_at=now, updated_at=now)
             self.db.add(record)
-        elif payload["Digest"] != record.payload_digest:
+        elif digest != record.payload_digest:
             if record.attempts > 0 and record.state == EInvoiceState.PENDING:
                 raise StatutoryPending("A previous attempt may already be registered; the frozen payload cannot "
                                        "change until the authority's answer is known.", "IRP_PAYLOAD_FROZEN")
-            record.payload_json, record.payload_digest = payload, payload["Digest"]      # corrected before registration
+            record.payload_json, record.payload_digest = payload, digest      # corrected before registration
         record.operation_id = operation_id or record.operation_id
         self.db.commit()
 

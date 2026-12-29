@@ -210,5 +210,6 @@ Open question 2 of PR #242.
 | 6. Signed QR code cannot be read | The PDF is held with a clear message and logged, and the document is not emailed |
 | 7. Preview of a draft waiting for registration | Allowed. Every page says it is a draft and not a tax invoice, with no IRN, no QR code and no placeholder for either. It cannot be emailed, and its file name starts with "draft-" |
 | 8. Changing the encryption key | One change only for now, with the previous key kept. The re-encryption job (IN-GAP-12, P1) is planned after the pilot |
+| 9. As built, for the Tax Lead to confirm | The version setting defaults to 1.2 (the notification), although NIC's page still says 1.1. An empty customer PIN code does not block, because the form makes it optional (IN-15 p.7, field 5.9) |
 
 **Order:** the encryption PR, then the version 1.2 change. Neither blocks the India pilot.

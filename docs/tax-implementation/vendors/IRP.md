@@ -22,6 +22,9 @@ No network gateway ships in the repo. A reviewed gateway is registered in code w
 - Sandbox: set the settings above; the same assertions run against the vendor. Without them the sandbox case is skipped, never failed.
 - Record: also set `VENDOR_RECORD=1` and wrap each call with `tests.vendor_kits.Recorder("IRP")`. Replies are saved redacted (secrets, names, addresses, tax IDs, emails) to tests/fixtures/vendor_recordings/IRP/. A person reviews them before they are committed.
 
+## The payload
+With the tenant flag `india_einvoice_inv01_v12` ON, `generate_irn` receives the complete FORM GST INV-01 in NIC's JSON names, exactly as stored, and can send it unchanged. With it OFF (default) it receives the earlier, incomplete payload, which no portal would accept. Turn the flag on before a sandbox run. See `INDIA_EINVOICE_V12_PLAN.md`.
+
 ## Scenarios to record
 | Scenario | What to do |
 | --- | --- |
