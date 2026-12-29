@@ -280,6 +280,7 @@ export function OverflowMenu({ items = [], label = "More actions", align = "righ
                 type="button"
                 role="menuitem"
                 disabled={item.disabled}
+                title={item.hint || undefined}
                 onClick={() => {
                   close();                 // focus is back on the button first, so a dialog it opens returns there too
                   item.onClick?.();
@@ -289,7 +290,8 @@ export function OverflowMenu({ items = [], label = "More actions", align = "righ
                 }`}
               >
                 {ItemIcon && <ItemIcon size={16} className="shrink-0" />}
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                <span className="min-w-0 flex-1 truncate">{item.label}
+                  {item.hint ? <span className="block whitespace-normal text-xs font-normal">{item.hint}</span> : null}</span>
               </button>
             );
           })}
@@ -2235,5 +2237,17 @@ export function CommunicationHistory({ entries = [], emptyMessage = "No communic
         );
       })}
     </ul>
+  );
+}
+
+/** A main button that is never silently off: when `reason` is set it is disabled and the reason stands next to it, on hover
+ *  and in its description (item 142). */
+export function ReasonButton({ reason, children, ...rest }) {
+  const uid = useId();
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" title={reason || undefined}>
+      <Button variant="primary" disabled={!!reason} aria-describedby={reason ? uid : undefined} {...rest}>{children}</Button>
+      {reason ? <span id={uid} data-testid="disabled-reason" className="text-xs font-medium text-slate-700">{reason}</span> : null}
+    </span>
   );
 }

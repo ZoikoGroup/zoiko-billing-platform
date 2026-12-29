@@ -36,6 +36,7 @@ TYPE_TAB = {"registration": "tax", "activation": "tax", "credit_note": "credit",
 REASON_TYPES = ("registration", "activation", "product_classification", "credit_note", "refund", "write_off", "debit_note",
                 "tax_adjustment")
 HELD_KINDS = ("debit_note", "tax_adjustment", "export_setup")
+EXPORT_SETUP_LINK = "/organization-admin/accounting-export"             # the screen, not the API path
 
 
 def _names(db: Session, ids) -> dict:
@@ -212,7 +213,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         else:
             diff = [{"field": k.replace("_", " "), "old": None, "new": _plain(v)} for k, v in sorted(p.items())
                     if not isinstance(v, (dict, list))]
-            extra, link = {}, "/billing/accounting-export"
+            extra, link = {}, EXPORT_SETUP_LINK
             cons = "Approving applies the change to the accounting export setup. Rejecting discards it."
         items.append(_item(h.kind, h.id, HELD_LABEL.get(h.kind, h.kind), h.reason or h.subject_ref or "", h.proposed_by,
                            h.created_at, link, diff=diff, consequence=cons, **extra))
@@ -277,6 +278,7 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
         p = h.payload or {}
         out.append(_decided(h.kind, h.id, HELD_LABEL.get(h.kind, h.kind), h.reason or h.subject_ref, h.proposed_by, h.created_at,
                             h.state, h.decided_by, h.decided_at, h.decision_reason,
+                            EXPORT_SETUP_LINK if h.kind == "export_setup" else
                             f"/billing/invoices/{p.get('invoice_id')}" if p.get("invoice_id") else "/billing/debit-notes",
                             customer=_invoice_customer(db, p.get("invoice_id"))))
 
@@ -313,13 +315,13 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
                                 row.reopen_requested_by if reopen else row.requested_by,
                                 row.reopen_requested_at if reopen else row.requested_at,
                                 "rejected" if event.endswith("rejected") else "approved", e.get("by"), e.get("at"), e.get("note"),
-                                "/billing/finance-controls", event_key=str(n)))
+                                "/billing/finance/period-close", event_key=str(n)))
 
     for lim in db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == org, ApprovalLimit.state.in_(("approved", "rejected", "superseded")),
                                               ApprovalLimit.decided_by.isnot(None)):
         status = "rejected" if lim.state == "rejected" else "approved"          # a superseded limit was approved before
         out.append(_decided("approval_threshold", lim.id, f"Approval limit {lim.currency} {lim.amount}", lim.reason, lim.proposed_by,
-                            lim.proposed_at, status, lim.decided_by, lim.decided_at, lim.decision_reason, "/billing/finance-controls",
+                            lim.proposed_at, status, lim.decided_by, lim.decided_at, lim.decision_reason, "/billing/finance/period-close",
                             amount=lim.amount, currency=lim.currency))
 
     if requested_by is not None:

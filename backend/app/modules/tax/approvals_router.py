@@ -71,7 +71,10 @@ def approvals_history(tab: Optional[str] = Query(None), mine: bool = Query(False
 @router.get("/api/v1/approvals/counts", summary="Pending counts per tab")
 def approval_counts(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
                     viewer=Depends(get_approvals_viewer)):
-    return approvals_inbox.counts(approvals_inbox.collect(db, organization_id))
+    items = approvals_inbox.collect(db, organization_id)
+    # The badge counts what this person can decide: the same number as the "Waiting for me" tab
+    waiting = sum(1 for i in approvals_inbox.view_for(items, viewer, db, organization_id) if i["can_decide"])
+    return {**approvals_inbox.counts(items), "waiting_for_me": waiting}
 
 
 @router.get("/api/v1/finance/date-redirect/{document_type}/{document_id}",

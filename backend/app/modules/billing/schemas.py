@@ -3116,6 +3116,9 @@ class CreditNoteResponse(BaseModel):
     applied_at: Optional[datetime] = None
     applied_to: List[Dict[str, Any]] = []         # [{invoice_id, invoice_number, amount, at, by}]
     seller_country: Optional[str] = None          # how its dates are written
+    tax_name: Optional[str] = None                # one credit note only: "VAT", "GST"
+    email_sent_to: Optional[str] = None           # right after issuing: where the email went,
+    email_delivered: Optional[bool] = None        # and whether it left
     governed_tax: bool = False                   # tax reversed from the invoice's approved result, never typed
     voided_at: Optional[datetime]
     voided_reason: Optional[str]

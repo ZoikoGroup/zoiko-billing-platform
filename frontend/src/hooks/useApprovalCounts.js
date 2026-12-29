@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { getApprovalCounts } from "../service/approvalsService";
 
-// The number on the sidebar's Approvals item: everything waiting in the organization's inbox. Refreshed when the route
+// The number on the sidebar's Approvals item: what this person can decide, the same number as the inbox's
+// "Waiting for me" tab (item 119). Refreshed when the route
 // changes and once a minute. A failed read shows no number (never a wrong one) and is retried on the next refresh.
 export default function useApprovalCounts(enabled) {
   const { pathname } = useLocation();
@@ -12,7 +13,7 @@ export default function useApprovalCounts(enabled) {
     if (!enabled) return Promise.resolve();
     return Promise.resolve()
       .then(() => getApprovalCounts())
-      .then((c) => setTotal(typeof c?.total === "number" ? c.total : null))
+      .then((c) => setTotal(typeof c?.waiting_for_me === "number" ? c.waiting_for_me : typeof c?.total === "number" ? c.total : null))
       .catch(() => setTotal(null));
   }, [enabled]);
 

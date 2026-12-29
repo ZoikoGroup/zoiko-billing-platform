@@ -2,13 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent, cleanup , within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-// credit-note-detail.jsx money-affecting actions (approve / issue / void /
-// apply-to-invoice) fire straight off a single button click via handleAction —
-// there is no window.confirm(), MFA, step-up, or typed audit-reason gate
-// anywhere in the component (verified by reading every action handler below).
-// These tests assert the real API surface and, where relevant, document that
-// single-click-fires-immediately behavior rather than fabricating a
-// confirmation step that doesn't exist.
+// The credit note page (redesigned 29 Dec 2026, item 139): one main button per state, everything else in the menu, every
+// money step confirmed first. The server decides who may do what; these tests check the page asks it the right thing.
 
 const mockGet = vi.fn();
 const mockListApplications = vi.fn();
@@ -23,6 +18,10 @@ const mockSendEmail = vi.fn();
 const mockGetConfig = vi.fn();
 const mockDownloadCreditNotePdf = vi.fn();
 const mockPrintCreditNotePdf = vi.fn();
+const mockInvoice = vi.fn();
+const mockInvoices = vi.fn();
+const inbox = vi.hoisted(() => ({ list: vi.fn(), approve: vi.fn(), reject: vi.fn() }));
+vi.mock("../../../service/approvalsService", () => ({ listApprovals: (...a) => inbox.list(...a), approveItem: (...a) => inbox.approve(...a), rejectItem: (...a) => inbox.reject(...a) }));
 
 vi.mock("../../../service/billingService", () => ({
   creditNoteApi: {
@@ -37,6 +36,7 @@ vi.mock("../../../service/billingService", () => ({
     applyToInvoice: (...args) => mockApplyToInvoice(...args),
     sendEmail: (...args) => mockSendEmail(...args),
   },
+  invoiceApi: { get: (...args) => mockInvoice(...args), list: (...args) => mockInvoices(...args) },
   governedTaxApi: {
     downloadCreditNotePdf: (...args) => mockDownloadCreditNotePdf(...args),
     printCreditNotePdf: (...args) => mockPrintCreditNotePdf(...args),
@@ -110,188 +110,203 @@ beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
   localStorage.clear();
+  inbox.list.mockResolvedValue({ items: [] });
+  mockIssue.mockResolvedValue({ email_delivered: true, email_sent_to: "acme@example.com" });
+  mockInvoices.mockResolvedValue({ items: [{ id: 5, invoice_number: "INV-5", currency: "USD", balance_due: 500 }] });
 });
+const menu = (name) => { fireEvent.click(screen.getByRole("button", { name: "More actions" })); return screen.getByRole("menuitem", { name }); };
+const primary = () => screen.queryByTestId("primary-action");
 
-describe("CreditNoteDetailPage — happy path", () => {
-  it("approving a draft credit note fires creditNoteApi.approve exactly once with its id after the user confirms the consequence (UX-002)", async () => {
+const ITEM = { key: "credit_note:77", type: "credit_note", id: 77, title: "Credit note CN-0077", version: "v1", can_decide: true, consequence: "It can then be issued." };
+const REASON = "Checked against the order";
+
+describe("deciding on the note's own page", () => {
+  it("uses the inbox's own request: Approve needs 10 characters and sends the version that was read", async () => {
     signInAs("finance_approver");
+    inbox.list.mockResolvedValue({ items: [ITEM] });
+    inbox.approve.mockResolvedValue({});
     await loadPage({ status: "draft" });
-
-    const approveBtn = await screen.findByRole("button", { name: "Approve" });
-    fireEvent.click(approveBtn);
-    expect(mockApprove).not.toHaveBeenCalled();
-    expect(screen.getByText(/can then be issued/i)).toBeInTheDocument();
+    await waitFor(() => expect(inbox.list).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     const dialog = within(screen.getByRole("dialog"));
     fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: "too short" } });       // 9 characters
     expect(dialog.getByRole("button", { name: "Approve" })).toBeDisabled();
-    fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: "Amounts checked" } });
+    expect(dialog.getByTestId("decision-hint")).toHaveTextContent("1 more character needed.");
+    fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: REASON } });
     fireEvent.click(dialog.getByRole("button", { name: "Approve" }));
-
-    await waitFor(() => expect(mockApprove).toHaveBeenCalledTimes(1));
-    expect(mockApprove).toHaveBeenCalledWith(77, "Amounts checked");
+    await waitFor(() => expect(inbox.approve).toHaveBeenCalledWith("credit_note", 77, { version: "v1", reason: REASON }));
+    expect(await screen.findByTestId("credit-success")).toHaveTextContent("CN-0077 is approved. The billing team can now issue it to the customer.");
   });
 
-  it("a credit note waiting for approval says so instead of showing Draft", async () => {
+  it("Reject asks for a reason in the same dialog", async () => {
+    signInAs("finance_approver");
+    inbox.list.mockResolvedValue({ items: [ITEM] });
+    inbox.reject.mockResolvedValue({});
     await loadPage({ status: "draft" });
-    expect((await screen.findAllByText("Waiting for approval")).length).toBeGreaterThan(0);
-    expect(screen.queryByText("Draft")).not.toBeInTheDocument();
+    await waitFor(() => expect(inbox.list).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Reject" })).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: REASON } });
+    fireEvent.click(dialog.getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(inbox.reject).toHaveBeenCalledWith("credit_note", 77, REASON, "v1"));
   });
 
-  it("an org admin sees why they cannot approve instead of an Approve button that 403s", async () => {
+  it("keeps the dialog open and says why when somebody else decided it first", async () => {
+    signInAs("finance_approver");
+    inbox.list.mockResolvedValue({ items: [ITEM] });
+    inbox.approve.mockRejectedValue(Object.assign(new Error("Someone has already decided this, or it was withdrawn."), { status: 409 }));
+    await loadPage({ status: "draft" });
+    await waitFor(() => expect(inbox.list).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: REASON } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("already decided this");
+  });
+
+  it("an Org Admin sees the button with the server's reason it cannot be pressed; a billing admin sees who decides", async () => {
     signInAs("org_admin");
+    inbox.list.mockResolvedValue({ items: [{ ...ITEM, can_decide: false, cannot_decide_reason: "Only a Finance Approver can approve or reject." }] });
     await loadPage({ status: "draft" });
-
-    expect(screen.getByText(/Approval requires a Finance Approver/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
-    expect(mockApprove).not.toHaveBeenCalled();
-  });
-
-  it("issuing an approved credit note fires creditNoteApi.issue exactly once with its id", async () => {
-    await loadPage({ status: "approved" });
-
-    const issueBtn = await screen.findByRole("button", { name: "Issue" });
-    fireEvent.click(issueBtn);
-    expect(mockIssue).not.toHaveBeenCalled();
-    expect(screen.getByText(/cannot be edited/i)).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Issue credit note" }));
-
-    await waitFor(() => expect(mockIssue).toHaveBeenCalledTimes(1));
-    expect(mockIssue).toHaveBeenCalledWith(77);
+    expect(await screen.findByTestId("disabled-reason")).toHaveTextContent("Only a Finance Approver can approve or reject.");
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    cleanup();
+    signInAs("billing_admin");
+    await loadPage({ status: "draft" });
+    expect(primary()).toBeNull();
+    expect(screen.getByTestId("next-step")).toHaveTextContent("It waits for a Finance Approver.");
+    expect(screen.getByText("Awaiting approval", { selector: "span.rounded-full, span.inline-flex" })).toBeInTheDocument();
   });
 });
 
-describe("CreditNoteDetailPage — a credit reversed from its invoice (items 94 to 96, 99)", () => {
-  const GOVERNED = { status: "approved", governed_tax: true, invoice_id: 2, invoice_number: "INV/2026/00002", currency: "GBP",
-    approved_by_name: "Ravi Kumar", created_at: "2026-12-28T10:00:00Z", issue_date: "2026-12-28" };
-
-  it("issues and applies in one step, and says plainly what is next", async () => {
-    await loadPage(GOVERNED);
-    expect(screen.getByTestId("next-step")).toHaveTextContent("Approved by Ravi Kumar. Next: issue it and apply it to INV/2026/00002.");
-    fireEvent.click(screen.getByRole("button", { name: "Issue and apply to INV/2026/00002" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Issue and apply" }));
-    await waitFor(() => expect(mockIssue).toHaveBeenCalledWith(77, { apply: true }));
+describe("one main button per state", () => {
+  it.each([
+    ["draft", "finance_approver", "Approve"], ["draft", "billing_admin", null], ["approved", "billing_admin", "Issue"], ["approved", "finance_approver", null],
+    ["issued", "billing_admin", "Apply to invoice"], ["issued", "finance_approver", null], ["fully_applied", "billing_admin", null], ["voided", "billing_admin", null],
+  ])("%s for %s: %s", async (status, role, label) => {
+    signInAs(role);
+    await loadPage({ status, remaining_amount: status === "fully_applied" ? 0 : 110 });
+    if (label) expect(primary()).toHaveTextContent(label); else expect(primary()).toBeNull();
   });
 
-  it("says created until it is issued, shows the status once and what is not applied yet", async () => {
+  it("the menu keeps the rest and says why an entry is off", async () => {
+    signInAs("billing_admin");
+    await loadPage({ status: "approved" });
+    expect(menu(/Email to customer/)).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: /Email to customer/ })).toHaveTextContent("Issue it first.");
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent.replace("Issue it first.", ""))).toEqual(["Download PDF", "Print", "Email to customer", "Void"]);
+  });
+});
+
+describe("issuing", () => {
+  const GOVERNED = { status: "approved", governed_tax: true, invoice_id: 2, invoice_number: "INV/2026/00002", currency: "GBP", seller_country: "GB", tax_name: "VAT",
+    created_by_name: "Maya Maker", approved_by_name: "Ravi Kumar", created_at: "2026-12-28T10:00:00Z", issue_date: "2026-12-28", customer_note: "Sorry about that" };
+
+  it("issues and applies in one step, once, and then says the balance, the email and where to look", async () => {
+    let answer;
+    mockIssue.mockReturnValue(new Promise((r) => { answer = r; }));
+    mockInvoice.mockResolvedValue({ balance_due: "0.00" });
     await loadPage(GOVERNED);
-    expect(screen.getAllByText(/created 28 Dec 2026|created Dec 28, 2026/).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/issued (28 Dec|Dec 28)/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Approved")).toHaveLength(1);
-    expect(screen.getByText(/^Not yet applied: .*110\.00/)).toBeInTheDocument();
+    expect(screen.getByTestId("next-step")).toHaveTextContent("Approved by Ravi Kumar. Next: issue it and apply it to INV/2026/00002.");
+    fireEvent.click(screen.getByRole("button", { name: "Issue and apply" }));
+    expect(mockIssue).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Issue and apply" }));
+    await waitFor(() => expect(primary()).toHaveTextContent("Working…"));
+    expect(primary()).toBeDisabled();
+    answer({ email_delivered: true, email_sent_to: "acme@example.com" });
+    const ok = await screen.findByTestId("credit-success");
+    expect(ok).toHaveTextContent("CN-0077 issued and applied. INV/2026/00002 balance is now £0.00. Email sent to acme@example.com.");
+    expect(within(ok).getByRole("link", { name: "Open INV/2026/00002" })).toHaveAttribute("href", "/billing/invoices/2");
+    expect(within(ok).getByRole("button", { name: "Download the PDF" })).toBeInTheDocument();
+    expect(within(ok).getByRole("link", { name: "See the email log" })).toHaveAttribute("href", "#emails");
+    expect(mockIssue).toHaveBeenCalledTimes(1);
+    expect(mockIssue).toHaveBeenCalledWith(77, { apply: true });
+  });
+
+  it("shows the same summary as the inbox: invoice, net + VAT = total, where the tax comes from, reason, note, requester", async () => {
+    await loadPage(GOVERNED);
+    const facts = within(screen.getByRole("region", { name: "Summary" }));
+    for (const t of ["£100.00 + VAT £10.00 = £110.00", "Taken back from the invoice, exactly as it was charged", "Service issue", "Sorry about that", "Maya Maker"]) expect(facts.getByText(t)).toBeInTheDocument();
+    expect(facts.getByRole("link", { name: "INV/2026/00002" })).toHaveAttribute("href", "/billing/invoices/2");
+    expect(screen.getAllByText(/created 28 Dec 2026/)).toHaveLength(1);
+  });
+
+  it("a typed credit keeps its two steps, and says when the email did not go out", async () => {
+    mockIssue.mockResolvedValue({ email_delivered: false, email_sent_to: null });
+    await loadPage({ status: "approved", invoice_id: 2, invoice_number: "INV-2", approved_by_name: "Ravi Kumar" });
+    fireEvent.click(screen.getByRole("button", { name: "Issue" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Issue credit note" }));
+    await waitFor(() => expect(mockIssue).toHaveBeenCalledWith(77));
+    expect(await screen.findByTestId("credit-success")).toHaveTextContent("CN-0077 issued. The email was not sent.");
   });
 
   it("then says which invoice it was applied to", async () => {
-    mockGet.mockResolvedValue(baseCreditNote({ ...GOVERNED, status: "fully_applied", remaining_amount: 0 }));
-    mockListApplications.mockResolvedValue([{ id: 1, invoice_id: 2, invoice_number: "INV/2026/00002", amount: 110 }]);
-    mockGetTimeline.mockResolvedValue({ entries: [] });
-    mockListCommunications.mockResolvedValue([]);
-    mockGetCustomerBalance.mockResolvedValue(null);
-    mockGetConfig.mockResolvedValue({ relationship_terminology: "customer" });
-    renderPage();
-    expect(await screen.findByText(/^Applied to INV\/2026\/00002: .*110\.00/)).toBeInTheDocument();
+    await loadPage({ ...GOVERNED, status: "fully_applied", remaining_amount: 0, applied_to: [{ invoice_id: 2, invoice_number: "INV/2026/00002", amount: 110 }] });
+    expect(screen.getByText(/^Applied to/)).toHaveTextContent("Applied to INV/2026/00002");
     expect(screen.queryByText(/Not yet applied/)).not.toBeInTheDocument();
     expect(screen.queryByTestId("next-step")).not.toBeInTheDocument();
   });
-
-  it("a typed credit keeps its two steps", async () => {
-    await loadPage({ status: "approved", invoice_id: 2, invoice_number: "INV-2", approved_by_name: "Ravi Kumar" });
-    expect(screen.getByTestId("next-step")).toHaveTextContent("Approved by Ravi Kumar. Next: issue it to the customer.");
-    expect(screen.getByRole("button", { name: "Issue" })).toBeInTheDocument();
-  });
 });
 
-describe("CreditNoteDetailPage — apply-to-invoice validation", () => {
-  it.each([["KWD", "0.001"], ["JPY", "1"], ["GBP", "0.01"]])(
-    "the apply-amount input step follows the currency decimals (%s -> %s)", async (currency, step) => {
-      await loadPage({ status: "issued", remaining_amount: 110, currency });
-      fireEvent.click(screen.getByRole("button", { name: "Apply to Invoice" }));
-      const [, amountInput] = await waitFor(() => screen.getAllByRole("spinbutton"));
-      expect(amountInput.getAttribute("step")).toBe(step);
-    });
+describe("applying to an invoice", () => {
+  const openApply = async (over = {}) => {
+    await loadPage({ status: "issued", remaining_amount: 110, ...over });
+    fireEvent.click(screen.getByRole("button", { name: "Apply to invoice" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByRole("option", { name: /INV-5/ });
+    return dialog;
+  };
+  const choose = (dialog, amount) => {
+    fireEvent.change(dialog.getByLabelText("Invoice"), { target: { value: "5" } });
+    fireEvent.change(dialog.getByLabelText("Amount"), { target: { value: amount } });
+    fireEvent.click(dialog.getByRole("button", { name: "Apply" }));
+  };
 
-  it.each([["JPY", "10.5", /whole number for JPY/], ["KWD", "10.1234", /at most 3 decimal places for KWD/]])(
-    "B3: too many decimals for the credit note's currency is refused before the API call (%s %s)", async (currency, value, message) => {
-      await loadPage({ status: "issued", remaining_amount: 1000, currency });
-      fireEvent.click(screen.getByRole("button", { name: "Apply to Invoice" }));
-      const [invoiceInput, amountInput] = await waitFor(() => screen.getAllByRole("spinbutton"));
-      fireEvent.change(invoiceInput, { target: { value: "5" } });
-      fireEvent.change(amountInput, { target: { value: value } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-      await screen.findByText(message);
+  it.each([["KWD", "0.001"], ["JPY", "1"], ["GBP", "0.01"]])("the amount's step follows the currency's decimals (%s -> %s)", async (currency, step) => {
+    mockInvoices.mockResolvedValue({ items: [{ id: 5, invoice_number: "INV-5", currency, balance_due: 500 }] });
+    expect((await openApply({ currency })).getByLabelText("Amount").getAttribute("step")).toBe(step);
+  });
+
+  it.each([["JPY", "10.5", /whole number for JPY/], ["KWD", "10.1234", /at most 3 decimal places for KWD/], ["USD", "0", /must be greater than 0/i], ["USD", "999", /cannot exceed the remaining credit balance/i]])(
+    "refuses a wrong amount before the server is asked (%s %s)", async (currency, value, message) => {
+      mockInvoices.mockResolvedValue({ items: [{ id: 5, invoice_number: "INV-5", currency, balance_due: 500 }] });
+      const dialog = await openApply({ currency });
+      choose(dialog, value);
+      expect(await dialog.findByRole("alert")).toHaveTextContent(message);
       expect(mockApplyToInvoice).not.toHaveBeenCalled();
     });
 
-  it("blocks the API call and shows an error when amount is zero", async () => {
-    await loadPage({ status: "issued", remaining_amount: 110 });
-
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Invoice" }));
-    // The Invoice ID / Amount labels aren't wired via htmlFor, so address the
-    // two number inputs (spinbuttons) by their fixed order in the modal.
-    const [invoiceInput, amountInput] = await waitFor(() => screen.getAllByRole("spinbutton"));
-    fireEvent.change(invoiceInput, { target: { value: "5" } });
-    fireEvent.change(amountInput, { target: { value: "0" } });
-
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-
-    await screen.findByText(/Amount must be greater than 0/i);
-    expect(mockApplyToInvoice).not.toHaveBeenCalled();
-  });
-
-  it("blocks the API call and shows an error when amount exceeds the remaining credit balance", async () => {
-    await loadPage({ status: "issued", remaining_amount: 110 });
-
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Invoice" }));
-    const [invoiceInput, amountInput] = await waitFor(() => screen.getAllByRole("spinbutton"));
-    fireEvent.change(invoiceInput, { target: { value: "5" } });
-    fireEvent.change(amountInput, { target: { value: "999" } });
-
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-
-    await screen.findByText(/cannot exceed the remaining credit balance/i);
-    expect(mockApplyToInvoice).not.toHaveBeenCalled();
-  });
-
-  it("applies with valid amount and calls creditNoteApi.applyToInvoice exactly once with the expected args", async () => {
-    await loadPage({ status: "issued", remaining_amount: 110 });
-
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Invoice" }));
-    const [invoiceInput, amountInput] = await waitFor(() => screen.getAllByRole("spinbutton"));
-    fireEvent.change(invoiceInput, { target: { value: "5" } });
-    fireEvent.change(amountInput, { target: { value: "50" } });
-
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-
-    await waitFor(() => expect(mockApplyToInvoice).toHaveBeenCalledTimes(1));
-    expect(mockApplyToInvoice).toHaveBeenCalledWith(77, { invoice_id: 5, amount: 50 });
+  it("offers the customer's open invoices in the same currency, applies once and says the new balance", async () => {
+    mockApplyToInvoice.mockResolvedValue({});
+    mockInvoices.mockResolvedValue({ items: [{ id: 5, invoice_number: "INV-5", currency: "USD", balance_due: 500 }, { id: 6, invoice_number: "INV-6", currency: "EUR", balance_due: 9 }] });
+    const dialog = await openApply();
+    expect(mockInvoices).toHaveBeenCalledWith(expect.objectContaining({ customer_id: 5, currency: "USD" }));
+    expect(dialog.queryByRole("option", { name: /INV-6/ })).not.toBeInTheDocument();
+    expect(dialog.getByTestId("disabled-reason")).toHaveTextContent("Choose an invoice.");
+    choose(dialog, "50");
+    await waitFor(() => expect(mockApplyToInvoice).toHaveBeenCalledWith(77, { invoice_id: 5, amount: 50 }));
+    expect(await screen.findByTestId("credit-success")).toHaveTextContent("$50.00 applied to INV-5. INV-5 balance is now $450.00.");
+    expect(mockApplyToInvoice).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("CreditNoteDetailPage — void has no confirmation gate", () => {
-  it("clicking 'Void Credit Note' in the modal fires creditNoteApi.void immediately — no typed confirmation, MFA, or step-up is required", async () => {
+describe("the menu's actions", () => {
+  it("Void asks first, then voids once", async () => {
     await loadPage({ status: "issued" });
-
-    // Opens a plain Modal; the reason textarea is explicitly optional
-    // ("Reason (optional)") and there is no second confirmation step.
-    fireEvent.click(screen.getByRole("button", { name: "Void" }));
+    fireEvent.click(menu("Void"));
     await screen.findByText(/Are you sure you want to void/i);
-
-    fireEvent.click(screen.getByRole("button", { name: "Void Credit Note" }));
-
-    await waitFor(() => expect(mockVoid).toHaveBeenCalledTimes(1));
-    expect(mockVoid).toHaveBeenCalledWith(77, undefined);
+    expect(mockVoid).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Void credit note" }));
+    await waitFor(() => expect(mockVoid).toHaveBeenCalledWith(77, undefined));
+    expect(mockVoid).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("CreditNoteDetailPage — the PDF is the server's (full tax numbers)", () => {
-  it("Download asks the server for the credit note PDF instead of building one in the browser", async () => {
-    mockDownloadCreditNotePdf.mockResolvedValue(undefined);
+  it("Download and Print ask the server for its PDF (full tax numbers), never one built in the browser", async () => {
     await loadPage({ status: "issued" });
-
-    fireEvent.click((await screen.findAllByRole("button", { name: "Download" }))[0]);
-
-    await waitFor(() => expect(mockDownloadCreditNotePdf).toHaveBeenCalledTimes(1));
-    expect(mockDownloadCreditNotePdf).toHaveBeenCalledWith(77, "CN-0077.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "Print" }));                  // item 104: the same server PDF
+    fireEvent.click(menu("Download PDF"));
+    await waitFor(() => expect(mockDownloadCreditNotePdf).toHaveBeenCalledWith(77, "CN-0077.pdf"));
+    fireEvent.click(menu("Print"));
     await waitFor(() => expect(mockPrintCreditNotePdf).toHaveBeenCalledWith(77, "CN-0077.pdf"));
   });
 });

@@ -15,6 +15,7 @@ import GovernedTaxPanel from "../tax/governed-tax-panel";
 import { taxIsUndetermined } from "../tax/governed-tax-status";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
+import { CreditStatusBadge, canStillCredit, mayWorkOnCredits } from "./credit-note-ui";
 import MovedDateNote from "../../../components/MovedDateNote";
 
 function StatusBadge({ status }) {
@@ -371,6 +372,7 @@ export default function InvoiceDetailPage() {
   const balanceDue = Number(invoice.balance_due ?? invoice.amount_due ?? 0);
   const credits = Array.isArray(invoice.credits) ? invoice.credits : [];
   const creditedAmount = Number(invoice.credited_amount || 0);
+  const openNotes = (invoice.credit_notes || []).filter((n) => !credits.some((c) => c.credit_note_id === n.id));      // exist, but not taken off yet
   const shownStatus = invoice.fully_credited ? "credited" : invoice.status;       // settled by credit notes, not money (item 96)
   const paidAmount = Math.max(0, invoiceTotal - balanceDue - creditedAmount);
   const currency = invoice.currency;
@@ -470,7 +472,7 @@ export default function InvoiceDetailPage() {
             { label: `Invoice ${invoice.invoice_number || `#${id}`}` },
           ]}
           title={`Invoice ${invoice.invoice_number || `#${id}`}`}
-          description={`${invoice.customer_name || `${singular} #${invoice.customer_id || "—"}`} · ${currency} · ${invoice.payment_terms?.replace(/_/g, " ") || "standard terms"} · issued ${formatDisplayDate(invoice.issue_date || invoice.created_at)}`}
+          description={`${invoice.customer_name || `${singular} #${invoice.customer_id || "—"}`} · ${currency} · ${invoice.payment_terms?.replace(/_/g, " ") || "standard terms"} · issued ${formatDisplayDate(invoice.issue_date || invoice.created_at, invoice.seller_country)}`}
           icon={Receipt}
           meta={<StatusBadge status={shownStatus} />}
           actions={
@@ -527,7 +529,7 @@ export default function InvoiceDetailPage() {
                   )}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  {invoice.invoice_number || `#${id}`} &middot; {currency} &middot; {invoice.payment_terms?.replace(/_/g, " ") || "standard terms"} &middot; issued {formatDisplayDate(invoice.issue_date || invoice.created_at)}
+                  {invoice.invoice_number || `#${id}`} &middot; {currency} &middot; {invoice.payment_terms?.replace(/_/g, " ") || "standard terms"} &middot; issued {formatDisplayDate(invoice.issue_date || invoice.created_at, invoice.seller_country)}
                 </p>
                 {invoice.po_number && <p className="mt-0.5 text-xs text-slate-500">PO: {invoice.po_number}</p>}
               </div>
@@ -551,7 +553,7 @@ export default function InvoiceDetailPage() {
               <div className="rounded-lg bg-emerald-50 p-4">
                 <p className="text-xs font-medium text-emerald-700">Paid</p>
                 <p className="mt-1 text-lg font-bold text-emerald-700 whitespace-nowrap">{formatDisplayCurrency(paidAmount, "\u2014", currency)}</p>
-                {invoice.paid_at && !invoice.fully_credited && <p className="text-xs text-emerald-500 mt-0.5">{formatDisplayDate(invoice.paid_at)}</p>}
+                {invoice.paid_at && !invoice.fully_credited && <p className="text-xs text-emerald-500 mt-0.5">{formatDisplayDate(invoice.paid_at, invoice.seller_country)}</p>}
               </div>
               <div className="rounded-lg bg-amber-50 p-4">
                 <p className="text-xs font-medium text-amber-700">Balance Due</p>
@@ -559,8 +561,8 @@ export default function InvoiceDetailPage() {
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Due Date</p>
-                <p className="mt-1 text-lg font-bold text-slate-900">{formatDisplayDate(invoice.due_date)}</p>
-                {invoice.sent_at && <p className="text-xs text-slate-500 mt-0.5">Sent: {formatDisplayDate(invoice.sent_at)}</p>}
+                <p className="mt-1 text-lg font-bold text-slate-900">{formatDisplayDate(invoice.due_date, invoice.seller_country)}</p>
+                {invoice.sent_at && <p className="text-xs text-slate-500 mt-0.5">Sent: {formatDisplayDate(invoice.sent_at, invoice.seller_country)}</p>}
               </div>
             </div>
             {credits.length > 0 && (
@@ -569,6 +571,16 @@ export default function InvoiceDetailPage() {
                   <li key={`${c.credit_note_id}-${i}`}>
                     Credited by <button type="button" onClick={() => navigate(`/billing/credit-notes/${c.credit_note_id}`)} className="font-medium text-brand-700 hover:underline">{c.credit_note_number}</button>: −{formatDisplayCurrency(c.amount, "\u2014", currency)}
                     {i === credits.length - 1 ? <> · Balance {formatDisplayCurrency(balanceDue, "\u2014", currency)}</> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {openNotes.length > 0 && (
+              <ul data-testid="invoice-open-credits" aria-label="Credit notes not applied yet" className="mt-3 space-y-2 rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-800">
+                {openNotes.map((n) => (
+                  <li key={n.id} className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => navigate(`/billing/credit-notes/${n.id}`)} className="font-medium text-brand-700 hover:underline">{n.credit_note_number}</button>
+                    {formatDisplayCurrency(n.total_amount, "\u2014", currency)} <CreditStatusBadge note={n} />
                   </li>
                 ))}
               </ul>
@@ -621,9 +633,9 @@ export default function InvoiceDetailPage() {
                   {actionLoading === "duplicate" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />} Duplicate
                 </button>
               )}
-              {!invoice.fully_credited && (isSent || isPaid || isOverdue || isPartiallyPaid) && (
+              {canStillCredit(invoice) && mayWorkOnCredits() && (isSent || isPaid || isOverdue || isPartiallyPaid) && (
                 <button onClick={() => navigate(`/billing/credit-notes?invoice_id=${id}`)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Create credit note for this invoice">
-                  <Undo2 className="h-3.5 w-3.5" /> Credit Note
+                  <Undo2 className="h-3.5 w-3.5" /> Create credit note
                 </button>
               )}
               {invoice.governed_tax && (isSent || isPaid || isOverdue || isPartiallyPaid) && (
@@ -819,12 +831,12 @@ export default function InvoiceDetailPage() {
               </div>
               {invoice.paid_at && !invoice.fully_credited && (
                 <div className="border-t border-slate-100 pt-2">
-                  <p className="text-xs text-slate-500">Paid on {formatDisplayDate(invoice.paid_at)}</p>
+                  <p className="text-xs text-slate-500">Paid on {formatDisplayDate(invoice.paid_at, invoice.seller_country)}</p>
                 </div>
               )}
               {invoice.cancelled_at && (
                 <div className="border-t border-slate-100 pt-2">
-                  <p className="text-xs text-red-400">Cancelled on {formatDisplayDate(invoice.cancelled_at)}</p>
+                  <p className="text-xs text-red-400">Cancelled on {formatDisplayDate(invoice.cancelled_at, invoice.seller_country)}</p>
                   {invoice.cancellation_reason && <p className="text-xs text-slate-500">Reason: {invoice.cancellation_reason}</p>}
                 </div>
               )}
@@ -1046,7 +1058,7 @@ export default function InvoiceDetailPage() {
           <div className="flex items-start gap-2 p-3 mb-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800">
             <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
             <span>
-              This invoice was already marked sent{invoice.sent_at ? ` on ${formatDisplayDate(invoice.sent_at)}` : ""}. Sending again will email the {getLabel("singularLower")} a second time.
+              This invoice was already marked sent{invoice.sent_at ? ` on ${formatDisplayDate(invoice.sent_at, invoice.seller_country)}` : ""}. Sending again will email the {getLabel("singularLower")} a second time.
             </span>
           </div>
         )}

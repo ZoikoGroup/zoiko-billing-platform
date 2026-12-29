@@ -378,7 +378,10 @@ class CreditNoteService:
 
     def with_progress(self, cn: CreditNote) -> CreditNote:
         """For the credit note page: who did each step and when. Plain attributes; nothing is saved."""
+        from app.modules.billing.services.credit_note_flow import tax_name_of
+
         attach_progress(self.db, cn.organization_id, [cn])
+        cn.tax_name = tax_name_of(self.db, cn.organization_id, cn.seller_entity_id or (cn.invoice.seller_entity_id if cn.invoice else None))
         return cn
 
     def _is_governed_credit(self, cn_id: int, organization_id: int) -> bool:
@@ -516,6 +519,7 @@ class CreditNoteService:
             self.db.rollback()
             raise
         email_result = self._send_email_best_effort(cn, organization_id, updated_by, trigger="issued")
+        cn.email_sent_to, cn.email_delivered = email_result.get("email_sent_to"), email_result.get("email_delivered")   # for the reply only
         self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "CreditNote", cn_id, new_values=email_result)
         return cn
 
@@ -534,6 +538,7 @@ class CreditNoteService:
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.ISSUED.value, updated_by)
 
         email_result = self._send_email_best_effort(cn, organization_id, updated_by, trigger="issued")
+        cn.email_sent_to, cn.email_delivered = email_result.get("email_sent_to"), email_result.get("email_delivered")   # for the reply only
         self.audit.log(
             organization_id, updated_by, BillingAuditAction.SEND, "CreditNote", cn_id,
             new_values=email_result,

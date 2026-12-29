@@ -854,7 +854,8 @@ def _credited(w, note=None):
         **({"customer_note": note} if note is not None else {})}), 201)
     cn = out["credit_note_id"]
     ok(w.as_("finance").post(f"{CN}/{cn}/approve", params=WHY))
-    ok(w.as_("maker").post(f"{CN}/{cn}/issue", params={"apply": True}))
+    issued = ok(w.as_("maker").post(f"{CN}/{cn}/issue", params={"apply": True}))
+    assert issued["email_delivered"] and "@" in issued["email_sent_to"]                 # the screen says where the email went
     w.db.expire_all()
     return inv_id, cn
 
@@ -870,7 +871,7 @@ def test_15_the_internal_reason_never_reaches_the_customer_and_the_note_does(uk,
     else:
         assert "Notes" not in download(uk, "credit-notes", cn) and "Note from" not in mail.text and "Reason" not in mail.text
     detail = ok(uk.as_("maker").get(f"{CN}/{cn}"))                         # the reason stays on the page and in the inbox
-    assert detail["reason"] == "Sales error, see ticket 4411" and detail["customer_note"] == (note or None)
+    assert detail["tax_name"] == "VAT" and detail["reason"] == "Sales error, see ticket 4411" and detail["customer_note"] == (note or None)
 
 
 def test_15b_the_footer_names_the_company_once_with_its_address_and_vat_number(uk):
@@ -909,6 +910,18 @@ def test_15d_the_pages_get_who_did_each_step_and_what_is_left_to_credit(uk):
     assert listed["credit_notes"] == inv["credit_notes"] and listed["fully_credited"]
     titles = [e["title"] for e in ok(uk.as_("maker").get(f"{CN}/{cn}/timeline"))["entries"]]
     assert f"Applied GBP 120.00 to {inv['invoice_number']}" in titles and not any("#" in t or "Status changed" in t for t in titles)
+
+
+def test_15e_the_sidebar_badge_counts_what_this_person_can_decide(uk):
+    inv_id = sent(uk, customer(uk), [("SaaS", "100.00", "1")])
+    item = ok(uk.as_("maker").get(f"{INV}/{inv_id}/items"))[0]
+    ok(uk.as_("maker").post(f"{T}/invoices/{inv_id}/credit-notes", json={
+        "lines": [{"invoice_item_id": item["id"], "fraction": "1"}], "reason": "Sales error"}), 201)
+    for who, waiting in (("finance", True), ("admin", False)):                            # an Org Admin sees them, a Finance Approver decides
+        c = uk.as_(who)
+        counts, inbox = ok(c.get("/api/v1/approvals/counts")), ok(c.get("/api/v1/approvals"))["items"]
+        assert counts["waiting_for_me"] == sum(1 for i in inbox if i["can_decide"]) and bool(counts["waiting_for_me"]) is waiting
+        assert counts["total"] == len(inbox) >= 1
 
 
 def test_16_a_date_is_written_the_way_the_sellers_country_writes_it():

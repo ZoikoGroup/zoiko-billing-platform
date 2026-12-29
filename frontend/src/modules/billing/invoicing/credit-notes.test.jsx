@@ -77,21 +77,47 @@ describe("the invoice decides the form", () => {
 });
 
 describe("the list", () => {
-  it("asks an approver for a reason", async () => {
+  const table = async () => within(await screen.findByRole("table"));
+  it("sends an approver to the note's own page, where the reason is asked, and offers nothing the server refuses", async () => {
     m.role = "finance_approver";
     m.list.mockResolvedValue({ items: [NOTE], total: 1 });
     open();
-    fireEvent.click((await screen.findAllByRole("button", { name: /^Approve credit note/ }))[0]);
-    const dialog = within(await screen.findByRole("dialog"));
-    fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: "Amounts checked" } });
-    fireEvent.click(dialog.getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(m.approve).toHaveBeenCalledWith(7, "Amounts checked"));
+    expect((await table()).getByRole("button", { name: "Review CN/2026/00001" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create credit note" })).not.toBeInTheDocument();
+    fireEvent.click((await table()).getByRole("button", { name: "More actions for CN/2026/00001" }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open"]);
+  });
+
+  it("shows number, invoice, customer, total, status, issued date and what it was applied to", async () => {
+    m.list.mockResolvedValue({ items: [{ ...NOTE, status: "fully_applied", remaining_amount: "0", seller_country: "GB", issued_at: "2026-12-29T10:00:00",
+      applied_to: [{ invoice_id: 2, invoice_number: "INV/2026/00002", amount: "120.00" }] }], total: 1 });
+    open();
+    const t = await table();
+    expect(t.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Number", "Invoice", "Customer", "Total", "Status", "Issued date", "Applied to", "Actions"]);
+    expect(t.getAllByRole("link", { name: "INV/2026/00002" })).toHaveLength(2);
+    expect(t.getByText("29 Dec 2026")).toBeInTheDocument();
+    expect(t.getByText("Issued and applied")).toBeInTheDocument();
+  });
+
+  it("filters by what is waiting and what is not applied, and offers Apply on an issued note", async () => {
+    m.list.mockResolvedValue({ items: [{ ...NOTE, status: "issued" }], total: 1 });
+    open();
+    const t = await table();
+    expect(t.getByText("Not applied yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Issued, not applied" }));
+    await waitFor(() => expect(m.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "issued,partially_applied", sort_by: "created_at", sort_order: "desc" })));
+    fireEvent.click(screen.getByRole("button", { name: "Awaiting approval" }));
+    await waitFor(() => expect(m.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "draft" })));
+    fireEvent.click((await table()).getByRole("button", { name: "Apply CN/2026/00001" }));
+    expect(await screen.findByRole("dialog", { name: "Apply CN/2026/00001" })).toBeInTheDocument();
   });
 
   it("issues and applies a governed note in one step", async () => {
     m.list.mockResolvedValue({ items: [{ ...NOTE, status: "approved" }], total: 1 });
     open();
-    fireEvent.click((await screen.findAllByRole("button", { name: "Issue and apply credit note" }))[0]);
+    fireEvent.click((await table()).getByRole("button", { name: "Issue and apply CN/2026/00001" }));
+    expect(m.issue).not.toHaveBeenCalled();                                            // it asks first
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Issue and apply" }));
     await waitFor(() => expect(m.issue).toHaveBeenCalledWith(7, { apply: true }));
   });
 });

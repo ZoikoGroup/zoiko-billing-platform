@@ -193,7 +193,7 @@ describe("table and cards", () => {
     renderPage();
     const table = await screen.findByTestId("approvals-table");
     for (const h of ["Request", "Amount", "Requested by", "Age", "Status"]) expect(within(table).getByRole("columnheader", { name: h })).toBeInTheDocument();
-    expect(within(table).getByText("USD 50.00")).toBeInTheDocument();
+    expect(within(table).getByText("$50.00")).toBeInTheDocument();
     expect(within(table).getByText("Waiting")).toBeInTheDocument();
     expect(screen.queryByTestId("approvals-cards")).toBeNull();
   });
@@ -258,8 +258,11 @@ describe("review drawer", () => {
     const dialog = screen.getByRole("dialog", { name: /Approve: Credit note CN-1/ });
     expect(within(dialog).getByText(/issues the credit note/)).toBeInTheDocument();
     expect(approveItem).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(within(dialog).getByTestId("decision-hint")).toHaveTextContent("Type a reason first (at least 10 characters).");
+    await userEvent.type(within(screen.getByRole("dialog", { name: /Approve:/ })).getByLabelText(/Reason/), "Amounts checked");
     await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined }));
+    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined, reason: "Amounts checked" }));
     await waitFor(() => expect(screen.queryByTestId("review-drawer")).toBeNull());
     expect(await screen.findByText(/Credit note CN-1 approved/)).toBeInTheDocument();
   });
@@ -271,7 +274,7 @@ describe("review drawer", () => {
     approveItem.mockResolvedValue({});
     renderPage();
     const row = await screen.findByTestId("approval-credit_note:1");
-    expect(row).toHaveTextContent("against INV/2026/00002 · GBP 100.00 + VAT GBP 20.00 = GBP 120.00");
+    expect(row).toHaveTextContent("against INV/2026/00002 · £100.00 + VAT £20.00 = £120.00");
     expect(row).toHaveTextContent("Reason: Work not delivered");
     expect(row).toHaveTextContent("Tax taken from the original invoice");
     expect(screen.getByTestId("approval-credit_note:2")).toHaveTextContent("Tax typed by the person who asked");
@@ -324,6 +327,7 @@ describe("review drawer", () => {
     renderPage();
     const drawer = await openDrawer();
     await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
+    await userEvent.type(within(screen.getByRole("dialog", { name: /Approve:/ })).getByLabelText(/Reason/), "Amounts checked");
     await userEvent.click(within(screen.getByRole("dialog", { name: /Approve:/ })).getByRole("button", { name: "Approve" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Cannot approve your own entry");
   });
@@ -334,9 +338,10 @@ describe("review drawer", () => {
     renderPage();
     const drawer = await openDrawer();
     await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
+    await userEvent.type(within(screen.getByRole("dialog", { name: /Approve:/ })).getByLabelText(/Reason/), "Amounts checked");
     await userEvent.click(within(screen.getByRole("dialog", { name: /Approve:/ })).getByRole("button", { name: "Approve" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("changed after you opened it");
-    expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: "v1" });
+    expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: "v1", reason: "Amounts checked" });
     await waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(2));
   });
 
@@ -353,8 +358,9 @@ describe("review drawer", () => {
     const dialog = screen.getByRole("dialog", { name: /Approve:/ });
     expect(within(dialog).getByTestId("self-approval-question")).toHaveTextContent("You are the only admin. Approve your own entry?");
     expect(approveItem).not.toHaveBeenCalled();
+    await userEvent.type(within(screen.getByRole("dialog", { name: /Approve:/ })).getByLabelText(/Reason/), "Amounts checked");
     await userEvent.click(within(dialog).getByRole("button", { name: "Yes, approve my own entry" }));
-    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined, confirm_self_approval: true }));
+    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined, reason: "Amounts checked", confirm_self_approval: true }));
   });
 });
 

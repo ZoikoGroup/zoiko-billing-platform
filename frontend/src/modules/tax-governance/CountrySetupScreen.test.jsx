@@ -136,7 +136,17 @@ describe("Set up a country", () => {
     expect(screen.queryByText(/goods to/i)).not.toBeInTheDocument();
     const send = screen.getByRole("button", { name: "Send for approval" });
     expect(send).toBeDisabled();
+    // Item 142: it says why, next to the button, on hover and to a screen reader
+    const why = "Tick a new sale type to send it for approval.";
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(send).toHaveAccessibleDescription(why);
+    expect(send.parentElement).toHaveAttribute("title", why);
+    // Item 141: the start date is on the screen once
+    expect(screen.getByLabelText("Start date").value).toMatch(/^\d{1,2} [A-Z][a-z]{2} \d{4}$/);
+    expect(screen.queryByTestId("date-in-words")).not.toBeInTheDocument();
+    expect(screen.getByText("Tax is worked out for invoices with a tax date on or after this date.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: SALE[3].label }));
+    expect(screen.queryByText(why)).not.toBeInTheDocument();
     fireEvent.click(send);
     await waitFor(() => expect(m.sale).toHaveBeenCalledWith("GB", expect.objectContaining({ seller_entity_id: 7, sale_types: ["B2C_DIGITAL"] })));
   });
