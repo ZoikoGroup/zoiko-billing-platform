@@ -12,7 +12,7 @@ const { svc, current, mfaFlags } = vi.hoisted(() => ({
   svc: Object.fromEntries([
     "listApprovalsInbox", "approveInboxItem", "listSourceRevisions", "registerSourceRevision", "attachSourceEvidence",
     "listStagedRates", "getStagedRateComparison", "stagedRateAction", "stageRate", "amendStagedRate", "listRateVersionsForKey",
-    "listMarketAvailability", "getMarketPause", "getClassSupport", "draftAvailability", "amendAvailability", "availabilityAction", "listJurisdictions",
+    "listMarketAvailability", "listMarketPauses", "getClassSupport", "draftAvailability", "amendAvailability", "availabilityAction", "listJurisdictions",
     "listRulePacks", "getRulePackCatalogue", "registerRulePack", "amendRulePack", "rulePackAction", "getStagedRate",
     "listAuthorities", "listTaxTypes", "listComponents", "listTaxPeople", "getEvidenceBundle", "getRegression", "runRegression",
     "cancelScheduledActivation", "decideActivationCancellation",
@@ -88,7 +88,7 @@ const inboxItem = (over = {}) => ({
 beforeEach(() => {
   current.user = { id: 7, role: "super_admin", platform_role: "tax_publisher" };
   Object.values(svc).forEach((fn) => fn.mockReset());
-  svc.getMarketPause.mockResolvedValue({ state: "NOT_OPEN", waiting: null });
+  svc.listMarketPauses.mockResolvedValue({ items: [] });
   svc.listApprovalsInbox.mockImplementation(() => page([]));
   svc.listSourceRevisions.mockImplementation(() => page([]));
   svc.listStagedRates.mockImplementation(() => page([]));

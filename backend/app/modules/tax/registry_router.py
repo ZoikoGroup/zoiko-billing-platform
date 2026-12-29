@@ -727,6 +727,13 @@ class MarketPauseDecision(PolicyActionRequest):
     approve: bool
 
 
+@admin_router.get("/market-pause", summary="Every country whose tax is open or paused, and any request waiting")
+def list_market_pauses(db: Session = Depends(get_db), _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.market_pause import list_states
+
+    return {"items": list_states(db)}
+
+
 @admin_router.get("/market-pause/{country}", summary="Is this country's tax open or paused, and is a request waiting")
 def market_pause_state(country: str, db: Session = Depends(get_db), _user=Depends(require_capability("tax_registry.read"))):
     from app.modules.tax.market_pause import MarketPauseService

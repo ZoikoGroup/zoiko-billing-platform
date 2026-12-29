@@ -17,7 +17,7 @@ The levels are engineering's proposal. The Tax Lead decides.
 | P0-3 | The list of pilot products and their tax codes is not here | Export 10 in CONFIG.md, checked line by line. Courses, finance fees and bundles need an explicit answer | Nikhil, Tax Lead |
 | P0-4 | No go / no-go signatures | Sign after reading this folder | The people who approve the pilot |
 | P0-5 | **Closed 29 Dec 2026** (#236, item 103). An invoice could be credited twice by two identical requests at once | Done: the invoice is locked while a credit note is made. EV `test_t20_two_identical_full_credit_requests_…` is now an ordinary test and passes | – |
-| P0-6 | **Answered 29 Dec 2026, to be confirmed.** The "approved form" is any document with the required information (AU-22 para 7, AU-23 para 20). Our tax invoice and adjustment note have it | Confirm the answer and the seven findings in `docs/tax-implementation/AU_TAX_INVOICE_CHECK.md`, "The approved form" | Tax Lead |
+| P0-6 | **Agreed for the pilot, 29 Dec 2026.** The "approved form" is any document with the required information (AU-22 para 7, AU-23 para 20). Our tax invoice and adjustment note have it | Read the two paragraphs; the answer stays DRAFT until then | Tax Lead |
 
 ## P1: before a wider release
 
@@ -34,7 +34,7 @@ The levels are engineering's proposal. The Tax Lead decides.
 | P1-9 | **Closed** (#236, item 105). "Full credit" or "Partial credit" comes from the amounts | – | Done: samples 05 and 06 |
 | P1-10 | Only Norfolk, Christmas and the Cocos (Keeling) Islands are recognised in an address | An address in another external territory entered as Australia would be taxed. They are uninhabited (Tax Lead, 28 Dec 2026) | None needed for the pilot |
 | P1-11 | Sources have no second-person approval in the app | One person's upload counts as reviewed | Logged in `docs/tax-implementation/GAP_MAP.md`. For the pilot, the checker signs the SHA-256 table |
-| P1-12 | Switching off needs two people, four times (one per sale type). The "Pause" button #236 added (item 111) is for the UK only | A slower stop | Add Australia to it (`backend/app/modules/tax/market_pause.py` and its card on the screen) |
+| P1-12 | **Closed.** One "Pause" and one "Resume" for each country, Australia included. One person asks, a different person approves with MFA, and all sale types change together | – | Done. `backend/tests/privacy/test_market_pause_any_country.py` |
 
 ## P2: later
 
@@ -56,3 +56,4 @@ These are not covered and must not be promised:
 - BAS (Business Activity Statement) lodgement. Nothing is submitted to the ATO.
 - Ledger postings to a tenant's accounts.
 - Recipient created tax invoices.
+- A company that is a GST branch or in a GST group: an invoice from a branch must show the branch number, and there is no field for it (Tax Lead, 29 Dec 2026). A pre-check on the setup page.
