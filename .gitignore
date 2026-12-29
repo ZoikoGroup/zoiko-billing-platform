@@ -54,6 +54,7 @@ docs/*
 !docs/tax-implementation/
 !docs/tax/
 docs/tax/uk_pilot_evidence/samples/
+docs/tax/au_pilot_evidence/samples/
 !docs/zoikosuite/
 !docs/ux/
 !docs/help/
