@@ -99,7 +99,12 @@ class GovernedDebitService:
                issue_date: Optional[date] = None, series_code: Optional[str] = None) -> DebitNote:
         if len((reason or "").strip()) < 3:
             raise BadRequestException("A debit note needs a reason.")
+        # Item 103: the same request twice at once is handled one after the other, and charged once.
+        from app.modules.billing.services import credit_limit
+
+        credit_limit.lock_invoice(self.db, organization_id, invoice_id)
         inv, quote, planned, subtotal, tax = self._plan(organization_id, invoice_id, lines)
+        self._refuse_same_again(inv, planned, reason)
         entity = self.db.query(SellerLegalEntity).filter(SellerLegalEntity.id == inv.seller_entity_id,
                                                          SellerLegalEntity.organization_id == organization_id).first()
         if entity is None:
@@ -141,6 +146,17 @@ class GovernedDebitService:
             self.db.rollback()                               # the series counter goes back with it: no gap
             raise
         return note
+
+    def _refuse_same_again(self, inv, planned, reason: str) -> None:
+        """The same lines, amounts and reason as a debit note that still counts: a repeated request, not a second charge."""
+        asked = sorted((q.id, net) for q, net, _c, _d in planned)
+        for note in self.db.query(DebitNote).filter(DebitNote.organization_id == inv.organization_id, DebitNote.invoice_id == inv.id,
+                                                    DebitNote.status == DebitNoteStatus.ISSUED, DebitNote.reason == reason.strip()):
+            rows = self.db.query(DebitNoteTaxLine.tax_quote_line_id, DebitNoteTaxLine.taxable_base).filter(
+                DebitNoteTaxLine.debit_note_id == note.id).distinct()
+            if sorted((line, Decimal(str(net))) for line, net in rows) == asked:
+                raise BadRequestException(f"Debit note {note.debit_note_number} already adds exactly this to {inv.invoice_number}. "
+                                          "If this is a second charge, give it its own reason.")
 
     def get(self, organization_id: int, debit_note_id: int) -> DebitNote:
         row = self.db.query(DebitNote).filter(DebitNote.id == debit_note_id,

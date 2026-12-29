@@ -8,12 +8,14 @@ import { AuthProvider } from "../../../context/AuthContext";
 
 const mockGet = vi.fn();
 const mockDownloadPdf = vi.fn();
+const mockPrintPdf = vi.fn();
 const mockReverse = vi.fn();
 const mockCancel = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
   writeOffApi: {
     downloadPdf: (...args) => mockDownloadPdf(...args),
+    printPdf: (...args) => mockPrintPdf(...args),
     get: (...args) => mockGet(...args),
     getTimeline: () => Promise.resolve({ entries: [] }),
     getCustomerSummary: () => Promise.resolve(null),
@@ -105,6 +107,12 @@ describe("WriteOffDetailPage — Download", () => {
     await loadPage();
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledWith(7, "WO-0007.pdf"));
+    // item 104: Print is the same server PDF, never a print of the app screen
+    const screenPrint = vi.spyOn(window, "print").mockImplementation(() => {});
+    await waitFor(() => expect(screen.getByRole("button", { name: "Print" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+    await waitFor(() => expect(mockPrintPdf).toHaveBeenCalledWith(7, "WO-0007.pdf"));
+    expect(screenPrint).not.toHaveBeenCalled();
 
     mockDownloadPdf.mockRejectedValueOnce(new Error("The PDF could not be downloaded."));
     await waitFor(() => expect(screen.getByRole("button", { name: "Download" })).toBeEnabled());

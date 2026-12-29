@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { withRequestKey } from "./requestKeys";
 import { getAccessToken } from "./sessionStorage";
 import { ENDPOINTS } from "./billingEndpoints";
 // ZB-SA-CMD-003 §17 — Domain B containment: file-download entry points are
@@ -509,7 +510,9 @@ export const invoiceApi = {
   finalize: (id, { expectedRevision } = {}) =>
     api.post(ENDPOINTS.INVOICE_FINALIZE(id), expectedRevision != null ? { expected_revision: expectedRevision } : undefined),
   markSent: (id) => api.post(ENDPOINTS.INVOICE_SEND(id)),
-  sendEmail: (id) => api.post(ENDPOINTS.INVOICE_SEND_EMAIL(id)),
+  // again: a deliberate second email of an invoice already sent; otherwise a retry answers the first send (item 110)
+  sendEmail: (id, { again = false } = {}) =>
+    withRequestKey(again ? "send-again" : "send", { id: String(id) }, (opts) => api.post(ENDPOINTS.INVOICE_SEND_EMAIL(id), undefined, opts)),
   cancel: (id, reason) =>
     api.post(buildUrl(ENDPOINTS.INVOICE_CANCEL(id), { reason })),
   void: (id, reason) =>
@@ -571,7 +574,7 @@ export const paymentApi = {
   setDefaultMethod: (id) => api.put(ENDPOINTS.PAYMENT_METHOD_DEFAULT(id)),
   list: (params, opts) => api.get(buildUrl(ENDPOINTS.PAYMENTS, params), opts),
   get: (id) => api.get(ENDPOINTS.PAYMENT(id)),
-  create: (data) => api.post(ENDPOINTS.PAYMENTS, data),
+  create: (data) => withRequestKey("payment", data, (opts) => api.post(ENDPOINTS.PAYMENTS, data, opts)),
   updateStatus: (id, status) =>
     api.put(buildUrl(ENDPOINTS.PAYMENT_STATUS(id), { status })),
   allocate: (id, data) =>
@@ -656,7 +659,8 @@ export const governedTaxApi = {
   // Phase 5d: governed credit notes, reversed from the invoice's committed snapshot.
   creditable: (invoiceId) => api.get(`/api/v1/tax/invoices/${invoiceId}/credit-notes/creditable`),
   previewCredit: (invoiceId, body) => api.post(`/api/v1/tax/invoices/${invoiceId}/credit-notes/preview`, body),
-  createCredit: (invoiceId, body) => api.post(`/api/v1/tax/invoices/${invoiceId}/credit-notes`, body),
+  createCredit: (invoiceId, body) => withRequestKey("credit", { invoiceId: String(invoiceId), body },
+    (opts) => api.post(`/api/v1/tax/invoices/${invoiceId}/credit-notes`, body, opts)),
   // R2-12 India: the IRP (e-invoice) record and the finalize operation of a document. 404 = not an IRN document.
   einvoice: (documentId, documentType = "invoice") =>
     api.get("/api/v1/tax/einvoices", { params: { document_id: documentId, document_type: documentType } }),
@@ -671,15 +675,36 @@ export const governedTaxApi = {
   voidDebit: (id, reason) => api.post(`/api/v1/tax/debit-notes/${id}/void`, { reason }),
   downloadDebitNotePdf: (id, filename) => downloadPdf(`/api/v1/tax/debit-notes/${id}/pdf`, filename || `debit-note-${id}.pdf`),
   downloadCreditNotePdf: (id, filename) => downloadPdf(`/api/v1/tax/credit-notes/${id}/pdf`, filename || `credit-note-${id}.pdf`),
+  printCreditNotePdf: (id, filename) => openPdf(`/api/v1/tax/credit-notes/${id}/pdf`, filename || `credit-note-${id}.pdf`),
   downloadInvoicePdf: (id, filename) => downloadPdf(`/api/v1/tax/invoices/${id}/pdf`, filename || `invoice-${id}.pdf`),
 };
 
-async function downloadPdf(path, filename) {
+async function fetchPdf(path) {
   const { getAccessToken, API_BASE_URL } = await import("./api");
   const token = getAccessToken();
   const res = await fetch(`${API_BASE_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!res.ok) throw new Error("The PDF could not be downloaded.");
-  const blob = await res.blob();
+  return res.blob();
+}
+
+/** Item 104: opens the same server PDF as Download, in a tab, to print. The tab is opened on the click itself, so the browser
+ *  does not block it; when it is blocked anyway, the file is downloaded instead. */
+async function openPdf(path, filename) {
+  const tab = window.open("", "_blank");
+  try {
+    if (!tab) return await downloadPdf(path, filename);
+    tab.opener = null;
+    const url = URL.createObjectURL(new Blob([await fetchPdf(path)], { type: "application/pdf" }));
+    tab.location.replace(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
+}
+
+async function downloadPdf(path, filename) {
+  const blob = await fetchPdf(path);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -690,7 +715,7 @@ async function downloadPdf(path, filename) {
 export const creditNoteApi = {
   list: (params) => api.get(buildUrl(ENDPOINTS.CREDIT_NOTES, params)),
   get: (id) => api.get(ENDPOINTS.CREDIT_NOTE(id)),
-  create: (data) => api.post(ENDPOINTS.CREDIT_NOTES, data),
+  create: (data) => withRequestKey("credit", data, (opts) => api.post(ENDPOINTS.CREDIT_NOTES, data, opts)),
   update: (id, data) => api.put(ENDPOINTS.CREDIT_NOTE(id), data),
   getOutstanding: () => api.get(ENDPOINTS.CREDIT_NOTES_OUTSTANDING),
   getDashboardStats: () => api.get(ENDPOINTS.CREDIT_NOTES_DASHBOARD_STATS),
@@ -719,6 +744,7 @@ export const creditNoteApi = {
 
 export const refundApi = {
   downloadPdf: (id, filename) => downloadPdf(`${ENDPOINTS.REFUND(id)}/pdf`, filename || `refund-${id}.pdf`),
+  printPdf: (id, filename) => openPdf(`${ENDPOINTS.REFUND(id)}/pdf`, filename || `refund-${id}.pdf`),
   list: (params) => api.get(buildUrl(ENDPOINTS.REFUNDS, params)),
   get: (id) => api.get(ENDPOINTS.REFUND(id)),
   create: (data) => api.post(ENDPOINTS.REFUNDS, data),
@@ -754,6 +780,7 @@ export const refundApi = {
 
 export const writeOffApi = {
   downloadPdf: (id, filename) => downloadPdf(`${ENDPOINTS.WRITE_OFF(id)}/pdf`, filename || `write-off-${id}.pdf`),
+  printPdf: (id, filename) => openPdf(`${ENDPOINTS.WRITE_OFF(id)}/pdf`, filename || `write-off-${id}.pdf`),
   list: (params) => api.get(buildUrl(ENDPOINTS.WRITE_OFFS, params)),
   get: (id) => api.get(ENDPOINTS.WRITE_OFF(id)),
   create: (data) => api.post(ENDPOINTS.WRITE_OFFS, data),

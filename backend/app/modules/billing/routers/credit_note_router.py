@@ -5,7 +5,7 @@ modules/billing/routers/credit_note_router.py
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException
@@ -39,21 +39,27 @@ def create_credit_note(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
+    from app.modules.billing.services import request_keys
+
     svc = CreditNoteService(db)
-    return svc.create_credit_note(
-        organization_id=current_user.organization_id,
-        created_by=current_user.id,
-        customer_id=body.customer_id,
-        credit_note_number=body.credit_note_number or "auto",
-        credit_note_type=body.credit_note_type,
-        total_amount=body.total_amount,
-        issue_date=body.issue_date,
-        **body.model_dump(exclude={
-            "customer_id", "credit_note_number", "credit_note_type",
-            "total_amount", "issue_date",
-        }),
-    )
+    org, user_id = current_user.organization_id, current_user.id
+    return request_keys.run(
+        db, org, user_id, request_keys.CREATE_CREDIT_NOTE, idempotency_key, body.model_dump(),
+        lambda: svc.create_credit_note(
+            organization_id=org,
+            created_by=user_id,
+            customer_id=body.customer_id,
+            credit_note_number=body.credit_note_number or "auto",
+            credit_note_type=body.credit_note_type,
+            total_amount=body.total_amount,
+            issue_date=body.issue_date,
+            **body.model_dump(exclude={
+                "customer_id", "credit_note_number", "credit_note_type",
+                "total_amount", "issue_date",
+            }),
+        ), reload=lambda note_id: svc.get_credit_note(note_id, org))
 
 
 @router.get("", response_model=CreditNoteListResponse)

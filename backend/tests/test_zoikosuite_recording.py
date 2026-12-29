@@ -60,8 +60,8 @@ def issued(w, price=100):
 
 def credit_note(w, inv, status=CreditNoteStatus.APPROVED):
     cn = CreditNote(organization_id=w["org"].id, customer_id=w["customer"].id, invoice_id=inv.id, credit_note_number="CN-Z1",
-                    credit_note_type=CreditNoteType.PARTIAL_CREDIT, status=status, subtotal=Decimal("10"),
-                    tax_amount=Decimal("2"), total_amount=Decimal("12"), remaining_amount=Decimal("12"),
+                    credit_note_type=CreditNoteType.PARTIAL_CREDIT, status=status, subtotal=Decimal("12"),
+                    tax_amount=Decimal("0"), total_amount=Decimal("12"), remaining_amount=Decimal("12"),
                     currency="GBP", issue_date=DAY)
     w["db"].add(cn)
     w["db"].commit()

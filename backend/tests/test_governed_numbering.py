@@ -123,6 +123,8 @@ def test_a_legacy_seller_keeps_the_organization_sequence_and_existing_numbers_ar
 
 def test_governed_credit_notes_are_numbered_per_seller_series_and_period(db_session, w):
     inv = _new(db_session, w, w["entity"])
+    inv.total_amount = Decimal("10.00")              # an invoice of nothing cannot be credited (item 103)
+    db_session.commit()
     from app.modules.billing.services.credit_note_service import CreditNoteService
     cn = CreditNoteService(db_session).create_credit_note(
         w["org"].id, w["maker"].id, customer_id=w["customer"].id, credit_note_number="auto",

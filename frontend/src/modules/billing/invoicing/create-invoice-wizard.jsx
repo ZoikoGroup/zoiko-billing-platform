@@ -7,6 +7,7 @@ import { User, Package, FileText, Calculator, Eye, Download, Send,
   CheckCircle, MapPin, Calendar, Loader2, X,
   Receipt, Globe, Hash, Search, Clock, History } from "lucide-react"
 import { invoiceApi, customerApi, productApi, settingsApi, taxApi, pricingApi, governedTaxApi } from "../../../service/billingService";
+import { outcomeUnknown } from "../../../service/requestKeys";
 import { regimeIs } from "../../tax-governance/regime";
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
@@ -1256,9 +1257,11 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     } catch (err) {
       flash = {
         type: "warning",
-        text: (err?.detail || err?.message)
-          ? `Invoice saved successfully, but email could not be sent: ${err?.detail || err?.message} Use "Send Email" below to retry.`
-          : "Invoice saved successfully, but email could not be sent. Use \"Send Email\" below to retry.",
+        text: outcomeUnknown(err)
+          ? "Invoice saved. The email got no answer in time and may have gone out: check the status and Communications below before you send it."
+          : (err?.detail || err?.message)
+          ? `Invoice saved successfully, but email could not be sent: ${err?.detail || err?.message} Use "Send" below to retry.`
+          : "Invoice saved successfully, but email could not be sent. Use \"Send\" below to retry.",
       };
     }
     setSaveProgress({ label: "Refreshing invoice state", detail: "Confirming status, balance, timeline, communications, and actions." });

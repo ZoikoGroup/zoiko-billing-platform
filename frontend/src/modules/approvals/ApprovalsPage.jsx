@@ -82,6 +82,9 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
         <p className="mt-2 text-sm text-slate-700">
           {rejecting ? "Rejecting turns this request down. The person who asked is told your reason." : item.consequence || "This will be approved."}
         </p>
+        {!rejecting && item.warning && (
+          <p role="note" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900">{item.warning}</p>
+        )}
         {!rejecting && item.needs_confirmation && (
           <p role="note" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900" data-testid="self-approval-question">
             {item.confirmation_question || "You are the only admin. Approve your own entry?"}

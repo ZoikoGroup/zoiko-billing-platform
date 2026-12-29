@@ -2,6 +2,7 @@ from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -29,6 +30,7 @@ from app.modules.billing.repositories.credit import (
     CreditNoteStatusHistoryRepository,
 )
 from app.modules.billing.repositories.invoice import InvoiceRepository
+from app.modules.billing.services import credit_limit
 from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import (
@@ -126,7 +128,8 @@ class CreditNoteService:
         except ValueError as exc:
             raise BadRequestException(str(exc))
 
-    def _generate_credit_note_number(self, organization_id: int) -> str:
+    def _generate_credit_note_number(self, organization_id: int, prepare: bool = False) -> str:
+        """prepare: only make sure the counter exists. Creating it commits, which would end the invoice lock (item 103)."""
         from app.modules.billing.services.settings_service import BillingConfigurationService
         from app.modules.billing.services.document_sequence import DocumentSequenceService
         config_svc = BillingConfigurationService(self.db)
@@ -137,6 +140,9 @@ class CreditNoteService:
         # fall back to invoice_sequence_reset if not configured.
         reset = getattr(config, "credit_note_sequence_reset", None) or getattr(config, "invoice_sequence_reset", SequenceReset.ANNUALLY)
 
+        if prepare:
+            DocumentSequenceService(self.db)._get_or_create(organization_id, "credit_note", reset, utc_now_naive())
+            return ""
         return DocumentSequenceService(self.db).next_number(
             organization_id, "credit_note", prefix, fmt, reset,
         )
@@ -169,7 +175,7 @@ class CreditNoteService:
         self, organization_id: int, created_by: int,
         customer_id: int, credit_note_number: str,
         credit_note_type: str, total_amount: Decimal,
-        issue_date: date, _governed_snapshot: bool = False, **data: Any,
+        issue_date: date, _governed_snapshot=None, **data: Any,
     ) -> CreditNote:
         from app.modules.billing.services.settings_service import BillingConfigurationService
 
@@ -232,7 +238,18 @@ class CreditNoteService:
         self.customer_service.get_customer(customer_id, organization_id)
         original_date = issue_date
         issue_date, period_close = self._apply_period_close(organization_id, data.get("invoice_id"), issue_date)
+
+        def check_limit():
+            """Item 103: locks the invoice, so two requests at once are checked one after the other."""
+            if data.get("invoice_id"):
+                credit_limit.check(self.db, organization_id, SimpleNamespace(
+                    id=None, invoice_id=data["invoice_id"], currency=data["currency"], total_amount=total_amount,
+                    tax_amount=data.get("tax_amount")), credit_limit.ANY)
+
         auto_number = not credit_note_number or credit_note_number.strip().lower() in ("auto", "auto-generated", "")
+        if auto_number and _governed_snapshot is None:
+            self._generate_credit_note_number(organization_id, prepare=True)
+        check_limit()                                 # before a number is taken, and again just before saving
         governed_number = self._governed_document_number(organization_id, data, issue_date) if auto_number else None
         if governed_number is not None:
             # E02-MODEL (decided 9 Dec): a GOVERNED seller numbers credit notes per seller + series + period.
@@ -247,13 +264,24 @@ class CreditNoteService:
                     "Give each governed seller its own credit note series.")
             raise AlreadyExistsException("CreditNote", "credit_note_number")
 
-        cn = self.repo.create(
-            organization_id, customer_id=customer_id,
-            credit_note_number=credit_note_number,
-            credit_note_type=credit_note_type,
-            total_amount=total_amount, remaining_amount=total_amount,
-            issue_date=issue_date, created_by=created_by, **data,
-        )
+        try:
+            if _governed_snapshot is not None:
+                data["subtotal"], data["tax_amount"], total_amount, credit_note_type = _governed_snapshot.amounts()
+            else:
+                check_limit()
+            cn = self.repo.create_no_commit(
+                organization_id, customer_id=customer_id,
+                credit_note_number=credit_note_number,
+                credit_note_type=credit_note_type,
+                total_amount=total_amount, remaining_amount=total_amount,
+                issue_date=issue_date, created_by=created_by, **data,
+            )
+            if _governed_snapshot is not None:
+                _governed_snapshot.save(cn)                  # its tax lines, in the same commit: it is never seen without them
+        except Exception:
+            self.db.rollback()                                    # the number goes back with it
+            raise
+        safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn.id, None, CreditNoteStatus.DRAFT.value, created_by)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "CreditNote", cn.id, new_values={**data, **fx_audit})
         if period_close is not None:                  # the date moved out of a closed period: keep the original date
@@ -355,7 +383,9 @@ class CreditNoteService:
                 "Ask another Finance Approver to review it."
             ))
         reason = require_decision_reason(reason, True)
+        cn = self._locked(cn_id, organization_id)
         self._validate_status_transition(cn.status, CreditNoteStatus.APPROVED)
+        credit_limit.check(self.db, organization_id, cn, credit_limit.APPROVED)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.APPROVED
         cn.approved_at = utc_now_naive()
@@ -432,6 +462,7 @@ class CreditNoteService:
         if cn.invoice_id is None:
             raise BadRequestException("This credit note is not for one invoice. Issue it, then choose the invoice to apply it to.")
         self._validate_status_transition(cn.status, CreditNoteStatus.ISSUED)
+        credit_limit.check(self.db, organization_id, cn, credit_limit.ISSUED)
         invoice = self.invoice_repo.get_by_id(cn.invoice_id, organization_id)
         amount = min(Decimal(str(cn.remaining_amount)), Decimal(str(invoice.balance_due or 0)))
         if amount <= 0 or invoice.status in (InvoiceStatus.CANCELLED, InvoiceStatus.REFUNDED):
@@ -453,8 +484,9 @@ class CreditNoteService:
         return cn
 
     def issue_credit_note(self, cn_id: int, organization_id: int, updated_by: int) -> CreditNote:
-        cn = self.repo.get_by_id(cn_id, organization_id)
+        cn = self._locked(cn_id, organization_id)
         self._validate_status_transition(cn.status, CreditNoteStatus.ISSUED)
+        credit_limit.check(self.db, organization_id, cn, credit_limit.ISSUED)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.ISSUED
         from app.modules.zoikosuite import recording as zs_recording
@@ -602,6 +634,7 @@ class CreditNoteService:
         cn = self._locked(cn_id, organization_id)
         if cn.status not in (CreditNoteStatus.ISSUED, CreditNoteStatus.PARTIALLY_APPLIED):
             raise BadRequestException("Credit note cannot be applied in its current status")
+        credit_limit.check(self.db, organization_id, cn, credit_limit.APPLIED)
         invoice = self.invoice_repo.get_by_id(invoice_id, organization_id)
         if invoice.status in (InvoiceStatus.CANCELLED, InvoiceStatus.REFUNDED):
             raise BadRequestException("Cannot apply credit to a cancelled/refunded invoice")

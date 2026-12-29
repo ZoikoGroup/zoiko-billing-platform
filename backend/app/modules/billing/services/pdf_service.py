@@ -123,64 +123,44 @@ def _fmt_inr(value: Any, currency: str = "") -> str:
     return _fmt_money(value, currency)
 
 
-def _number_to_words_in(num: Any) -> str:
-    """Convert a rupee amount to words using the Indian numbering system
-    (lakh/crore). Mirrors the on-screen invoice preview."""
-    ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-            "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"]
-    tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
+# (one, many, one hundredth, hundredths). A currency that is not listed prints its code: "One hundred SEK and 50/100 only".
+_CURRENCY_WORDS = {
+    "INR": ("rupee", "rupees", "paisa", "paise"), "GBP": ("pound", "pounds", "penny", "pence"),
+    "USD": ("dollar", "dollars", "cent", "cents"), "EUR": ("euro", "euros", "cent", "cents"),
+    "AUD": ("Australian dollar", "Australian dollars", "cent", "cents"),
+    "NZD": ("New Zealand dollar", "New Zealand dollars", "cent", "cents"),
+    "CAD": ("Canadian dollar", "Canadian dollars", "cent", "cents"),
+    "SGD": ("Singapore dollar", "Singapore dollars", "cent", "cents"),
+}
+_ONES = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
+         "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
 
-    def two_digits(n):
-        if n < 20:
-            return ones[n]
-        return tens[n // 10] + (" " + ones[n % 10] if n % 10 else "")
 
-    def three_digits(n):
-        if n < 100:
-            return two_digits(n)
-        return ones[n // 100] + " Hundred" + (" " + two_digits(n % 100) if n % 100 else "")
+def _under_hundred(n: int) -> str:
+    return _ONES[n] if n < 20 else "-".join(filter(None, [_TENS[n // 10], _ONES[n % 10]]))
 
-    try:
-        num = float(num or 0)
-    except (TypeError, ValueError, ArithmeticError):
-        num = 0.0
-    rupees = int(num)
-    paise = round((num - rupees) * 100)
 
-    if rupees == 0:
-        return "Zero Rupees Only"
-
-    n = rupees
-    crore = n // 10000000
-    n %= 10000000
-    lakh = n // 100000
-    n %= 100000
-    thousand = n // 1000
-    n %= 1000
-    hundred = n
-
-    words = ""
-    if crore:
-        words += three_digits(crore) + " Crore "
-    if lakh:
-        words += three_digits(lakh) + " Lakh "
-    if thousand:
-        words += three_digits(thousand) + " Thousand "
-    if hundred:
-        words += three_digits(hundred)
-
-    words = words.strip() + " Rupees"
-    if paise:
-        words += " and " + two_digits(paise) + " Paise"
-    return words + " Only"
+def _whole_in_words(n: int, indian: bool) -> str:
+    """120 -> "one hundred and twenty". Indian: lakh and crore; otherwise thousand, million, billion."""
+    if n == 0:
+        return "zero"
+    scales = ((10 ** 7, "crore"), (10 ** 5, "lakh"), (1000, "thousand"), (100, "hundred")) if indian else (
+        (10 ** 12, "trillion"), (10 ** 9, "billion"), (10 ** 6, "million"), (1000, "thousand"), (100, "hundred"))
+    parts = []
+    for size, name in scales:
+        count, n = divmod(n, size)
+        if count:
+            parts.append(f"{_whole_in_words(count, indian)} {name}")
+    if n:
+        parts.append(("and " if parts else "") + _under_hundred(n))
+    return " ".join(parts)
 
 
 def _amount_in_words(value: Any, currency: str = "") -> str:
-    """The invoice total in words, in the document's own currency: rupees with
-    lakh/crore for INR, otherwise "GBP Five Thousand Eighty Three and 50/100 Only"."""
-    code = (currency or "").strip().upper()
-    if code in ("", "INR"):
-        return _number_to_words_in(value)
+    """The invoice total in words, in the document's own currency (item 114): "One hundred and twenty pounds only",
+    "Five thousand and eighty-three dollars and fifty cents only"; rupees with lakh/crore. No currency: rupees."""
+    code = (currency or "").strip().upper() or "INR"
     from app.modules.tax.currencies import iso_minor_units
 
     decimals = iso_minor_units(code)
@@ -189,23 +169,18 @@ def _amount_in_words(value: Any, currency: str = "") -> str:
         amount = Decimal(str(value or 0)).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError):
         amount = Decimal(0)
-    sign, amount = ("Minus ", -amount) if amount < 0 else ("", amount)
+    sign, amount = ("minus ", -amount) if amount < 0 else ("", amount)
     whole = int(amount)
     fraction = int((amount - whole).scaleb(decimals))
-
-    ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-            "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"]
-    tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
-    parts = []
-    for scale in ("", " Thousand", " Million", " Billion", " Trillion"):
-        whole, group = divmod(whole, 1000)
-        if group:
-            hundreds, rest = divmod(group, 100)
-            small = ones[rest] if rest < 20 else f"{tens[rest // 10]} {ones[rest % 10]}".strip()
-            parts.insert(0, f"{ones[hundreds] + ' Hundred ' if hundreds else ''}{small}".strip() + scale)
-    words = " ".join(parts) or "Zero"
-    cents = f" and {fraction:0{decimals}d}/{10 ** decimals}" if fraction else ""
-    return f"{code} {sign}{words}{cents} Only"
+    words = f"{sign}{_whole_in_words(whole, code == 'INR')}"
+    names = _CURRENCY_WORDS.get(code)
+    if names:
+        words += f" {names[0] if whole == 1 else names[1]}"
+        if fraction:
+            words += f" and {_under_hundred(fraction)} {names[2] if fraction == 1 else names[3]}"
+    else:
+        words += f" {code}" + (f" and {fraction:0{decimals}d}/{10 ** decimals}" if fraction else "")
+    return f"{words[0].upper()}{words[1:]} only"
 
 
 def _fetch_logo_flowable(logo_url: Optional[str], max_width_mm: float = 35, max_height_mm: float = 18):
@@ -360,9 +335,8 @@ def _build_document(
     bold = ParagraphStyle("Bold", parent=styles["Normal"], fontSize=11, fontName="Helvetica-Bold")
 
     elements = []
-    org_name_style = ParagraphStyle("OrgName", parent=bold, fontSize=14)
-    if uk_table is not None:     # UK credit note: leading for the 14pt name, so it does not overlap the legal name
-        org_name_style = ParagraphStyle("OrgNameUk", parent=bold, fontSize=14, leading=18)
+    # leading for the 14pt name, so it does not overlap the line under it (item 107: every document of this layout)
+    org_name_style = ParagraphStyle("OrgName", parent=bold, fontSize=14, leading=18)
     org_text_block = [Paragraph(org_name or "Zoiko Billing", org_name_style)]
     for line in org_address_lines:
         if line:
@@ -1853,7 +1827,8 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
 
     currency = _document_currency(credit_note.currency, org_config)
     credit_note_type = credit_note.credit_note_type
-    type_label = (credit_note_type.value if hasattr(credit_note_type, "value") else str(credit_note_type)).replace("_", " ").title()
+    type_label = _credit_type_label(db, credit_note) or (
+        credit_note_type.value if hasattr(credit_note_type, "value") else str(credit_note_type)).replace("_", " ").title()
     status = credit_note.status
     status_label = (status.value if hasattr(status, "value") else str(status)).replace("_", " ").title()
 
@@ -1897,6 +1872,60 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     )
 
 
+def _credit_type_label(db, note) -> Optional[str]:
+    """Item 105: full or partial comes from the amounts, not from the stored word. None for any other type."""
+    from app.modules.billing.models import CreditNoteType, Invoice
+
+    if note.credit_note_type not in (CreditNoteType.FULL_CREDIT, CreditNoteType.PARTIAL_CREDIT) or db is None \
+            or not getattr(note, "invoice_id", None):
+        return None
+    charged = db.query(Invoice.total_amount).filter(Invoice.id == note.invoice_id,
+                                                    Invoice.organization_id == note.organization_id).scalar()
+    if charged is None:
+        return None
+    return "Full credit" if Decimal(str(note.total_amount)) >= Decimal(str(charged)) else "Partial credit"
+
+
+def _against_payment(db, refund) -> Optional[str]:
+    """The payment as the customer knows it (item 107): its date, amount and their own reference, never our internal id."""
+    if db is None or not getattr(refund, "payment_id", None):
+        return None
+    from app.modules.billing.models import Payment
+
+    p = db.query(Payment).filter(Payment.id == refund.payment_id, Payment.organization_id == refund.organization_id).first()
+    if p is None:
+        return None
+    parts = [_fmt_date(p.payment_date), _fmt_money(p.amount, p.currency or refund.currency)]
+    if p.transaction_id and not p.gateway:                   # typed by a person; a gateway's own id means nothing to them
+        parts.append(f"reference {_xml(p.transaction_id)}")
+    return ", ".join(filter(None, parts))
+
+
+def _against_paid_invoices(db, refund) -> Optional[str]:
+    """The invoice(s) the refunded money had paid: a full refund removes the payment's links, so the refund keeps them."""
+    if db is None or getattr(refund, "invoice_id", None):
+        return _against_invoice(db, refund)
+    from app.modules.billing.models import Invoice, PaymentAllocation
+
+    ids = list(getattr(refund, "paid_invoice_ids", None) or [])
+    if not ids and getattr(refund, "payment_id", None):
+        ids = [i for (i,) in db.query(PaymentAllocation.invoice_id).filter(
+            PaymentAllocation.payment_id == refund.payment_id, PaymentAllocation.organization_id == refund.organization_id)]
+    if not ids:
+        return None
+    found = db.query(Invoice).filter(Invoice.id.in_(ids), Invoice.organization_id == refund.organization_id).order_by(Invoice.id)
+    return ", ".join(f"{i.invoice_number}{f' dated {_fmt_date(i.issue_date)}' if i.issue_date else ''}" for i in found) or None
+
+
+def _credit_note_number(db, refund) -> Optional[str]:
+    if db is None or not getattr(refund, "credit_note_id", None):
+        return None
+    from app.modules.billing.models import CreditNote
+
+    return db.query(CreditNote.credit_note_number).filter(CreditNote.id == refund.credit_note_id,
+                                                          CreditNote.organization_id == refund.organization_id).scalar()
+
+
 def _against_invoice(db, note) -> Optional[str]:
     """The original invoice as the customer knows it: its number and date, never our internal id."""
     if not getattr(note, "invoice_id", None):
@@ -1926,7 +1955,7 @@ def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, d
     rows = [(r.description, r.quantity, r.rate_label, _fmt_money(r.net, currency), _fmt_money(r.vat, currency),
              _fmt_money(r.total, currency)) for r in uk.rows]
     terms, word = uk.seller.terms, uk.seller.terms.tax
-    table = (["Description", "Qty", f"{word} rate", "Net amount", word, "Total"], rows, [62, 14, 22, 24, 24, 24])
+    table = (["Description", "Qty", f"{word} rate", "Net amount", word, "Total"], rows, [51, 25, 22, 24, 24, 24])       # Qty fits "33.33% of 100"
     statements = []
     if uk.rate_note:
         statements.append(uk.rate_note)
@@ -1974,7 +2003,7 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
     detail_rows = [
         ("Issue Date", _fmt_date(debit_note.issue_date)),
         ("Status", status_label),
-        ("Against Invoice", invoice_number or f"#{debit_note.invoice_id}"),
+        ("Against Invoice", _against_invoice(db, debit_note) or invoice_number or "-"),
     ]
     tax_split, einvoice, item_rows = [], None, []
     if db is not None:
@@ -2075,12 +2104,9 @@ def generate_refund_pdf(refund, customer, org_config=None, db=None) -> bytes:
     ]
     if method_label:
         detail_rows.append(("Method", method_label))
-    if getattr(refund, "payment_id", None):
-        detail_rows.append(("Against Payment", f"#{refund.payment_id}"))
-    if getattr(refund, "invoice_id", None):
-        detail_rows.append(("Against Invoice", f"#{refund.invoice_id}"))
-    if getattr(refund, "credit_note_id", None):
-        detail_rows.append(("Against Credit Note", f"#{refund.credit_note_id}"))
+    detail_rows += [(label, value) for label, value in (
+        ("Payment refunded", _against_payment(db, refund)), ("Against Invoice", _against_paid_invoices(db, refund)),
+        ("Against Credit Note", _credit_note_number(db, refund))) if value]
     if getattr(refund, "reference_number", None):
         detail_rows.append(("Reference #", refund.reference_number))
 
@@ -2138,8 +2164,9 @@ def generate_write_off_pdf(write_off, customer, org_config=None, db=None) -> byt
     ]
     if adjustment_label:
         detail_rows.append(("Adjustment Type", adjustment_label))
-    if getattr(write_off, "invoice_id", None):
-        detail_rows.append(("Against Invoice", f"#{write_off.invoice_id}"))
+    against = _against_invoice(db, write_off)
+    if against:
+        detail_rows.append(("Against Invoice", against))
 
     item_rows = [
         (write_off.reason or "Write-off", "1", write_off.amount, 0, write_off.amount),

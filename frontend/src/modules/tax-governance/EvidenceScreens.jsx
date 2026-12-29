@@ -124,6 +124,7 @@ export function ClassificationScreen({ user }) {
               Proposed by {nameOf(c.proposed_by)} · {formatDateTime(c.created_at)}{c.reason ? ` · ${c.reason}` : ""}
               {c.approved_by ? ` · decided by ${nameOf(c.approved_by)}` : ""}
             </p>
+            {c.warning && <p role="note" className="mt-2 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">{c.warning}</p>}
             {c.status === "PROPOSED" && <ImpactPreview productId={c.product_id} />}
             <DecisionBar user={user} record={c} proposerId={c.proposed_by} noun="classification"
                          decide={decideClassification} withdraw={withdrawClassification} onDone={() => setReload((n) => n + 1)} />
