@@ -39,14 +39,25 @@ def world(db, code, *, abn=ABN, gst=10, net="100", buyer=None, description="Soft
     return SimpleNamespace(org=org, cfg=cfg, cust=cust, inv=inv)
 
 
-def automatic(db, s, *, abn=None):
-    """Put the seller on automatic (governed) Australian GST. Set directly: the switch-on itself is tested elsewhere."""
+def automatic(db, s, *, abn=None, registered=ABN, valid_from=date(2026, 1, 1), valid_to=None):
+    """Put the seller on automatic (governed) Australian GST, registered under its ABN. Set directly: the switch-on itself is
+    tested elsewhere."""
     from app.modules.tax.enums import EntityTaxRegime
     from app.modules.tax.legal_entity_service import LegalEntityService
+    from app.modules.tax.models import EntityTaxRegistration
+    from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+    from app.modules.tax.registry_seed import seed_registry
 
     e = LegalEntityService(db).ensure_default_entity(s.org.id)
     e.country_code, e.primary_tax_id, e.tax_regime = "AU", abn, EntityTaxRegime.GOVERNED
     s.inv.seller_entity_id = e.id
+    if registered:
+        seed_registry(db)
+        db.add(EntityTaxRegistration(
+            organization_id=s.org.id, seller_entity_id=e.id, registration_number=registered, valid_from=valid_from,
+            valid_to=valid_to, created_at=datetime(2026, 1, 1),
+            jurisdiction_id=db.query(TaxJurisdiction).filter_by(code="AU").one().id,
+            tax_type_id=db.query(TaxTypeDefinition).filter_by(code="GST").one().id))
     db.commit()
     return s
 
@@ -78,6 +89,32 @@ def test_automatic_gst_is_not_invoiced_without_a_valid_abn(db_session, abn):
     s.cfg.business_registration_number = "51 824 753 556"
     db_session.commit()
     assert warning(db_session, s) is None
+
+
+@pytest.mark.parametrize("registration", [
+    {"registered": BUYER_ABN}, {"registered": None}, {"valid_from": date(2026, 12, 2)}, {"valid_to": date(2026, 12, 1)}])
+def test_automatic_gst_is_not_invoiced_under_an_abn_that_is_not_registered_on_the_tax_date(db_session, registration):
+    """Tax Lead decision, 29 Dec 2026. The tax date is 1 December: another ABN, no registration, one that starts the day
+    after, one that has just ended."""
+    s = automatic(db_session, world(db_session, "AUG1"), abn=ABN, **registration)
+    assert refused(db_session, s) == au.WRONG_ABN
+    assert warning(db_session, s) == au.WRONG_ABN + ". It can't be issued until this is fixed."
+
+
+def test_the_registered_abn_is_compared_by_its_digits(db_session):
+    s = automatic(db_session, world(db_session, "AUG2"), abn="51 824 753 556", registered="51-824-753-556")
+    assert warning(db_session, s) is None            # issued for real in test_au_pilot_evidence
+
+
+@pytest.mark.parametrize("on_automatic", [True, False])
+def test_a_company_without_an_address_is_warned_and_can_still_issue(db_session, on_automatic):
+    """Tax Lead decision, 29 Dec 2026: the Act asks for the seller's identity and ABN, not its address."""
+    s = world(db_session, "AUG3", address_line1=None, city=None, postal_code=None)
+    if on_automatic:
+        automatic(db_session, s, abn=ABN)
+    assert warning(db_session, s) == au.MISSING_ADDRESS + ". You can still issue it."
+    if not on_automatic:                             # automatic GST is issued for real in test_au_pilot_evidence
+        assert issue(db_session, s).status == InvoiceStatus.SENT
 
 
 @pytest.mark.parametrize("missing", ["abn", "description"])

@@ -328,19 +328,23 @@ def test_t08_an_automatic_gst_company_without_a_valid_abn_cannot_issue(au, numbe
     assert marks(download(au, "invoices", inv_id)) == ["DRAFT"]
 
 
-@pytest.mark.xfail(strict=False, reason="au_pilot_evidence/GAPS.md P1: the issue check does not compare the ABN with the registration")
 def test_t08_an_abn_that_is_not_the_registered_one_cannot_issue(au):
-    """51 824 753 556 has correct check digits but belongs to somebody else."""
+    """51 824 753 556 has correct check digits but belongs to somebody else. Putting the right one back is enough."""
     inv_id, _ = draft(au, customer(au), SAAS)
     ok(au.as_("admin").patch(f"{T}/legal-entities/{au.au1.id}", json={"primary_tax_id": "51824753556"}))
-    refused(au, inv_id, "ABN")
+    refused(au, inv_id, "ABN", "GST registration")
+    ok(au.as_("admin").patch(f"{T}/legal-entities/{au.au1.id}", json={"primary_tax_id": ABN}))
+    ok(au.as_("maker").post(f"{INV}/{inv_id}/finalize"))
+    assert PRINTED_ABN in download(au, "invoices", inv_id)
 
 
-def test_t08_without_an_address_the_invoice_still_issues_and_never_shows_another_companys(au):
-    """The Act asks for the supplier's identity and ABN, not its address, so nothing blocks this (GAPS.md P1). What is
-    certain: the Indian company's address is not printed in its place."""
+def test_t08_without_an_address_the_invoice_warns_still_issues_and_never_shows_another_companys(au):
+    """The Act asks for the supplier's identity and ABN, not its address: a warning only (Tax Lead, 29 Dec 2026). The Indian
+    company's address is not printed in its place."""
     inv_id, _ = draft(au, customer(au), SAAS)
     ok(au.as_("admin").patch(f"{T}/legal-entities/{au.au1.id}", json={"address_line1": None, "city": None, "postal_code": None}))
+    warning = invoice(au, inv_id)["tax_invoice_warning"]
+    assert "Add the address" in warning and "You can still issue it" in warning
     ok(au.as_("maker").post(f"{INV}/{inv_id}/finalize"))
     pdf = flat(download(au, "invoices", inv_id))
     assert SELLER[0] in pdf and PRINTED_ABN in pdf and not any(o in pdf for o in NOT_AU1), pdf
@@ -481,7 +485,6 @@ def test_t22_credits_can_never_add_up_to_more_than_the_invoice(au):
     assert after[2:] == before[2:] and after[0] == before[0]
 
 
-@pytest.mark.xfail(strict=False, reason="au_pilot_evidence/GAPS.md P0: being fixed on tax/p0-gaps (item 103)")
 def test_t20_two_identical_full_credit_requests_at_once_credit_the_invoice_once(au):
     inv_id = sent(au, customer(au), SAAS)
     out = Many(au).post(*[(f"{T}/invoices/{inv_id}/credit-notes", _credit_body(au, inv_id, "1"))] * 2)
