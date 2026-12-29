@@ -8,14 +8,14 @@ Retrieval: ORIGINAL_PDF = official original saved under `docs/tax-implementation
 
 India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W02 and IN-W03 on 23 Dec 2026, as the India checklist asked, so that IN-02 onwards follow the checklist numbering.
 
-India rows IN-21 to IN-30 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 and IN-23 are question rows (D1 and D3) that point at files of other rows. IN-W rows are official web pages, not notifications. Licence: no copyright terms were found for these Indian sources, so only links, hashes and short quotes are kept.
+India rows IN-21 to IN-38 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 and IN-23 are question rows (D1 and D3) that point at files of other rows. IN-W rows are official web pages, not notifications. Licence: no copyright terms were found for these Indian sources, so only links, hashes and short quotes are kept.
 
 | Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
 |---|---|---|---|---|
 | GB | 25 | 0 | 0 | 4 |
 | AU | 17 | 0 | 0 | 0 |
 | EU | 0 | 4 | 1 | 0 |
-| IN | 27 | 7 | 1 | 0 |
+| IN | 35 | 7 | 1 | 0 |
 | CA | 0 | 3 | 1 | 0 |
 | US | 0 | 2 | 0 | 0 |
 
@@ -691,7 +691,7 @@ India rows IN-21 to IN-30 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Governs: e-invoice turnover threshold
 - Effective date: p.1: "with effect from the 1st day of August, 2023"
 - Retrieved: 2026-12-22 (ORIGINAL_PDF)
-- Facts / what to fetch: p.1: "with effect from the 1st day of August, 2023, for the words 'ten crore rupees', the words 'five crore rupees' shall be substituted." || Turnover wording it applies to (IN-05a, 13/2020-CT p.1 as amended by 70/2020-CT p.1): aggregate turnover in "any preceding financial year from 2017-18 onwards". The amendments between 70/2020-CT and 10/2023-CT are not in the originals.
+- Facts / what to fetch: p.1: "with effect from the 1st day of August, 2023, for the words 'ten crore rupees', the words 'five crore rupees' shall be substituted." || Turnover wording it applies to (IN-05a, 13/2020-CT p.1 as amended by 70/2020-CT p.1): aggregate turnover in "any preceding financial year from 2017-18 onwards". The threshold history between them: IN-31 and IN-33 to IN-36.
 - Status: DRAFT; reviewer: (empty)
 
 ### IN-05c Notification 04/2026-Central Tax (e-invoice scope extended)
@@ -797,11 +797,11 @@ India rows IN-21 to IN-30 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 ### IN-21 Central Goods and Services Tax Rules, 2017 (CBIC consolidated text to 26 December 2022)
 - Authority: Government of India, Ministry of Finance (CBIC)
 - URL: https://taxinformation.cbic.gov.in/api/cbic-rule-msts/download/1000006
-- Section: rules 46, 48
+- Section: rules 46, 48, 54
 - Governs: what a tax invoice must show; e-invoice power
 - Effective date: EMPTY
 - Retrieved: 2026-12-29 (ORIGINAL_PDF)
-- Facts / what to fetch: IN-21 p.1 (cover): "Issue Date: 19-June-2017 | Last Updated: 26-December-2022" || IN-21 p.43 (rule 46(g)): "(g) Harmonised System of Nomenclature code for goods or services;" || IN-21 p.43 (rule 46(s)): "a declaration as below, that invoice is not required to be issued in the manner specified under sub-rule (4) of rule 48" || IN-21 p.44 (rule 46 export proviso): "Provided also that in the case of the export of goods or services, the invoice shall carry an endorsement" || Amended since: rule 46 by IN-25, IN-26 and IN-27; FORM GST INV-01 by IN-28. Current rule 46 text: IN-W07.
+- Facts / what to fetch: IN-21 p.1 (cover): "Issue Date: 19-June-2017 | Last Updated: 26-December-2022" || IN-21 p.43 (rule 46(g)): "(g) Harmonised System of Nomenclature code for goods or services;" || IN-21 p.43 (rule 46(s)): "a declaration as below, that invoice is not required to be issued in the manner specified under sub-rule (4) of rule 48 , in all cases where an invoice is issued, other than in the manner so specified under the said sub-rule (4) of rule 48 , by the taxpayer having aggregate turnover in any preceding financial year from 2017-18 onwards more than the aggregate turnover as notified under the said sub-rule (4) of rule 48" || IN-21 p.43 (words of the declaration): "I/We hereby declare that though our aggregate turnover in any preceding financial year from 2017-18 onwards is more than the aggregate turnover notified under sub-rule (4) of rule 48 , we are not required to prepare an invoice in terms of the provisions of the said sub-rule." || IN-21 p.49 (rule 54): "(2) Where the supplier of taxable service is an insurer or a banking company or a financial institution, including a non-banking financial company" || IN-21 p.49 (rule 54): "(3) Where the supplier of taxable service is a goods transport agency supplying services in relation to transportation of goods by road in a goods carriage" || IN-21 p.49 (rule 54): "(4) Where the supplier of taxable service is supplying passenger transportation service" || IN-21 p.49 (rule 54): "A registered person supplying services by way of admission to exhibition of cinematograph films in multiplex screens" || IN-21 p.44 (rule 46 export proviso): "Provided also that in the case of the export of goods or services, the invoice shall carry an endorsement" || Amended since: rule 46 by IN-25, IN-26 and IN-27; FORM GST INV-01 by IN-28. Current rule 46 text: IN-W07.
 - Status: DRAFT; reviewer: (empty)
 
 ### IN-22 Export e-invoice fields (FORM GST INV-01 and CGST rule 46)
@@ -892,6 +892,86 @@ India rows IN-21 to IN-30 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Effective date: p.1: "Save as otherwise provided in these rules, they shall come into force on the date of their publication in the Official Gazette."
 - Retrieved: 2026-12-29 (ORIGINAL_PDF)
 - Facts / what to fetch: p.1 (dated 5 July 2022): "in rule 46, after clause (r), the following clause shall be inserted" || Full text of clause (s): IN-21 p.43. This copy is "to be published", so it does not show the Gazette date.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-31 Notification 61/2020-Central Tax (SEZ units exempt from e-invoicing)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-61-central-tax-english-2020.pdf
+- Section: first paragraph of 13/2020-CT
+- Governs: who is exempt from e-invoicing
+- Effective date: EMPTY
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "before the words “those referred to in sub-rules”, the words “a Special Economic Zone unit and” shall be inserted;" || p.1: "for the words “one hundred crore rupees”, the words “five hundred crore rupees” shall be substituted."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-32 Notification 23/2021-Central Tax (government departments and local authorities exempt from e-invoicing)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://tutorial.gst.gov.in/einvoice/files/Notification_No._23_2021.pdf
+- Section: first paragraph of 13/2020-CT
+- Governs: who is exempt from e-invoicing
+- Effective date: EMPTY
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "after the words “notifies registered person, other than”, the words “a government department, a local authority,” shall be inserted."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-33 Notification 88/2020-Central Tax (threshold)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-88-central-tax-english-2020.pdf
+- Section: first paragraph of 13/2020-CT
+- Governs: e-invoice turnover threshold (history)
+- Effective date: p.1: "with effect from the 1st day of January, 2021"
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "with effect from the 1st day of January, 2021, for the words “five hundred crore rupees”, the words “one hundred crore rupees” shall be substituted."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-34 Notification 05/2021-Central Tax (threshold)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://cbic-gst.gov.in/pdf/central-tax/notfctn-05-central-tax-english-2021.pdf
+- Section: first paragraph of 13/2020-CT
+- Governs: e-invoice turnover threshold (history)
+- Effective date: p.1: "with effect from the 1st day of April, 2021"
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "with effect from the 1st day of April, 2021, for the words “one hundred crore rupees”, the words “fifty crore rupees” shall be substituted."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-35 Notification 01/2022-Central Tax (threshold)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://cbic-gst.gov.in/pdf/central-tax/notfctn-01-2022-English.pdf
+- Section: first paragraph of 13/2020-CT
+- Governs: e-invoice turnover threshold (history)
+- Effective date: p.1: "with effect from the 1st day of April, 2022"
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "with effect from the 1st day of April, 2022, for the words “fifty crore rupees”, the words “twenty crore rupees” shall be substituted."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-36 Notification 17/2022-Central Tax (threshold)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://tutorial.gst.gov.in/einvoice/files/Notification_No._17_2022.pdf
+- Section: first paragraph of 13/2020-CT
+- Governs: e-invoice turnover threshold (history)
+- Effective date: p.1: "with effect from the 1st day of October, 2022"
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "with effect from the 1st day of October, 2022, for the words “twenty crore rupees”, the words “ten crore rupees” shall be substituted."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-37 Circular 186/18/2022-GST (e-invoice exemption covers the whole entity)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://cbic-gst.gov.in/pdf/circular-186.pdf
+- Section: Table, serial 3
+- Governs: how far the e-invoice exemption reaches
+- Effective date: EMPTY
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.3: "It is hereby clarified that the said exemption from generation of e-invoices is for the entity as a whole and is not restricted by the nature of supply being made by the said entity."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-38 GST portal manual: e-Invoice Exemption Declaration
+- Authority: Goods and Services Tax Network (GST portal)
+- URL: https://tutorial.gst.gov.in/einvoice/files/Manual_on_e-invocie_exemption.pdf
+- Section: para 3
+- Governs: list of exempt categories (guidance; support only)
+- Effective date: EMPTY
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "the following entities/ sectors of taxpayers are exempted from the mandate of e-Invoicing" || Supporting evidence only. The categories come from IN-05a, IN-31, IN-32 and rule 54 (IN-21 p.49).
 - Status: DRAFT; reviewer: (empty)
 
 ## Licences: Australian sources

@@ -142,3 +142,11 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 - **Finance Act 2026 s 157:** recorded as DRAFT, from 30.03.2026. The Act's own commencement clause is the main evidence and CBIC's page is support.
 - **The SAC change stays small.** Form version 1.2 (P0 before live e-invoicing) and the rule 46(s) declaration (P1, decision pending) are separate items: IN-GAP-09 and IN-GAP-10 in `GAP_MAP.md`.
 - Web pages of the e-invoice system and CBIC are supporting evidence, not notifications.
+
+**Rule 46(s), decided by the Tax Lead for now (29 Dec 2026):**
+
+- Sellers are not asked the turnover question, and the declaration is not printed.
+- Understanding behind it: the declaration is only for sellers that are exempt from e-invoicing and above the threshold.
+- For the Indian pilot, a company that is exempt from e-invoicing under a notified category stays out. The check is in `docs/tax/IN_PRODUCTION_SETUP.md`.
+- The rule and the exempt categories are in the source register as DRAFT. The Tax Lead decides on a field and the printed text after reviewing them. The item stays P1 and separate from Parts 1 to 3.
+- Engineering raised one point on the wording of clause (s) for that review: see IN-GAP-10 in `GAP_MAP.md`.

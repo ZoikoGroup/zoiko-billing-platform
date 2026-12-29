@@ -169,9 +169,9 @@ Owner of every row: Rugvedh. SOURCE FOUND means the document is in `SOURCE_REGIS
 | IN-GAP-05 | Current consolidated CGST and IGST Acts as one document | NEEDS SOURCE. CBIC shows current text section by section; its PDFs stop at 2022 and 2020 |
 | IN-GAP-06 | Annexure to 11/2017-CTR | SOURCE FOUND (IN-29), as first issued. NEEDS SOURCE: any later change to the Annexure |
 | IN-GAP-07 | E-invoice master codes and validation rules | SOURCE FOUND as web pages (IN-W04, IN-W05, IN-W06). NEEDS SOURCE: which IGST rate to send for EXPWOP |
-| IN-GAP-08 | E-invoice threshold changes between 70/2020-CT and 10/2023-CT (from one hundred to ten crore) | NEEDS SOURCE. Not needed for today's threshold |
+| IN-GAP-08 | E-invoice threshold changes between 70/2020-CT and 10/2023-CT | SOURCE FOUND: IN-31 and IN-33 to IN-36. Every amendment to 13/2020-CT up to 04/2026-CT is now held |
 | IN-GAP-09 | E-invoice form version 1.2. IN-28 p.98: "In the principal rules, in FORM GST INV-01 with effect from 1st day of January, 2027"; for the words, brackets and figure “Schema (Version 1.1)”, the words, brackets and figure “Schema (Version 1.2)” | OPEN, **P0 before live e-invoicing is ever switched on**. Code: `einvoice_service.SCHEMA_VERSION` is 1.1. Separate from the SAC change |
-| IN-GAP-10 | Rule 46(s) declaration. Exact text and start date are below | OPEN, P1. Waiting for the Tax Lead's decision; no code change yet |
+| IN-GAP-10 | Rule 46(s) declaration. Exact text, start date and exempt categories are below | P1. Decided for now: nothing is asked in the app or printed; exempt companies stay out of the pilot (pre-check in `docs/tax/IN_PRODUCTION_SETUP.md`). Sources wait for the Tax Lead's review |
 
 **Rule 46(s): what it requires and from when (IN-GAP-10)**
 
@@ -180,7 +180,10 @@ Owner of every row: Rugvedh. SOURCE FOUND means the document is in `SOURCE_REGIS
 - **Start:** added by 14/2022-CT, dated 5 July 2022. IN-30 p.1: "Save as otherwise provided in these rules, they shall come into force on the date of their publication in the Official Gazette." Our copy does not show the Gazette date. NEEDS SOURCE: the Gazette copy.
 - **Still in force:** CBIC's current rule 46 page has the same clause (IN-W07, support only).
 - **Threshold today:** five crore rupees (IN-05b p.1), in any preceding financial year from 2017-18.
+- **Who is exempt from e-invoicing:** 13/2020-CT excludes "other than those referred to in sub-rules (2), (3), (4) and (4A) of rule 54 of the said rules" (IN-05a p.1), SEZ units (IN-31 p.1), and government departments and local authorities (IN-32 p.1). Rule 54 (IN-21 p.49) covers insurers, banks, financial institutions and NBFCs; goods transport agencies; passenger transport; and multiplex cinemas.
+- **How far the exemption reaches:** the whole entity, whatever it supplies (IN-37 p.3).
 - **In the app:** the declaration text was not found. The stored turnover band covers only the preceding year, so it cannot decide who needs the declaration.
+- **Open question for the Tax Lead (not decided):** clause (s) says "in all cases where an invoice is issued" outside e-invoicing. It does not mention exempt sellers. E-invoicing covers supplies to registered persons and exports (IN-05a), so a seller above the threshold that is not exempt also issues invoices to unregistered customers without e-invoicing. Read literally, those invoices need the declaration too.
 
 ## Statutory FX and authority verification
 
