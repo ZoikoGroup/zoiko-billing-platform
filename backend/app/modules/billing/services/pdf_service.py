@@ -2033,13 +2033,9 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
 def _au_debit_adjustment_pdf(seller, debit_note, customer, org_config, db, detail_rows, item_rows, seller_ids, currency,
                              invoice_number) -> bytes:
     """C7: the Australian adjustment note for a debit note (AU-19 s 4(1)), laid out like the credit note's."""
-    from dataclasses import replace
-
     from app.modules.billing.models import Invoice
     from app.modules.billing.services import uk_vat_document as ukdoc
 
-    # The company's legal name, in the heading and the footer; the organization's name only when there is none.
-    seller = replace(seller, trading_name=seller.legal_name or seller.trading_name)
     org_id = getattr(debit_note, "organization_id", None)
     original = db.query(Invoice).filter(Invoice.id == debit_note.invoice_id, Invoice.organization_id == org_id).first() \
         if db is not None else None
@@ -2059,7 +2055,7 @@ def _au_debit_adjustment_pdf(seller, debit_note, customer, org_config, db, detai
         reference_line=f"Debit note {debit_note.debit_note_number or ''}".strip(),
         document_number="",
         accent_color="#B45309",
-        org_name=seller.legal_name or getattr(org_config, "company_name", None) or "Zoiko Billing",
+        org_name=ukdoc.heading_name(seller) or "Zoiko Billing",
         org_address_lines=ukdoc.seller_block_lines(seller, org_config)
         + ukdoc.without_number(seller_ids, seller.vat_number),
         org_logo_url=getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None),
