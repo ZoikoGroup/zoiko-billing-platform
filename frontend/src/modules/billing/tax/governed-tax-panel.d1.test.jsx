@@ -16,7 +16,8 @@ vi.mock("../../../service/billingService", () => ({
 }));
 vi.mock("./india-statutory", () => ({ default: () => null, GstSplit: () => null, componentsOfSummary: () => [] }));
 
-import GovernedTaxPanel from "./governed-tax-panel";
+import { createRoot } from "react-dom/client";
+import GovernedTaxPanel, { TaxDateEditor } from "./governed-tax-panel";
 
 const base = { invoice_id: 7, governed: true, status: "DRAFT", currency: "GBP", blocking_reasons: [], warnings: [], lines: [] };
 const renderPanel = (props = {}) => render(<MemoryRouter><GovernedTaxPanel invoiceId={7} currency="GBP" issueDate="2026-12-23" {...props} /></MemoryRouter>);
@@ -50,6 +51,42 @@ describe("Tax date on a governed draft", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save tax date" }));
     await waitFor(() => expect(m.update).toHaveBeenCalledWith(7, { tax_date: "2026-12-02" }));
     await waitFor(() => expect(m.ensure).toHaveBeenCalledWith(7));
+  });
+
+  // The cause of the test above failing now and then: findBy… can return before React has run the effects of the first
+  // render. Here the date is typed at exactly that moment, every time.
+  it("a date typed the moment the field appears is kept", async () => {
+    const box = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(box);
+    const wasAct = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const appeared = new Promise((resolve) => {
+        const seen = new MutationObserver(() => {
+          const input = box.querySelector("[data-date-input]");
+          if (!input) return;
+          seen.disconnect();
+          fireEvent.change(input, { target: { value: "2026-12-02" } });
+          resolve();
+        });
+        seen.observe(box, { childList: true, subtree: true });
+      });
+      root.render(<TaxDateEditor invoiceId={7} taxDate="2026-12-01" issueDate="2026-12-23" />);
+      await appeared;
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save tax date" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Save tax date" }));
+      await waitFor(() => expect(m.update).toHaveBeenCalledWith(7, { tax_date: "2026-12-02" }));
+    } finally {
+      root.unmount(); box.remove();
+      globalThis.IS_REACT_ACT_ENVIRONMENT = wasAct;
+    }
+  });
+
+  it("a new saved date from the server replaces the one shown", () => {
+    const { rerender } = render(<TaxDateEditor invoiceId={7} taxDate="2026-12-01" />);
+    fireEvent.change(screen.getByLabelText("Tax date (tax point)"), { target: { value: "2026-12-02" } });
+    rerender(<TaxDateEditor invoiceId={7} taxDate="2026-12-05" />);
+    expect(screen.getByLabelText("Tax date (tax point)")).toHaveValue("5 Dec 2026");
   });
 
   it("an out-of-date result is worked out when the draft is opened, once", async () => {
