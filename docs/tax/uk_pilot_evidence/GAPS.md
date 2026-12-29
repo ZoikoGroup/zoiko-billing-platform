@@ -8,11 +8,11 @@
 
 ## P0: blocks the pilot
 
-P0-1 to P0-4 are evidence that only people can give. P0-5 was a fault in the code; it is closed.
+P0-1 and P0-5 are closed. P0-2 to P0-4 are evidence that only people can give.
 
 | # | Gap | What closes it | Who |
 |---|---|---|---|
-| P0-1 | The expected VAT results ("golden cases") are draft and unsigned. `tests/fixtures/golden_signed/` is empty, and "golden tests signed off" is a gate that cannot be skipped | Review the UK cases, sign them and put them in that folder; `test_golden_signed_fixtures.py` then runs them | Tax Lead |
+| P0-1 | **Closed 29 Dec 2026.** The Tax Lead approved the 8 UK cases for rule pack version 3, as written (decision `DEC-2026-12-29-UK-GOLDEN`). They are in `tests/fixtures/golden_signed/` and run in CI | In the live app, the "golden tests signed off" gate still needs this decision as its evidence (part of P0-2) | Done |
 | P0-2 | Production settings are not proven. The tests show the code works when set up as described, not that production is set up that way | The exports listed in [CONFIG.md](CONFIG.md) | Nikhil |
 | P0-3 | The real list of pilot products and their tax codes is not here | Export 10 in CONFIG.md, checked line by line. Training and bundles need an explicit answer | Nikhil, Tax Lead |
 | P0-4 | No go / no-go signatures | Sign the memo's gates after reading this folder | The people named in the memo |

@@ -125,6 +125,7 @@ describe("G. Usage billing", () => {
     renderPage(UsageBillingPage);
     fireEvent.change(await screen.findByLabelText("Created from date"), { target: { value: "2026-02-01" } });
     fireEvent.change(screen.getByLabelText("Created to date"), { target: { value: "2026-01-01" } });
-    expect(await screen.findByRole("alert")).toHaveTextContent(/start date is after the end date/i);
+    // The date field can show its own alert too, so look for the page's message itself.
+    expect(await screen.findByText(/start date is after the end date/i)).toHaveAttribute("role", "alert");
   });
 });

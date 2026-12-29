@@ -1,0 +1,39 @@
+{
+  "id": "UKB5-003",
+  "scope": "GB",
+  "title": "Reduced-rate digital item is held (not reviewed for digital supplies)",
+  "signed": {
+    "role": "Tax Lead",
+    "signature_ref": "DEC-2026-12-29-UK-GOLDEN",
+    "signed_on": "2026-12-29",
+    "status": "SIGNED"
+  },
+  "registry": {
+    "component_code": "GB-VAT",
+    "tax_code": "standard",
+    "rate_percent": "20",
+    "valid_from": "2011-01-04"
+  },
+  "case": {
+    "id": "DRAFT-UKB5-003",
+    "pack": "GB-VAT-DOMESTIC-SERVICES",
+    "pack_version": "3",
+    "seller_country": "GB",
+    "buyer_country": "GB",
+    "buyer_postcode": null,
+    "business": false,
+    "currency": "GBP",
+    "tax_date": "2026-06-01",
+    "transaction_class": "B2C_DIGITAL",
+    "lines": [
+      {
+        "net": "100.00",
+        "scope": "REDUCED"
+      }
+    ]
+  },
+  "expected": {
+    "tax": null,
+    "outcome": "NOT_DETERMINED"
+  }
+}

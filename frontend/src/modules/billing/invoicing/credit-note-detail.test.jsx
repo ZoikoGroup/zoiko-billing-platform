@@ -295,3 +295,14 @@ describe("CreditNoteDetailPage — the PDF is the server's (full tax numbers)", 
     await waitFor(() => expect(mockPrintCreditNotePdf).toHaveBeenCalledWith(77, "CN-0077.pdf"));
   });
 });
+
+describe("CreditNoteDetailPage — Australian adjustment note reason", () => {
+  it("shows the server's warning when the reason is missing, and nothing otherwise", async () => {
+    const text = "Give a short reason for the adjustment (at least two words). You can still issue it.";
+    await loadPage({ status: "approved", reason: null, adjustment_note_warning: text });
+    expect(screen.getByTestId("adjustment-note-warning")).toHaveTextContent(text);
+    cleanup();
+    await loadPage({ adjustment_note_warning: null });
+    expect(screen.queryByTestId("adjustment-note-warning")).toBeNull();
+  });
+});

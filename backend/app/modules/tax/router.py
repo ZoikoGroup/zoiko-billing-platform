@@ -2032,6 +2032,8 @@ def _create_or_hold_debit(db, svc, organization_id, current_user, invoice_id, da
     lines = [l.model_dump(mode="json") for l in data.lines]
     if must_hold(db, action, organization_id):
         preview = svc.preview(organization_id, invoice_id, lines=lines)   # same checks as issuing: no number is used
+        svc.require_adjustment_reason(organization_id, svc._invoice(organization_id, invoice_id), preview["tax_amount"],
+                                      data.reason)                        # refused now, not after it was approved
         from app.modules.tax.approval_thresholds import below_limit
 
         if below_limit(db, organization_id, preview.get("currency"), preview.get("total_amount")):

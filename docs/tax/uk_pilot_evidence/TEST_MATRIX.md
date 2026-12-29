@@ -18,7 +18,7 @@ the API with the real two-person approvals; EV and FC run on PostgreSQL.
 
 | ID | What the memo asks | Tests | Status |
 |---|---|---|---|
-| T01 | Rule pack and code integrity | B5 `test_version_three_is_the_only_uk_version_in_retention_with_its_exact_hash`, `test_with_the_retention_gate_on_v3_publishes_after_two_people_and_v1_is_refused`; `test_tax_rule_pack_retention.py` (3); EV `test_t01_t29_…` (the hash stored on an issued invoice equals the retained one) | Covered. Golden cases are unsigned: GAPS P0-1 |
+| T01 | Rule pack and code integrity | B5 `test_version_three_is_the_only_uk_version_in_retention_with_its_exact_hash`, `test_with_the_retention_gate_on_v3_publishes_after_two_people_and_v1_is_refused`; `test_tax_rule_pack_retention.py` (3); EV `test_t01_t29_…` (the hash stored on an issued invoice equals the retained one) | Covered. The 8 UK golden cases are signed (`DEC-2026-12-29-UK-GOLDEN`) and run against version 3 by `test_golden_signed_fixtures.py` |
 | T02 | UK business, digital | B5 `test_v3_charges_20_on_100_for_uk_digital_to_a_consumer_and_a_business`; FC `test_05_…`; EV `test_t21_the_pdf_…` | Covered |
 | T03 | UK consumer, digital | B5 same test; FC `test_04_a_private_person_pays_20_percent_and_gets_every_required_detail` | Covered |
 | T04 | UK business, services | FC `test_01_…`, `test_02_a_setup_fee_is_held_until_its_code_and_the_sale_type_are_approved`; EV `test_t21_the_pdf_…` | Covered |
@@ -54,7 +54,9 @@ Memo examples: A = T02, B = T03, C = T04, D = T15, E = T18, F = T22, G = T20 and
 ## The 46 tests of the "46/46" run
 
 All 46 are in `test_uk_b5_digital_pack.py`. They test the **rule pack and the calculation**. They do not test the PDF, emails,
-permissions, payments, duplicate requests or the off switch. The expected values they use are **draft and unsigned**.
+permissions, payments, duplicate requests or the off switch. The Tax Lead approved the expected values of the 8
+`UKB5` cases on 29 Dec 2026 (`DEC-2026-12-29-UK-GOLDEN`). The signed copies are in `fixtures/golden_signed/` and run in
+`test_golden_signed_fixtures.py`. The seven shared `DRAFT-UK` cases are still unsigned.
 
 | Test (number of cases) | What it proves |
 |---|---|
@@ -93,4 +95,4 @@ permissions, payments, duplicate requests or the off switch. The expected values
 | `DRAFT-UK-005` (2) | Last day of an old rate, first day of a new one |
 | `DRAFT-UK-007` (2) | Each renewal takes the rate of its own date |
 | `test_every_ukb5_fixture_is_executed` | No draft case is skipped |
-| `test_draft_golden_cases_are_draft_unsigned_and_cite_register_rows` | The cases say they are unsigned |
+| `test_draft_golden_cases_are_draft_unsigned_and_cite_register_rows` | The draft file still says it is a draft. The signed copies are separate files |

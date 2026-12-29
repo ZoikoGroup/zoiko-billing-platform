@@ -2027,6 +2027,13 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
     seller_ids, buyer_ids = _identifier_lines(db, debit_note, customer, org_config)
     if not item_rows:
         item_rows = [(debit_note.reason or "Debit note", "1", debit_note.subtotal, debit_note.tax_amount, debit_note.total_amount)]
+    from app.modules.billing.services import uk_vat_document as ukdoc
+
+    if Decimal(str(debit_note.tax_amount or 0)) != 0:      # Australia: a debit note that adds GST is an adjustment note
+        seller = ukdoc.seller(db, getattr(debit_note, "organization_id", None), debit_note, org_config)
+        if seller.au_layout:
+            return _au_debit_adjustment_pdf(seller, debit_note, customer, org_config, db, detail_rows[:2], item_rows,
+                                            seller_ids, currency, invoice_number)
 
     return _build_document(
         title="Debit Note",
@@ -2050,6 +2057,68 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
         tax_split=tax_split,
         einvoice=einvoice,
     )
+
+
+def _au_debit_adjustment_pdf(seller, debit_note, customer, org_config, db, detail_rows, item_rows, seller_ids, currency,
+                             invoice_number) -> bytes:
+    """C7: the Australian adjustment note for a debit note (AU-19 s 4(1)), laid out like the credit note's."""
+    from app.modules.billing.models import Invoice
+    from app.modules.billing.services import uk_vat_document as ukdoc
+
+    org_id = getattr(debit_note, "organization_id", None)
+    original = db.query(Invoice).filter(Invoice.id == debit_note.invoice_id, Invoice.organization_id == org_id).first() \
+        if db is not None else None
+    number = invoice_number or getattr(original, "invoice_number", None)
+    if number:
+        detail_rows = detail_rows + [("Original invoice", number)]
+    if original is not None and original.issue_date:
+        detail_rows = detail_rows + [("Original invoice date", _fmt_date(original.issue_date))]
+    terms, word = seller.terms, seller.terms.tax
+
+    labels = _debit_rate_labels(db, debit_note, terms)
+    rows = [(desc, qty, labels[n] if n < len(labels) else "", _fmt_money(net, currency),
+             _fmt_money(tax, currency), _fmt_money(total, currency))
+            for n, (desc, qty, net, tax, total) in enumerate(item_rows)]
+    return _build_document(
+        title=terms.adjustment_title,
+        reference_line=f"Debit note {debit_note.debit_note_number or ''}".strip(),
+        document_number="",
+        accent_color="#B45309",
+        org_name=ukdoc.heading_name(seller) or "Zoiko Billing",
+        org_address_lines=ukdoc.seller_block_lines(seller, org_config)
+        + ukdoc.without_number(seller_ids, seller.vat_number),
+        org_logo_url=getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None),
+        customer_name=getattr(customer, "display_name", None) or getattr(customer, "company_name", ""),
+        customer_address_lines=[getattr(customer, "billing_address", None), getattr(customer, "billing_country", None),
+                                getattr(customer, "email", None)] + ukdoc.buyer_lines(db, org_id, customer, terms),
+        detail_rows=detail_rows,
+        item_rows=[],
+        currency=currency,
+        subtotal=None, discount_amount=None, tax_amount=None, total_amount=debit_note.total_amount,
+        notes=getattr(debit_note, "reason", None),
+        footer_text=getattr(org_config, "invoice_footer", None),
+        footer_lines=ukdoc.footer_lines(seller, org_config),
+        uk_table=(["Description", "Qty", f"{word} rate", "Net amount", word, "Total"], rows, [62, 14, 22, 24, 24, 24]),
+        uk_totals=[(f"Total added excluding {word}", _fmt_money(debit_note.subtotal, currency)),
+                   (f"{word} added", _fmt_money(debit_note.tax_amount, currency)),
+                   ("Total added", _fmt_money(debit_note.total_amount, currency))],
+    )
+
+
+def _debit_rate_labels(db, debit_note, terms) -> List[str]:
+    """The rate label of each debited line, in the order the rows are printed, from the invoice's own tax snapshot."""
+    if db is None:
+        return []
+    from app.modules.billing.debit_note_models import DebitNoteTaxLine
+    from app.modules.billing.services.uk_vat_document import governed_rate_label
+    from app.modules.tax.quote_models import TaxQuoteLine
+
+    ids = [i for (i,) in db.query(DebitNoteTaxLine.tax_quote_line_id)
+           .filter(DebitNoteTaxLine.debit_note_id == debit_note.id,
+                   DebitNoteTaxLine.organization_id == debit_note.organization_id).order_by(DebitNoteTaxLine.id)]
+    lines = {l.id: l for l in db.query(TaxQuoteLine).filter(TaxQuoteLine.id.in_(ids),
+                                                            TaxQuoteLine.organization_id == debit_note.organization_id)}
+    return [governed_rate_label(lines[i].outcome, lines[i].effective_rate, terms) for i in dict.fromkeys(ids) if i in lines]
 
 
 def _money_document_seller(document, org_config, db=None):

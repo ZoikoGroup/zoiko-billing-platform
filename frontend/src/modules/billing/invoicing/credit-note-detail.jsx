@@ -268,6 +268,14 @@ export default function CreditNoteDetailPage() {
         />
         <MovedDateNote type="credit_note" id={cn.id} />
 
+        {cn.adjustment_note_warning && (
+          <div role="status" data-testid="adjustment-note-warning"
+            className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{cn.adjustment_note_warning}</span>
+          </div>
+        )}
+
         {error && (
           <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />

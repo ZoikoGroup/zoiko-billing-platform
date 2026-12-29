@@ -42,10 +42,10 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
   GST is not worked out says so, shows "Total before GST" and cannot be sent.
 - **Credit notes** show the ABN, the original invoice and the GST credited. See "Adjustment notes" below.
 - **Rounding**: once per document, half up — s 9-90(2)(a), AU-10 Vol 1 p.59, and the ATO's "Total invoice rule", AU-03 p.3.
-  Credit notes on automatic tax follow the same rule: the GST of partly credited lines is added up unrounded and rounded once.
+  Credit and debit notes on automatic tax follow the same rule: for credits, the GST of partly credited lines is added up unrounded and rounded once.
   A line credited in full takes back exactly the GST shown on that line, so an invoice and its credits always reconcile.
 
-## Adjustment notes: our credit note against AU-19 (F2022L01272, s 4(1), p.2)
+## Adjustment notes: our credit and debit notes against AU-19 (F2022L01272, s 4(1), p.2)
 
 | Required (quoted) | Our credit note |
 |---|---|
@@ -53,9 +53,11 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
 | (b) "the identity, including the ABN, of the supplier" | Company block with the ABN. |
 | (c) "the identity or ABN of the recipient", when the tax invoice is "at least $1,000" | Customer block, always printed. |
 | (d) "the issue date of the adjustment note" | Issue Date. |
-| (e) "a brief explanation of the reason for the adjustment" | Notes, from the credit note's reason. **MISSING if no reason is typed:** the app does not require one. |
+| (e) "a brief explanation of the reason for the adjustment" | Notes, from the credit note's reason. **Blocked** on automatic GST, warned on manual tax, when it is missing. |
 | (f) "the amount of the adjustment to the GST payable" | GST credited. |
 | (g) the difference "between the price of the supply before the adjustment event and the price of the supply after" | Total credited. |
+
+A debit note that adds GST shows the same items as "GST added" and "Total added".
 
 ## For tax adviser
 
@@ -64,8 +66,10 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
    form". The determination is captured (AU-19, table above). **Decided by the Tax Lead**, 28 Dec 2026 (C5): a credit note that
    adjusts GST is titled "Adjustment Note", with our credit note number under it. With no GST adjusted, or no valid ABN, it
    stays "Credit Note". The approved form is item 2.
-   **Open:** (i) should a reason be required on an Australian credit note that adjusts GST (item (e))? (ii) a governed debit
-   note that adds GST is titled "Debit Note"; AU-19 s 4(1)(a) speaks of an effect "whether positive or negative".
+   **Decided by the Tax Lead**, 28 Dec 2026: a brief reason (we ask for at least two words) is required when GST is adjusted.
+   On automatic GST a credit note cannot be approved or issued without it, nor a debit note issued; on manual tax with a
+   valid ABN it is a warning (C6). A debit note that adds GST is titled "Adjustment Note" with "Debit note DN-…" under it
+   (C7).
 2. **Approved form.** s 29-70(1)(b) says a tax invoice "is in the *approved form". What that form is: **NOT FOUND IN SOURCES**
    (GSTR 2013/1 and GSTR 2013/2 could not be downloaded; AU-22, AU-23).
 3. **$1,000 threshold.** Compared with the invoice total including GST. **Confirmed by the Tax Lead**, 28 Dec 2026.
@@ -85,5 +89,6 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
 
 ## Tests
 
+`backend/tests/test_au_adjustment_notes.py` (the reason rule and debit notes),
 `backend/tests/test_au_tax_invoice.py` (each item printed, each block), `backend/tests/privacy/test_au_full_journey.py` (the
 whole journey through the endpoints), `backend/tests/test_au_b5_digital_pack.py` (the rules).
