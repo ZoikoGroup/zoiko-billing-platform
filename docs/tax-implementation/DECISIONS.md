@@ -117,6 +117,34 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 
 **Signed fixtures:** `backend/tests/fixtures/golden_signed/GB_UKB5-001.json` to `GB_UKB5-008.json`. This entry is their `signature_ref`. It does not publish a rule pack or pass a market gate: those are still done in the app by two people.
 
+## DEC-2026-12-29-AU-GOLDEN: the 9 Australian golden cases are approved (29 Dec 2026)
+
+**Decided by:** the acting Tax Lead (role: Tax Lead / Tax Reviewer). Recorded by engineering from the instruction of the same day.
+
+**Decision:** the expected results of all 9 draft cases in `backend/tests/fixtures/golden_draft/au_b5_draft_v3.json` are approved exactly as written, for rule pack `AU-GST-DOMESTIC-SERVICES` version 3.
+
+| Case | What it is | Approved result |
+| --- | --- | --- |
+| DRAFT-AUB5-001 | Service to an Australian consumer | A$10.00 GST at 10% (STANDARD) on A$100.00 |
+| DRAFT-AUB5-002 | Service to a GST-registered Australian business | A$100.00 GST at 10% (STANDARD) on A$1,000.00 |
+| DRAFT-AUB5-003 | SaaS (digital) to an Australian consumer | A$4.90 GST at 10% (STANDARD) on A$49.00 |
+| DRAFT-AUB5-004 | SaaS (digital) to a GST-registered Australian business | A$10.00 GST at 10% (STANDARD) on A$100.00 |
+| DRAFT-AUB5-005 | Three lines of A$33.33 | Document A$10.00; each line A$3.33. GST is added before it is rounded (s 9-90) |
+| DRAFT-AUB5-006 | Half a cent | A$1.01 GST at 10% (STANDARD) on A$10.05: half a cent rounds up |
+| DRAFT-AUB5-007 | Buyer in New Zealand | NOT_DETERMINED, held |
+| DRAFT-AUB5-008 | Norfolk Island address (postcode 2899) entered with country AU | NOT_DETERMINED, held |
+| DRAFT-AUB5-009 | Australia to Australia, priced in USD | NOT_DETERMINED, held |
+
+**Scope:** the Australian domestic pilot only: AUD, taxable services and digital services, an Australian seller and an Australian buyer. It covers no other country, version, rate or currency.
+
+**Note on case 003, answered:** domestic SaaS is a taxable supply under the general rule (s 9-5), at 10%.
+
+**Note on case 008, answered:** the external territories recognised for the pilot are Norfolk Island, Christmas Island and the Cocos (Keeling) Islands (Tax Lead, 28 Dec 2026; GAPS P1-10 of the Australian evidence pack).
+
+**What this does not change:** it signs the expected results only. Every entry that is DRAFT in the source register stays DRAFT.
+
+**Signed fixtures:** `backend/tests/fixtures/golden_signed/AU_AUB5-001.json` to `AU_AUB5-009.json`. This entry is their `signature_ref`. It does not publish a rule pack or pass a market gate: those are still done in the app by two people.
+
 ## DEC-2026-12-29-IN-PARTB: India e-invoice scope and SAC digits (29 Dec 2026)
 
 **Decided by:** the acting Tax Lead (role: Tax Lead / Tax Reviewer). Recorded by engineering from the instruction of the same day. Answers the seven questions in `INDIA_D1_D3_PLAN.md` section 6. Sources stay DRAFT.

@@ -22,6 +22,10 @@ A fixture with `synthetic: true` is refused here: synthetic fixtures live only i
 `case.pack_version` names the exact rule pack version the Tax Lead reviewed, and the harness runs that version. Without it the
 catalogue's default version runs.
 
+`registry.component_code` names the tax whose rate is published for the run: `GB-VAT` or `AU-GST`. Any other code is refused until the
+harness is taught that country. `expected.tax` is the tax of the whole document and is compared on its own: in Australia it is rounded
+once, so it can differ from the sum of the lines (AUB5-005).
+
 A held case (no tax may be charged) is written `"expected": {"tax": null, "outcome": "NOT_DETERMINED"}`: every line must be held, with
 no rate and no tax. A result of 0% fails it.
 
@@ -30,6 +34,7 @@ no rate and no tax. A result of 0% fails it.
 | Scope | Files | Decision |
 |---|---|---|
 | UK domestic pilot, `GB-VAT-DOMESTIC-SERVICES` version 3 | `GB_UKB5-001.json` to `GB_UKB5-008.json` | `DEC-2026-12-29-UK-GOLDEN` |
+| Australian domestic pilot, `AU-GST-DOMESTIC-SERVICES` version 3 | `AU_AUB5-001.json` to `AU_AUB5-009.json` | `DEC-2026-12-29-AU-GOLDEN` |
 
 Nothing is signed for any other country or version. If the folder is ever empty, the signed-fixture test is skipped with the
 reason "NEEDS PEOPLE (Tax Lead)".
