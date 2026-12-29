@@ -214,3 +214,38 @@ Open question 2 of PR #242.
 | 10. Empty customer PIN code | A recommendation in the same message list, not a block (IN-15 p.7, field 5.9). A wrong one blocks. If the test portal rejects a form without it, it becomes a block. The company's PIN code is always required |
 
 **Order:** the encryption PR, then the version 1.2 change. Neither blocks the India pilot.
+
+## DEC-2026-12-29-IN-B5: India rule pack version 2 (29 Dec 2026)
+
+**Status: OPEN, DRAFT.** Engineering prepared this; nothing here is decided. Pack: `IN-GST-DOMESTIC-SERVICES` version 2, `rule_packs/in_gst_v2.py`. Page numbers are PDF pages.
+
+**Question 1. Place of supply for a buyer with a GSTIN.** IGST Act s 12(2), IN-01g p.10:
+
+> "The place of supply of services, except the services specified in sub-sections (3) to (14),- (a) made to a registered person shall be the location of such person; (b) made to any person other than a registered person shall be,- (i) the location of the recipient where the address on record exists; and (ii) the location of the supplier of services in other cases."
+
+"Location of the recipient of services" is defined in s 2(14), IN-01g p.4:
+
+> "(a) where a supply is received at a place of business for which the registration has been obtained, the location of such place of business; (b) where a supply is received at a place other than the place of business for which registration has been obtained (a fixed establishment elsewhere), the location of such fixed establishment; (c) where a supply is received at more than one establishment, whether the place of business or fixed establishment, the location of the establishment most directly concerned with the receipt of the supply; and (d) in absence of such places, the location of the usual place of residence of the recipient;"
+
+Later amendments held (IN-01c, IN-01d, IN-01e, IN-01f) change s 12(8) only, not s 12(2).
+
+| | Reading A: supply address (today) | Reading B: registered location |
+| --- | --- | --- |
+| Rule | The service location, else the billing address, for every buyer | A buyer with a GSTIN: the State of the GSTIN. Any other buyer: the supply address |
+| Closest text | s 2(14)(b) and (c), when the service is received somewhere else than the registered place | s 12(2)(a) with s 2(14)(a) |
+| Cases 015A, 015B: seller and address in Chandigarh, GSTIN in Karnataka | CGST 90.00 + UTGST 90.00 | IGST 180.00 |
+| Cases 016A, 016B: seller and GSTIN in Chandigarh, address in Karnataka | IGST 180.00 | CGST 90.00 + UTGST 90.00 |
+| All other cases | Same result | Same result |
+| Held | Nothing extra | GSTINs in more than one State, or an unverified GSTIN in another State than the address |
+
+The total is the same in these examples; which tax is charged is not. The choice is one line, `REGISTERED_BUYER_PLACE_OF_SUPPLY`. It is set to reading A, today's behaviour. The four cases can't be signed until one reading is chosen.
+
+**Question 2. Rounding.** CGST Act s 170, IN-01a p.119: "The amount of tax, interest, penalty, fine or any other sum payable ... under the provisions of this Act shall be rounded off to the nearest rupee". FORM GST INV-01, IN-15 p.14: "Amount of IGST payable per item (rounded off to 2 decimals)". The pack rounds each tax on each line to 2 decimals, half up, as version 1 does. Does s 170 apply to the invoice, or only to what the seller pays? Cases 013 and 014 show today's rounding.
+
+**Question 3. SGST.** NOT FOUND: no State's SGST rate notification is in the register (IN-12 was never collected). Which State is the pilot company in? One `IN-SGST` rate serves every State in the registry today. If States differ, that has to change first.
+
+**Question 4. Redistribution permission.** NOT FOUND: no copyright terms in the Indian documents. The app refuses a rate whose source is "Unknown" and a rule pack whose source is "Denied", so India can't go live until a permission is decided.
+
+**Question 5. Setup screen.** India is "Not available yet" in "Set up a country" and absent from Pilot readiness. Should it be added before the pilot? The separate tax pages work without it.
+
+**Question 6. Rate start date.** The proposal is 1 July 2017 (IN-04, IN-09 and IN-10, p.14). The amendments of 2017 to 2024 are not held, so an unbroken rate since then is not shown.
