@@ -116,3 +116,21 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 **Adviser question on case 001, answered:** for a UK-established seller supplying a UK consumer, the GB billing address is sufficient location evidence for this domestic case.
 
 **Signed fixtures:** `backend/tests/fixtures/golden_signed/GB_UKB5-001.json` to `GB_UKB5-008.json`. This entry is their `signature_ref`. It does not publish a rule pack or pass a market gate: those are still done in the app by two people.
+
+## DEC-2026-12-29-IN-PARTB: India e-invoice scope and SAC digits (29 Dec 2026)
+
+**Decided by:** the acting Tax Lead (role: Tax Lead / Tax Reviewer). Recorded by engineering from the instruction of the same day. Answers the seven questions in `INDIA_D1_D3_PLAN.md` section 6. Sources stay DRAFT.
+
+| Question | Decision |
+| --- | --- |
+| 1. What "4 digits" means | The first four digits of the service code, which is the Heading: `99` plus two digits, for example 9983 (IN-04 Explanation (ii)). Accept 4-digit codes only in the form `99dd` |
+| 2. Turnover band | Stored per seller entity and entered by the tenant: aggregate turnover in the preceding financial year (IN-11). An unknown band keeps the 6-digit rule |
+| 3. E-invoices | Keep 6 digits on every e-invoice. The 4-digit relief is for tax invoices only. The SAC may be left out only on a tax invoice to an unregistered person, by a seller up to Rs 5 crore |
+| 4. Export fields | The form's fields are sourced, but exports stay refused (`EXPORT_FIELD_NEEDS_SOURCE`) until the place-of-supply code and the EXPWOP tax-field rules are sourced |
+| 5. Export flag | `india_einvoice_exports` stays OFF for every tenant until question 4 is sourced |
+| 6. 1 January 2027 | A dated, read-only notice only. The platform issues sales documents and does not create purchase-side self-invoices |
+| 7. Export rules | A separate, sourced decision must come before any export support: EXPWP or EXPWOP under LUT, intermediary services, and the 2023 and 2026 IGST amendments. Not in this round |
+
+**What does not change:** all three India flags stay OFF by default. The India rule pack and `retention.json` are not edited. The SAC code change waits for the Tax Lead's review of the sources, this record and the gap list.
+
+**Evidence found after the decision (not part of it):** see "Update" in `sources/IN_OPEN_QUESTIONS_ANSWERS.md`. It affects the reasons given for questions 3 and 4. No decision was changed; the Tax Lead decides whether to revisit them.
