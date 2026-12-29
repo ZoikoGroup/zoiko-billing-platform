@@ -55,7 +55,7 @@ def test_people_lists_only_tax_staff_with_name_and_role(db_session, client_for, 
     maker = next(p for p in body["items"] if p["id"] == people["maker"].id)
     email = people["maker"].email
     assert maker == {"id": people["maker"].id, "name": "Mara Maker", "email": email, "label": f"Mara Maker ({email})",
-                     "platform_role": "TAX_REVIEWER", "active": True}
+                     "platform_role": "TAX_REVIEWER", "platform_roles": ["TAX_REVIEWER"], "active": True}
     # Only tax staff emails: never a tenant user's, never another platform user's.
     assert "tenant@p5b.example" not in str(body) and "support@p5b.example" not in str(body) and "admin@p5b.example" not in str(body)
 

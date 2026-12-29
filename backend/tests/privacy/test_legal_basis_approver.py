@@ -192,7 +192,7 @@ def test_the_inbox_shows_the_basis_in_a_redacted_view(db_session, client_for, w)
     item = next(i for i in body.json()["items"] if i["kind"] == "legal_basis")
     assert set(item) == {"kind", "id", "status", "organization_name", "seller_entity", "market", "legal_basis",
                          "evidence_attached", "replaces_id", "proposed_by", "proposed_at", "decision_reason",
-                         "decided_at", "can_decide", "reason_if_not", "proposed_by_label", "who_can_decide",
+                         "decided_at", "can_decide", "reason_if_not", "not_you", "proposed_by_label", "who_can_decide",
                          "market_people", "market_gate_details"}
     assert item["organization_name"] and item["seller_entity"]["legal_name"] and item["proposed_by"] == w["maker"].id
     assert item["market"]["jurisdiction_code"] == "GB" and item["can_decide"] is True

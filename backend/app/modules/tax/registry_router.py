@@ -37,8 +37,10 @@ from app.modules.tax.registry_schemas import (
     RegisterSourceRevisionRequest,
     RegistryJurisdictionListResponse,
     RejectRateRequest,
+    SourceRetireRequest,
     SourceRevisionDetail,
     SourceRevisionListResponse,
+    SourceShaCompareRequest,
     StagedRateListResponse,
     StagedRateResponse,
     StageRateRequest,
@@ -66,6 +68,7 @@ from app.modules.tax.policy_schemas import (
     RulePackRegisterRequest,
     TaxCodeUpsertRequest,
 )
+from app.modules.tax.gate_sources import with_warnings
 from app.modules.tax.policy_service import (
     ActivationCancellationService,
     MarketAvailabilityService,
@@ -82,6 +85,8 @@ from app.modules.tax.registry_service import (
     TaxRegistryPipeline,
     privileged_source_view,
 )
+
+from app.modules.tax import source_lifecycle, tcc_guidance
 
 logger = logging.getLogger("zoiko_billing.tax.registry")
 
@@ -110,11 +115,13 @@ def _staged_context(db: Session, rows) -> dict:
     from app.core.people import person_label
     from app.modules.auth.models import User
     from app.modules.super_admin.models import PlatformAuditLog
-    from app.modules.tax.registry_models import TaxJurisdiction
+    from app.modules.tax.registry_models import TaxChangeApproval, TaxJurisdiction
 
     rows = list(rows)
     if not rows:
         return {}
+    changes = {c.id: c for c in db.query(TaxChangeApproval).filter(
+        TaxChangeApproval.id.in_([r.change_approval_id for r in rows if r.change_approval_id] or [0]))}
     countries = {_country_of(r.component.jurisdiction) for r in rows if r.component is not None}
     country_names = dict(db.query(TaxJurisdiction.code, TaxJurisdiction.name)
                          .filter(TaxJurisdiction.code.in_({c for c in countries if c})).all()) if countries else {}
@@ -155,8 +162,18 @@ def _staged_context(db: Session, rows) -> dict:
                 "by_user_id": log.actor_id,
                 "by": person_label(actors.get(log.actor_id)) if log.actor_id else None,   # None: the seed or a system job
             } if log is not None else None,
+            **_who_decided(r, changes.get(r.change_approval_id)),
         }
     return out
+
+
+def _who_decided(row, change) -> dict:
+    if change is None:
+        return {}
+    rejected = row.status == StagedRateStatus.REJECTED
+    return {"maker_user_id": change.maker_user_id, "submitted_at": change.submitted_at,
+            "checker_user_id": change.checker_user_id, "approved_at": None if rejected else change.decided_at,
+            "publisher_user_id": change.publisher_user_id, "published_at": change.published_at}
 
 
 def staged_view(row, context: Optional[dict] = None) -> dict:
@@ -235,6 +252,11 @@ def require_tax_step_up(db: Session, user, data: StepUpRequest) -> None:
     verify_step_up(db, user, code=data.code, recovery_code=data.recovery_code, enforce_when_retired=True)
 
 
+def _source_views(db: Session, rows) -> list[dict]:
+    extras = source_lifecycle.source_extras(db, rows)
+    return [{**privileged_source_view(r), **extras[r.id]} for r in rows]
+
+
 # ── Public reference reads ──────────────────────────────────────────────
 
 @reference_router.get("/jurisdictions", response_model=RegistryJurisdictionListResponse,
@@ -302,7 +324,7 @@ def get_source_revision(
     db: Session = Depends(get_db),
     _user=Depends(require_capability("tax_registry.read")),
 ):
-    return privileged_source_view(RegistryReadService(db).get_source_revision(revision_id))
+    return _source_views(db, [RegistryReadService(db).get_source_revision(revision_id)])[0]
 
 
 # ── Readiness ───────────────────────────────────────────────────────────
@@ -351,7 +373,7 @@ def list_source_revisions(
     _user=Depends(require_capability("tax_registry.read")),
 ):
     rows, next_cursor = paginate(db.query(TaxLegalSourceRevision).order_by(TaxLegalSourceRevision.id).all(), page)
-    return {"items": [privileged_source_view(r) for r in rows], "next_cursor": next_cursor}
+    return {"items": _source_views(db, rows), "next_cursor": next_cursor}
 
 
 @admin_router.post("/source-revisions", response_model=SourceRevisionDetail, status_code=status.HTTP_201_CREATED)
@@ -363,7 +385,25 @@ def register_source_revision(
     revision = TaxRegistryPipeline(db).register_source_revision(actor_id=current_user.id, **data.model_dump())
     db.commit()
     db.refresh(revision)
-    return privileged_source_view(revision)
+    return _source_views(db, [revision])[0]
+
+
+@admin_router.post("/source-revisions/{revision_id}/retire", response_model=SourceRevisionDetail,
+                   summary="Retire a source that has no captured evidence (nothing is deleted)")
+def retire_source_revision(revision_id: int, data: SourceRetireRequest, db: Session = Depends(get_db),
+                           current_user=Depends(require_capability("tax_registry.write"))):
+    row = source_lifecycle.retire(db, actor_id=current_user.id, revision_id=revision_id, reason=data.reason)
+    db.commit()
+    return _source_views(db, [row])[0]
+
+
+@admin_router.post("/source-revisions/{revision_id}/compare-sha256", response_model=SourceRevisionDetail,
+                   summary="Compare the captured file's SHA-256 with an expected value (recorded in the audit log only)")
+def compare_source_sha256(revision_id: int, data: SourceShaCompareRequest, db: Session = Depends(get_db),
+                          current_user=Depends(require_capability("tax_registry.read"))):
+    source_lifecycle.compare_sha256(db, actor_id=current_user.id, revision_id=revision_id, expected=data.expected_sha256)
+    db.commit()
+    return _source_views(db, [RegistryReadService(db).get_source_revision(revision_id)])[0]
 
 
 @admin_router.post("/source-revisions/{revision_id}/evidence", response_model=SourceRevisionDetail)
@@ -394,7 +434,7 @@ def attach_source_evidence(
     )
     db.commit()
     db.refresh(revision)
-    return privileged_source_view(revision)
+    return _source_views(db, [revision])[0]
 
 
 # ── Staging pipeline ────────────────────────────────────────────────────
@@ -631,6 +671,10 @@ def publish_staged_rate(
 # a different TAX_PUBLISHER approves and publishes with MFA step-up.
 # ═════════════════════════════════════════════════════════════════════════
 
+def _market_view(db: Session, row) -> dict:
+    return with_warnings(db, [row], view_availability)[0]
+
+
 @admin_router.get("/market-availability", summary="List market availability versions")
 def list_market_availability(
     status_filter: Optional[PlatformVersionStatus] = Query(None, alias="status"),
@@ -645,7 +689,7 @@ def list_market_availability(
     elif not include_withdrawn:
         q = q.filter(TaxMarketAvailabilityVersion.status != PlatformVersionStatus.WITHDRAWN)
     rows, next_cursor = paginate(q.order_by(TaxMarketAvailabilityVersion.id).all(), page)
-    return {"items": [view_availability(r) for r in rows], "next_cursor": next_cursor}
+    return {"items": with_warnings(db, rows, view_availability), "next_cursor": next_cursor}
 
 
 @admin_router.get("/market-availability/class-support",
@@ -666,7 +710,7 @@ def draft_market_availability(
     payload = data.model_dump(exclude_none=True)
     row = MarketAvailabilityService(db).draft(actor_id=current_user.id, **payload)
     db.commit()
-    return view_availability(row)
+    return _market_view(db, row)
 
 
 @admin_router.patch("/market-availability/{version_id}", summary="Amend a draft availability version")
@@ -679,7 +723,20 @@ def amend_market_availability(
     row = MarketAvailabilityService(db).amend(actor_id=current_user.id, version_id=version_id,
                                               changes=data.model_dump(exclude_unset=True))
     db.commit()
-    return view_availability(row)
+    return _market_view(db, row)
+
+
+@admin_router.get("/market-availability/gate-references", summary="Records a launch gate's evidence can point to")
+def market_gate_references(country: Optional[str] = Query(None, max_length=10), db: Session = Depends(get_db),
+                           _user=Depends(require_capability("tax_registry.read"))):
+    return tcc_guidance.gate_references(db, country)
+
+
+@admin_router.get("/market-availability/{version_id}/tenant-deciders",
+                  summary="Who may decide companies' requests for this market, and whether you may (display only)")
+def market_tenant_deciders(version_id: int, db: Session = Depends(get_db),
+                           current_user=Depends(require_capability("tax_registry.read"))):
+    return tcc_guidance.tenant_deciders(db, MarketAvailabilityService(db).get(version_id), current_user)
 
 
 def _availability_action(action: str, capability: str, step_up: bool):
@@ -706,7 +763,7 @@ def _availability_action(action: str, capability: str, step_up: bool):
                           utc_offset=data.utc_offset)
         row = getattr(svc, action)(**kwargs)
         db.commit()
-        return view_availability(row)
+        return _market_view(db, row)
     return handler
 
 
@@ -855,6 +912,7 @@ def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_cap
         declared["source_dependencies"] = [source_dependency_status(db, ref) for ref in pack.source_refs]
         # Every coded version (24 Dec 2026, item 23), and whether the registry has it yet.
         declared["versions"] = [{**v, "registered": v["version"] in registered.get(code, set()),
+                                 "retained": tcc_guidance.is_retained(code, v["version"], v["code_hash"]),
                                  "source_refs": list(getattr(rule_pack_class(code, v["version"]), "source_refs", ()) or ())}
                                 for v in coded_versions(code)]
         items.append(declared)
@@ -1003,8 +1061,11 @@ def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
 
     from app.modules.auth.models import PlatformRole, User, UserRole
 
+    def _held(u):
+        return [r for r in (PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER) if u.has_platform_role(r)]
+
     def _tax_role_name(u):
-        held = [r for r in (PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER) if u.has_platform_role(r)]
+        held = _held(u)
         return held[0].name if held else (u.platform_role.name if u.platform_role else None)
 
     rows = db.query(User).filter(
@@ -1014,7 +1075,7 @@ def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
     rows, next_cursor = paginate(rows, page)
     return {"items": [{"id": u.id, "name": f"{u.first_name or ''} {u.last_name or ''}".strip() or u.email or f"User {u.id}",
                        "email": u.email, "label": person_label(u, f"User {u.id}"),
-                       "platform_role": _tax_role_name(u), "active": bool(u.is_active)} for u in rows],
+                       "platform_role": _tax_role_name(u), "platform_roles": [r.name for r in _held(u)], "active": bool(u.is_active)} for u in rows],
             "next_cursor": next_cursor}
 
 
@@ -1093,7 +1154,7 @@ def _withdraw(service, view):
 
 for _path, _service, _view, _noun in (
         ("tax-code-sets", TaxCodeSetService, view_code_set, "tax-code set version"),
-        ("market-availability", MarketAvailabilityService, lambda _db, row: view_availability(row), "market availability version"),
+        ("market-availability", MarketAvailabilityService, lambda db, row: _market_view(db, row), "market availability version"),
         ("rule-packs", RulePackService, lambda db, row: panel_view(db, row), "rule-pack version")):
     admin_router.add_api_route(f"/{_path}/{{version_id}}/withdraw", _withdraw(_service, _view), methods=["POST"],
                                summary=f"Withdraw a {_noun} that was never submitted")

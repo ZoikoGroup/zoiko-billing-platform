@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within, cleanup, fireEvent } from "@testing-library/react";
 
+import { MemoryRouter } from "react-router-dom";
 import { axe } from "../../test/a11y";
 
 // The registry page and its panel together (items 34 to 45, 28 Dec 2026).
@@ -39,7 +40,7 @@ const IDS = ["DRAFT-UK-001", "DRAFT-UK-003", "DRAFT-UK-009"];
 const PUBLISHER = { id: 7, platform_role: "tax_publisher" };
 const REVIEWER = { id: 9, platform_role: "tax_reviewer" };
 const versions = [
-  { version: "1", class_name: "UkVatDomesticServices", code_hash: HASH, catalogue_default: true, registered: true, source_refs: ["S11"] },
+  { version: "1", class_name: "UkVatDomesticServices", code_hash: HASH, catalogue_default: true, registered: true, retained: true, source_refs: ["S11"] },
   { version: "2", class_name: "UkVatDomesticServicesV2", code_hash: HASH, catalogue_default: false, registered: false, source_refs: ["S11"] }];
 const coded = (code, markets, over = {}) => ({ code, version: "1", markets, rounding_rule: "PER_LINE", rounding_mode: "HALF_UP", versions,
   source_dependencies: [{ handoff_ref: `SRC-${markets[0].jurisdiction_code}`, title: null, approved: true, reason: null }], ...over });
@@ -64,11 +65,11 @@ beforeEach(() => {
   setSigned(IDS);
   resetPeopleCache();
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
 const table = () => screen.findByRole("table", { name: "Rule-pack registry versions" });
 const openPack = async (user, id = 2) => {
-  const view = render(<RulePacksScreen user={user} />);
+  const view = render(<RulePacksScreen user={user} />, { wrapper: MemoryRouter });
   fireEvent.click(await screen.findByRole("button", { name: `Open #${id}` }));
   const dialog = await screen.findByRole("dialog", { name: new RegExp(`\\(rule pack #${id}\\)$`) });
   await within(dialog).findByRole("list", { name: "Fixtures" });
@@ -78,7 +79,7 @@ const giveReason = (button) => {
   fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: "Signed and checked" } });
   fireEvent.click(screen.getAllByRole("button", { name: button }).at(-1));
 };
-const narrow = () => vi.stubGlobal("matchMedia", (q) => ({ matches: q === "(max-width: 1023.98px)", media: q, addEventListener() {}, removeEventListener() {},
+const narrow = () => vi.stubGlobal("matchMedia", (q) => ({ matches: q === "(max-width: 1279.98px)", media: q, addEventListener() {}, removeEventListener() {},
   addListener() {}, removeListener() {} }));
 
 describe("Approve and Publish wait for signatures (item 36)", () => {
@@ -114,7 +115,7 @@ describe("a toast, and everything on screen follows (item 39)", () => {
     reg.rulePackAction.mockImplementation(async () => { rows = [pack({ status: "APPROVED" })]; return rows[0]; });
     fireEvent.click(approve);
     giveReason("Approve");
-    await waitFor(() => expect(within(dialog).getByTestId("success-toast")).toHaveTextContent(`${CODE} v3 approved · ready to publish`));
+    await waitFor(() => expect(within(dialog).getByTestId("success-toast")).toHaveTextContent(`${CODE} v3 approved. Next: Publish.`));
     expect(within(dialog).getByRole("button", { name: "Publish" })).toBeEnabled();
     expect(within(dialog).queryByRole("button", { name: /^(Sign|Reject)\b/ })).toBeNull();                     // item 34
     await waitFor(() => expect(screen.getByRole("table", { hidden: true })).toHaveTextContent("Approved"));
@@ -141,7 +142,8 @@ describe("a toast, and everything on screen follows (item 39)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Publish" }));
     await screen.findByRole("dialog", { name: "Publish this rule pack" });
     giveReason("Publish now");
-    expect(await within(dialog).findByText("Publish needs all fixtures signed · 2 signed · 1 pending")).toBeInTheDocument();
+    const again = await screen.findByRole("dialog", { name: "Publish this rule pack" });         // open again, nothing typed is lost
+    expect(await within(again).findByText("Publish needs all fixtures signed · 2 signed · 1 pending")).toBeInTheDocument();
     expect(within(dialog).getByTestId("success-toast")).toHaveTextContent("");
   });
 });
@@ -162,13 +164,13 @@ describe("the flag (item 40)", () => {
 describe("the registry table (item 41)", () => {
   it("keeps Pack, Status, In force and Code hash on one line, with a short hash and no hash in Runs code", async () => {
     rows = [pack(ACTIVE), pack({ ...DRAFT_V1, valid_from: "2011-01-04" })];
-    render(<RulePacksScreen user={PUBLISHER} />);
+    render(<RulePacksScreen user={PUBLISHER} />, { wrapper: MemoryRouter });
     const t = await table();
     const heads = within(t).getAllByRole("columnheader");
-    expect(heads.map((h) => h.textContent)).toEqual(["Pack", "Country", "Status", "In force", "Code hash", "Runs code", "Open"]);
+    expect(heads.map((h) => h.textContent)).toEqual(["Pack", "Country", "Status", "In force", "Code hash", "Runs code", "Last change", "Open"]);
     for (const row of within(t).getAllByRole("row").slice(1)) {
       const cells = within(row).getAllByRole("cell");
-      [0, 2, 3, 4, 5].forEach((i) => expect(cells[i]).toHaveClass("whitespace-nowrap"));
+      [0, 2, 3, 4].forEach((i) => expect(cells[i]).toHaveClass("whitespace-nowrap"));
       expect(within(cells[4]).getByText("26f2276a…")).toHaveAttribute("title", HASH);
       expect(within(cells[4]).getByRole("button", { name: /^Copy the code hash/ })).toBeInTheDocument();
       expect(cells[5]).not.toHaveTextContent("26f2276a");
@@ -184,16 +186,16 @@ describe("the registry table (item 41)", () => {
   it("copies the whole hash", async () => {
     const writeText = vi.fn().mockResolvedValue();
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
-    render(<RulePacksScreen user={PUBLISHER} />);
+    render(<RulePacksScreen user={PUBLISHER} />, { wrapper: MemoryRouter });
     fireEvent.click(within(await table()).getByRole("button", { name: /^Copy the code hash/ }));
     expect(writeText).toHaveBeenCalledWith(HASH);
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
-  it("turns into cards below 1024px, each with its Open button", async () => {
+  it("turns into cards below 1280px, each with its Open button", async () => {
     narrow();
     rows = [pack(ACTIVE), pack(DRAFT_V1)];
-    const { container } = render(<RulePacksScreen user={PUBLISHER} />);
+    const { container } = render(<RulePacksScreen user={PUBLISHER} />, { wrapper: MemoryRouter });
     const cards = await screen.findByRole("list", { name: "Rule-pack registry versions" });
     expect(screen.queryByRole("table")).toBeNull();
     expect(within(cards).getAllByRole("button", { name: /^Open/ })).toHaveLength(2);
@@ -204,7 +206,7 @@ describe("the registry table (item 41)", () => {
 
 describe("the packs in code (item 42)", () => {
   it("are grouped by country, closed for all countries and open for the one chosen", async () => {
-    render(<RulePacksScreen user={REVIEWER} />);
+    render(<RulePacksScreen user={REVIEWER} />, { wrapper: MemoryRouter });
     const uk = await screen.findByRole("button", { name: /^United Kingdom.*1 pack · 1 version not registered/ });
     const au = screen.getByRole("button", { name: /^Australia/ });
     expect([uk, au].map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
@@ -218,7 +220,7 @@ describe("the packs in code (item 42)", () => {
     expect(card).not.toHaveTextContent("SRC-AU");
     expect(card.querySelector("img[data-flag]")).toBeInTheDocument();
     expect(within(card).getByText("Not registered")).toHaveClass("rounded-full");
-    expect(within(card).getByText("Catalogue default")).toHaveClass("rounded-full");
+    expect(within(card).getByText("In retention.json")).toHaveClass("rounded-full");
     expect(card).toHaveTextContent("code exists, no registry version yet");
     fireEvent.change(screen.getByLabelText("Filter by country"), { target: { value: "GB" } });
     expect(screen.getByRole("button", { name: /^United Kingdom/ })).toHaveAttribute("aria-expanded", "true");
@@ -227,9 +229,9 @@ describe("the packs in code (item 42)", () => {
 
   it("registers a version only when asked to", async () => {
     reg.registerRulePack.mockResolvedValue(pack({ id: 4, version: "2", status: "PENDING_REVIEW" }));
-    render(<RulePacksScreen user={REVIEWER} />);
+    render(<RulePacksScreen user={REVIEWER} />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole("button", { name: /^United Kingdom/ }));
-    expect(screen.queryByRole("button", { name: "Register draft" })).toBeNull();      // the default version is registered already
+    expect(screen.queryByRole("button", { name: "Register draft" })).toBeNull();      // the suggested version is registered already
     expect(reg.registerRulePack).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Register v2 as a draft" }));
     await waitFor(() => expect(reg.registerRulePack).toHaveBeenCalledWith({ code: CODE, version: "2" }));
@@ -282,13 +284,13 @@ describe("a published version is read-only (item 45)", () => {
 
   it("marks a draft beside it as not in use, on the registry page", async () => {
     rows = [pack(ACTIVE), pack(DRAFT_V1)];
-    render(<RulePacksScreen user={PUBLISHER} />);
+    render(<RulePacksScreen user={PUBLISHER} />, { wrapper: MemoryRouter });
     const t = await table();
     expect(within(t).getByText("Draft · not in use")).toBeInTheDocument();
     expect(within(t).getByText("Active")).toBeInTheDocument();
     cleanup();
     rows = [pack({ ...DRAFT_V1, versions_in_use: [] })];
-    render(<RulePacksScreen user={PUBLISHER} />);
+    render(<RulePacksScreen user={PUBLISHER} />, { wrapper: MemoryRouter });
     expect(within(await table()).queryByText(/not in use/)).toBeNull();
   });
 });

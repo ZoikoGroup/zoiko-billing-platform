@@ -82,7 +82,7 @@ describe("comments", () => {
             decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7, actor_label: "Chen (chen@zoiko.example)", at: "2026-12-18T10:00:00Z" }] });
     await show(publisher, { ...pack, status });
     expect(screen.getByText("Which source?")).toBeInTheDocument();
-    expect(screen.getByText(/^Chen \(chen@zoiko.example\) · 18 Dec 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/^by Chen \(chen@zoiko.example\) · 18 Dec 2026/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: /^(Sign|Reject|Reply|Add comment)\b/ })).toBeNull();
   });
@@ -180,7 +180,7 @@ describe("fixtures", () => {
     expect(await screen.findByText("Expected (signed)")).toBeInTheDocument();
     expect(screen.queryByText("Expected (pending signature)")).toBeNull();
     expect(screen.getByText("Signed")).toBeInTheDocument();
-    expect(screen.getByText(/^Chen \(chen@zoiko.example\) · 18 Dec 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/^by Chen \(chen@zoiko.example\) · 18 Dec 2026/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sign DRAFT-UK-001" })).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("1 signed · 0 rejected · 0 pending");
   });
@@ -188,7 +188,7 @@ describe("fixtures", () => {
   it("never shows a raw user id when a name is missing (item 35)", async () => {
     setup({ decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7341, at: "2026-12-18T10:00:00Z" }] });
     const { container } = await show(publisher);
-    expect(screen.getByText(/^An unknown account · /)).toBeInTheDocument();
+    expect(screen.getByText(/^by an unknown account · /)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/7341/);
   });
 
@@ -226,7 +226,10 @@ describe("filters and rules", () => {
     fireEvent.click(btn("Signed (1)"));
     expect(ids()).toEqual(["DRAFT-UK-001"]);
     expect(screen.queryByRole("button", { name: "Sign DRAFT-UK-001" })).toBeNull();   // signed: only Reject is left
-    expect(screen.getByText(/^Chen \(chen@zoiko.example\) · 18 Dec 2026, .* · ok$/)).toBeInTheDocument();
+    expect(screen.getByText(/^by Chen \(chen@zoiko.example\) · 18 Dec 2026/)).toBeInTheDocument();
+    expect(screen.queryByText("Reason: ok")).toBeNull();                              // one line per fixture, the reason on request (item 168)
+    fireEvent.click(btn("Show the reason for DRAFT-UK-001"));
+    expect(screen.getByText("Reason: ok")).toBeInTheDocument();
     fireEvent.click(btn("Pending (2)"));
     expect(ids()).toEqual(["DRAFT-UK-003", "DRAFT-UK-009"]);
     fireEvent.click(btn("Disagree (1)"));

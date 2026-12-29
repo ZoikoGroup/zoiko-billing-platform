@@ -15,6 +15,9 @@ const BASE = "/api/v1/super-admin/tax-registry";
 
 // ── Audit-evidence bundles (Phase 5c, gate 06) ──────────────────────────
 /** kind: source_revision | rate | tax_code_set | rule_pack | market_availability; format: json | html. */
+/** Item 166: who may decide companies' requests for a market version. Item 167: what a launch gate's evidence can point to. */
+export const getTenantDeciders = (versionId) => api.get(`${BASE}/market-availability/${versionId}/tenant-deciders`);
+export const getGateReferences = (country) => api.get(`${BASE}/market-availability/gate-references`, { params: country ? { country } : {} });
 export const getEvidenceBundle = (kind, id, format = "json") =>
   api.get(`${BASE}/evidence-bundles/${kind}/${id}`, { params: { format } });
 
@@ -76,6 +79,10 @@ export function attachSourceEvidence(revisionId, file, redistributionPermission)
   form.append("redistribution_permission", redistributionPermission);
   return api.post(`${BASE}/source-revisions/${revisionId}/evidence`, form);
 }
+
+/** Items 148 and 150: both are audit entries; the source row itself never changes. */
+export const retireSource = (id, reason) => api.post(`${BASE}/source-revisions/${id}/retire`, { reason });
+export const compareSourceSha256 = (id, expected) => api.post(`${BASE}/source-revisions/${id}/compare-sha256`, { expected_sha256: expected });
 
 // ── Rates and change review (P3) ────────────────────────────────────────
 export const getStagedRate = (id) => api.get(`${BASE}/staged-rates/${id}`);
@@ -156,6 +163,15 @@ export function approveInboxItem(kind, id, body) {
   if (kind === "rule_pack") return rulePackAction(id, "approve", body);
   if (kind === "tax_code_set") return taxCodeSetAction(id, "approve", body);
   throw new Error(`Unknown approval kind: ${kind}`);
+}
+
+/** The reject route for an inbox item of the given kind. */
+export function rejectInboxItem(kind, id, reason) {
+  if (kind === "activation_cancel") return decideActivationCancellation(id, false, { reason });
+  if (kind === "rollback") return decideRollback(id, "reject", { reason });
+  const action = { staged_rate: stagedRateAction, market_availability: availabilityAction, rule_pack: rulePackAction, tax_code_set: taxCodeSetAction }[kind];
+  if (!action) throw new Error(`Unknown approval kind: ${kind}`);
+  return action(id, "reject", { reason });
 }
 
 // ── Phase 5c: P9 provider operations and P10 findings (aggregate only) ──

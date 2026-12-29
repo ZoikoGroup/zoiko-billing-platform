@@ -121,11 +121,25 @@ class SourceRevisionDetail(BaseModel):
     reviewed_at: Optional[datetime] = None
     created_at: datetime
     country_code: Optional[str] = None          # read-only: the authority's country ("GB"), for the register's Country column
+    # 29 Dec 2026 (items 148, 150), read from the audit log: {by, at, reason} and {by, at, matches}
+    retirement: Optional[dict] = None
+    sha256_check: Optional[dict] = None
+    artifact_filename: Optional[str] = None
 
 
 class SourceRevisionListResponse(BaseModel):
     items: List[SourceRevisionDetail]
     next_cursor: Optional[str] = None
+
+
+class SourceRetireRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Optional[str] = Field(None, max_length=2000)
+
+
+class SourceShaCompareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_sha256: str = Field(..., max_length=200)
 
 
 class RegisterSourceRevisionRequest(BaseModel):
@@ -221,6 +235,13 @@ class StagedRateResponse(BaseModel):
     source: Optional[dict] = None
     last_change: Optional[dict] = None
     withdrawal: Optional[dict] = None        # {by, at, reason} once withdrawn
+    # 29 Dec 2026 (item 144): who submitted, decided and published it, from its change approval (the step bar names them).
+    maker_user_id: Optional[int] = None
+    submitted_at: Optional[datetime] = None
+    checker_user_id: Optional[int] = None
+    approved_at: Optional[datetime] = None
+    publisher_user_id: Optional[int] = None
+    published_at: Optional[datetime] = None
 
 
 class StagedRateListResponse(BaseModel):

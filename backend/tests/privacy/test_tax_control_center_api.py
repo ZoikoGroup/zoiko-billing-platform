@@ -91,12 +91,15 @@ def test_inbox_reflects_maker_checker_per_item(db_session, client_for, world):
     assert set(items) == {"staged_rate", "tax_code_set", "rule_pack", "market_availability"}
     assert body["next_cursor"] is None
     for i in body["items"]:                                              # 28 Dec 2026, item 50: what is inside, and why
-        assert set(i) - {"changes"} == ITEM_FIELDS | {"summary", "reason"}
+        assert set(i) - {"changes", "fixtures", "can_sign"} == ITEM_FIELDS | {"summary", "reason", "sentence", "country_code"}
         assert ("changes" in i) is (i["kind"] == "tax_code_set")
+        assert ("fixtures" in i) is ("can_sign" in i) is (i["kind"] == "rule_pack")
     for kind in ("tax_code_set", "market_availability"):
         assert items[kind]["can_approve"] is True and items[kind]["reason_if_not"] is None
     assert items["rule_pack"]["can_approve"] is False                    # its fixtures are not signed (28 Dec 2026)
     assert items["rule_pack"]["reason_if_not"].startswith("Approve needs all fixtures signed · 0 signed · ")
+    pending = items["rule_pack"]["fixtures"]["pending"]                  # item 165: this publisher may sign them
+    assert pending > 0 and pending == items["rule_pack"]["fixtures"]["total"] and items["rule_pack"]["can_sign"] is True
     for kind in ("tax_code_set", "rule_pack", "market_availability"):
         assert items[kind]["submitted_by"] == world["reviewer"].id and items[kind]["submitted_at"]
     assert items["staged_rate"]["can_approve"] is False                  # the publisher prepared it
@@ -109,6 +112,7 @@ def test_reviewers_see_the_inbox_but_cannot_approve(db_session, client_for, worl
     body = client_for(world["reviewer"]).get(INBOX).json()
     assert body["items"] and all(i["can_approve"] is False for i in body["items"])
     assert all("TAX_PUBLISHER" in i["reason_if_not"] for i in body["items"])
+    assert next(i for i in body["items"] if i["kind"] == "rule_pack")["can_sign"] is False
 
 
 def test_inbox_is_platform_data_only(db_session, client_for, world):

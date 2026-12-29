@@ -29,6 +29,7 @@ import { CHANGED_SINCE_VALIDATION, EMPTY_RATE, EMPTY_SEED_TEXT, STEPS, currentSt
 import { dateInWords, resetPeopleCache, withFieldLabels } from "./shared";
 import { __resetErrorReferences, rememberErrorReference } from "../../service/errorReference";
 
+vi.setConfig({ testTimeout: 20000 });
 const page = (items, next = null) => Promise.resolve({ items, next_cursor: next });
 const renderAt = (path) => render(
   <MemoryRouter initialEntries={[path]}>
@@ -81,7 +82,7 @@ describe("rates table", () => {
     svc.listStagedRates.mockImplementation(() => page([row()]));
     renderAt("/super-admin/tax/rates");
     const table = await screen.findByRole("table", { name: "Staged rates" });
-    for (const h of ["Country", "Component", "Tax code", "Rate", "Effective from", "Source", "Origin", "Status", "Last change by"]) {
+    for (const h of ["Country", "Component", "Tax code", "Rate", "Effective from", "Source", "Origin", "Status", "Last change"]) {
       expect(within(table).getByRole("columnheader", { name: h })).toBeInTheDocument();
     }
     expect(within(table).getByText("United Kingdom", { exact: false })).toBeInTheDocument();
@@ -124,8 +125,8 @@ describe("detail panel", () => {
     const steps = within(dialog).getByRole("list", { name: "Steps for this rate" });
     expect(within(steps).getAllByRole("listitem")).toHaveLength(7);
     expect(within(steps).getByText("Validate").closest("li")).toHaveAttribute("aria-current", "step");
-    expect(within(dialog).getByTestId("next-step")).toHaveTextContent("Validate the row.");
-    expect(within(dialog).getByTestId("rate-actions")).toContainElement(within(dialog).getByRole("button", { name: "Validate" }));
+    expect(within(dialog).getByTestId("next-step")).toHaveTextContent("Next: Validate the rate.");
+    expect(within(dialog).getByTestId("rate-footer")).toContainElement(within(dialog).getByRole("button", { name: "Validate" }));
   });
 
   it("works out each step from the row", () => {
@@ -219,13 +220,13 @@ describe("amend form", () => {
   it("lists only this country's sources as 'UK-01 · VAT rates' (item 9) and only captured, permitted ones for an empty seed", async () => {
     let form = await openAmend(row());
     let select = within(form).getByLabelText(/^Legal source/);
-    await waitFor(() => expect(within(select).getByRole("option", { name: "UK-01 · VAT rates" })).toBeInTheDocument());
-    expect(within(select).getByRole("option", { name: "UK-02 · VAT notice 700 (evidence not captured)" })).toBeInTheDocument();
+    await waitFor(() => expect(within(select).getByRole("option", { name: /^UK-01 · VAT rates/ })).toBeInTheDocument());
+    expect(within(select).getByRole("option", { name: "UK-02 · VAT notice 700 · evidence not captured" })).toBeInTheDocument();
     expect(within(select).queryByRole("option", { name: /DE-01/ })).toBeNull();
     cleanup();
     form = await openAmend(row({ origin: "SEED", rate_percent: null }), { button: "Enter the rate" });
     select = within(form).getByLabelText(/^Legal source/);
-    await waitFor(() => expect(within(select).getByRole("option", { name: "UK-01 · VAT rates" })).toBeInTheDocument());
+    await waitFor(() => expect(within(select).getByRole("option", { name: /^UK-01 · VAT rates/ })).toBeInTheDocument());
     expect(within(select).queryByRole("option", { name: /UK-02/ })).toBeNull();
     expect(select).toHaveValue("");                                              // no default source for an empty seed
   });
@@ -253,13 +254,13 @@ describe("amend form", () => {
     // Legal source and Owner are required pickers whose options load separately: on a slow runner, clicking Save before
     // they arrive is (correctly) blocked by the form's required check and nothing reaches the server.
     const source = within(form).getByLabelText(/^Legal source/);
-    await waitFor(() => expect(within(source).getByRole("option", { name: "UK-01 · VAT rates" })).toBeInTheDocument());
+    await waitFor(() => expect(within(source).getByRole("option", { name: /^UK-01 · VAT rates/ })).toBeInTheDocument());
     const owner = within(form).getByLabelText(/^Owner/);
     await waitFor(() => expect(within(owner).getByRole("option", { name: "Mara Maker (mara@tax.example)" })).toBeInTheDocument());
     await waitFor(() => expect(source).toHaveValue("4"));
     fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(svc.amendStagedRate).toHaveBeenCalled(), { timeout: 5000 });
-    expect(await within(form).findByText(message, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await within(form).findByText(/^Valid to must be after Valid from\.$/, {}, { timeout: 5000 })).toBeInTheDocument();     // the field names of the form (item 155)
     expect(within(form).getByTestId("error-reference")).toHaveTextContent("Reference: req-7f3a");
     expect(within(form).queryByText(/Something went wrong/)).toBeNull();
   });

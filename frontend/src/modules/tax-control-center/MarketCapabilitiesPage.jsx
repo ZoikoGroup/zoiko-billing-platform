@@ -51,7 +51,7 @@ export default function MarketCapabilitiesPage() {
       <div className="flex flex-wrap items-end gap-4">
         <label className={`text-sm ${STRONG}`}>
           <span className="block">Country code</span>
-          <input className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={filter} maxLength={2}
+          <input autoComplete="off" className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={filter} maxLength={2}
                  onChange={(e) => setFilter(e.target.value)} placeholder="GB" />
         </label>
         <label className={`flex items-center gap-2 text-sm ${STRONG}`}>

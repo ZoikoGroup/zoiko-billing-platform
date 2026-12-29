@@ -1,9 +1,10 @@
 import { useId, useState } from "react";
-import { CheckCircle2, Copy, FileText, ShieldAlert, Upload } from "lucide-react";
+import { CheckCircle2, Copy, FileText, ShieldAlert, Upload, XCircle } from "lucide-react";
 
-import { Button } from "../../components/billing-ui";
-import { attachSourceEvidence } from "./taxRegistryService";
+import { Button, FORM_CONTROL_CLASS } from "../../components/billing-ui";
+import { attachSourceEvidence, compareSourceSha256 } from "./taxRegistryService";
 import { MUTED, STRONG, formatDateTime } from "./shared";
+import { ACTION_HELP, FIELD_HELP, HelpTip, plainError } from "./guide";
 
 /* P2 Source register: capture a legal source's evidence (write-once). The
  * browser checks size and type before sending; the server computes the
@@ -28,6 +29,13 @@ export function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} bytes`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** "2.3 MB (2,400,000 bytes)": the exact number too, to compare with the manifest (items 150 and 151). */
+export function exactBytes(bytes) {
+  if (bytes == null) return "—";
+  const all = `${Number(bytes).toLocaleString("en-US")} bytes`;
+  return bytes < 1024 ? all : `${formatBytes(bytes)} (${all})`;
 }
 
 function hostOf(url) {
@@ -69,7 +77,7 @@ export function fileNameWarning(file, revision) {
   if (titleWords.some((w) => name.includes(w))) return null;
   if (!ref && titleWords.length === 0) return null;
   const expect = [ref && `"${revision.handoff_ref}"`, revision.title && `words from "${revision.title}"`].filter(Boolean).join(" or ");
-  return `The file name doesn't mention ${expect}. Check that this is the right document before you attach it.`;
+  return `The file name doesn't mention ${expect}. Check that this is the right document before you attach it. If this file legitimately covers several sources (e.g. the AU-03 file holds the rounding section for AU-06), you can continue.`;
 }
 
 /** Plain-English error with a "What to do" line; the technical part goes under Details. */
@@ -121,6 +129,51 @@ function UploadError({ error }) {
   );
 }
 
+/** Item 150: the checker compares the captured copy with the SHA-256 they were given. Recorded, and nothing else changes. */
+export function ShaCompare({ revision, onCompared, inputId }) {
+  const own = useId();
+  const id = inputId || own;
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const last = revision.sha256_check;
+  const compare = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try { onCompared(await compareSourceSha256(revision.id, value)); } catch (err) { setError(plainError(err, "Couldn't compare the values.")); } finally { setBusy(false); }
+  };
+  return (
+    <section aria-labelledby={`${id}-title`} className="rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-700">
+      <h3 id={`${id}-title`} className={`text-base font-bold ${STRONG}`}>Compare with expected SHA-256</h3>
+      <p className={`mt-1 ${MUTED}`}>{ACTION_HELP.source.compare}</p>
+      <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={compare}>
+        <div className="min-w-0 flex-1 basis-64">
+          <label htmlFor={id} className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Expected SHA-256</label>
+          <input id={id} className={`${FORM_CONTROL_CLASS} font-mono`} value={value} onChange={(e) => setValue(e.target.value)} required autoComplete="off"
+                 spellCheck={false} placeholder="Paste the 64 characters from the manifest" aria-describedby={error ? `${id}-error` : undefined} aria-invalid={error ? true : undefined} />
+        </div>
+        <Button size="sm" type="submit" className="max-sm:min-h-11" loading={busy} title={ACTION_HELP.source.compare}>Compare</Button>
+      </form>
+      {error && <p id={`${id}-error`} role="alert" className="mt-2 font-semibold text-red-700 dark:text-red-300">{error}</p>}
+      <div role="status" data-testid="sha-result">
+        {last && (
+          <p className={`mt-3 flex items-start gap-2 rounded-lg border p-3 ${last.matches
+            ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
+            : "border-red-200 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100"}`}>
+            {last.matches ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" aria-hidden="true" /> : <XCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />}
+            <span>
+              <strong>{last.matches ? "Matches" : "Doesn't match"}</strong>
+              {last.matches ? ": the captured file is the expected one." : ": the captured file is not the expected one. Check the value first. If it is right, register the source again with the right file."}
+              <span className="block text-xs">Compared by {last.by}{last.at ? `, ${formatDateTime(last.at)}` : ""}</span>
+            </span>
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function EvidenceCaptured({ revision, fileName, capturedBy, approvers }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -148,7 +201,7 @@ export function EvidenceCaptured({ revision, fileName, capturedBy, approvers }) 
         {(fileName || revision.artifact_media_type) && (
           <div>
             <dt className="font-semibold">File</dt>
-            <dd>{[fileName, revision.artifact_media_type, revision.artifact_size_bytes != null && formatBytes(revision.artifact_size_bytes)].filter(Boolean).join(" · ")}</dd>
+            <dd>{[fileName, revision.artifact_media_type, revision.artifact_size_bytes != null && exactBytes(revision.artifact_size_bytes)].filter(Boolean).join(" · ")}</dd>
           </div>
         )}
         <div>
@@ -161,8 +214,7 @@ export function EvidenceCaptured({ revision, fileName, capturedBy, approvers }) 
         </div>
       </dl>
       <div className="mt-3 border-t border-emerald-200 pt-3 dark:border-emerald-800">
-        <p className="font-semibold">Next step: Waiting for a second person to approve</p>
-        <p className="mt-1">Evidence is write-once. A rate that cites this source must be approved by a Tax Publisher who didn't prepare it.</p>
+        <p>Evidence is permanent, and there is no separate approval of a source. A rate that cites this source must be approved by a Tax Publisher who didn't prepare it.</p>
         <p className="mt-1">
           <span className="font-semibold">Who can approve: </span>
           {approvers && approvers.length > 0 ? approvers.join(", ")
@@ -173,9 +225,9 @@ export function EvidenceCaptured({ revision, fileName, capturedBy, approvers }) 
   );
 }
 
-export default function EvidenceCapture({ revision, onDone }) {
+export default function EvidenceCapture({ revision, onDone, inputId }) {
   const base = useId();
-  const fileId = `${base}-file`;
+  const fileId = inputId || `${base}-file`;
   const [file, setFile] = useState(null);
   const [permission, setPermission] = useState(() => defaultPermissionFor(revision.permanent_url));
   const [confirming, setConfirming] = useState(false);
@@ -232,7 +284,7 @@ export default function EvidenceCapture({ revision, onDone }) {
             <p className={`mt-2 flex items-center gap-2 text-sm ${STRONG}`} data-testid="chosen-file">
               <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="break-all">{file.name}</span>
-              <span className={MUTED}>· {formatBytes(file.size)} · {file.type || "unknown type"}</span>
+              <span className={MUTED}>· {exactBytes(file.size)} · {file.type || "unknown type"}</span>
             </p>
           )}
           {problem && <p role="alert" className="mt-1 text-sm font-semibold text-red-700 dark:text-red-300">{problem}</p>}
@@ -241,6 +293,7 @@ export default function EvidenceCapture({ revision, onDone }) {
 
         <fieldset disabled={busy}>
           <legend className={`text-sm font-semibold ${STRONG}`}>Redistribution permission <span aria-hidden="true">*</span></legend>
+          <span className="float-right"><HelpTip label="Redistribution permission" text={FIELD_HELP.permission} id={`${base}-permission-help`} /></span>
           <div className="mt-1 space-y-2">
             {PERMISSION_CHOICES.map((p) => (
               <label key={p.value} className="flex items-start gap-2 text-sm">
@@ -256,7 +309,10 @@ export default function EvidenceCapture({ revision, onDone }) {
         </fieldset>
 
         {!confirming ? (
-          <Button variant="primary" size="sm" icon={Upload} disabled={!ready || busy} onClick={() => setConfirming(true)}>Capture evidence</Button>
+          <div>
+            <Button variant="primary" size="sm" icon={Upload} disabled={!ready || busy} title={ACTION_HELP.source.capture} onClick={() => setConfirming(true)}>Capture evidence</Button>
+            <p className={`mt-1 text-xs ${MUTED}`}>{ACTION_HELP.source.capture}{!ready && !problem ? ` ${!file ? "Choose the file first." : "Choose the redistribution permission first."}` : ""}</p>
+          </div>
         ) : (
           <div role="group" aria-labelledby={`${base}-confirm`} className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
             <p id={`${base}-confirm`}>

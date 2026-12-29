@@ -3,23 +3,31 @@
 // (policy_service.MarketAvailabilityService.errors / mandatory_gates).
 // Shown to the user as they edit; the backend remains the authority.
 
-// `example` is the placeholder of the gate's evidence reference (28 Dec 2026, item 49).
 export const GATES = [
-  { key: "LEGAL_AUTHORITY_AND_USAGE_RIGHTS", no: "01", label: "Legal authority and usage rights",
-    example: "e.g. GB-LEG: VATA 1994 s.2 (UK-11a)" },
-  { key: "SOURCE_PROVENANCE_AND_FRESHNESS", no: "02", label: "Source provenance and freshness",
-    example: "e.g. UK-01: VAT rates (rev 6), checked 20 Dec 2026" },
-  { key: "RESOLUTION_AND_DETERMINATION_TESTS", no: "03", label: "Resolution and determination tested",
-    example: "e.g. Regression run 14: 0 differences" },
-  { key: "GOLDEN_TESTS_SIGNED_OFF", no: "04", label: "Golden tests signed off",
-    example: "e.g. GB-VAT-DOMESTIC-SERVICES v3: 11 fixtures signed" },
-  { key: "PROVIDER_CONTRACTS_AND_RECOVERY", no: "05", label: "Provider contract, SLA, failure and recovery",
-    example: "e.g. Provider contract no. and the recovery test date" },
-  { key: "UI_AND_AUDIT_EVIDENCE", no: "06", label: "UI explains states; audit evidence exportable",
-    example: "e.g. Evidence export of rule pack #3, 28 Dec 2026" },
-  { key: "AVAILABILITY_REGISTRY_UPDATED", no: "07", label: "Availability registry updated and visible",
-    example: "e.g. Market availability #1, GB VAT" },
+  { key: "LEGAL_AUTHORITY_AND_USAGE_RIGHTS", no: "01", label: "Legal authority and usage rights" },
+  { key: "SOURCE_PROVENANCE_AND_FRESHNESS", no: "02", label: "Source provenance and freshness" },
+  { key: "RESOLUTION_AND_DETERMINATION_TESTS", no: "03", label: "Resolution and determination tested" },
+  { key: "GOLDEN_TESTS_SIGNED_OFF", no: "04", label: "Golden tests signed off" },
+  { key: "PROVIDER_CONTRACTS_AND_RECOVERY", no: "05", label: "Provider contract, SLA, failure and recovery" },
+  { key: "UI_AND_AUDIT_EVIDENCE", no: "06", label: "UI explains states; audit evidence exportable" },
+  { key: "AVAILABILITY_REGISTRY_UPDATED", no: "07", label: "Availability registry updated and visible" },
 ];
+
+/* The placeholder of each gate's evidence reference (28 Dec 2026, item 49), from the market's own country (item 173): a UK act
+ * is no example for Australia. A country that isn't listed gets the neutral text. */
+const NEUTRAL = {
+  "01": "e.g. The act that sets the tax, with its revision", "02": "e.g. Every source, with revisions and capture dates",
+  "03": "e.g. Regression run 14: 0 differences", "04": "e.g. The rule pack's version: all fixtures signed",
+  "05": "e.g. Provider contract no. and the recovery test date", "06": "e.g. Evidence export of rule pack 3, 28 Dec 2026",
+  "07": "e.g. Market availability #1",
+};
+const EXAMPLES = {
+  GB: { "01": "e.g. GB-LEG: VATA 1994 s.2 (UK-11a)", "02": "e.g. UK-01: VAT rates (rev 6), checked 20 Dec 2026",
+        "04": "e.g. GB-VAT-DOMESTIC-SERVICES v3: 11 fixtures signed", "07": "e.g. Market availability #1, GB VAT" },
+  AU: { "01": "e.g. AU-10: GST Act 1999, s 9-70 (rev 12)", "02": "e.g. AU-10 (rev 12) and AU-05 (rev 14), captured 20 Dec 2026",
+        "04": "e.g. AU-GST-DOMESTIC-SERVICES v3: 9 fixtures signed", "07": "e.g. Market availability #5, AU GST" },
+};
+export const gateExample = (gate, jurisdiction) => EXAMPLES[String(jurisdiction || "").split("-")[0].toUpperCase()]?.[gate.no] || NEUTRAL[gate.no];
 
 export const GATE_STATUSES = ["NOT_STARTED", "PASSED", "FAILED", "NOT_APPLICABLE"];
 export const MODES = ["REFERENCE_ONLY", "TENANT_CONFIG_APPROVED", "NATIVE_RULEPACK_APPROVED", "PROVIDER_APPROVED",
@@ -64,6 +72,25 @@ const MANDATORY = ["LEGAL_AUTHORITY_AND_USAGE_RIGHTS", "SOURCE_PROVENANCE_AND_FR
 export function mandatoryGates(mode) {
   if (!CALCULATING_MODES.includes(mode)) return [];
   return mode === "PROVIDER_APPROVED" ? [...MANDATORY, "PROVIDER_CONTRACTS_AND_RECOVERY"] : MANDATORY;
+}
+
+/**
+ * Item 177: "6 of 6 required · 1 not applicable". A gate marked not applicable isn't waited for, unless the mode says it must
+ * be PASSED (gate 05 of a provider market): then it still counts as missing.
+ */
+export function gateCount(mode, gates) {
+  const must = mandatoryGates(mode);
+  const is = (g, status) => (gates?.[g.key]?.status || "NOT_STARTED") === status;
+  const skipped = GATES.filter((g) => is(g, "NOT_APPLICABLE") && !must.includes(g.key)).length;
+  const passed = GATES.filter((g) => is(g, "PASSED")).length;
+  const required = GATES.length - skipped;
+  return { passed, required, skipped, text: `${passed} of ${required} required${skipped ? ` · ${skipped} not applicable` : ""}` };
+}
+
+/** Item 175: another market's gates for a new one. Gate 07 names the market itself, so it always starts empty. */
+export function copiedGates(gates) {
+  const blank = emptyGates();
+  return Object.fromEntries(GATES.map((g) => [g.key, g.no === "07" ? blank[g.key] : { ...blank[g.key], ...(gates?.[g.key] || {}) }]));
 }
 
 export function emptyGates() {

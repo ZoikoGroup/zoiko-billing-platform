@@ -207,6 +207,7 @@ function Facts({ item }) {
               : <span className="text-amber-900 dark:text-amber-200">None: give someone the {who.role} role. It must be a person who did not {item.kind === "activation" ? "draft, submit or publish this market, or " : ""}make this request.</span>}
           </div>
         )}
+        {item.not_you && <p data-testid="not-you" className={`font-semibold ${STRONG}`}>Not you: {item.not_you}.</p>}
       </Section>
     </div>
   );

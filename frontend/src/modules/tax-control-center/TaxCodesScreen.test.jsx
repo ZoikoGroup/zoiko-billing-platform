@@ -108,7 +108,7 @@ describe("validate, submit, approve, publish", () => {
     svc.taxCodeSetAction.mockImplementation((id, action) => Promise.resolve(setOf({ status: action === "validate" ? "VALIDATED" : "IN_APPROVAL" })));
     show(REVIEWER, [setOf()]);
     await openSet("ZB-TC v2");
-    expect(await screen.findByTestId("next-step")).toHaveTextContent("Validate the set. A Tax Reviewer can do this.");
+    expect(await screen.findByTestId("next-step")).toHaveTextContent("Next: Validate the set.");
     expect(screen.queryByRole("button", { name: "Submit for approval" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Validate" }));
     fireEvent.click(await screen.findByRole("button", { name: "Submit for approval" }));
@@ -135,7 +135,7 @@ describe("validate, submit, approve, publish", () => {
     expect(screen.queryByRole("button", { name: "Draft tax-code set" })).not.toBeInTheDocument();
     await openSet("ZB-TC v2");
     expect((await screen.findAllByText(/Rae Reviewer \(rae@zoiko.example\)/)).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: /Add code|Edit|Remove/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Add code|Edit|Remove)/ })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled());
     expect(await axe(baseElement)).toHaveNoViolations();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));

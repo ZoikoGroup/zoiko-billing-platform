@@ -2,17 +2,23 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Lock, Plus } from "lucide-react";
 
-import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
+import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { platformRolesOf } from "../../config/roles";
+import useMediaQuery from "../../hooks/useMediaQuery";
 import { approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
   draftTaxCodeSet, fetchAllPages, getEvidenceBundle, listTaxCodeSets, removeTaxCode, taxCodeSetAction, upsertTaxCode,
 } from "./taxRegistryService";
 import {
-  ActionBar, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, MUTED, PANEL, ReasonModal,
-  STRONG, StepLine, TaxStatusBadge, TaxTable, ValidationList, VersionTimeline, apiEnum, errorNode, formatShortDateTime,
-  ShowWithdrawn, WithdrawnNote, humanize, useApprovalVerdict, usePeopleNames, useStepUp, useWithdraw,
+  DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, MUTED, PANEL, ReasonModal,
+  STRONG, TaxStatusBadge, TaxTable, ValidationList, VersionTimeline, apiEnum, errorNode, formatShortDateTime,
+  ShowWithdrawn, WithdrawnNote, humanize, useApprovalVerdict, usePeopleNames, useStepUp, useSuccessToast, useWithdraw,
 } from "./shared";
+import {
+  ACTION_HELP, BY, GuideBar, GuidedField, GuideLayout, LAST_CHANGE, REJECT_START, STEP_CARDS, needsMyAction, plainError,
+  useActions, useListTools, useOpenFromLink, versionDone, withHelp,
+} from "./guide";
+import { plainProblems } from "./plainText";
 
 /* P5 Tax codes: draft a tax-code set, add codes, validate, submit; a different Tax Publisher approves and publishes it.
  * There is ONE platform set, ZB-TC: tenants and the tax engine read only its published version (active_code_set in the
@@ -38,12 +44,14 @@ export const RATE_BANDS = [
 const bandLabel = (v) => RATE_BANDS.find((b) => b.value === v)?.label || humanize(v);
 
 const NEXT = [
-  { what: "Add at least one tax code.", who: "A Tax Reviewer" },
-  { what: "Validate the set.", who: "A Tax Reviewer" },
-  { what: "Submit it for approval, with a reason.", who: "A Tax Reviewer" },
-  { what: "Check the codes, then approve or reject the set with a reason.", who: "A Tax Publisher who did not make it" },
-  { what: "Publish it, with a reason. Tenants can use the codes only after this.", who: "A Tax Publisher who did not make it" },
+  { what: "Add at least one tax code.", role: "maker" },
+  { what: "Validate the set.", role: "maker" },
+  { what: "Submit it for approval, with a reason.", role: "maker" },
+  { what: "Check the codes, then approve or reject the set with a reason.", role: "checker" },
+  { what: "Publish it, with a reason. Tenants can use the codes only after this.", role: "checker" },
 ];
+const FAILED_NEXT = { what: "Correct the codes listed below, then validate the set again.", role: "maker" };
+const DONE = versionDone("tax_code_set", { publish: () => "Published. Tenants can use these codes now.", add: () => `Code saved. Next: Validate. ${BY.maker}`, remove: () => `Code removed. Next: Validate. ${BY.maker}` });
 
 /** Which of the 5 STEPS a set is on; 5 once it has been published. */
 export function currentStep(set) {
@@ -113,8 +121,7 @@ export function SetComparison({ set, published }) {
   );
 }
 
-export function CodesTable({ set, onEdit, onRemove, busy }) {
-  if (!set.codes.length) return <p className={`text-sm ${MUTED}`}>No codes in this set yet.</p>;
+function WideCodesTable({ set, onEdit, onRemove, busy }) {
   const heads = ["Code", "Label", "Supply type", "Rate band", "Parent", ...(onEdit ? ["Actions"] : [])];
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Codes in ${set.code} v${set.version}`}>
@@ -137,11 +144,7 @@ export function CodesTable({ set, onEdit, onRemove, busy }) {
               <td className={`px-2 py-1 ${MUTED}`}>{c.parent_code || "—"}</td>
               {onEdit && (
                 <td className="whitespace-nowrap px-2 py-1">
-                  <span className="flex gap-2">
-                    <Button size="sm" aria-label={`Edit ${c.code}`} onClick={() => onEdit(c)}>Edit</Button>
-                    <Button size="sm" aria-label={`Remove ${c.code}`} loading={busy === `remove-${c.code}`}
-                            onClick={() => onRemove(c)}>Remove</Button>
-                  </span>
+                  <CodeButtons code={c} onEdit={onEdit} onRemove={onRemove} busy={busy} />
                 </td>
               )}
             </tr>
@@ -149,6 +152,39 @@ export function CodesTable({ set, onEdit, onRemove, busy }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/* Below 1024px a wide table would scroll sideways: the same facts as cards. */
+export function CodesTable(props) {
+  const narrow = useMediaQuery("(max-width: 1023.98px)");
+  if (!props.set.codes.length) return <p className={`text-sm ${MUTED}`}>No codes in this set yet.</p>;
+  return narrow ? <CodeCards {...props} /> : <WideCodesTable {...props} />;
+}
+
+function CodeButtons({ code, onEdit, onRemove, busy }) {
+  return (
+    <span className="flex gap-2">
+      <Button size="sm" className="max-lg:min-h-11" title="Change its label, supply type or rate band. The set has to be validated again." aria-label={`Edit ${code.code}`} onClick={() => onEdit(code)}>Edit</Button>
+      <Button size="sm" className="max-lg:min-h-11" title="Takes the code out of this draft. You can add it again." aria-label={`Remove ${code.code}`} loading={busy === `remove-${code.code}`}
+              onClick={() => onRemove(code)}>Remove</Button>
+    </span>
+  );
+}
+
+function CodeCards({ set, onEdit, onRemove, busy }) {
+  return (
+    <ul className="space-y-3" aria-label={`Codes in ${set.code} v${set.version}`}>
+      {set.codes.map((c) => (
+        <li key={c.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <p className={`break-words text-sm font-semibold ${STRONG}`}>{c.code}</p>
+          <p className={`break-words text-sm ${STRONG}`}>{c.name}</p>
+          {c.description && <p className={`text-xs ${MUTED}`}>{c.description}</p>}
+          <p className={`mt-1 text-xs ${MUTED}`}>{humanize(c.supply_category)} · {bandLabel(c.registry_product_scope)}{c.parent_code ? ` · parent ${c.parent_code}` : ""}</p>
+          {onEdit && <div className="mt-2"><CodeButtons code={c} onEdit={onEdit} onRemove={onRemove} busy={busy} /></div>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -167,7 +203,7 @@ function DraftSetModal({ open, onClose, onDone, sets }) {
     try {
       onDone(await draftTaxCodeSet({ code: PLATFORM_SET, ...(notes.trim() ? { notes: notes.trim() } : {}) }));
     } catch (err) {
-      setError(err?.message || "Couldn't draft the set.");
+      setError(plainError(err, "Couldn't draft the set."));
     } finally {
       setBusy(false);
     }
@@ -186,9 +222,9 @@ function DraftSetModal({ open, onClose, onDone, sets }) {
         There is one platform set for every country. The seller&apos;s country decides the rule pack and the rate, so a code
         says what is sold, not where.
       </p>
-      <Field label="Notes" htmlFor={notesId} hint="For the approver: what this version is for, the country, and the official source you used.">
-        <textarea id={notesId} className={FORM_CONTROL_CLASS} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
-      </Field>
+      <GuidedField label="Notes" htmlFor={notesId} hint="For the approver: what this version is for, the country, and the official source you used.">
+        <textarea autoComplete="off" id={notesId} className={FORM_CONTROL_CLASS} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </GuidedField>
     </FormModal>
   );
 }
@@ -230,7 +266,7 @@ function CodeFormModal({ set, existing, open, onClose, onDone }) {
         ...(form.description.trim() ? { description: form.description.trim() } : {}),
       }));
     } catch (err) {
-      setError(err?.message || "Couldn't save the code.");
+      setError(plainError(err, "Couldn't save the code."));
     } finally {
       setBusy(false);
     }
@@ -238,35 +274,35 @@ function CodeFormModal({ set, existing, open, onClose, onDone }) {
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)}
                title={existing ? `Edit code ${existing.code}` : "Add code"} submitLabel={existing ? "Save code" : "Add code"}
-               description={set ? `In ${set.code} v${set.version}. Saving returns the set to Pending review, so validate it again.` : ""}>
+               description={set ? `In ${set.code} v${set.version}. Saving makes the set a draft again, so validate it afterwards.` : ""}>
       <FormGrid>
-        <Field label="Code" htmlFor={`${base}-code`} required hint="Saved in capitals. It can't be renamed later.">
+        <GuidedField label="Code" htmlFor={`${base}-code`} required hint="Saved in capitals. It can't be renamed later.">
           <input id={`${base}-code`} className={FORM_CONTROL_CLASS} value={form.code} maxLength={50} required
                  disabled={Boolean(existing)} autoComplete="off" onChange={put("code")} />
-        </Field>
-        <Field label="Label" htmlFor={`${base}-name`} required hint="Tenants see this when they choose a code for a product.">
-          <input id={`${base}-name`} className={FORM_CONTROL_CLASS} value={form.name} maxLength={255} required onChange={put("name")} />
-        </Field>
-        <Field label="Supply type" htmlFor={`${base}-supply`} required>
+        </GuidedField>
+        <GuidedField label="Label" htmlFor={`${base}-name`} required hint="Tenants see this when they choose a code for a product.">
+          <input autoComplete="off" id={`${base}-name`} className={FORM_CONTROL_CLASS} value={form.name} maxLength={255} required onChange={put("name")} />
+        </GuidedField>
+        <GuidedField help="What is sold: services, digital services or goods. The rule pack treats them differently." label="Supply type" htmlFor={`${base}-supply`} required>
           <Select id={`${base}-supply`} value={form.supply_category} onChange={put("supply_category")} options={SUPPLY_TYPES}
                   placeholder="Choose…" required />
-        </Field>
-        <Field label="Rate band" htmlFor={`${base}-band`} required hint="Which published rate is used. The percentage comes from Rates.">
+        </GuidedField>
+        <GuidedField help="The kind of rate, such as general, reduced or zero." label="Rate band" htmlFor={`${base}-band`} required hint="Which published rate is used. The percentage comes from Rates.">
           <Select id={`${base}-band`} value={form.registry_product_scope} onChange={put("registry_product_scope")} options={bands}
                   placeholder="Choose…" required />
-        </Field>
-        <Field label="Parent code (optional)" htmlFor={`${base}-parent`}>
+        </GuidedField>
+        <GuidedField help="Groups this code under another one. It only affects how the list reads." label="Parent code (optional)" htmlFor={`${base}-parent`}>
           <Select id={`${base}-parent`} value={form.parent_code} onChange={put("parent_code")} options={parents} placeholder="None" />
-        </Field>
+        </GuidedField>
       </FormGrid>
       {form.supply_category === "DIGITAL" && form.registry_product_scope && form.registry_product_scope !== "GENERAL" && (
         <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           UK rule pack v3 taxes digital services only at the general rate. UK invoices with this code would be held.
         </p>
       )}
-      <Field label="Description (optional)" htmlFor={`${base}-description`} hint="For example what it covers and the official source.">
-        <textarea id={`${base}-description`} className={FORM_CONTROL_CLASS} rows={2} value={form.description} onChange={put("description")} />
-      </Field>
+      <GuidedField label="Description (optional)" htmlFor={`${base}-description`} hint="For example what it covers and the official source.">
+        <textarea autoComplete="off" id={`${base}-description`} className={FORM_CONTROL_CLASS} rows={2} value={form.description} onChange={put("description")} />
+      </GuidedField>
     </FormModal>
   );
 }
@@ -276,10 +312,10 @@ const REASON_TITLES = { submit: "Submit for approval", approve: "Approve this ta
 const REASON_LABELS = { submit: "Submit", approve: "Approve", reject: "Reject", publish: "Publish" };
 const STEP_UP_ACTIONS = ["approve", "publish"];
 
-function SetDetail({ set, published, user, onChanged, onCode }) {
-  const [busy, setBusy] = useState(null);
-  const [error, setError] = useState(null);
-  const [reasonFor, setReasonFor] = useState(null);
+function SetDetail({ set, published, user, onChanged, onCode, highlight }) {
+  const toast = useSuccessToast();
+  const actions = useActions({ onDone: (r) => onChanged(r), toast, done: (key, r) => DONE(key.startsWith("remove") ? "remove" : key, r) });
+  const { act, busy, asking: reasonFor } = actions;
   const stepUp = useStepUp();
   const nameOf = usePeopleNames();
   const blocked = approveBlockedReason(user, set);
@@ -290,51 +326,38 @@ function SetDetail({ set, published, user, onChanged, onCode }) {
   const editable = canWrite && EDITABLE.includes(s);
   const step = currentStep(set);
   const ended = s === "REJECTED" || s === "WITHDRAWN";
-  const next = ended ? null : NEXT[step];
+  const next = ended ? { what: s === "REJECTED" ? "Nothing: it was rejected. Draft a new set if needed." : "Nothing: it was withdrawn." }
+    : step === 5 ? { what: s === "ACTIVE" ? "Nothing: tenants use these codes now." : "Nothing: a newer set replaced it." } : s === "VALIDATION_FAILED" ? FAILED_NEXT : NEXT[step];
+  const by = (id) => (id == null ? "the system" : nameOf(id));
+  const done = {
+    0: { by: by(set.created_by_user_id), at: set.created_at }, 1: set.validated_at && { at: set.validated_at },
+    2: set.submitted_at && { by: by(set.maker_user_id), at: set.submitted_at }, 3: set.approved_at && { by: by(set.checker_user_id), at: set.approved_at },
+    4: set.published_at && { by: by(set.publisher_user_id), at: set.published_at },
+  };
   const primary = (n) => (step === n ? "primary" : "secondary");
 
-  const act = async (key, fn) => {
-    setBusy(key);
-    setError(null);
-    try {
-      const updated = await fn();
-      if (updated) onChanged(updated);
-    } catch (err) {
-      setError(err?.message || "The action failed.");
-    } finally {
-      setBusy(null);
-    }
-  };
-  const withdraw = useWithdraw({ version: set, editable: EDITABLE, canWrite, user, noun: "tax-code set",
-    onWithdraw: (reason) => act("withdraw", () => taxCodeSetAction(set.id, "withdraw", { reason })) });
+  const withdraw = useWithdraw({ version: set, editable: EDITABLE, canWrite, user, noun: "tax-code set", actions,
+    onWithdraw: (reason) => act("withdraw", () => taxCodeSetAction(set.id, "withdraw", { reason }), reason) });
 
   return (
-    <>
-      <InlineError message={error} />
-      <WithdrawnNote version={set} />
-      <div className="space-y-3" data-testid="code-set-actions">
-        {!ended && <StepLine steps={STEPS} current={step} label="Steps for this tax-code set" />}
-        {next && (
-          <p className={`text-sm ${STRONG}`} data-testid="next-step">
-            <span className="font-semibold">Next:</span> {next.what} {next.who} can do this.
-          </p>
-        )}
-        <ActionBar busyKey={busy} actions={[
+    <GuideLayout footerTestId="code-set-footer">
+      <GuideBar cards={STEP_CARDS.codes} error={actions.error} testId="code-set-actions" steps={STEPS} current={step} done={done} label="Steps for this tax-code set" next={next} version={set} user={user}
+        ended={ended} highlight={highlight} busyKey={busy} actions={withHelp("codes", [
           { key: "add", label: "Add code", variant: primary(0), hidden: !editable, onClick: () => onCode(null) },
           { key: "validate", label: "Validate", variant: primary(1), hidden: !editable,
             onClick: () => act("validate", () => taxCodeSetAction(set.id, "validate")) },
           { key: "submit", label: "Submit for approval", variant: primary(2), hidden: !canWrite || s !== "VALIDATED",
-            onClick: () => setReasonFor("submit") },
+            onClick: () => actions.ask("submit") },
           { key: "approve", label: "Approve", variant: primary(3), hidden: !canApprove || s !== "IN_APPROVAL",
-            reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading, onClick: () => setReasonFor("approve") },
+            reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading, onClick: () => actions.ask("approve") },
           { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL",
-            reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading, onClick: () => setReasonFor("reject") },
+            reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading, onClick: () => actions.ask("reject", { text: REJECT_START, mustAdd: true }) },
           { key: "publish", label: "Publish", variant: primary(4), hidden: !canApprove || s !== "APPROVED", reason: blocked,
-            onClick: () => setReasonFor("publish") },
+            onClick: () => actions.ask("publish") },
           withdraw.action,
-        ]} />
-      </div>
-      <ValidationList title="Errors" items={set.validation_errors} />
+        ])} />
+      <WithdrawnNote version={set} />
+      <ValidationList title="Errors" items={plainProblems(set.validation_errors)} />
       <DefinitionList rows={[
         ["Set", `${set.code} v${set.version}`],
         ["Status", <TaxStatusBadge key="st" status={s} />],
@@ -354,21 +377,22 @@ function SetDetail({ set, published, user, onChanged, onCode }) {
       <EvidenceExport noun="tax-code set" filename={`tax-evidence-tax_code_set-${set.id}`}
                       fetchBundle={(format) => getEvidenceBundle("tax_code_set", set.id, format)} />
       <ReasonModal
-        open={Boolean(reasonFor)} busy={busy === reasonFor} error={null}
+        {...actions.dialog} busy={false}
         minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
         title={REASON_TITLES[reasonFor] || ""} submitLabel={REASON_LABELS[reasonFor] || "Submit"}
-        description={STEP_UP_ACTIONS.includes(reasonFor) ? "Check every code, supply type and rate band first. This needs MFA." : undefined}
-        onCancel={() => setReasonFor(null)}
-        onSubmit={(reason) => { const action = reasonFor; setReasonFor(null);
+        description={STEP_UP_ACTIONS.includes(reasonFor) ? `Check every code, supply type and rate band first. This needs MFA. ${ACTION_HELP.codes[reasonFor]}` : ACTION_HELP.codes[reasonFor]}
+        onCancel={actions.stopAsking}
+        onSubmit={(reason) => { const action = reasonFor; actions.stopAsking();
           act(action, () => (STEP_UP_ACTIONS.includes(action)
             ? stepUp.run((body) => taxCodeSetAction(set.id, action, { reason, ...body }))
-            : taxCodeSetAction(set.id, action, { reason }))); }}
+            : taxCodeSetAction(set.id, action, { reason })), reason); }}
       >
         {STEP_UP_ACTIONS.includes(reasonFor) && <RemovedWarning codes={codeChanges(set, published).removed} />}
       </ReasonModal>
       {withdraw.modal}
       {stepUp.modal}
-    </>
+      {toast.element}
+    </GuideLayout>
   );
 }
 
@@ -379,6 +403,7 @@ export default function TaxCodesScreen({ user }) {
   const [open, setOpen] = useState(null);
   const [drafting, setDrafting] = useState(false);
   const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const [saves, setSaves] = useState(0);
   const [codeForm, setCodeForm] = useState(null);      // { existing } while the code form is open
   const nameOf = usePeopleNames();
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
@@ -389,7 +414,7 @@ export default function TaxCodesScreen({ user }) {
       setSets(await fetchAllPages(({ cursor }) => listTaxCodeSets({ cursor, includeWithdrawn: true })));
       setError(null);
     } catch (err) {
-      setError(err?.message || "Couldn't load the tax-code sets.");
+      setError(plainError(err, "Couldn't load the tax-code sets."));
     } finally {
       setLoading(false);
     }
@@ -403,14 +428,22 @@ export default function TaxCodesScreen({ user }) {
   const published = open && sets.find((s) => s.code === open.code && s.status === "ACTIVE");
   const changed = (updated) => { setOpen(updated); load(); };
 
+  useOpenFromLink(sets, setOpen);
+  const tools = useListTools({
+    items: rows, noun: "tax-code sets", needsMe: needsMyAction(user),
+    searchText: (r) => `${r.code} v${r.version} ${r.codes.map((c) => `${c.code} ${c.name}`).join(" ")} ${nameOf(r.created_by_user_id) || "System"} ${r.notes || ""}`,
+    more: <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />,
+  });
+
   const columns = [
-    { key: "set", label: "Set", render: (r) => <span className="whitespace-nowrap font-semibold">{r.code} v{r.version}</span> },
-    { key: "codes", label: "Codes", render: (r) => (r.codes.length
-      ? <span className="block max-w-[24rem] truncate" title={r.codes.map((c) => c.code).join(", ")}>{r.codes.length}: {r.codes.map((c) => c.code).join(", ")}</span>
+    { key: "set", label: "Set", heading: true, sort: "text", sortValue: (r) => `${r.code} v${r.version}`, render: (r) => <span className="whitespace-nowrap font-semibold">{r.code} v{r.version}</span> },
+    { key: "codes", label: "Codes", sort: "number", sortValue: (r) => r.codes.length, render: (r) => (r.codes.length
+      ? <span className="line-clamp-2 max-w-[24rem] break-words" title={r.codes.map((c) => c.code).join(", ")}>{r.codes.length}: {r.codes.map((c) => c.code).join(", ")}</span>
       : <span className={MUTED}>None yet</span>) },
-    { key: "status", label: "Status", render: (r) => <TaxStatusBadge status={r.status} /> },
-    { key: "by", label: "Drafted by", render: (r) => nameOf(r.created_by_user_id) || "System" },
-    { key: "published", label: "Published", render: (r) => (r.published_at ? formatShortDateTime(r.published_at) : <span className={MUTED}>Not published</span>) },
+    { key: "status", label: "Status", sort: "status", render: (r) => <TaxStatusBadge status={r.status} /> },
+    { key: "by", label: "Drafted by", sort: "text", sortValue: (r) => nameOf(r.created_by_user_id) || "System", render: (r) => nameOf(r.created_by_user_id) || "System" },
+    { key: "published", label: "Published", sort: "date", sortValue: (r) => r.published_at, render: (r) => (r.published_at ? formatShortDateTime(r.published_at) : <span className={MUTED}>Not published</span>) },
+    LAST_CHANGE,
   ];
 
   return (
@@ -424,9 +457,8 @@ export default function TaxCodesScreen({ user }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />
           {canWrite && (
-            <Button variant="primary" size="sm" icon={Plus} disabled={loading || Boolean(error) || Boolean(stillOpen)}
+            <Button variant="primary" size="sm" className="max-sm:min-h-11" title="Starts the next version with the codes tenants use now. Nothing changes for them until it is published." icon={Plus} disabled={loading || Boolean(error) || Boolean(stillOpen)}
                     aria-describedby={stillOpen ? "why-draft-set" : undefined} onClick={() => setDrafting(true)}>
               Draft tax-code set
             </Button>
@@ -446,17 +478,18 @@ export default function TaxCodesScreen({ user }) {
         </p>
       )}
       <InlineError message={error} />
-      <TaxTable caption="Tax-code sets" columns={columns} rows={rows} onOpen={setOpen}
-                empty={loading ? "Loading…" : error ? "The sets could not be loaded." : "No tax-code sets yet."} />
+      {tools.toolbar}
+      <TaxTable caption="Tax-code sets" sortName="tax-codes" columns={columns} rows={tools.rows} onOpen={setOpen} cards
+                empty={loading ? "Loading…" : tools.active ? "No tax-code sets match these filters." : error ? "The sets could not be loaded." : "No tax-code sets yet."} />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} size="drawer" title={open && <SetTitle set={open} />}
                    label={open ? `Tax-code set ${open.code} v${open.version}` : ""}>
-        {open && <SetDetail key={open.id} set={open} published={published} user={user} onChanged={changed}
+        {open && <SetDetail key={open.id} highlight={saves} set={open} published={published} user={user} onChanged={changed}
                             onCode={(existing) => setCodeForm({ existing })} />}
       </DetailModal>
       <DraftSetModal open={drafting} sets={sets} onClose={() => setDrafting(false)}
                      onDone={(set) => { setDrafting(false); changed(set); }} />
       <CodeFormModal open={Boolean(codeForm)} set={open} existing={codeForm?.existing} onClose={() => setCodeForm(null)}
-                     onDone={(set) => { setCodeForm(null); changed(set); }} />
+                     onDone={(set) => { setCodeForm(null); changed(set); setSaves((n) => n + 1); }} />
     </section>
   );
 }
