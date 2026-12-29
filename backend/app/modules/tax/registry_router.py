@@ -37,8 +37,10 @@ from app.modules.tax.registry_schemas import (
     RegisterSourceRevisionRequest,
     RegistryJurisdictionListResponse,
     RejectRateRequest,
+    SourceRetireRequest,
     SourceRevisionDetail,
     SourceRevisionListResponse,
+    SourceShaCompareRequest,
     StagedRateListResponse,
     StagedRateResponse,
     StageRateRequest,
@@ -82,6 +84,8 @@ from app.modules.tax.registry_service import (
     TaxRegistryPipeline,
     privileged_source_view,
 )
+
+from app.modules.tax import source_lifecycle
 
 logger = logging.getLogger("zoiko_billing.tax.registry")
 
@@ -235,6 +239,11 @@ def require_tax_step_up(db: Session, user, data: StepUpRequest) -> None:
     verify_step_up(db, user, code=data.code, recovery_code=data.recovery_code, enforce_when_retired=True)
 
 
+def _source_views(db: Session, rows) -> list[dict]:
+    extras = source_lifecycle.source_extras(db, rows)
+    return [{**privileged_source_view(r), **extras[r.id]} for r in rows]
+
+
 # ── Public reference reads ──────────────────────────────────────────────
 
 @reference_router.get("/jurisdictions", response_model=RegistryJurisdictionListResponse,
@@ -302,7 +311,7 @@ def get_source_revision(
     db: Session = Depends(get_db),
     _user=Depends(require_capability("tax_registry.read")),
 ):
-    return privileged_source_view(RegistryReadService(db).get_source_revision(revision_id))
+    return _source_views(db, [RegistryReadService(db).get_source_revision(revision_id)])[0]
 
 
 # ── Readiness ───────────────────────────────────────────────────────────
@@ -351,7 +360,7 @@ def list_source_revisions(
     _user=Depends(require_capability("tax_registry.read")),
 ):
     rows, next_cursor = paginate(db.query(TaxLegalSourceRevision).order_by(TaxLegalSourceRevision.id).all(), page)
-    return {"items": [privileged_source_view(r) for r in rows], "next_cursor": next_cursor}
+    return {"items": _source_views(db, rows), "next_cursor": next_cursor}
 
 
 @admin_router.post("/source-revisions", response_model=SourceRevisionDetail, status_code=status.HTTP_201_CREATED)
@@ -363,7 +372,25 @@ def register_source_revision(
     revision = TaxRegistryPipeline(db).register_source_revision(actor_id=current_user.id, **data.model_dump())
     db.commit()
     db.refresh(revision)
-    return privileged_source_view(revision)
+    return _source_views(db, [revision])[0]
+
+
+@admin_router.post("/source-revisions/{revision_id}/retire", response_model=SourceRevisionDetail,
+                   summary="Retire a source that has no captured evidence (nothing is deleted)")
+def retire_source_revision(revision_id: int, data: SourceRetireRequest, db: Session = Depends(get_db),
+                           current_user=Depends(require_capability("tax_registry.write"))):
+    row = source_lifecycle.retire(db, actor_id=current_user.id, revision_id=revision_id, reason=data.reason)
+    db.commit()
+    return _source_views(db, [row])[0]
+
+
+@admin_router.post("/source-revisions/{revision_id}/compare-sha256", response_model=SourceRevisionDetail,
+                   summary="Compare the captured file's SHA-256 with an expected value (recorded in the audit log only)")
+def compare_source_sha256(revision_id: int, data: SourceShaCompareRequest, db: Session = Depends(get_db),
+                          current_user=Depends(require_capability("tax_registry.read"))):
+    source_lifecycle.compare_sha256(db, actor_id=current_user.id, revision_id=revision_id, expected=data.expected_sha256)
+    db.commit()
+    return _source_views(db, [RegistryReadService(db).get_source_revision(revision_id)])[0]
 
 
 @admin_router.post("/source-revisions/{revision_id}/evidence", response_model=SourceRevisionDetail)
@@ -394,7 +421,7 @@ def attach_source_evidence(
     )
     db.commit()
     db.refresh(revision)
-    return privileged_source_view(revision)
+    return _source_views(db, [revision])[0]
 
 
 # ── Staging pipeline ────────────────────────────────────────────────────

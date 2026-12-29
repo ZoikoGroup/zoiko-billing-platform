@@ -1,0 +1,85 @@
+// Tax Control Center, items 143-158 (29 Dec 2026): screenshots at 1440, 1024 and 390, and a check that nothing overflows
+// sideways and that the pinned step bar hides what scrolls behind it. LOCAL throw-away backend only (see README.md).
+// TCC_SHOTS=before|after picks the folder under docs/ux/screenshots/tcc-guided/.
+import { expect, test } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import { mkdirSync } from "node:fs";
+import { WEB, loginAs } from "./helpers.js";
+
+test.describe.configure({ mode: "serial" });
+const PHASE = process.env.TCC_SHOTS || "after";
+const SHOTS = fileURLToPath(new URL(`../../docs/ux/screenshots/tcc-guided/${PHASE}/`, import.meta.url));
+mkdirSync(SHOTS, { recursive: true });
+const SIZES = [[1440, 900], [1024, 768], [390, 844]];
+const REVIEWER = "tax-reviewer@zoikolocal.com", PUBLISHER = "tax-publisher@zoikolocal.com";
+
+const VIEWS = [
+  { name: "overview", path: "overview", who: REVIEWER },
+  { name: "inbox", path: "inbox", who: PUBLISHER },
+  { name: "sources-list", path: "sources", who: REVIEWER },
+  { name: "sources-register-dialog", path: "sources", who: REVIEWER, open: (p) => p.getByRole("button", { name: "Register source" }).click() },
+  { name: "sources-panel", path: "sources", who: REVIEWER, open: (p) => openRow(p, /A New Tax System/) },
+  { name: "monitoring", path: "source-monitoring", who: REVIEWER },
+  { name: "rates-list", path: "rates", who: REVIEWER },
+  { name: "rates-panel", path: "rates", who: PUBLISHER, open: (p) => openRow(p, /AU STANDARD #36/) },
+  { name: "rates-panel-scrolled", path: "rates", who: PUBLISHER, open: async (p) => { await openRow(p, /AU STANDARD #36/); await scrollBody(p, 380); } },
+  { name: "rates-enter-dialog", path: "rates", who: REVIEWER, open: (p) => p.getByRole("button", { name: "Stage rate" }).click() },
+  { name: "availability", path: "availability", who: REVIEWER },
+  { name: "availability-panel", path: "availability", who: PUBLISHER, open: (p) => openRow(p) },
+  { name: "rule-packs", path: "rule-packs", who: REVIEWER },
+  { name: "rule-packs-panel", path: "rule-packs", who: REVIEWER, open: (p) => openRow(p) },
+  { name: "tax-codes", path: "tax-codes", who: REVIEWER },
+  { name: "tax-codes-panel", path: "tax-codes", who: REVIEWER, open: (p) => openRow(p) },
+];
+async function openRow(p, name) {
+  const button = p.locator('section[aria-labelledby$="-title"]').getByRole("button", { name: name || /^Open (?!page)/ }).first();
+  for (let i = 0; i < 6 && !(await button.count()); i += 1) {
+    const more = p.getByRole("button", { name: "Load more" });
+    if (!(await more.count())) break;
+    await more.first().click();
+    await p.waitForTimeout(500);
+  }
+  await button.click();
+  await p.waitForTimeout(1500);                  // the panel's own requests
+}
+const scrollBody = (p, y) => p.evaluate((top) => {
+  const d = [...document.querySelectorAll('[role="dialog"]')].pop();
+  const body = [...d.querySelectorAll("*")].find((e) => e.scrollHeight > e.clientHeight + 40 && getComputedStyle(e).overflowY === "auto");
+  if (body) body.scrollTop = top;
+}, y);
+
+for (const view of VIEWS) {
+  test(view.name, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const problems = [];
+    for (const [width, height] of SIZES) {
+      const ctx = await browser.newContext({ viewport: { width, height } });
+      await loginAs(ctx, view.who);
+      const page = await ctx.newPage();
+      // The dev server can drop a page file under load ("Zoiko Billing was updated"): open the page again, at most 3 times.
+      for (let tries = 0; tries < 3; tries += 1) {
+        await page.goto(`${WEB}/super-admin/tax/${view.path}`);
+        if (await page.locator("section h2").first().waitFor({ timeout: 25_000 }).then(() => true, () => false)) break;
+      }
+      await page.waitForLoadState("networkidle").catch(() => {});
+      if (view.open) { await view.open(page); await page.waitForTimeout(1200); }
+      const wide = await page.evaluate(() => {
+        const d = [...document.querySelectorAll('[role="dialog"]')].pop();
+        const over = (e) => e.scrollWidth > e.clientWidth + 1;
+        const bad = [];
+        if (over(document.documentElement)) bad.push("page");
+        // Children of <main> that are clipped by it count too: overflow-x: clip hides them instead of scrolling.
+        const root = d || document.querySelector("main");
+        for (const e of root.querySelectorAll("*")) {
+          const r = e.getBoundingClientRect();
+          if (r.width && r.right > window.innerWidth + 1 && !e.closest(".overflow-x-auto, .sr-only, nav, pre") && e.children.length === 0) bad.push(`${e.tagName} ${String(e.textContent).slice(0, 40)}`);
+        }
+        return bad.slice(0, 5);
+      });
+      if (wide.length) problems.push(`${width}: ${wide.join(" | ")}`);
+      await page.screenshot({ path: `${SHOTS}${view.name}-${width}.png` });
+      await ctx.close();
+    }
+    if (PHASE === "before") console.log(view.name, problems); else expect(problems).toEqual([]);
+  });
+}

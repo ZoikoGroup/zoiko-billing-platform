@@ -498,6 +498,9 @@ class TaxRegistryPipeline:
         """One-shot evidence capture. The hash, retrieval timestamp and storage
         location are computed here from the uploaded bytes; nothing
         client-supplied is trusted for them."""
+        from app.modules.tax.source_lifecycle import lock_for_evidence
+
+        lock_for_evidence(self.db, revision_id)                                  # 404, or 409 for a retired source
         revision = RegistryReadService(self.db).get_source_revision(revision_id)
         if revision.evidence_status == EvidenceStatus.CAPTURED:
             raise RegistryImmutabilityError(

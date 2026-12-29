@@ -1,7 +1,8 @@
 import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
-  AlertCircle, AlertTriangle, Archive, BadgeCheck, CheckCircle2, Circle, Clock, FileEdit, Info, KeyRound, Lock, MinusCircle, ShieldCheck, X, XCircle,
+  AlertCircle, AlertTriangle, Archive, BadgeCheck, CheckCircle2, Circle, Clock, FileEdit, HelpCircle, Info, KeyRound, Lock, MinusCircle, ShieldCheck, X, XCircle,
 } from "lucide-react";
 
 import RoleAccessNotice from "../../components/RoleAccessNotice";
@@ -46,6 +47,7 @@ const STATUS_STYLES = {
   REJECTED: { icon: XCircle, label: "Rejected", tone: "red" },
   APPLIED: { icon: CheckCircle2, label: "Applied", tone: "amber" },
   SUPERSEDED: { icon: Archive, label: "Superseded", tone: "slate" },
+  RETIRED: { icon: Archive, label: "Retired", tone: "slate" },         // a source nobody captured evidence for (item 148)
   // Tenant Settings → Taxes (Phase 5b)
   PROPOSED: { icon: Clock, label: "Proposed", tone: "amber" },
   WITHDRAWN: { icon: MinusCircle, label: "Withdrawn", tone: "slate" },
@@ -127,6 +129,9 @@ export function humanize(value) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** The word on a status chip ("Draft" for PENDING_REVIEW): filters use the same words as the chips. */
+export const statusText = (status) => STATUS_STYLES[status]?.label || humanize(status);
+
 /** A status as icon + text: the meaning never depends on colour. */
 export function TaxStatusBadge({ status, note, title }) {
   const meta = STATUS_STYLES[status] || { icon: Circle, label: humanize(status), tone: "slate" };
@@ -151,13 +156,8 @@ export function formatAge(seconds) {
   return `${Math.floor(h / 24)} days`;
 }
 
-export function formatDateTime(value) {
-  if (!value) return "—";
-  const d = parseInstant(value);                  // server times without a zone are UTC
-  return d ? d.toLocaleString() : String(value);
-}
-
-/** "31 Dec 2026, 16:27": day, short month, year and 24-hour time, no seconds (local time). */
+/** "31 Dec 2026, 16:27": day, short month, year and 24-hour time, no seconds (local time; a server time without a zone is
+ *  UTC). The one format of every Tax Control Center page (item 158). */
 export function formatShortDateTime(value) {
   if (!value) return "—";
   const d = parseInstant(value);
@@ -166,6 +166,8 @@ export function formatShortDateTime(value) {
   const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
   return `${date}, ${time}`;
 }
+
+export const formatDateTime = formatShortDateTime;
 
 /** "31 Dec 2026": a date without time. */
 export function formatShortDate(value) {
@@ -307,7 +309,7 @@ export function CountryFilter({ value, onChange, codes, id }) {
   const unique = [...new Set((codes || []).filter(Boolean).map((c) => String(c).toUpperCase()))]
     .sort((a, b) => String(countryName(a)).localeCompare(String(countryName(b))));
   return (
-    <label className="w-56 text-sm" htmlFor={id}>
+    <label className="w-full min-w-0 text-sm lg:w-56" htmlFor={id}>
       <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Country</span>
       <FullLabelSelect id={id} className={FORM_CONTROL_CLASS} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Filter by country">
         <option value="">All countries</option>
@@ -383,9 +385,10 @@ export function StepLine({ steps, current, label = "Progress", skipped = [] }) {
 /**
  * Loads the first page of a B3 list and follows next_cursor on "Load more".
  * `fetchPage({ cursor })` returns `{ items, next_cursor }`. `deps` reload
- * from the first page (filters).
+ * from the first page (filters). `all`: follow next_cursor to the end by itself, for a list that is searched and counted on
+ * the screen (a count over half a list would be wrong); after an error "Load more" is offered as usual.
  */
-export function useCursorList(fetchPage, deps = []) {
+export function useCursorList(fetchPage, deps = [], { all = false } = {}) {
   const [items, setItems] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -415,6 +418,10 @@ export function useCursorList(fetchPage, deps = []) {
     load(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
+
+  useEffect(() => {
+    if (all && nextCursor && !loading && !error) load(nextCursor);
+  }, [all, nextCursor, loading, error, load]);
 
   return {
     items, loading, error, hasMore: Boolean(nextCursor),
@@ -599,13 +606,14 @@ export function useApprovalVerdict(kind, version, fallbackReason) {
 /** Approve, reject and publish of a tax change need a reason of at least this many characters (the backend says 400). */
 export const DECISION_REASON_MIN = 10;
 
-/** `optional`: the reason may be left empty, but one that is given still needs `minLength` characters. */
+/** `initial`: the text it opens with (a suggestion to edit, or what was typed before an error). `optional`: the reason may be left empty, but one that is given still needs `minLength` characters. */
 export function ReasonModal({ open, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1,
-                              optional = false, children }) {
-  const [reason, setReason] = useState("");
+                              optional = false, initial = "", hint, children }) {
+  const [reason, setReason] = useState(initial);
   const [short, setShort] = useState(null);
   const id = useId();
-  useEffect(() => { if (open) { setReason(""); setShort(null); } }, [open]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens: never over what is being typed
+  useEffect(() => { if (open) { setReason(initial); setShort(null); } }, [open]);
   const submit = () => {
     const text = reason.trim();
     if (text.length < minLength && (text || !optional)) {
@@ -619,7 +627,7 @@ export function ReasonModal({ open, title, description, submitLabel, busy, error
                description={description} busy={busy} error={short || errorNode(error)} submitLabel={submitLabel}>
       {children}
       <Field label={optional ? "Reason (optional)" : "Reason"} htmlFor={id} required={!optional}
-             hint={`Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>
+             hint={`${hint ? `${hint} ` : ""}Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>
         <textarea id={id} className={FORM_CONTROL_CLASS} rows={3} value={reason} minLength={minLength}
                   onChange={(e) => setReason(e.target.value)} required={!optional} />
       </Field>
@@ -639,7 +647,8 @@ export function useWithdraw({ version, editable, canWrite, user, noun, onWithdra
   const mine = user?.id != null && user.id === version.created_by_user_id;
   const hidden = !editable.includes(version.status) || Boolean(version.submitted_at) || !(canWrite || mine);
   return {
-    action: { key: "withdraw", label: "Withdraw draft", hidden, onClick: () => setAsking(true) },
+    action: { key: "withdraw", label: "Withdraw draft", hidden,
+      help: "Closes this draft. The record is kept, but it can't be reopened.", onClick: () => setAsking(true) },
     modal: (
       <ReasonModal open={asking} busy={false} error={null} minLength={DECISION_REASON_MIN} title={`Withdraw this ${noun}`}
                    submitLabel="Withdraw draft"
@@ -699,11 +708,13 @@ export function optionalReasonBody(value) {
 // ── Maker-checker action bar ─────────────────────────────────────────────
 
 /**
- * actions: [{ key, label, onClick, variant, disabled, reason, hidden }].
+ * actions: [{ key, label, onClick, variant, disabled, reason, hidden, help }].
+ * help: one line saying what happens and whether it can be undone: the button's tooltip, and a list under the buttons for
+ * touch and keyboard (item 145). fill: full-width buttons (a phone's footer).
  * A disabled action shows why, as text tied to the button (never only a
  * greyed-out control). The backend enforces the same rules.
  */
-export function ActionBar({ actions, busyKey }) {
+export function ActionBar({ actions, busyKey, fill = false }) {
   const visible = actions.filter((a) => !a.hidden);
   if (!visible.length) return null;
   return (
@@ -714,6 +725,8 @@ export function ActionBar({ actions, busyKey }) {
             key={a.key}
             variant={a.variant || "secondary"}
             size="sm"
+            title={a.help}
+            className={fill ? "min-h-11 flex-1" : ""}
             onClick={a.onClick}
             disabled={Boolean(a.reason) || a.disabled}
             loading={busyKey === a.key}
@@ -729,6 +742,18 @@ export function ActionBar({ actions, busyKey }) {
           <span>{a.reason.startsWith(a.label) ? a.reason : <><strong>{a.label} unavailable:</strong> {a.reason}</>}</span>
         </p>
       ))}
+      {visible.some((a) => a.help) && (
+        <details className="text-xs">
+          <summary className={`inline-flex min-h-6 cursor-pointer items-center gap-1 rounded font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${MUTED}`}>
+            <HelpCircle size={14} aria-hidden="true" />What {visible.length === 1 ? "does this button" : "do these buttons"} do?
+          </summary>
+          <dl className="mt-1 space-y-1">
+            {visible.filter((a) => a.help).map((a) => (
+              <div key={a.key}><dt className={`inline font-semibold ${STRONG}`}>{a.label}: </dt><dd className={`inline ${MUTED}`}>{a.help}</dd></div>
+            ))}
+          </dl>
+        </details>
+      )}
     </div>
   );
 }
@@ -768,6 +793,17 @@ export function VersionTimeline({ version }) {
         <li className={`text-sm ${MUTED}`}>Replaces version #{version.predecessor_id}</li>
       )}
     </ol>
+  );
+}
+
+/** A one-line result above the details: neutral when it is what the change is meant to do, amber when someone should look. */
+export function ResultSummary({ summary, testId = "result-summary" }) {
+  if (!summary) return null;
+  const Icon = summary.unexpected ? AlertTriangle : Info;
+  return (
+    <p data-testid={testId} data-unexpected={summary.unexpected || undefined} className={`flex items-start gap-2 rounded-lg border p-3 text-sm font-medium ${TONES[summary.unexpected ? "amber" : "slate"]}`}>
+      <Icon size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0">{summary.text}</span>
+    </p>
   );
 }
 
@@ -873,7 +909,7 @@ export function NoAccess() {
 // ── Success toast ────────────────────────────────────────────────────────
 
 const TOAST_MS = 8000;
-/** `show("… published · now Active")` and the element to render. The live region is always there, so it is announced; render
+/** `show("Approved. Next: Publish.", { to, label })` (the link is optional) and the element to render. The live region is always there, so it is announced; render
  *  it inside the open dialog, because assistive technology ignores what is outside one. */
 export function useSuccessToast() {
   const [toast, setToast] = useState(null);
@@ -888,7 +924,7 @@ export function useSuccessToast() {
       {toast && (
         <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-emerald-800 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-lg">
           <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" />
-          <span>{toast.text}</span>
+          <span>{toast.text}{toast.link && <>{" "}<Link to={toast.link.to} className="whitespace-nowrap underline underline-offset-2">{toast.link.label}</Link></>}</span>
           <button type="button" aria-label="Dismiss message" onClick={() => setToast(null)}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
             <X size={16} aria-hidden="true" />
@@ -897,7 +933,7 @@ export function useSuccessToast() {
       )}
     </div>
   );
-  return { show: useCallback((text) => setToast({ text }), []), element };
+  return { show: useCallback((text, link) => setToast({ text, link }), []), element };
 }
 
 const BELOW_LG = "(max-width: 1023.98px)";
@@ -906,21 +942,21 @@ export const COUNTRY_COLUMN = "min-w-[9.5rem]";
 const columnClass = (c) => `${c.key === "country" ? COUNTRY_COLUMN : ""} ${c.nowrap ? "whitespace-nowrap" : ""}`;
 
 /** One card per row, for screens too narrow for the columns. A column with `heading` goes on the card's first line. */
-function RowCards({ caption, columns, rows, onOpen, openLabel }) {
+function RowCards({ caption, columns, rows, onOpen, openLabel, dim }) {
   const value = (c, row) => (c.render ? c.render(row) : row[c.key] ?? "—");
   return (
     <ul className="space-y-3" aria-label={caption}>
       {rows.map((row) => (
-        <li key={row.id ?? row.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+        <li key={row.id ?? row.key} className={`rounded-xl border border-slate-200 p-3 dark:border-slate-700 ${dim?.(row) ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
           <div className="flex items-start justify-between gap-3">
             <div className={`min-w-0 break-words text-sm ${STRONG}`}>{columns.filter((c) => c.heading).map((c) => <div key={c.key}>{value(c, row)}</div>)}</div>
-            {onOpen && <Button size="sm" className="shrink-0" onClick={() => onOpen(row)} aria-label={openLabel(row)}>Open</Button>}
+            {onOpen && <Button size="sm" className="shrink-0 max-sm:min-h-11" onClick={() => onOpen(row)} aria-label={openLabel(row)}>Open</Button>}
           </div>
           <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-2">
             {columns.filter((c) => !c.heading).map((c) => (
               <div key={c.key} className="min-w-0">
                 <dt className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>{c.label}</dt>
-                <dd className={`text-sm ${STRONG}`}>{value(c, row)}</dd>
+                <dd className={`break-words text-sm ${STRONG}`}>{value(c, row)}</dd>
               </div>
             ))}
           </dl>
@@ -932,14 +968,14 @@ function RowCards({ caption, columns, rows, onOpen, openLabel }) {
 
 /** A simple accessible table: caption for screen readers, rows clickable via a button. Column options: `nowrap`, and with
  *  `cards` (stacked cards below 1024px, tighter cells above it) `heading`. "Open" stays at the right edge while the rest
- *  scrolls. */
-export function TaxTable({ caption, columns, rows, onOpen, empty = "Nothing here yet.", cards = false }) {
+ *  scrolls. `dim(row)` greys a row out (a retired source). */
+export function TaxTable({ caption, columns, rows, onOpen, empty = "Nothing here yet.", cards = false, dim }) {
   const narrow = useMediaQuery(BELOW_LG);
   const openLabel = (row) => `Open ${row.title || `#${row.id}`}`;
   if (!rows.length) return <p className={`py-6 text-center text-sm ${MUTED}`}>{empty}</p>;
   const cell = cards ? "px-1.5 py-2" : "px-3 py-2";
   const pinned = `!sticky right-0 bg-white dark:bg-slate-900 ${cards ? "py-2" : cell}`;
-  if (cards && narrow) return <RowCards caption={caption} columns={columns} rows={rows} onOpen={onOpen} openLabel={openLabel} />;
+  if (cards && narrow) return <RowCards caption={caption} columns={columns} rows={rows} onOpen={onOpen} openLabel={openLabel} dim={dim} />;
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${caption} (scrollable)`}>
       <table className={`w-full min-w-[640px] text-left ${cards ? "text-[13px]" : "text-sm"}`}>
@@ -952,7 +988,7 @@ export function TaxTable({ caption, columns, rows, onOpen, empty = "Nothing here
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id ?? row.key} className="border-b border-slate-100 dark:border-slate-800">
+            <tr key={row.id ?? row.key} className={`border-b border-slate-100 dark:border-slate-800 ${dim?.(row) ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
               {columns.map((c) => (
                 <td key={c.key} className={`${cell} align-top ${STRONG} ${columnClass(c)}`}>{c.render ? c.render(row) : row[c.key] ?? "—"}</td>
               ))}

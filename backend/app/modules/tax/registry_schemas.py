@@ -121,11 +121,25 @@ class SourceRevisionDetail(BaseModel):
     reviewed_at: Optional[datetime] = None
     created_at: datetime
     country_code: Optional[str] = None          # read-only: the authority's country ("GB"), for the register's Country column
+    # 29 Dec 2026 (items 148, 150), read from the audit log: {by, at, reason} and {by, at, matches}
+    retirement: Optional[dict] = None
+    sha256_check: Optional[dict] = None
+    artifact_filename: Optional[str] = None
 
 
 class SourceRevisionListResponse(BaseModel):
     items: List[SourceRevisionDetail]
     next_cursor: Optional[str] = None
+
+
+class SourceRetireRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Optional[str] = Field(None, max_length=2000)
+
+
+class SourceShaCompareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_sha256: str = Field(..., max_length=200)
 
 
 class RegisterSourceRevisionRequest(BaseModel):
