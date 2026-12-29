@@ -11,8 +11,9 @@ from app.core.exceptions import BadRequestException
 from app.modules.billing.debit_note_models import DebitNote, DocumentNumberSeries
 from app.modules.billing.models import CreditNoteStatus, CreditNoteType
 from app.modules.billing.services import au_gst_document as au
+from app.modules.billing.services.credit_note_flow import flow_for
 from app.modules.billing.services.credit_note_service import CreditNoteService
-from app.modules.billing.services.pdf_service import generate_debit_note_pdf
+from app.modules.billing.services.pdf_service import generate_credit_note_pdf, generate_debit_note_pdf
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.tax.enums import RateKind
 from app.modules.tax.governed_credit_service import GovernedCreditService
@@ -109,6 +110,27 @@ def test_no_warning_when_it_is_not_an_adjustment_note(db_session, kind):
     svc = CreditNoteService(db_session)
     assert svc.adjustment_note_warning(cn) is None
     assert svc.issue_credit_note(cn.id, s.org.id, None).status == CreditNoteStatus.ISSUED
+
+
+# ── DEC-2026-12-29-AU-ADJUSTMENT-REASON ──
+
+@pytest.mark.parametrize("note,shown,hidden", [(None, REASON, None), ("One seat removed", "One seat removed", REASON)])
+def test_the_adjustment_note_prints_the_customer_note_or_else_the_reason(db_session, note, shown, hidden):
+    s = world(db_session, "AUR3")
+    cn = manual_note(db_session, s, reason=REASON)
+    cn.customer_note = note
+    text = " ".join(_text(generate_credit_note_pdf(cn, s.cust, s.cfg, db=db_session)).split())
+    assert "Adjustment Note" in text and shown in text and (hidden is None or hidden not in text)
+    assert flow_for(db_session, s.org.id, invoice_id=s.inv.id)["reason_is_printed"] is True      # so the form says it
+
+
+@pytest.mark.parametrize("kind", ["no_abn", "United Kingdom", "India"])
+def test_the_form_does_not_say_the_reason_is_printed_when_it_is_not(db_session, kind):
+    s = world(db_session, "AUR4", **({"abn": None} if kind == "no_abn" else {"country": kind, "vat_number": "GB123456789"}))
+    cn = manual_note(db_session, s, reason=REASON)
+    assert flow_for(db_session, s.org.id, invoice_id=s.inv.id)["reason_is_printed"] is False
+    assert flow_for(db_session, s.org.id, customer_id=s.cust.id)["reason_is_printed"] is False
+    assert REASON not in " ".join(_text(generate_credit_note_pdf(cn, s.cust, s.cfg, db=db_session)).split())
 
 
 # ── C7: debit notes ──────────────────────────────────────────────────────────────────────────────────────────────

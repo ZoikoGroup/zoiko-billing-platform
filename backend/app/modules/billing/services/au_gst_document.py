@@ -144,6 +144,16 @@ def is_brief_reason(reason: Any) -> bool:
     return len([word for word in _clean(reason).split() if any(ch.isalpha() for ch in word)]) >= 2
 
 
+def prints_reason(db: Session, organization_id: int, document) -> bool:
+    """A credit note of this document's seller that adjusts GST prints as an adjustment note, with the note to the customer or
+    else the reason on it (AU-19 s 4(1)(e)). The same rule as the PDF; the screen says so under the reason (Tax Lead, 29 Dec
+    2026). False for every other country."""
+    from app.modules.billing.services import uk_vat_document as docs
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+
+    return docs.seller(db, organization_id, document, BillingConfigurationService(db).get_configuration(organization_id)).au_layout
+
+
 def adjustment_check(db: Session, organization_id: int, note, org_config, *, tax_amount=None, reason=None) -> tuple:
     """(message, blocks) for a credit or debit note of an Australian seller that adjusts GST without a brief reason;
     (None, False) otherwise. Tax Lead decision C6/C7 (28 Dec 2026): refused on automatic GST, a warning when the company

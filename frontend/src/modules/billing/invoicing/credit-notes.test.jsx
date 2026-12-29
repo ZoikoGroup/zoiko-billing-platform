@@ -67,6 +67,14 @@ describe("the invoice decides the form", () => {
     expect(screen.queryByRole("dialog", { name: "governed form" })).not.toBeInTheDocument();
   });
 
+  it.each([[true, "10.00", true], [true, "0", false], [false, "10.00", false]])("printed reason %s, tax %s: the Australian hint shows %s", async (printed, tax, shown) => {
+    m.flow.mockResolvedValue({ flow: "manual", invoice_id: 3, invoice_number: "INV/2026/00003", reason_is_printed: printed });
+    m.invoice.mockResolvedValue({ id: 3, invoice_number: "INV/2026/00003", customer_id: 5, currency: "AUD", total_amount: "110.00", tax_amount: tax });
+    open("/billing/credit-notes?invoice_id=3");
+    await screen.findByPlaceholderText("Reason for credit note");
+    expect(await screen.findByText(shown ? "This will be printed on the adjustment note as the explanation." : "Your approver sees it; the customer never does.")).toBeInTheDocument();
+  });
+
   it("without an invoice a governed company is told to choose one before anything is typed", async () => {
     m.flow.mockResolvedValue({ flow: "needs_invoice", message: REFUSAL });
     open("/billing/credit-notes?create=1");
