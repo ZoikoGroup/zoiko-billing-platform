@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
 import { PageHeader } from "../../components/billing-ui";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
 import { getGateEvidence, getReleaseEvidence } from "./releaseEvidenceService";
 import { InlineError, MUTED, PANEL, STRONG } from "./shared";
 
@@ -34,7 +35,7 @@ export default function ReleaseEvidencePage() {
   }, [allowed]);
   if (!user) return <Navigate to="/login" replace />;
   if (!allowed) {
-    return <section className={PANEL}><p className={MUTED}>This view is for release signatories and the Auditor.</p></section>;
+    return <RoleAccessNotice title="Release evidence" roles={ROLES} />;
   }
   const bundle = async (s) => {
     setBusy(s.scope_id); setError(null);

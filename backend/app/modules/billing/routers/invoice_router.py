@@ -699,17 +699,19 @@ def mark_sent(
 @router.post("/{invoice_id}/send-email")
 def send_invoice_email(
     invoice_id: int,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
     _revenue_gate=Depends(require_new_revenue_generation_allowed("billing")),
 ):
+    from app.modules.billing.services import request_keys
+
     svc = InvoiceService(db)
-    return svc.send_invoice_via_email(
-        invoice_id=invoice_id,
-        organization_id=current_user.organization_id,
-        sent_by=current_user.id,
-    )
+    org, user_id = current_user.organization_id, current_user.id
+    return request_keys.run(
+        db, org, user_id, request_keys.SEND_INVOICE, idempotency_key, {"invoice_id": invoice_id},
+        lambda: svc.send_invoice_via_email(invoice_id=invoice_id, organization_id=org, sent_by=user_id))
 
 
 @router.post("/{invoice_id}/cancel", response_model=InvoiceResponse)
@@ -783,6 +785,7 @@ def add_item(
 ):
     _check_edit_revision(db, current_user, invoice_id, expected_revision, "add_item")
     svc = InvoiceService(db)
+    svc.refuse_typed_vat_without_number(invoice_id, current_user.organization_id, [body.tax_percentage])
     return svc.add_item(
         invoice_id=invoice_id,
         organization_id=current_user.organization_id,
@@ -801,6 +804,7 @@ def bulk_set_items(
 ):
     _check_edit_revision(db, current_user, invoice_id, expected_revision, "bulk_set_items")
     svc = InvoiceService(db)
+    svc.refuse_typed_vat_without_number(invoice_id, current_user.organization_id, [i.tax_percentage for i in body.items])
     return svc.bulk_set_items(
         invoice_id=invoice_id,
         organization_id=current_user.organization_id,

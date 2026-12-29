@@ -8,7 +8,7 @@
 
 ## P0: blocks the pilot
 
-P0-1 (closed) to P0-4 are evidence that only people can give. P0-5 is a fault in the code.
+P0-1 and P0-5 are closed. P0-2 to P0-4 are evidence that only people can give.
 
 | # | Gap | What closes it | Who |
 |---|---|---|---|
@@ -16,21 +16,30 @@ P0-1 (closed) to P0-4 are evidence that only people can give. P0-5 is a fault in
 | P0-2 | Production settings are not proven. The tests show the code works when set up as described, not that production is set up that way | The exports listed in [CONFIG.md](CONFIG.md) | Nikhil |
 | P0-3 | The real list of pilot products and their tax codes is not here | Export 10 in CONFIG.md, checked line by line. Training and bundles need an explicit answer | Nikhil, Tax Lead |
 | P0-4 | No go / no-go signatures | Sign the memo's gates after reading this folder | The people named in the memo |
-| P0-5 | **An invoice can be credited twice.** Two identical full-credit requests that arrive together both succeed, and both can then be approved and issued: £240 credited, with £40 VAT, on a £120 invoice. One after the other, the second is refused correctly | Lock the invoice while a credit note is created, and check the 100% limit again on approval and on issue. Not fixed here because this flow belongs to items 91 to 101; that work is now in `main` and does not cover it. The test is in place and marked as an expected failure. Until fixed, the Finance Approver must check the invoice for an existing credit note before approving | Engineering |
+
+## Closed on 29 December 2026 (items 103 to 114)
+
+EV is `test_uk_pilot_evidence.py`, GAPS is `test_uk_pilot_gaps_103_114.py`, both in `backend/tests/privacy/`.
+
+| # | Was | Now | Test |
+|---|---|---|---|
+| P0-5 | An invoice could be credited twice: £240 credited on a £120 invoice | The invoice is locked while a credit note is made. Net, VAT and gross are checked again at approval, at issue and when it is applied; per line on governed invoices. The refusal names the credit note that is already there. The same governed debit note sent twice is charged once | EV `test_t20_…credit…`, `…debit_note…`, `…manual_tax…` |
+| P1-1 | A UK company on manual tax could type 20% without being registered | It needs a VAT number before it can add VAT or issue an invoice with VAT. Other countries are unchanged | GAPS `test_109_…` |
+| P1-2 | Nothing warned that training, education or a bundle may not be standard rated | The approver sees "This may not be standard-rated. Check with the Tax Lead before approving." when the code is `SVC-STD` and the product's name or description suggests it. It looks for words, so an unusual name gives no warning | GAPS `test_112_…` |
+| P1-3 | "Send" pressed again after a timeout sent a second email | The retry answers the first result. "Send again" sends a second email on purpose | GAPS `test_110_…send…` |
+| P1-4 | A payment entered twice without a bank reference made two payments | A retry after a timeout is one payment. Typing the same payment in again later is still a new payment | GAPS `test_110_…payment…` |
+| P1-5 | No single UK switch | "Pause UK VAT" and "Resume UK VAT" in Tax Control Centre, Market availability. A Tax Reviewer asks with a reason, a different Tax Publisher approves with MFA. All four sale types change together. Resume opens what was open before, with the same evidence. A UK version scheduled for a later date still takes effect on that date; the screen says so | GAPS `test_111_…` |
+| P1-7 | "Qty" was empty on a governed credit note | It prints the quantity credited, or "50% of 1" | GAPS `test_105_106_…` |
+| P1-8 | A partial credit request sent twice made two requests | A retry is one request. Two different requests may exist, but approving or issuing both can never pass 100% | GAPS `test_110_a_partial_credit_…`, EV `test_t20_two_partial_…` |
+| P1-9 | A credit for the whole invoice printed "Partial Credit" | "Full credit" or "Partial credit" comes from the amounts, also on credit notes made earlier | GAPS `test_105_…` |
+| P2-2 | Empty "Payment Method" in the receipt email | The row is left out | GAPS `test_113_…` |
+| P2-3 | "£One Hundred Twenty Only" | "One hundred and twenty pounds only" | GAPS `test_114_…` |
 
 ## P1: before a wider release
 
 | # | Gap | What could happen | Suggested fix |
 |---|---|---|---|
-| P1-1 | A UK company on **manual** tax is not checked for a VAT registration | It can type 20% and issue an invoice although it is not registered | Refuse VAT on a UK company's manual invoice without a VAT number. Until then, put every pilot company on governed VAT |
-| P1-2 | Nothing warns the approver that training, education or a bundle may not be standard rated | A person approves `SVC-STD` for exempt training, and the customer is overcharged | Show the Tax Lead's list of doubtful product types at approval |
-| P1-3 | "Send" pressed again **after the first send has finished** (for example after a timeout) sends the email again. The app cannot tell a retry from a deliberate re-send. Two sends that overlap, such as a double click, now send one email (fixed here) | Two identical emails. Still one invoice, one number, one VAT calculation | Send a request key from the screen, as Finalize already accepts |
-| P1-4 | A payment entered twice **without** a bank reference makes two payments. With a reference it is recorded once (fixed here) | A customer credit that does not exist. The invoice itself cannot be paid twice | Require a reference, or send a request key |
-| P1-5 | Two ways to switch the pilot off, neither a single UK button. Suspending the four UK sale types is exact but needs two people, four times. Pausing invoice issue is one switch but stops **every** tenant and country | Slower stop, or a wider one than wanted | One "pause UK" action that suspends all four. Until then rehearse both. Do **not** move a company back to manual tax: that does not stop invoices |
 | P1-6 | PDFs and emails have no accessibility test; the PDFs are not tagged for screen readers | Harder to read for some customers | Tagged PDFs and an email check |
-| P1-7 | The "Qty" column is empty on a governed credit note | Notice 700 asks for the quantity credited | Print the quantity credited, or "50% of 1" |
-| P1-8 | A credit request for **part** of an invoice, sent twice, makes two requests | Two partial credits, if the Finance Approver approves both. The total can never pass 100% | Send a request key from the screen |
-| P1-9 | A credit note for the whole invoice prints "Type: Partial Credit" (sample 05). The amounts are right | The customer reads the wrong word | Print the type from the amount credited |
 | P1-10 | VAT Notice 700 and the memo's April 2027 reform are not in any test as a future rule | A late change could be missed | Add the reform as a new pack version once the law is final. The date mechanism is tested |
 
 ## P2: later
@@ -38,8 +47,6 @@ P0-1 (closed) to P0-4 are evidence that only people can give. P0-5 is a fault in
 | # | Gap | Fix |
 |---|---|---|
 | P2-1 | No receipt PDF. The customer gets a receipt email and an invoice marked PAID | Add one if customers ask |
-| P2-2 | The receipt email shows an empty "Payment Method" when none was entered | Hide the row |
-| P2-3 | "Amount in words" prints "£One Hundred Twenty Only" | "One hundred and twenty pounds only" |
 | P2-4 | A rate change needs two publications: the old rate again with an end date, then the new rate | Do both in one step |
 
 ## Not in the pilot

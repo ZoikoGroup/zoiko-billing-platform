@@ -1473,6 +1473,11 @@ class InvoiceService:
         if message is None:                    # reg 14(1)(d): the seller's own name, address and VAT number (governed VAT)
             message = ukdoc.missing_seller_particular(self.db, organization_id, inv,
                                                       self.config_service.get_configuration(organization_id))
+        if message is None:                    # item 109: tax typed by hand by a UK company with no VAT number
+            message = ukdoc.manual_vat_without_number(
+                self.db, organization_id, inv, self.config_service.get_configuration(organization_id),
+                any(Decimal(str(i.tax_percentage or 0)) > 0 or Decimal(str(i.tax_amount or 0)) > 0
+                    for i in self.item_repo.list_by_invoice(organization_id, inv.id)))
         if message is None:                    # Australia: the ABN and the other tax-invoice items (GST Act s 29-70)
             from app.modules.billing.services import au_gst_document as au
 
@@ -1480,6 +1485,17 @@ class InvoiceService:
                                              self.config_service.get_configuration(organization_id))
             if not blocks:                     # tax typed by hand: a warning on the invoice page, never a refusal
                 message = None
+        if message:
+            raise BadRequestException(message)
+
+    def refuse_typed_vat_without_number(self, invoice_id: int, organization_id: int, rates) -> None:
+        """Item 109, at the moment the VAT is typed: the same rule as at issue, before anything is saved."""
+        from app.modules.billing.services import uk_vat_document as ukdoc
+
+        if not any(Decimal(str(r or 0)) > 0 for r in rates):
+            return
+        message = ukdoc.manual_vat_without_number(self.db, organization_id, self.repo.get_by_id(invoice_id, organization_id),
+                                                  self.config_service.get_configuration(organization_id), True)
         if message:
             raise BadRequestException(message)
 
@@ -1716,7 +1732,7 @@ class InvoiceService:
             raise BadRequestException(str(exc))
 
         inv = self.repo.get_by_id(invoice_id, organization_id)
-        if inv.status == InvoiceStatus.SENT and inv.sent_at is not None and inv.sent_at >= started:
+        if inv.status == InvoiceStatus.SENT and inv.sent_at is not None and inv.sent_at > started:
             self._lock_for_issue(invoice_id, organization_id)      # sent while this request was starting: a double click
 
         if inv.status == InvoiceStatus.DRAFT:

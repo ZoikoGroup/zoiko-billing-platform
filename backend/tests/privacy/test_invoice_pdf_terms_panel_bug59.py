@@ -63,13 +63,13 @@ def test_terms_sit_beside_bank_details_when_there_are_any(render):
 
 
 @pytest.mark.parametrize("value,currency,words", [
-    ("5083", "GBP", "GBP Five Thousand Eighty Three Only"),
-    ("1250000.50", "USD", "USD One Million Two Hundred Fifty Thousand and 50/100 Only"),
-    ("123.456", "KWD", "KWD One Hundred Twenty Three and 456/1000 Only"),
-    ("1200", "JPY", "JPY One Thousand Two Hundred Only"),
-    ("0", "EUR", "EUR Zero Only"),
-    ("118000", "INR", "One Lakh Eighteen Thousand Rupees Only"),
-    ("118000", "", "One Lakh Eighteen Thousand Rupees Only"),
+    ("5083", "GBP", "Five thousand and eighty-three pounds only"),
+    ("1250000.50", "USD", "One million two hundred and fifty thousand dollars and fifty cents only"),
+    ("123.456", "KWD", "One hundred and twenty-three KWD and 456/1000 only"),
+    ("1200", "JPY", "One thousand two hundred JPY only"),
+    ("0", "EUR", "Zero euros only"),
+    ("118000", "INR", "One lakh eighteen thousand rupees only"),
+    ("118000", "", "One lakh eighteen thousand rupees only"),
 ])
 def test_amount_in_words_names_the_invoice_currency(value, currency, words):
     from app.modules.billing.services.pdf_service import _amount_in_words

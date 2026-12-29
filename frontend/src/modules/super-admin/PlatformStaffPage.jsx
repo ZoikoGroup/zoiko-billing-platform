@@ -8,7 +8,8 @@ import { EmptyState, Skeleton, StatusPill } from "../../components/saas-ui";
 import { ErrorState } from "../../components/billing-shared";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import { useMfaSettings } from "../../service/mfaSettings";
-import { platformRolesOf } from "../../config/roles";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
+import { PLATFORM_ROLE_MANAGERS, platformRolesOf } from "../../config/roles";
 import { listPlatformUsers, listRoleChanges } from "../../service/platformRoleService";
 import {
   approveStaffInvite, copyStaffInviteLink, createStaffSetupLink, getStaffInviteConfig, listStaffInvites, rejectStaffInvite, requestStaffInvite, resendStaffInvite,
@@ -226,7 +227,7 @@ export default function PlatformStaffPage() {
   useEffect(() => { if (allowed) load(); }, [allowed, load]);
 
   if (!me) return <Navigate to="/login" replace />;
-  if (!allowed) return <p role="alert" className="text-sm text-slate-600">Only a Platform Administrator can invite or deactivate Zoiko staff.</p>;
+  if (!allowed) return <RoleAccessNotice title="Zoiko staff" roles={PLATFORM_ROLE_MANAGERS} />;
 
   const run = async (fn, okText) => {
     setBusy(true); setError(null); setNotice(null);

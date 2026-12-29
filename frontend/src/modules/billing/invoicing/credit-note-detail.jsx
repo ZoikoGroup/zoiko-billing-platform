@@ -140,14 +140,15 @@ export default function CreditNoteDetailPage() {
 
   // The PDF is made by the server, which prints the seller's and the buyer's FULL tax numbers (the browser only
   // ever holds masked values, so a document built here would carry masked numbers).
-  const handleDownloadPdf = async () => {
+  const handlePdf = async (print) => {
     if (!cn) return;
     try {
-      await governedTaxApi.downloadCreditNotePdf(cn.id, `${(cn.credit_note_number || `credit-note-${cn.id}`).replace(/[^a-zA-Z0-9-_]/g, "_")}.pdf`);
+      await governedTaxApi[print ? "printCreditNotePdf" : "downloadCreditNotePdf"](cn.id, `${(cn.credit_note_number || `credit-note-${cn.id}`).replace(/[^a-zA-Z0-9-_]/g, "_")}.pdf`);
     } catch (err) {
       setFormError(err?.message || "The PDF could not be downloaded.");
     }
   };
+  const handleDownloadPdf = () => handlePdf(false);
 
   if (loading) {
     return (
@@ -337,7 +338,7 @@ export default function CreditNoteDetailPage() {
           <div className="rounded-3xl border border-slate-200 bg-white p-5 card-shadow">
             <p className={labelClass}>Quick Actions</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <Button size="sm" variant="secondary" icon={Printer} onClick={() => window.print()} className="w-full">Print</Button>
+              <Button size="sm" variant="secondary" icon={Printer} onClick={() => handlePdf(true)} className="w-full">Print</Button>
               <Button size="sm" variant="secondary" icon={Download} onClick={handleDownloadPdf} className="w-full">Download</Button>
               {isDraft && (canApprove ? (
                 <Button size="sm" variant="secondary" icon={CheckCircle} loading={actionLoading === "approve"} onClick={() => setConfirmAction("approve")} className="col-span-2 w-full">Approve</Button>

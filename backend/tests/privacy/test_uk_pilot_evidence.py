@@ -445,14 +445,101 @@ def test_t22_credits_can_never_add_up_to_more_than_the_invoice(uk):
     assert after[2:] == before[2:] and after[0] == before[0]
 
 
-@pytest.mark.xfail(strict=False, reason="GAPS P0-5: credit notes are created without a lock on the invoice (credit-note flow, items 91 to 101)")
 def test_t20_two_identical_full_credit_requests_at_once_credit_the_invoice_once(uk):
     inv_id = sent(uk, customer(uk), SAAS)
     body = _credit_body(uk, inv_id, "1")
     out = Many(uk).post(*[(f"{T}/invoices/{inv_id}/credit-notes", body)] * 2)
-    assert sorted(r.status_code for r in out)[0] == 201, [r.text[:300] for r in out]
+    assert sorted(r.status_code for r in out) == [201, 400], [r.text[:300] for r in out]
     notes = uk.db.query(CreditNote).filter_by(organization_id=uk.org_id, invoice_id=inv_id).all()
     assert len(notes) == 1 and sum(n.total_amount for n in notes) == D("120"), [(r.status_code, r.text[:200]) for r in out]
+    refused_text = next(r for r in out if r.status_code == 400).json()["message"]
+    assert "beyond 100%" in refused_text and notes[0].credit_note_number in refused_text and "Void" in refused_text, refused_text
+    cn_id = notes[0].id
+    ok(uk.as_("finance").post(f"{CN}/{cn_id}/approve", params=WHY))
+    out = Many(uk).post(*[(f"{CN}/{cn_id}/issue?apply=true", None)] * 2)     # issued once, however often it is pressed
+    assert sorted(r.status_code for r in out) == [200, 400], [r.text[:300] for r in out]
+    assert D(invoice(uk, inv_id)["balance_due"]) == 0
+
+
+def test_t20_two_partial_credit_requests_at_once_can_both_exist_but_never_pass_100_percent(uk):
+    inv_id = sent(uk, customer(uk), SAAS)
+    url = f"{T}/invoices/{inv_id}/credit-notes"
+    out = Many(uk).post(*[(url, _credit_body(uk, inv_id, "0.5"))] * 2)
+    assert [r.status_code for r in out] == [201, 201], [r.text[:300] for r in out]                 # together exactly 100%
+    out = Many(uk).post(*[(url, _credit_body(uk, inv_id, "0.01"))] * 2)
+    assert [r.status_code for r in out] == [400, 400], [r.text[:300] for r in out]
+    notes = uk.db.query(CreditNote).filter_by(organization_id=uk.org_id, invoice_id=inv_id).all()
+    assert (sum(n.subtotal for n in notes), sum(n.tax_amount for n in notes), sum(n.total_amount for n in notes)) == (D(100), D(20), D(120))
+
+    other = sent(uk, customer(uk, "Second Buyer Ltd"), SAAS)
+    out = Many(uk).post(*[(f"{T}/invoices/{other}/credit-notes", _credit_body(uk, other, "0.6"))] * 2)
+    assert sorted(r.status_code for r in out) == [201, 400], [r.text[:300] for r in out]
+
+
+def _forced_twin(w, note_id, tag):
+    """A second credit note like the ones the old code could store: a copy with its own number, written past the check."""
+    from sqlalchemy import inspect
+
+    from app.modules.tax.quote_models import CreditNoteTaxLine
+
+    def copy(row, **over):
+        values = {c.key: getattr(row, c.key) for c in inspect(type(row)).column_attrs if c.key != "id"}
+        return type(row)(**{**values, **over})
+    old = w.db.get(CreditNote, note_id)
+    twin = copy(old, credit_note_number=f"{old.credit_note_number}-{tag}", numbering_sequence=old.numbering_sequence + 1000 * tag)
+    w.db.add(twin)
+    w.db.flush()
+    for line in w.db.query(CreditNoteTaxLine).filter_by(credit_note_id=note_id).all():
+        w.db.add(copy(line, credit_note_id=twin.id))
+    w.db.commit()
+    return twin.id
+
+
+@pytest.mark.parametrize("fraction", ["1", "0.6"])
+def test_t20_duplicates_stored_before_the_lock_are_stopped_at_approval_and_at_issue(uk, fraction):
+    from tests.privacy.test_credit_note_flow import propose
+
+    first = propose(uk, sent(uk, customer(uk), SAAS), fraction)["credit_note_id"]
+    draft_twin, approved_twin = _forced_twin(uk, first, 1), _forced_twin(uk, first, 2)
+    many = Many(uk)
+    out = many.post(*[(f"{CN}/{i}/approve?reason=Checked+against+the+order", None) for i in (first, draft_twin)], who="finance")
+    assert sorted(r.status_code for r in out) == [200, 400], [r.text[:300] for r in out]
+    assert "beyond 100%" in next(r for r in out if r.status_code == 400).text
+    uk.db.expire_all()
+    approved = next(i for i in (first, draft_twin) if uk.db.get(CreditNote, i).status.value == "approved")
+    twin = uk.db.get(CreditNote, approved_twin)                                 # both approved, as the old code allowed
+    twin.status = uk.db.get(CreditNote, approved).status
+    uk.db.commit()
+    out = Many(uk).post(*[(f"{CN}/{i}/issue?apply=true", None) for i in (approved, approved_twin)])
+    assert sorted(r.status_code for r in out) == [200, 400], [r.text[:300] for r in out]
+    uk.db.expire_all()
+    assert sum(1 for i in (first, draft_twin, approved_twin)
+               if uk.db.get(CreditNote, i).status.value in ("issued", "partially_applied", "fully_applied")) == 1
+
+
+def test_t20_the_same_debit_note_twice_at_once_is_charged_once(uk):
+    from app.modules.billing.debit_note_models import DebitNote
+
+    inv_id = sent(uk, customer(uk), SAAS)
+    item = ok(uk.as_("maker").get(f"{INV}/{inv_id}/items"))[0]
+    body = {"lines": [{"invoice_item_id": item["id"], "net_amount": "10.00"}], "reason": "Additional usage"}
+    out = Many(uk).post(*[(f"{T}/invoices/{inv_id}/debit-notes", body)] * 2)
+    assert sorted(r.status_code for r in out) == [201, 400], [r.text[:300] for r in out]
+    assert "already adds exactly this" in next(r for r in out if r.status_code == 400).text
+    ok(uk.as_("maker").post(f"{T}/invoices/{inv_id}/debit-notes", json={**body, "reason": "Additional usage in week 2"}), 201)
+    assert uk.db.query(DebitNote).filter_by(invoice_id=inv_id).count() == 2
+
+
+def test_t20_a_manual_tax_invoice_cannot_be_credited_twice_either(uk):
+    from tests.privacy.test_credit_note_flow import manual_customer, manual_invoice
+
+    cust = manual_customer(uk)
+    inv_id = manual_invoice(uk, cust)                                           # 1000 + 180 = 1180
+    body = {"customer_id": cust["id"], "invoice_id": inv_id, "credit_note_type": "full_credit", "subtotal": "1000.00",
+            "tax_amount": "180.00", "total_amount": "1180.00", "currency": "INR", "issue_date": TODAY.isoformat(), "reason": "Cancelled"}
+    out = Many(uk).post(*[(CN, body)] * 2)
+    assert sorted(r.status_code for r in out) == [201, 400], [r.text[:300] for r in out]
+    assert "beyond 100%" in next(r for r in out if r.status_code == 400).text
 
 
 def test_t23_a_replayed_payment_settles_once(uk):

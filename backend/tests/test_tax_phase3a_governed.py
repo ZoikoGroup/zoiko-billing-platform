@@ -533,7 +533,7 @@ def test_arch_t15_credit_uses_the_original_calculation_after_a_rate_change(w):
     note = GovernedCreditService(w["db"]).create(w["org"].id, w["maker"].id, inv.id,
                                                  lines=[{"invoice_item_id": inv.items[0].id}])
     assert note.tax_amount == Decimal("20.00") and note.total_amount == Decimal("120.00")
-    assert note.credit_note_type == CreditNoteType.PARTIAL_CREDIT
+    assert note.credit_note_type == CreditNoteType.FULL_CREDIT           # the whole invoice (item 105)
 
 
 def test_arch_t15_generic_credit_flows_refuse_governed_invoices(w):

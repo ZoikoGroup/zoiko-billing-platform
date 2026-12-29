@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, AlertTriangle, ClipboardCheck, HelpCircle, RefreshCw, CheckCheck, Check, Inbox, Loader2 } from "lucide-react";
+import { Bell, AlertTriangle, ClipboardCheck, RefreshCw, CheckCheck, Check, Inbox, Loader2 } from "lucide-react";
 import {
   getPlatformNotifications,
   markAllPlatformNotificationsRead,
   markPlatformNotificationRead,
 } from "../../service/superAdminNotificationsService";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
+import { OPERATIONS_READERS } from "../../config/roles";
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner, StatusBadge } from "../../components/billing-shared";
 import { formatDateTime } from "./constants";
@@ -234,13 +236,7 @@ export default function NotificationsPage() {
 
       <div className="mt-6">
         {forbidden ? (
-          <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm">
-            <HelpCircle size={18} className="mt-0.5 shrink-0 text-amber-500" />
-            <p className="text-amber-800">
-              Not available — your platform role does not include the triage.read capability. Ask a Platform
-              Administrator for access.
-            </p>
-          </div>
+          <RoleAccessNotice title="Notifications" roles={OPERATIONS_READERS} heading="h2" />
         ) : loading && !feed ? (
           <Spinner />
         ) : error && !feed ? (

@@ -42,12 +42,13 @@ import {
 } from "../../service/privilegedAccessService";
 import { PageHeader, Modal, Field, Button, SearchInput, HubTabs } from "../../components/billing-ui";
 import { ErrorState, Spinner, SuccessMessage, StatusBadge, EmptyState, useConfirmationDialog } from "../../components/billing-shared";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
 import useIsDesktopViewport from "../../hooks/useIsDesktopViewport";
 import MobileWriteBlock from "./MobileWriteBlock";
 import { formatDateTime } from "./constants";
 import { useCommandCenter } from "../../context/CommandCenterContext";
 import { useAuth } from "../../context/AuthContext";
-import { canRequestTenantSupport, canRevokeTenantSupport, canBreakGlass, canReviewBreakGlass, platformRolesOf } from "../../config/roles";
+import { TENANT_SUPPORT_ROLES, canRequestTenantSupport, canRevokeTenantSupport, canBreakGlass, canReviewBreakGlass, platformRolesOf } from "../../config/roles";
 
 // How often the page re-checks a request that is waiting on someone else.
 const PENDING_POLL_MS = 10000;
@@ -1621,13 +1622,7 @@ export default function SupportAccessPage() {
       )}
 
       {tabs.length === 0 ? (
-        <div className="mt-6">
-          <EmptyState
-            icon={ShieldAlert}
-            title="Your role can't use support access"
-            message={`Support access is available to support operators, security operators, auditors and platform administrators. Your platform role is ${role.length ? role.join(", ").replace(/_/g, " ") : "not set"} — ask a platform administrator if you need it.`}
-          />
-        </div>
+        <RoleAccessNotice title="Support Access" roles={TENANT_SUPPORT_ROLES} heading="h2" className="mt-6" />
       ) : (
         <>
           {tabs.length > 1 && (

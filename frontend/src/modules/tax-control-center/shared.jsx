@@ -4,6 +4,8 @@ import {
   AlertCircle, AlertTriangle, Archive, BadgeCheck, CheckCircle2, Circle, Clock, FileEdit, Info, KeyRound, Lock, MinusCircle, ShieldCheck, X, XCircle,
 } from "lucide-react";
 
+import RoleAccessNotice from "../../components/RoleAccessNotice";
+import { TAX_REGISTRY_READERS } from "./access";
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, Modal } from "../../components/billing-ui";
 import { errorReferenceFor, formatReference } from "../../service/errorReference";
 import { fetchAllPages, listApprovalsInbox, listTaxPeople } from "./taxRegistryService";
@@ -865,17 +867,7 @@ export function DefinitionList({ rows, columns = 2 }) {
 }
 
 export function NoAccess() {
-  return (
-    <div className={`${PANEL} mx-auto max-w-xl text-center`} role="alert">
-      <Lock className="mx-auto mb-3 h-8 w-8 text-slate-500" aria-hidden="true" />
-      <h1 className={`text-lg font-bold ${STRONG}`}>No access to the Tax Control Center</h1>
-      <p className={`mt-2 text-sm ${MUTED}`}>
-        This console is for Zoiko tax staff with the Tax Reviewer or Tax Publisher platform role. Other platform
-        roles, including Platform Administrator, have no access by default. Ask a platform administrator to assign a
-        tax role if you need it.
-      </p>
-    </div>
-  );
+  return <RoleAccessNotice title="the Tax Control Center" roles={TAX_REGISTRY_READERS} />;
 }
 
 // ── Success toast ────────────────────────────────────────────────────────

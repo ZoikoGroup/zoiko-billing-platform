@@ -22,7 +22,10 @@ export function TaxDateEditor({ invoiceId, taxDate, issueDate, onSaved, taxWord 
   const [value, setValue] = useState(taxDate || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  useEffect(() => { setValue(taxDate || ""); }, [taxDate]);
+  // Follow a saved date that changes on the server. Done while rendering, not in an effect: an effect also runs just after
+  // the field first appears, and put the old date back over one that was typed in that moment.
+  const [shownFor, setShownFor] = useState(taxDate);
+  if (shownFor !== taxDate) { setShownFor(taxDate); setValue(taxDate || ""); }
   const save = async (date) => {
     setBusy(true);
     setError(null);

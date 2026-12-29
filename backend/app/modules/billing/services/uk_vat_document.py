@@ -447,6 +447,31 @@ def missing_seller_particular(db: Optional[Session], organization_id: Optional[i
     return None
 
 
+def manual_vat_without_number(db: Optional[Session], organization_id: Optional[int], invoice, org_config,
+                              charges_vat: bool) -> Optional[str]:
+    """Item 109: a UK company that types its tax by hand may charge VAT only when it has a VAT number (on the company, in its
+    settings, or on a GB registration). None for governed companies (checked above) and for every other country."""
+    if db is None or not charges_vat or governed_uk_seller(db, organization_id, invoice) is not None:
+        return None
+    from app.modules.billing.services.issuing_company import issuing_config
+    from app.modules.tax.enums import EntityTaxRegime, RegistrationStatus
+    from app.modules.tax.models import EntityTaxRegistration as Reg
+    from app.modules.tax.registry_models import TaxJurisdiction
+
+    s = seller(db, organization_id, invoice, issuing_config(db, invoice, org_config))
+    if not s.is_gb or s.vat_number or getattr(s.entity, "tax_regime", None) == EntityTaxRegime.GOVERNED:
+        return None
+    if s.entity is not None and db.query(Reg.id).join(TaxJurisdiction, TaxJurisdiction.id == Reg.jurisdiction_id).filter(
+            Reg.organization_id == organization_id, Reg.seller_entity_id == s.entity.id, Reg.status == RegistrationStatus.ACTIVE,
+            Reg.registration_number.isnot(None), TaxJurisdiction.country_code == "GB").first() is not None:
+        return None
+    return MANUAL_VAT_WITHOUT_NUMBER
+
+
+MANUAL_VAT_WITHOUT_NUMBER = ("This UK company has no VAT number, so it cannot charge VAT. Add its VAT number first, or set the "
+                             "tax on every line to 0%.")
+
+
 def without_number(lines: List[str], number: Any) -> List[str]:
     """Drop identifier lines ('Label: value') whose value is the given number, compared normalised."""
     key = normalise_vat(number)
@@ -633,6 +658,21 @@ def _original_invoice(db: Optional[Session], organization_id: Optional[int], inv
     return db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id).first()
 
 
+def credited_quantity(quote_line, tax_line) -> str:
+    """Item 106: how much of the invoice line is credited: "1", "2" (of 5), or "50% of 1" when it is not a whole number."""
+    quantity, base = _dec(quote_line.quantity), _dec(quote_line.taxable_base_unrounded)
+    plain = lambda v: f"{v.normalize():f}"  # noqa: E731
+    if base == 0:
+        return plain(quantity)
+    share = -_dec(tax_line.credited_base_unrounded) / base
+    if abs(share - 1) < Decimal("0.0001"):
+        return plain(quantity)
+    units = quantity * share
+    if units >= Decimal("0.5") and abs(units - round(units)) < Decimal("0.0005"):
+        return plain(Decimal(round(units)))
+    return f"{plain((share * 100).quantize(Decimal('0.01')))}% of {plain(quantity)}"
+
+
 def _governed_rows(db: Session, organization_id: int, credit_note, original,
                    terms: DocumentTerms = UK_TERMS) -> List[UkCreditRow]:
     from app.modules.billing.models import InvoiceItem
@@ -661,7 +701,7 @@ def _governed_rows(db: Session, organization_id: int, credit_note, original,
         item = items.get(q.document_line_id) if q is not None else None
         rows.append(UkCreditRow(
             description=_clean(getattr(item, "description", None)) or "Credited line",
-            quantity="",
+            quantity=credited_quantity(q, parts[0]) if q is not None else "",
             rate_label=governed_rate_label(q.outcome, q.effective_rate, terms) if q is not None else "",
             net=-_dec(parts[0].credited_base),                         # one credited base per line and note
             vat=-sum((_dec(p.credited_tax) for p in parts), ZERO),

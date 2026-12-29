@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.modules.auth.models import PlatformRole, UserRole
-from app.modules.billing.models import CreditNoteType, InvoiceStatus
+from app.modules.billing.models import CreditNote, CreditNoteType, InvoiceStatus
 from app.modules.billing.services.credit_note_service import CreditNoteService
 from app.modules.super_admin.models import AttentionItem
 from app.modules.tax.anomaly_models import TaxAnomalyRun
@@ -87,11 +87,15 @@ def test_credit_notes_exceeding_the_original_are_flagged(db_session, w):
     legacy.total_amount = Decimal("100.00")
     db_session.commit()
     svc = CreditNoteService(db_session)
-    for amount in ("60.00", "60.00"):
+    for amount in ("60.00", "40.00"):
         svc.create_credit_note(w["org"].id, w["maker"].id, customer_id=customer.id, credit_note_number="auto",
                                credit_note_type=CreditNoteType.PARTIAL_CREDIT, total_amount=Decimal(amount),
                                issue_date=date.today(), subtotal=Decimal(amount), discount_amount=Decimal("0"),
                                tax_amount=Decimal("0"), invoice_id=legacy.id, currency=legacy.currency)
+    # Since item 103 the app refuses to go past 100%; the check still finds what was stored before that.
+    db_session.query(CreditNote).filter(CreditNote.invoice_id == legacy.id, CreditNote.total_amount == Decimal("40.00")).update(
+        {CreditNote.total_amount: Decimal("60.00"), CreditNote.subtotal: Decimal("60.00")})
+    db_session.commit()
     result = AnomalyService(db_session).run()
     assert result["credits"]["found"] == 1
     found = items(db_session, ReviewItemKind.CREDIT_EXCEEDS_ORIGINAL)

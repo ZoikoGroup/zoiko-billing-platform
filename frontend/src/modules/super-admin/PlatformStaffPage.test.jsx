@@ -374,7 +374,7 @@ describe("Zoiko staff page (team layout)", () => {
   it("only a platform administrator sees it", () => {
     current.user = { id: 1, role: "super_admin", platform_role: "auditor" };
     mount();
-    expect(screen.getByRole("alert")).toHaveTextContent("Only a Platform Administrator");
+    expect(screen.getByRole("alert")).toHaveTextContent("No access to Zoiko staff");
     expect(svc.getStaffInviteConfig).not.toHaveBeenCalled();
     current.user = { id: 1, role: "super_admin", platform_role: "platform_administrator" };
   });

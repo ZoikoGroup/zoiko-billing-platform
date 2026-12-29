@@ -80,6 +80,7 @@ export default function ReviewDrawer({ item, suspended, onClose, onDecide }) {
             {amount ? <span className="text-lg font-semibold tabular-nums text-slate-900">{amount}</span> : null}
           </div>
           <DocumentLine item={item} />
+          {item.warning ? <p role="note" className="rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900">{item.warning}</p> : null}
           {item.summary ? <p className="text-sm text-slate-800">{item.document ? `Reason: ${item.summary}` : item.summary}</p> : null}
 
           <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-2 text-sm">

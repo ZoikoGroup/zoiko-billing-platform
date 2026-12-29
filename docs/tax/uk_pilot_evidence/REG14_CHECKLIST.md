@@ -40,5 +40,5 @@ Prepared by engineering. It is not tax advice and nobody has signed it.
 | Original invoice number and date | "Against invoice INV/… dated …" | Pass |
 | Reason | "Notes" | Pass |
 | Description, rate, net and VAT per line | Line table | Pass |
-| Quantity per line | The column is there but **empty** | **Fail**: GAPS P1-7 |
+| Quantity per line | "1", "2", or "50% of 1" when part of a line is credited | OK (item 106) |
 | Totals: net credited, VAT credited, total | Totals | Pass |

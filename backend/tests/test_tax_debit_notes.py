@@ -94,18 +94,18 @@ def test_another_organization_cannot_see_or_debit_the_invoice(w, db_session):
 
 def test_numbers_are_consecutive_per_series_and_period_and_reset_by_period(w):
     inv = issued(w)
-    assert [create(w, inv).debit_note_number for _ in range(2)] == ["DN/2026/00001", "DN/2026/00002"]
-    assert create(w, inv, issue_date=date(2027, 1, 5)).debit_note_number == "DN/2027/00001"
-    assert create(w, inv, issue_date=DAY, series_code="dx").debit_note_number == "DX/2026/00001"
-    assert create(w, inv, issue_date=DAY).debit_note_number == "DN/2026/00003"
+    assert [create(w, inv, reason=f"Usage {n}").debit_note_number for n in range(2)] == ["DN/2026/00001", "DN/2026/00002"]
+    assert create(w, inv, reason="January", issue_date=date(2027, 1, 5)).debit_note_number == "DN/2027/00001"
+    assert create(w, inv, reason="Other series", issue_date=DAY, series_code="dx").debit_note_number == "DX/2026/00001"
+    assert create(w, inv, reason="June", issue_date=DAY).debit_note_number == "DN/2026/00003"
 
 
 def test_indian_seller_numbers_per_financial_year_within_the_irp_limit(w):
     w["entity"].country_code = "IN"
     w["db"].commit()
     inv = issued(w)
-    a = create(w, inv, issue_date=date(2026, 3, 31)).debit_note_number
-    b = create(w, inv, issue_date=date(2026, 4, 1)).debit_note_number
+    a = create(w, inv, reason="March", issue_date=date(2026, 3, 31)).debit_note_number
+    b = create(w, inv, reason="April", issue_date=date(2026, 4, 1)).debit_note_number
     assert (a, b) == ("DN/2025-26/00001", "DN/2026-27/00001") and len(b) <= 16
 
 

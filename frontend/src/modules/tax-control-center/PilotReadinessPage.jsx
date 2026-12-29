@@ -4,7 +4,8 @@ import { Link, Navigate } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
 import { PageHeader } from "../../components/billing-ui";
-import { canReadCertification } from "./access";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
+import { CERTIFICATION_READERS, canReadCertification } from "./access";
 import { getFilingPreview, getPilotReconciliations, getPilotTenants, getReadiness } from "./pilotService";
 import { InlineError, MUTED, PANEL, STRONG } from "./shared";
 
@@ -36,7 +37,7 @@ export default function PilotReadinessPage() {
     return () => { alive = false; };
   }, [allowed, country]);
   if (!user) return <Navigate to="/login" replace />;
-  if (!allowed) return <section className={PANEL}><p className={MUTED}>This view is for release signatories, the Tax Publisher and the Auditor.</p></section>;
+  if (!allowed) return <RoleAccessNotice title="Pilot readiness" roles={CERTIFICATION_READERS} />;
   const run = async (scopeId) => {
     setError(null);
     try { setPreview(await getFilingPreview(scopeId, period.start, period.end)); }
