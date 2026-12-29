@@ -34,5 +34,14 @@ Built (Task 12, spec 05). `POST /api/super-admin/reconciliation-periods/{org_id}
 ## Kill switch
 Suspending a certification scope stops new quotes and issuing for that scope (refusal `CERT_HELD`). Credit notes, debit notes, voids and refunds on existing documents keep working. Resuming does not renumber or reissue anything. Tests: `tests/privacy/test_scope_suspension_r314.py`, `tests/privacy/test_ops_health_task12.py`.
 
+## Stored India e-invoice data (migration `f4c8e2b6a0d3`)
+
+`einvoice_records.payload_json`, `signed_invoice` and `signed_qr` are encrypted at rest with the tax identifier key.
+
+- **Deploy:** `alembic upgrade head` encrypts existing rows. It needs the two tax identifier keys and changes nothing if one is missing.
+- **Check:** `SELECT count(*) FROM einvoice_records WHERE payload_json NOT LIKE 'enc:v1:%'` returns 0.
+- **Going back:** the previous version of the app cannot read these values. With the same keys in place, run `alembic downgrade e3b7d1a9f4c6` first, then put the old code back. A wrong key stops the downgrade before anything is written.
+- **`EINVOICE_PAYLOAD_UNREADABLE`:** the stored form cannot be decrypted, so nothing is sent. Check that the current or previous key is the one that encrypted it. Do not edit the row.
+
 ## Escalation
 No on-call rota, paging tool or named responder exists in the repository. **OPEN: assign.** Until then alerts surface only on the Operations health page and as Attention items.
