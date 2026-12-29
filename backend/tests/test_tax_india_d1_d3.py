@@ -361,3 +361,25 @@ def test_the_entity_band_defaults_to_unknown_is_writable_and_validated(w):      
         SellerLegalEntityUpdate(aggregate_turnover_band="over_9000")
     assert SellerLegalEntityUpdate(aggregate_turnover_band="upto_5cr").aggregate_turnover_band == "upto_5cr"
     assert "aggregate_turnover_band" in __import__("app.modules.tax.legal_entity_service", fromlist=["x"]).ENTITY_WRITABLE_FIELDS
+
+@pytest.mark.parametrize("band", ["upto_5cr", "above_5cr", "unknown"])
+def test_the_company_screen_gets_the_same_data_with_the_sac_flag_off_and_on(w, band):      # noqa: F811
+    """The turnover hint must read the same with the flag off and on. Its text is pinned in IndiaD1D3.test.jsx; here the API the
+    screen reads must not change with the flag."""
+    from app.modules.tax.router import list_legal_entities
+    from app.modules.tax.pagination import PageParams
+    from app.modules.tax.schemas import SellerLegalEntityListResponse
+
+    _india_entity(w, band)
+
+    def screen_data(mode):
+        if mode != "off":
+            set_flag(w["db"], w["org"].id, SAC, mode)
+        assert rollout.effective(w["db"], SAC, w["org"].id)[0] == mode
+        out = list_legal_entities(include_inactive=False, page=PageParams(cursor=None, limit=50), db=w["db"], organization_id=w["org"].id)
+        return SellerLegalEntityListResponse.model_validate(out, from_attributes=True).model_dump(mode="json")
+
+    off = screen_data("off")
+    assert [e["aggregate_turnover_band"] for e in off["items"] if e["id"] == w["entity"].id] == [band]
+    assert screen_data("audit") == off
+    assert screen_data("enforce") == off

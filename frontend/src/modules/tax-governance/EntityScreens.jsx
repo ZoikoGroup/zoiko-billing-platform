@@ -184,7 +184,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
         {form.country_code === "IN" && (
           <>
             <Field label="Aggregate turnover, previous financial year" htmlFor={`${base}-band`}
-                   hint="Decides how many digits your service SAC needs: 6 above Rs 5 crore, 4 allowed up to Rs 5 crore (Notification 78/2020-CT). Leave on 'Not set' to keep the 6-digit rule. Zoiko sends 6-digit SAC codes on e-invoices.">
+                   hint="Used to decide how many digits your service SAC needs. 6 digits always work. 4 digits are accepted only for a company up to Rs 5 crore (Notification 78/2020-CT), and only when Zoiko has turned this on for your organization. Zoiko sends 6-digit SAC codes on e-invoices.">
               <Select id={`${base}-band`} value={form.aggregate_turnover_band || "unknown"}
                       onChange={(val) => setForm((v) => ({ ...v, aggregate_turnover_band: val }))} placeholder=""
                       options={[{ value: "unknown", label: "Not set (6-digit SAC)" }, { value: "upto_5cr", label: "Up to Rs 5 crore" },
