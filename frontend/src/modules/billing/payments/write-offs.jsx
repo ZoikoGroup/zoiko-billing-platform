@@ -1,4 +1,4 @@
-import { getOrgBaseCurrency } from "../utils/CurrencyContext";
+import { useCurrency } from "../utils/CurrencyContext";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -62,6 +62,7 @@ const emptyCreateForm = (currency) => ({
 });
 
 export default function WriteOffsPage() {
+  const { baseCurrency } = useCurrency();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -307,7 +308,7 @@ export default function WriteOffsPage() {
         subtitle="Write off bad debt, adjust balances, and record financial adjustments"
         icon={ScrollText}
         iconGradient={DOMAIN_ACCENTS.writeoffs.chip}
-        crumbs={[{ label: "Billing", href: "/billing" }, { label: "Payments", href: "/billing/payments/dashboard" }, {}]}
+        crumbs={[{ label: "Billing", href: "/billing" }, { label: "Payments", href: "/billing/payments/dashboard" }, { label: "Write-offs" }]}
         lastUpdated={lastUpdated}
         onRefresh={() => fetchWriteOffs()}
         refreshing={refreshing}
@@ -321,8 +322,8 @@ export default function WriteOffsPage() {
           <>
             <DashboardStatCard title="Total Write-offs" value={(stats.total_count || 0).toLocaleString()} icon={ScrollText} color={DOMAIN_ACCENTS.writeoffs.chip} />
             <DashboardStatCard title="Pending Approval" value={(stats.pending_approval_count || 0).toLocaleString()} icon={Clock} color="from-amber-500 to-orange-500" />
-            <DashboardStatCard title="Executed Value" value={Number(stats.executed_value || 0)} currency={getOrgBaseCurrency()} icon={CheckCircle} color="from-emerald-500 to-teal-500" />
-            <DashboardStatCard title="Outstanding Value" value={Number(stats.outstanding_value || 0)} currency={getOrgBaseCurrency()} icon={Wallet} color="from-slate-400 to-slate-500" />
+            <DashboardStatCard title="Executed Value" value={formatDisplayCurrency(Number(stats.executed_value || 0), baseCurrency)} icon={CheckCircle} color="from-emerald-500 to-teal-500" />
+            <DashboardStatCard title="Outstanding Value" value={formatDisplayCurrency(Number(stats.outstanding_value || 0), baseCurrency)} icon={Wallet} color="from-slate-400 to-slate-500" />
           </>
         )}
       </div>
