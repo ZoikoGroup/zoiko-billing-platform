@@ -37,6 +37,8 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 const local = (y, mo, d) => new Date(y, mo - 1, d).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+// The date the field holds. Its visible text may be as typed (2026-01-01) or in words (1 Jan 2026), so tests read the ISO value.
+const heldDate = (label) => screen.getByLabelText(label).parentElement.querySelector("[data-date-picker]");
 const clearBtn = () => screen.queryAllByRole("button", { name: "Clear filters" })[0];
 
 async function pickRange(from, to) {
@@ -70,8 +72,8 @@ describe("BUG-12.3 Usage Billing date range", () => {
     const callsBefore = m.usage.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(m.usage.mock.calls.length).toBeGreaterThan(callsBefore));
-    expect(screen.getByLabelText("Created from date")).toHaveValue("2026-01-01");
-    expect(screen.getByLabelText("Created to date")).toHaveValue("2026-01-31");
+    expect(heldDate("Created from date")).toHaveValue("2026-01-01");
+    expect(heldDate("Created to date")).toHaveValue("2026-01-31");
     expect(screen.queryByText("Storage GB")).not.toBeInTheDocument();
   });
 

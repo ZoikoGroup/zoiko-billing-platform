@@ -62,7 +62,7 @@ A debit note that adds GST shows the same items as "GST added" and "Total added"
 
 ## The approved form (AU-22 GSTR 2013/1, AU-23 GSTR 2013/2)
 
-**Answer (DRAFT, for the Tax Lead to confirm): there is no set form. A document that contains the required information is in the
+**Answer (DRAFT; agreed by the Tax Lead for the pilot on 29 December 2026, until they have read the two paragraphs): there is no set form. A document that contains the required information is in the
 approved form.** On that reading our Tax Invoice and Adjustment Note meet it for the pilot (Australian seller and customer, AUD,
 automatic GST, no GST branches). Nothing is missing.
 
@@ -87,16 +87,16 @@ automatic GST, no GST branches). Nothing is missing.
 **Findings for the Tax Lead.** None needs a change to the AU rule pack, and none blocks the pilot.
 
 1. **GST branches and groups: MISSING, outside the pilot.** A GST branch must also show its branch registration number (AU-22
-   p.19 para 72; AU-23 para 20). We have no field for it. Please confirm that the pilot company has no GST branches and is not in
-   a GST group.
+   p.19 para 72; AU-23 para 20). We have no field for it. **Decided by the Tax Lead**, 29 Dec 2026: a company that is a GST branch or
+   in a GST group stays out of the pilot until there is one. It is a pre-check in `docs/tax/AU_PRODUCTION_SETUP.md`.
 2. **Unclear descriptions.** "A part number or code may not be sufficient to identify what has been supplied and a document that purports to identify what is supplied in that way is not a tax invoice." (AU-22 p.12 para 45). We block an
-   empty description but can't tell whether the words are clear. Suggest checking the pilot's product names by eye.
+   empty description but can't tell whether the words are clear. The Tax Lead checks the pilot's product names by eye.
 3. **A wrong ABN counts as a missing one** (AU-22 para 43, above). This supports the decision of 29 December 2026 to block an ABN that is not
    the registered one.
 4. **28 days also applies to adjustment notes**, from the customer's request or from when the seller becomes aware of the
    adjustment (AU-23 p.4 para 8). We don't track it: a process point, like item 6 below.
-5. **Older determination.** AU-23 refers to the 2012 determination (p.8 footnote 19). We follow the 2022 one (AU-19). Please confirm
-   that is right.
+5. **Older determination.** AU-23 refers to the 2012 determination (p.8 footnote 19). **Decided by the Tax Lead**, 29 Dec 2026: follow the
+   2022 one (AU-19), which is in force.
 6. **Foreign currency** has extra approved form requirements (AU-22 p.4 para 8; AU-23 p.8 para 21). Automatic GST holds these
    invoices; for manual tax see item 5 below.
 7. **Invoices with no GST.** A "tax invoice" heading is allowed if the document shows that no GST is included (AU-22 p.6 para 20).
@@ -114,7 +114,7 @@ automatic GST, no GST branches). Nothing is missing.
    valid ABN it is a warning (C6). A debit note that adds GST is titled "Adjustment Note" with "Debit note DN-…" under it
    (C7).
 2. **Approved form.** Answered from AU-22 and AU-23 on 29 December 2026: any document with the required information. See "The
-   approved form" above. **Tax Lead to confirm.**
+   approved form" above. **Agreed by the Tax Lead for the pilot**, 29 Dec 2026; DRAFT until they have read AU-22 para 7 and AU-23 para 20.
 3. **$1,000 threshold.** Compared with the invoice total including GST. **Confirmed by the Tax Lead**, 28 Dec 2026.
 4. **Invoices without GST** (all lines GST-free or input-taxed) are headed "Invoice". **Confirmed by the Tax Lead**, 28 Dec 2026.
 5. **Foreign currency.** AU-07 para 41 asks for the GST in Australian currency, or the means to convert it. A governed
