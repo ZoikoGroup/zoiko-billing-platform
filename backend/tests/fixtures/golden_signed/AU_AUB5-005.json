@@ -1,0 +1,63 @@
+{
+  "id": "AUB5-005",
+  "scope": "AU",
+  "title": "Rounding: three lines, added before rounding (total invoice rule)",
+  "signed": {
+    "role": "Tax Lead",
+    "signature_ref": "DEC-2026-12-29-AU-GOLDEN",
+    "signed_on": "2026-12-29",
+    "status": "SIGNED"
+  },
+  "registry": {
+    "component_code": "AU-GST",
+    "tax_code": "standard",
+    "rate_percent": "10",
+    "valid_from": "2000-07-01"
+  },
+  "case": {
+    "id": "DRAFT-AUB5-005",
+    "pack": "AU-GST-DOMESTIC-SERVICES",
+    "pack_version": "3",
+    "seller_country": "AU",
+    "buyer_country": "AU",
+    "buyer_postcode": null,
+    "business": false,
+    "currency": "AUD",
+    "tax_date": "2026-06-01",
+    "transaction_class": "B2C_SERVICES",
+    "lines": [
+      {
+        "net": "33.33",
+        "scope": "GENERAL"
+      },
+      {
+        "net": "33.33",
+        "scope": "GENERAL"
+      },
+      {
+        "net": "33.33",
+        "scope": "GENERAL"
+      }
+    ]
+  },
+  "expected": {
+    "tax": "10.00",
+    "lines": [
+      {
+        "outcome": "STANDARD",
+        "rate": "10",
+        "tax": "3.33"
+      },
+      {
+        "outcome": "STANDARD",
+        "rate": "10",
+        "tax": "3.33"
+      },
+      {
+        "outcome": "STANDARD",
+        "rate": "10",
+        "tax": "3.33"
+      }
+    ]
+  }
+}
