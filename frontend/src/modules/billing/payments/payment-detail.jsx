@@ -12,6 +12,7 @@ import { formatDisplayCurrency, formatDisplayDate, extractArray } from "../../..
 import InfoRow from "../utils/InfoRow";
 
 import { currencyStep, currencyMin, roundToCurrency } from "../../../utils/currency";
+import EditorOnly from "../../../components/EditorOnly";
 function StatusBadge({ status }) {
   const icons = { cleared: CheckCircle, pending: Clock, processing: Clock, failed: XCircle, refunded: RefreshCw, cancelled: Ban };
   return <SharedStatusBadge status={status} icon={icons[status] || Clock} />;
@@ -742,6 +743,7 @@ export default function PaymentDetailPage() {
         </div>
 
         <div className="space-y-6">
+          <EditorOnly>
           <div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-4">Actions</h3>
             <div className="space-y-3">
@@ -785,6 +787,7 @@ export default function PaymentDetailPage() {
               )}
             </div>
           </div>
+          </EditorOnly>
 
           <div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Quick Summary</h3>

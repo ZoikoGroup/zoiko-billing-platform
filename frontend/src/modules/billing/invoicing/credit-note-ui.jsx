@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Check, Circle, Clock, X } from "lucide-react";
+import { Check, Circle, Clock, X, Send } from "lucide-react";
 
 import { getStoredUser } from "../../../api/client";
 import { StatusBadge } from "../../../components/billing-shared";
@@ -18,6 +18,7 @@ const STATUSES = {
   rejected: { label: "Rejected", color: "bg-red-100 text-red-700" },
   voided: { label: "Voided", color: "bg-slate-200 text-slate-600" },
 };
+const ICONS = { draft: Clock, approved: Check, issued: Send, partially_applied: Send, fully_applied: Check, rejected: X, voided: X };
 const BADGES = Object.entries(STATUSES).map(([value, s]) => ({ value, ...s }));
 
 /** The list's filters: one per state, in the order of the steps. */
@@ -31,7 +32,8 @@ export const CREDIT_STATUS_FILTERS = [
 export const wasRejected = (cn) => cn?.status === "voided" && /^rejected/i.test(cn.voided_reason || "");
 export const creditStatusKey = (cn) => (wasRejected(cn) ? "rejected" : String(cn?.status || "").toLowerCase());
 export function CreditStatusBadge({ note }) {
-  return <StatusBadge status={creditStatusKey(note)} options={BADGES} />;
+  const key = creditStatusKey(note);
+  return <span className="whitespace-nowrap"><StatusBadge status={key} options={BADGES} icon={ICONS[key]} /></span>;
 }
 
 /** Creating, issuing, applying and emailing need a billing role on the server; these roles are refused there, so they get no button. */
@@ -119,9 +121,13 @@ export function AlreadyCredited({ notes = [], currency, className = "" }) {
 export function InvoiceCreditCell({ invoice, onCreate }) {
   const notes = invoice.credit_notes || [];
   const money = (v) => formatDisplayCurrency(v, "—", invoice.currency);
-  const credited = notes.reduce((sum, n) => sum + Number(n.total_amount || 0), 0);
   const left = Number(invoice.creditable_amount || 0);
-  const facts = notes.length ? `${money(credited)} credited, ${money(left)} left to credit` : null;
+  const sumOf = (list) => list.reduce((sum, n) => sum + Number(n.total_amount || 0), 0);
+  const isIssued = (n) => !["draft", "approved"].includes(String(n.status || "").toLowerCase());
+  const credited = sumOf(notes.filter(isIssued));
+  const waiting = sumOf(notes.filter((n) => !isIssued(n)));                    // asked for, not issued: the invoice is unchanged so far
+  const words = [credited > 0 ? `${money(credited)} credited` : null, waiting > 0 ? `${money(waiting)} not issued yet` : null, left > 0 ? `${money(left)} left` : null].filter(Boolean).join(" · ");
+  const facts = notes.length ? `${words}${left > 0 ? " to credit" : ""}` : null;
   const create = mayWorkOnCredits() && canStillCredit(invoice);
   if (!notes.length && !create) return null;
   const link = "inline-flex min-h-6 items-center whitespace-nowrap rounded text-xs font-medium text-brand-700 underline hover:text-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 max-md:min-h-11";
@@ -130,7 +136,7 @@ export function InvoiceCreditCell({ invoice, onCreate }) {
       {notes.map((n) => (
         <Link key={n.id} to={`/billing/credit-notes/${n.id}`} onClick={(e) => e.stopPropagation()} className={link}>{n.credit_note_number}</Link>
       ))}
-      {facts ? <span className="text-xs text-slate-600">{money(credited)} credited{left > 0 ? ` · ${money(left)} left` : ""}</span> : null}
+      {facts ? <span className="text-xs text-slate-600">{words}</span> : null}
       {create ? (
         <button type="button" onClick={(e) => { e.stopPropagation(); onCreate(); }} aria-label={`Create credit note for ${invoice.invoice_number || invoice.id}`} className={link}>Create credit note</button>
       ) : null}

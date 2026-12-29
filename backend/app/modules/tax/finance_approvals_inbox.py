@@ -51,6 +51,11 @@ def _plain(v):
     return v.isoformat() if hasattr(v, "isoformat") else (v.name if hasattr(v, "name") and not isinstance(v, str) else v)
 
 
+def _day(v) -> str:
+    """1 Jan 2026: a date inside a sentence people read (item 126)."""
+    return f"{v.day} {v:%b %Y}" if hasattr(v, "strftime") else str(v or "")
+
+
 def _item(type_: str, id_: int, title: str, summary: str, by: Optional[int], at, link: str, *, amount=None, currency=None,
           impact: Optional[str] = None, diff=None, consequence: str = "", needs_mfa: bool = False,
           customer: Optional[dict] = None, document: Optional[dict] = None) -> dict:
@@ -155,7 +160,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         v = view_activation(a)
         items.append(_item(
             "activation", a.id, "Tax activation request (step 1 of 2)",
-            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_plain(v['effective_from'])}".strip(),
+            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_day(a.effective_from)}".strip(),
             a.proposed_by, a.created_at, "/billing/tax/governance/activations",
             diff=[{"field": "Mode", "old": None, "new": _enum_plain(v["mode"], _MODE_PLAIN)}, {"field": "Effective from", "old": None,
                                                                         "new": _plain(v["effective_from"])}],
@@ -372,20 +377,20 @@ def waiting_for_zoiko(db: Session, organization_id: int) -> dict:
             continue
         v = view_activation(a)
         add("activation", a, "Tax activation request",
-            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_plain(v['effective_from'])}".strip(),
+            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_day(a.effective_from)}".strip(),
             a.proposed_by, a.created_at, f"{gov}/activations", routing_note(db, a))
     for r in db.query(TaxRegimeChange).filter(TaxRegimeChange.organization_id == org, TaxRegimeChange.status == proposed):
         add("regime_change", r, "Tax regime change", f"From {_words(r.from_regime)} to {_words(r.to_regime)}", r.proposed_by,
             r.created_at, f"{gov}/regime")
     for b in db.query(EntityTaxLegalBasis).filter(EntityTaxLegalBasis.organization_id == org, EntityTaxLegalBasis.status == proposed):
-        add("legal_basis", b, "Legal basis for charging tax without a registration", f"From {_plain(b.valid_from)}", b.recorded_by,
+        add("legal_basis", b, "Legal basis for charging tax without a registration", f"From {_day(b.valid_from)}", b.recorded_by,
             b.created_at, f"{gov}/registrations")
     for o in db.query(EInvoiceObligation).filter(EInvoiceObligation.organization_id == org, EInvoiceObligation.status == proposed):
-        add("einvoice_obligation", o, "E-invoice obligation", f"From {_plain(o.effective_from)}", o.proposed_by, o.created_at,
+        add("einvoice_obligation", o, "E-invoice obligation", f"From {_day(o.effective_from)}", o.proposed_by, o.created_at,
             f"{gov}/overview")
     for m in db.query(TenantRegimeMigration).filter(TenantRegimeMigration.organization_id == org,
                                                     TenantRegimeMigration.status == "APPROVED"):
-        add("regime_migration", m, "Move to governed tax", f"From {_plain(m.effective_date)}", m.requested_by, m.requested_at,
+        add("regime_migration", m, "Move to governed tax", f"From {_day(m.effective_date)}", m.requested_by, m.requested_at,
             f"{gov}/country-setup")
     names = _names(db, [i["created_by_id"] for i in out])
     for i in out:

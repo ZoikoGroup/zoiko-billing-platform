@@ -20,6 +20,7 @@ import { useTerminology } from "../utils/TerminologyContext";
 import { sumInBaseCurrency, convertToBaseCurrency } from "../../../utils/currency-conversion";
 import { resolveDateRange } from "../utils/DateRangeContext";
 import { DataTable } from "../../../components/billing-ui";
+import EditorOnly from "../../../components/EditorOnly";
 
 const TABS = [
   { key: "overview", label: "Overview", icon: Receipt },
@@ -300,9 +301,9 @@ export default function InvoiceReportsPage() {
                       <Receipt className="h-10 w-10 text-slate-300 mb-3" />
                       <p className="text-slate-800 text-base font-bold mb-1">No invoices found</p>
                       <p className="text-slate-500 text-xs font-normal max-w-xs leading-relaxed mb-4">There are no invoices for the selected period.</p>
-                      <button onClick={() => navigate("/billing/invoices/create")} className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--color-accent-invoicing)] hover:bg-[var(--color-accent-invoicing-hover)] text-white text-xs font-semibold rounded-xl transition-colors shadow-xs">
+                      <EditorOnly><button onClick={() => navigate("/billing/invoices/create")} className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--color-accent-invoicing)] hover:bg-[var(--color-accent-invoicing-hover)] text-white text-xs font-semibold rounded-xl transition-colors shadow-xs">
                         Create Invoice
-                      </button>
+                      </button></EditorOnly>
                     </div>
                   ) : (
                     <ResponsiveContainer width="100%" height={300}>
@@ -380,9 +381,9 @@ export default function InvoiceReportsPage() {
               <Receipt className="h-10 w-10 text-slate-300 mb-3" />
               <p className="text-slate-800 text-base font-bold mb-1">No invoices found</p>
               <p className="text-slate-500 text-xs font-normal max-w-xs leading-relaxed mb-4">There are no invoices for the selected period.</p>
-              <button onClick={() => navigate("/billing/invoices/create")} className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--color-accent-invoicing)] hover:bg-[var(--color-accent-invoicing-hover)] text-white text-xs font-semibold rounded-xl transition-colors shadow-xs">
+              <EditorOnly><button onClick={() => navigate("/billing/invoices/create")} className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--color-accent-invoicing)] hover:bg-[var(--color-accent-invoicing-hover)] text-white text-xs font-semibold rounded-xl transition-colors shadow-xs">
                 Create Invoice
-              </button>
+              </button></EditorOnly>
             </div>
           ) : (
             <>

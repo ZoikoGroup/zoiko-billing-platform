@@ -6,6 +6,9 @@ import { useLiveNotifications } from "../../service/notificationsLive";
 import { formatDisplayCurrency, formatDisplayDate } from "../../utils/billing-helpers";
 import InAppNotificationFeed from "./InAppNotificationFeed";
 import EmailDeliveryStatusCard from "./EmailDeliveryStatusCard";
+import EditorOnly from "../EditorOnly";
+import { getStoredUser } from "../../api/client";
+import { mayFollowLink } from "../../config/roles";
 
 function money(amount, currency) {
   return formatDisplayCurrency(amount, currency || undefined);
@@ -73,6 +76,7 @@ function PanelRow({ title, meta, right, rightTone = "text-slate-700", onClick })
  */
 export default function NotificationsCenter({ header }) {
   const navigate = useNavigate();
+  const mayOpen = (href) => mayFollowLink(getStoredUser()?.role, href);          // no tile leads to a page that is refused (item 127)
   const live = useLiveNotifications(true);
   const [attention, setAttention] = useState(null);
   const [attentionError, setAttentionError] = useState(null);
@@ -112,10 +116,10 @@ export default function NotificationsCenter({ header }) {
           icon={FileText} tone="bg-red-50 text-red-600" onClick={() => navigate("/billing/invoices?status=overdue")} />
         <Stat label="Contracts expiring" value={expiring?.count ?? "—"} loading={loadingAttention}
           sub={`Within ${expiring?.within_days ?? 30} days`} icon={ScrollText} tone="bg-amber-50 text-amber-600"
-          onClick={() => navigate("/billing/contracts")} />
+          onClick={mayOpen("/billing/contracts") ? () => navigate("/billing/contracts") : undefined} />
         <Stat label="30+ days past due" value={agingCount} loading={loadingAttention}
           sub={attention?.aging_overdue_total != null ? `${money(attention.aging_overdue_total, attention.base_currency)} overdue in total` : ""}
-          icon={Hourglass} tone="bg-violet-50 text-violet-600" onClick={() => navigate("/billing/collections-receivables")} />
+          icon={Hourglass} tone="bg-violet-50 text-violet-600" onClick={mayOpen("/billing/collections-receivables") ? () => navigate("/billing/collections-receivables") : undefined} />
       </div>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
@@ -160,9 +164,9 @@ export default function NotificationsCenter({ header }) {
                 )}
                 {expiring?.count > 0 && (
                   <PanelSection title="Contracts expiring" icon={ScrollText} tone="bg-amber-50 text-amber-600" count={expiring.count}
-                    actionLabel="View all" onAction={() => navigate("/billing/contracts")}>
+                    actionLabel={mayOpen("/billing/contracts") ? "View all" : null} onAction={() => navigate("/billing/contracts")}>
                     {expiring.items.map((c) => (
-                      <PanelRow key={c.id} onClick={() => navigate(`/billing/contracts/${c.id}`)}
+                      <PanelRow key={c.id} onClick={mayOpen("/billing/contracts") ? () => navigate(`/billing/contracts/${c.id}`) : undefined}
                         title={c.contract_number || c.contract_name || `Contract #${c.id}`}
                         meta={[c.customer_name, c.end_date ? `Ends ${formatDisplayDate(c.end_date)}` : null].filter(Boolean).join(" · ")}
                         right={c.days_left != null ? (c.days_left <= 0 ? "Today" : `${c.days_left}d`) : null}
@@ -172,9 +176,9 @@ export default function NotificationsCenter({ header }) {
                 )}
                 {agingCount > 0 && (
                   <PanelSection title="Aged receivables" icon={Hourglass} tone="bg-violet-50 text-violet-600" count={agingCount}
-                    actionLabel="Collections" onAction={() => navigate("/billing/collections-receivables")}>
+                    actionLabel={mayOpen("/billing/collections-receivables") ? "Collections" : null} onAction={() => navigate("/billing/collections-receivables")}>
                     {aging.map((b) => (
-                      <PanelRow key={b.key} onClick={() => navigate("/billing/collections-receivables")}
+                      <PanelRow key={b.key} onClick={mayOpen("/billing/collections-receivables") ? () => navigate("/billing/collections-receivables") : undefined}
                         title={`${b.count} invoice${b.count === 1 ? "" : "s"} ${b.bucket} past due`}
                         right={money(b.total_amount, attention.base_currency)} rightTone="text-violet-700" />
                     ))}
@@ -184,7 +188,7 @@ export default function NotificationsCenter({ header }) {
             )}
           </section>
 
-          <EmailDeliveryStatusCard />
+          <EditorOnly><EmailDeliveryStatusCard /></EditorOnly>
         </aside>
       </div>
     </div>

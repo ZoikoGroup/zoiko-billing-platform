@@ -7,6 +7,10 @@ from sqlalchemy.orm import Session
 from app.modules.notifications import in_app
 
 INBOX_LINK = "/billing/approvals"
+#: What each request is called in the inbox, so its notice opens that request (item 127). "held" covers the three kept in one table.
+_OPENS = {"CreditNote": "credit_note", "Refund": "refund", "WriteOff": "write_off", "ApprovalLimit": "approval_threshold",
+          "TenantPeriodClose": "period_close", "FinanceApprovalRequest": "held", "EntityTaxRegistration": "registration",
+          "EntityTaxActivation": "activation", "ProductTaxClassification": "product_classification"}
 
 
 def approval_requested(db: Session, organization_id: int, maker_id: Optional[int], what: str, *,
@@ -14,6 +18,8 @@ def approval_requested(db: Session, organization_id: int, maker_id: Optional[int
     """Tell every active Finance Approver of the organization (never the maker) that `what` needs approval."""
     from app.modules.tax.approval_fallback import has_finance_approver
 
+    if link == INBOX_LINK and entity_id and entity_type in _OPENS:
+        link = f"{INBOX_LINK}?open={_OPENS[entity_type]}:{entity_id}"
     # Without a Finance Approver the Org Admins decide (another admin than the maker; see approval_fallback).
     roles = ["finance_approver"] if has_finance_approver(db, organization_id) else ["org_admin"]
     return in_app.notify_recipients(

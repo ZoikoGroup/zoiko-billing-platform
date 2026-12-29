@@ -5,13 +5,14 @@ import { useAuth } from "../context/AuthContext";
 import { useCommandCenter } from "../context/CommandCenterContext";
 import { ROLE_LABELS } from "../config/roles";
 import ZoikoMark from "./ZoikoMark";
-import { getOrganizationDetails } from "../service/orgAdminService";
+import { getMyOrganization, getOrganizationDetails } from "../service/orgAdminService";
 import NotificationBell from "./notifications/NotificationBell";
 import DisplayNameDialog from "./DisplayNameDialog";
 import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
 
 const NOTIFICATIONS_ROUTE_BY_ROLE = {
   billing_admin: "/billing/workspace/notifications",
+  finance_approver: "/billing/workspace/notifications",
   org_admin: "/organization-admin/notifications",
   super_admin: "/super-admin/notifications",
 };
@@ -20,7 +21,7 @@ const NOTIFICATIONS_ROUTE_BY_ROLE = {
 // Organization/workspace context — Plane 2 only (org_admin, billing_admin).
 // Super Admin operates across organizations, not inside one, so it never
 // renders here (see ProtectedRoute's ROLE_PATH_RULES for the same split).
-const ORG_CONTEXT_ROLES = ["org_admin", "billing_admin"];
+const ORG_CONTEXT_ROLES = ["org_admin", "billing_admin", "finance_approver"];
 
 function OrgContext({ role }) {
   const [org, setOrg] = useState(null);
@@ -31,7 +32,8 @@ function OrgContext({ role }) {
     if (!showOrgContext) return;
     let cancelled = false;
     setLoading(true);
-    getOrganizationDetails()
+    // The full company profile is for admins; a Finance Approver may read the organization's name (item 119).
+    (role === "finance_approver" ? getMyOrganization() : getOrganizationDetails())
       .then((data) => {
         if (!cancelled) setOrg(data);
       })
@@ -44,11 +46,11 @@ function OrgContext({ role }) {
     return () => {
       cancelled = true;
     };
-  }, [showOrgContext]);
+  }, [showOrgContext, role]);
 
   if (!showOrgContext) return null;
 
-  const orgName = org?.name || org?.company_name || null;
+  const orgName = org?.name || org?.company_name || org?.display_name || org?.organization_name || null;
 
   return (
     <div className="hidden md:flex min-w-0 items-center gap-3">
@@ -72,7 +74,7 @@ function OrgContext({ role }) {
 // Org users (org_admin / billing_admin) get the live in-app bell
 // (components/notifications/NotificationBell: Server-Sent Events, dropdown,
 // toasts). Super Admin's bell counts unread platform notifications instead.
-const LIVE_BELL_ROLES = ["org_admin", "billing_admin"];
+const LIVE_BELL_ROLES = ["org_admin", "billing_admin", "finance_approver"];
 
 export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed = false, onAssistantClick }) {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);

@@ -23,7 +23,7 @@ vi.mock("../../../service/billingService", () => ({
     list: () => Promise.resolve([{ id: 3, customer_name: "Acme", plan_name: "Pro" }]),
   },
 }));
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "USD" }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: "USD" }) }));
 vi.mock("recharts", async (orig) => {
   const actual = await orig();
   return { ...actual, ResponsiveContainer: ({ children }) => <div style={{ width: 800, height: 300 }}>{children}</div> };

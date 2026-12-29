@@ -98,7 +98,7 @@ def get_outstanding_credits(
 ):
     svc = CreditNoteService(db)
     total = svc.get_outstanding_credits(organization_id=current_user.organization_id)
-    return {"outstanding_credits": total}
+    return {"outstanding_credits": total, "by_currency": svc.repo.get_outstanding_by_currency(current_user.organization_id)}
 
 
 @router.get("/dashboard-stats", response_model=dict)

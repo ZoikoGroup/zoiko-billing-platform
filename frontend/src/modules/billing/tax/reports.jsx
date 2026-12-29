@@ -12,6 +12,7 @@ import { downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-
 import { resolveDateRange } from "../utils/DateRangeContext";
 import { TAX_REPORT_TABS } from "./tax-helpers";
 import { DataTable } from "../../../components/billing-ui";
+import { mayEditBilling } from "../../../components/EditorOnly";
 
 const COLORS = ["var(--color-accent-tax)", "var(--color-accent-tax-hover)", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4898", "#14b8a6", "#f97316"];
 
@@ -59,7 +60,7 @@ export default function TaxReportsPage() {
     try {
       setLoadingInvoices(true); setErrorInvoices(null);
       const [summary, data] = await Promise.all([
-        taxApi.getSummary(bounds.date_from, bounds.date_to),
+        mayEditBilling() ? taxApi.getSummary(bounds.date_from, bounds.date_to) : null,
         invoiceApi.list({ per_page: 20, date_from: bounds.date_from, date_to: bounds.date_to, sort_by: "issue_date", sort_order: "desc" }),
       ]);
       setTaxSummary(summary || null);
@@ -197,8 +198,8 @@ export default function TaxReportsPage() {
                 </div>
                 <div className="kpi-card kpi-edge p-5">
                   <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Tax Invoiced</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(totalTaxCollected, baseCurrency)}</p>
-                  <p className="text-xs text-slate-500 mt-1">On {taxedInvoiceCount} billed invoices</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{mayEditBilling() ? formatCurrency(totalTaxCollected, baseCurrency) : "—"}</p>
+                  <p className="text-xs text-slate-500 mt-1">{mayEditBilling() ? `On ${taxedInvoiceCount} billed invoices` : "Shown to billing roles"}</p>
                 </div>
                 <div className="kpi-card kpi-edge p-5">
                   <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Jurisdictions</p>

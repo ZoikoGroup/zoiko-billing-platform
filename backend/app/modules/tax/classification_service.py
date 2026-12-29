@@ -111,7 +111,7 @@ class ClassificationService:
 
     def propose(self, organization_id: int, actor_id: int, *, product_id: int, tax_code_id: int,
                 reason: Optional[str] = None, hsn_sac_code: Optional[str] = None) -> ProductTaxClassification:
-        self._product(product_id, organization_id)
+        product = self._product(product_id, organization_id)
         code = self.db.get(TaxCode, tax_code_id)
         if code is None or code.code_set_version.status != PlatformVersionStatus.ACTIVE:
             raise BadRequestException("Choose a tax code from the currently published tax-code set.")
@@ -138,6 +138,11 @@ class ClassificationService:
         self.db.flush()
         self.audit.log_no_commit(organization_id, actor_id, BillingAuditAction.CREATE, "ProductTaxClassification",
                                  row.id, new_values={"product_id": product_id, "tax_code": code.code})
+        # Every other request tells the approver; this one was found only by opening the inbox (item 127)
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, actor_id, f"Tax code for {product.name}",
+                           entity_type="ProductTaxClassification", entity_id=row.id)
         self.db.commit()
         return row
 

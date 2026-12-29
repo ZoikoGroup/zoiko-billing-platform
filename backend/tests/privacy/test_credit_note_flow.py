@@ -99,6 +99,7 @@ def test_94_to_100_create_approve_issue_and_apply(uk):
     doc = item["document"]
     assert (doc["invoice_number"], D(doc["net"]), D(doc["tax"]), D(doc["total"])) == (number, D(100), D(20), D(120))
     assert (doc["tax_name"], doc["tax_basis"], item["summary"], item["reason_min"]) == ("VAT", "from_invoice", "Service cancelled", 10)
+    assert doc["seller_country"] == "GB"                                     # the review panel writes its dates the UK way
 
     # 97: both decisions need a reason of 10 characters, on the inbox and on the credit note page
     for call in (lambda: uk.as_("finance").post(f"{INBOX}/credit_note/{cn_id}/approve", json={}),

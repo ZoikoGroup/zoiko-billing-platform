@@ -276,6 +276,12 @@ def classify(w, product, code):
     prop = ok(w.as_("maker").post(f"{CS}/products", json={"items": [{"product_id": w.product(product).id,
                                                                      "tax_code_id": tc["tax_code_id"]}]}))["items"][0]
     assert prop["result"] == "created", prop
+    # The approver is told, and the notice opens this request (item 127)
+    w.db.expire_all()
+    from app.modules.notifications.models import InAppNotification
+
+    assert w.db.query(InAppNotification).filter(
+        InAppNotification.link == f"/billing/approvals?open=product_classification:{prop['proposal_id']}").count() == 1
     ok(w.as_("finance").post(f"{T}/product-classifications/{prop['proposal_id']}/approve", json=WHY))
 
 

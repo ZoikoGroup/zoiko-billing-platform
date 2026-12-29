@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), currency: "KWD" })
 vi.mock("../../../service/billingService", () => ({
   pricingRuleApi: { list: (...a) => m.list(...a), create: (...a) => m.create(...a), update: vi.fn(), deactivate: vi.fn(), activate: vi.fn() },
 }));
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: m.currency }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: m.currency }) }));
 vi.mock("../../../components/HRPage", () => ({ default: ({ title, children }) => <div><h1>{title}</h1>{children}</div> }));
 
 import PricingRulesPage, { validateRuleContract } from "./pricing-rules";

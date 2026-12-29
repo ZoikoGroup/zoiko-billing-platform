@@ -17,6 +17,7 @@ import { REFUND_IN_FLIGHT_STATUSES, REFUND_FAILED_OR_CANCELLED_STATUSES } from "
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 
 import { currencyStep, currencyMin, currencyPlaceholder } from "../../../utils/currency";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -478,18 +479,18 @@ export default function RefundsPage() {
             <Eye size={15} />
           </button>
           {r.status === "draft" && (
-            <button type="button" onClick={() => handleSubmitForApproval(r.id)} disabled={actionLoading === `submit-${r.id}`}
+            <EditorOnly><button type="button" onClick={() => handleSubmitForApproval(r.id)} disabled={actionLoading === `submit-${r.id}`}
               aria-label={`Submit refund ${r.refund_number || r.id} for approval`}
               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-40">
               {actionLoading === `submit-${r.id}` ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
-            </button>
+            </button></EditorOnly>
           )}
           {["draft", "pending_approval", "approved", "failed"].includes(r.status) && (
-            <button type="button" onClick={() => setCancelModal({ open: true, id: r.id, reason: "" })} disabled={!!actionLoading}
+            <EditorOnly><button type="button" onClick={() => setCancelModal({ open: true, id: r.id, reason: "" })} disabled={!!actionLoading}
               aria-label={`Cancel refund ${r.refund_number || r.id}`}
               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-40">
               {actionLoading === `cancel-${r.id}` ? <Loader2 size={15} className="animate-spin" /> : <Ban size={15} />}
-            </button>
+            </button></EditorOnly>
           )}
         </div>
       ),
@@ -530,7 +531,7 @@ export default function RefundsPage() {
           searchPlaceholder="Search refunds..."
           filtersOpen={showFilters || !!hasActiveFilters}
           onToggleFilters={() => setShowFilters(!showFilters)}
-          primaryLabel="New Refund"
+          primaryLabel={mayEditBilling() ? "New Refund" : undefined}
           onPrimary={openCreateModal}
         >
           <Button variant="secondary" onClick={() => navigate("/billing/refunds/dashboard")}>Dashboard</Button>
@@ -576,9 +577,9 @@ export default function RefundsPage() {
           emptyTitle={hasActiveFilters ? "No refunds match your filters" : "No refunds yet"}
           emptyMessage={hasActiveFilters
             ? "Try adjusting your search or filters."
-            : "Create your first refund."}
+            : mayEditBilling() ? "Create your first refund." : "There is nothing to read yet."}
           emptyAction={!hasActiveFilters && !loading ? (
-            <Button variant="primary" onClick={openCreateModal}>New Refund</Button>
+            <EditorOnly><Button variant="primary" onClick={openCreateModal}>New Refund</Button></EditorOnly>
           ) : undefined}
           footer={
             <Pagination page={safePage} totalPages={totalPages} onPageChange={setCurrentPage}>

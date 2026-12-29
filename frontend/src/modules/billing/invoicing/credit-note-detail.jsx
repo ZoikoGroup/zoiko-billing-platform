@@ -255,7 +255,7 @@ export default function CreditNoteDetailPage() {
               {applied.map((a, i) => (
                 <div key={i} className="flex justify-between gap-4"><dt className="text-slate-600">Applied to <Link to={`/billing/invoices/${a.invoice_id}`} className="font-semibold text-brand-700 underline">{a.invoice_number}</Link></dt><dd className="font-medium tabular-nums text-slate-900">{money(a.amount)}</dd></div>
               ))}
-              {status !== "voided" && (Number(cn.remaining_amount) > 0 || !applied.length) ? (
+              {["issued", "partially_applied"].includes(status) && Number(cn.remaining_amount) > 0 ? (
                 <div className="flex justify-between gap-4 rounded-lg bg-amber-50 px-3 py-2"><dt className="font-medium text-amber-900">Not yet applied</dt><dd className="font-semibold tabular-nums text-amber-900">{money(cn.remaining_amount)}</dd></div>
               ) : null}
             </dl>

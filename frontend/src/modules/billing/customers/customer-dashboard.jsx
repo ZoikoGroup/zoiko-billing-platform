@@ -18,6 +18,7 @@ import {
 import { Button } from "../../../components/billing-ui";
 import { KpiGrid, KpiCard, KpiSection, KpiCardSkeleton } from "../utils/KpiGrid";
 import { formatCompactMoney } from "../../../utils/billing-helpers";
+import EditorOnly from "../../../components/EditorOnly";
 
 const COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4898", "#14b8a6", "#f97316"];
 
@@ -242,8 +243,8 @@ export default function CustomerDashboard() {
   }, [d.customers_over_credit_limit, outstandingByCustomer, singular, plural, baseCurrency]);
 
   const customerQuickActions = useMemo(() => [
-    { label: "Add Customer", hint: `Create a new ${singular.toLowerCase()} record`, href: "/billing/customers", icon: UserPlus },
-    { label: "Import Customers", hint: `Bulk import ${plural.toLowerCase()} from a file`, href: "/billing/customers", icon: Upload },
+    { label: "Add Customer", hint: `Create a new ${singular.toLowerCase()} record`, href: "/billing/customers", icon: UserPlus, writes: true },
+    { label: "Import Customers", hint: `Bulk import ${plural.toLowerCase()} from a file`, href: "/billing/customers", icon: Upload, writes: true },
     { label: "Create Invoice", hint: "Start a new invoice", href: "/billing/invoices/create", icon: FileText },
   ], [singular, plural]);
 
@@ -277,7 +278,7 @@ export default function CustomerDashboard() {
     icon: Users,
     iconGradient: "from-brand to-brand-hover",
     crumbs: [{ label: "Billing", href: "/billing" }, { label: plural }],
-    primaryAction: <Button variant="primary" icon={UserPlus} onClick={() => navigate("/billing/customers")}>Add {singular}</Button>,
+    primaryAction: <EditorOnly><Button variant="primary" icon={UserPlus} onClick={() => navigate("/billing/customers")}>Add {singular}</Button></EditorOnly>,
     lastUpdated,
     onRefresh: () => fetchData(true),
     refreshing,

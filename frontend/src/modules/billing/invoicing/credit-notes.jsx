@@ -73,7 +73,7 @@ export default function CreditNotesPage() {
   const [selectedCN, setSelectedCN] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [invoices, setInvoices] = useState([]);
-  const [outstandingTotal, setOutstandingTotal] = useState(0);
+  const [outstanding, setOutstanding] = useState([]);     // [{ currency, amount }]: never added up across currencies
 
   const [createForm, setCreateForm] = useState({
     customer_id: "", invoice_id: "", credit_note_type: "full_credit",
@@ -139,7 +139,7 @@ export default function CreditNotesPage() {
   }, []);
 
   const fetchOutstanding = useCallback(async () => {
-    try { const data = await creditNoteApi.getOutstanding(); setOutstandingTotal(data.outstanding_credits || 0); }
+    try { const data = await creditNoteApi.getOutstanding(); setOutstanding(data.by_currency || []); }
     catch (e) { /* silent */ }
   }, []);
 
@@ -334,7 +334,7 @@ export default function CreditNotesPage() {
     ];
     return (
       <div className="inline-flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()} role="presentation">
-        {next && <Button size="sm" variant="secondary" icon={next.icon} disabled={Boolean(actionLoading)} aria-label={`${next.label} ${cn.credit_note_number}`} onClick={next.onClick}>{next.label}</Button>}
+        {next && <Button size="sm" variant="secondary" className="whitespace-nowrap" icon={next.icon} disabled={Boolean(actionLoading)} aria-label={`${next.label} ${cn.credit_note_number}`} onClick={next.onClick}>{next.label}</Button>}
         <OverflowMenu label={`More actions for ${cn.credit_note_number}`} items={items} />
       </div>
     );
@@ -432,9 +432,9 @@ export default function CreditNotesPage() {
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-100 rounded-lg px-3 py-1.5">
-                  Not applied yet: {formatDisplayCurrency(outstandingTotal)}
-                </span>
+                {outstanding.length > 0 && <span className="text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-100 rounded-lg px-3 py-1.5">
+                  Not applied yet: {outstanding.map((o) => formatDisplayCurrency(o.amount, "—", o.currency)).join(" + ")}
+                </span>}
                 <span className="text-xs font-medium text-slate-500">{total} credit note{total === 1 ? "" : "s"}</span>
               </div>
             </div>

@@ -12,16 +12,18 @@ import { sumInBaseCurrency } from "../../../utils/currency-conversion";
 import { useCurrency } from "../utils/CurrencyContext";
 import { ErrorState } from "../../../components/billing-shared";
 import { useAuth } from "../../../context/AuthContext";
+import EditorOnly from "../../../components/EditorOnly";
+import { CreditStatusBadge } from "../invoicing/credit-note-ui";
 
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
   { value: "", label: "All Statuses" },
-  { value: "draft", label: "Draft" },
+  { value: "draft", label: "Awaiting approval" },
   { value: "approved", label: "Approved" },
-  { value: "issued", label: "Issued" },
-  { value: "partially_applied", label: "Partially Applied" },
-  { value: "fully_applied", label: "Fully Applied" },
+  { value: "issued", label: "Issued, not applied" },
+  { value: "partially_applied", label: "Partly applied" },
+  { value: "fully_applied", label: "Issued and applied" },
   { value: "voided", label: "Voided" },
 ];
 
@@ -40,18 +42,6 @@ const TYPE_OPTIONS = [
   { value: "promotional", label: "Promotional (legacy)" },
   { value: "cancellation", label: "Cancellation (legacy)" },
 ];
-
-function getStatusStyle(status) {
-  const map = {
-    draft: "bg-slate-100 text-slate-600",
-    approved: "bg-indigo-100 text-indigo-700",
-    issued: "bg-blue-100 text-blue-700",
-    partially_applied: "bg-amber-100 text-amber-700",
-    fully_applied: "bg-emerald-100 text-emerald-700",
-    voided: "bg-red-100 text-red-700",
-  };
-  return map[status] || "bg-slate-100 text-slate-600";
-}
 
 // Credit-note approval is Finance Approver only (P0-9: Super Admins no longer approve tenant finance actions) only -- maker-
 // checker, enforced by the backend's get_current_finance_approver. Other
@@ -288,10 +278,7 @@ export default function CreditsPage() {
                       </span></> },
               { key: "total", label: "Total", align: "right", render: (c) => <span className="font-medium text-slate-900">{formatDisplayCurrency(c.total_amount, c.currency)}</span> },
               { key: "remaining", label: "Remaining", align: "right", render: (c) => <span className="font-medium text-slate-900">{formatDisplayCurrency(c.remaining_amount || 0, c.currency)}</span> },
-              { key: "status", label: "Status", render: (c) => <><span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${getStatusStyle(c.status)}`}>
-                        {c.status === "issued" ? <CheckCircle size={10} /> : c.status === "voided" ? <XCircle size={10} /> : <Clock size={10} />}
-                        {c.status ? c.status.charAt(0).toUpperCase() + c.status.slice(1) : "Unknown"}
-                      </span></> },
+              { key: "status", label: "Status", render: (c) => <CreditStatusBadge note={c} /> },
               { key: "date", label: "Date", render: (c) => <span className="text-slate-500 whitespace-nowrap">{formatDisplayDate(c.issue_date || c.created_at)}</span> },
               { key: "actions", label: "Actions", mobileRole: "actions", render: (c) => <><div className="flex items-center gap-1">
                         <button onClick={() => navigate(`/billing/credit-notes/${c.id}`)}
@@ -305,16 +292,16 @@ export default function CreditsPage() {
                           </button>
                         )}
                         {c.status === "approved" && (
-                          <button onClick={() => handleIssue(c.id, Boolean(c.governed_tax))} disabled={!!actionLoading}
+                          <EditorOnly><button onClick={() => handleIssue(c.id, Boolean(c.governed_tax))} disabled={!!actionLoading}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 rounded-lg hover:bg-emerald-100 disabled:opacity-50">
                             {actionLoading === `issue-${c.id}` ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />} Issue
-                          </button>
+                          </button></EditorOnly>
                         )}
                         {(c.status === "issued" || c.status === "partially_applied") && (
-                          <button onClick={() => setVoidModal({ open: true, creditId: c.id, reason: "" })} disabled={!!actionLoading}
+                          <EditorOnly><button onClick={() => setVoidModal({ open: true, creditId: c.id, reason: "" })} disabled={!!actionLoading}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 rounded-lg hover:bg-red-100 disabled:opacity-50">
                             <XCircle className="h-3 w-3" /> Void
-                          </button>
+                          </button></EditorOnly>
                         )}
                       </div></> },
             ]}

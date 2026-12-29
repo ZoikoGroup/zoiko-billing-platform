@@ -11,7 +11,7 @@ vi.mock("../../../service/billingService", () => ({
   dashboardApi: { getMonthlyRevenue: (...a) => m.revenue(...a) },
   subscriptionApi: { getReporting: (...a) => m.reporting(...a) },
 }));
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "USD" }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: "USD" }) }));
 vi.mock("recharts", async (orig) => {
   const actual = await orig();
   return { ...actual, ResponsiveContainer: ({ children }) => <div style={{ width: 800, height: 300 }}>{children}</div> };

@@ -16,6 +16,7 @@ import {
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 
 import { currencyStep, currencyPlaceholder } from "../../../utils/currency";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -280,18 +281,18 @@ export default function WriteOffsPage() {
             <Eye size={15} />
           </button>
           {w.status === "draft" && (
-            <button type="button" onClick={() => handleSubmitForApproval(w.id)} disabled={actionLoading === `submit-${w.id}`}
+            <EditorOnly><button type="button" onClick={() => handleSubmitForApproval(w.id)} disabled={actionLoading === `submit-${w.id}`}
               aria-label={`Submit write-off ${w.write_off_number || w.id} for approval`}
               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-40">
               {actionLoading === `submit-${w.id}` ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
-            </button>
+            </button></EditorOnly>
           )}
           {["draft", "pending_approval", "approved"].includes(w.status) && (
-            <button type="button" onClick={() => setCancelModal({ open: true, id: w.id, reason: "" })} disabled={!!actionLoading}
+            <EditorOnly><button type="button" onClick={() => setCancelModal({ open: true, id: w.id, reason: "" })} disabled={!!actionLoading}
               aria-label={`Cancel write-off ${w.write_off_number || w.id}`}
               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-40">
               {actionLoading === `cancel-${w.id}` ? <Loader2 size={15} className="animate-spin" /> : <Ban size={15} />}
-            </button>
+            </button></EditorOnly>
           )}
         </div>
       ),
@@ -332,7 +333,7 @@ export default function WriteOffsPage() {
           searchPlaceholder="Search write-offs..."
           filtersOpen={showFilters || !!hasActiveFilters}
           onToggleFilters={() => setShowFilters(!showFilters)}
-          primaryLabel="New Write-off"
+          primaryLabel={mayEditBilling() ? "New Write-off" : undefined}
           onPrimary={openCreateModal}
         >
           <Button variant="secondary" onClick={() => navigate("/billing/write-offs/dashboard")}>Dashboard</Button>
@@ -383,9 +384,9 @@ export default function WriteOffsPage() {
           emptyTitle={hasActiveFilters ? "No write-offs match your filters" : "No write-offs yet"}
           emptyMessage={hasActiveFilters
             ? "Try adjusting your search or filters."
-            : "Create your first write-off."}
+            : mayEditBilling() ? "Create your first write-off." : "There is nothing to read yet."}
           emptyAction={!hasActiveFilters && !loading ? (
-            <Button variant="primary" onClick={openCreateModal}>New Write-off</Button>
+            <EditorOnly><Button variant="primary" onClick={openCreateModal}>New Write-off</Button></EditorOnly>
           ) : undefined}
           footer={
             <Pagination page={safePage} totalPages={totalPages} onPageChange={setCurrentPage}>

@@ -18,6 +18,7 @@ import { useDropUrlParam } from "../utils/useListUrlFilters";
 import useColumnChoice, { ColumnPicker } from "../utils/useColumnChoice";
 import { InvoiceCreditCell } from "./credit-note-ui";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 
 
 const ITEMS_PER_PAGE = 15;
@@ -363,9 +364,9 @@ export default function InvoicingPage() {
               <Button variant="secondary" icon={BarChart3} onClick={() => navigate("/billing/invoices/dashboard")}>
                 Dashboard
               </Button>
-              <Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
+              <EditorOnly><Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
                 Create Invoice
-              </Button>
+              </Button></EditorOnly>
             </>
           }
         />
@@ -497,14 +498,14 @@ export default function InvoicingPage() {
               { label: "Cancel", icon: Ban, onClick: () => runBulkInvoiceAction("cancel") },
               { label: "Export (JSON)", icon: Download, onClick: () => runBulkInvoiceAction("export") },
               { label: "Delete", icon: Trash2, onClick: () => runBulkInvoiceAction("delete") },
-            ]}
+            ].filter((a) => mayEditBilling() || a.label.startsWith("Export"))}
             emptyTitle="No invoices found"
             emptyMessage={search || statusFilter || currencyFilter || dateFrom || dateTo ? "Try adjusting your search or filters" : "No invoices yet"}
             emptyIcon={Receipt}
             emptyAction={!search && !statusFilter && !currencyFilter ? (
-              <Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
+              <EditorOnly><Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
                 Create your first invoice
-              </Button>
+              </Button></EditorOnly>
             ) : undefined}
             striped
           />

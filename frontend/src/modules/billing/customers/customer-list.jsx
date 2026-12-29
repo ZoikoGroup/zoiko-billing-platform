@@ -1033,7 +1033,7 @@ export default function CustomerListPage() {
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={openImport} className={textBtn}><Upload size={16} /> Import</button>
+              {canEdit && <button onClick={openImport} className={textBtn}><Upload size={16} /> Import</button>}
               <div className="relative" ref={exportRef}>
                 <button type="button" onClick={() => setExportOpen((o) => !o)} aria-haspopup="menu" aria-expanded={exportOpen}
                   className={`${textBtn} ${exportOpen ? "border-slate-300 bg-slate-50 text-slate-900" : ""}`}>
@@ -1115,7 +1115,7 @@ export default function CustomerListPage() {
           )}
         </div>
 
-        {selectedIds.size > 0 && (
+        {canEdit && selectedIds.size > 0 && (
           <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 px-6 max-sm:px-4 py-3 bg-brand-50/95 backdrop-blur border-b border-brand-100">
             <span className="text-sm font-semibold text-brand-700">{selectedIds.size} selected</span>
             <button type="button" onClick={() => { setSelectedIds(new Set()); setSelectAll(false); }} className="text-xs font-medium text-brand-600 transition-colors hover:text-brand-800 hover:underline">Clear</button>
@@ -1207,8 +1207,8 @@ export default function CustomerListPage() {
                         </dl>
                         <div className="mt-2 flex items-center justify-end gap-1">
                           <button onClick={() => viewCustomer(customer)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="View" aria-label={`View ${customerName(customer)}`}><Eye size={16} /></button>
-                          <button onClick={() => editRow(customer)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${customerName(customer)}`}><Pencil size={16} /></button>
-                          <CustomerRowActions {...rowActionProps(customer)} size="lg" />
+                          {canEdit && <button onClick={() => editRow(customer)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${customerName(customer)}`}><Pencil size={16} /></button>}
+                          {canEdit && <CustomerRowActions {...rowActionProps(customer)} size="lg" />}
                         </div>
                       </div>
                     </div>
@@ -1278,8 +1278,8 @@ export default function CustomerListPage() {
                   <td className="pl-3 pr-6 py-3 text-right">
                     <div className="flex items-center justify-end gap-0.5">
                       <button onClick={() => viewCustomer(customer)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-70 transition-all group-hover/row:opacity-100 hover:bg-white hover:text-brand-600 hover:shadow-sm hover:ring-1 hover:ring-slate-200 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="View" aria-label={`View ${name}`}><Eye size={15} /></button>
-                      <button onClick={() => editRow(customer)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-70 transition-all group-hover/row:opacity-100 hover:bg-white hover:text-blue-600 hover:shadow-sm hover:ring-1 hover:ring-slate-200 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${name}`}><Pencil size={15} /></button>
-                      <CustomerRowActions {...rowActionProps(customer)} />
+                      {canEdit && <button onClick={() => editRow(customer)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-70 transition-all group-hover/row:opacity-100 hover:bg-white hover:text-blue-600 hover:shadow-sm hover:ring-1 hover:ring-slate-200 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${name}`}><Pencil size={15} /></button>}
+                      {canEdit && <CustomerRowActions {...rowActionProps(customer)} />}
                     </div>
                   </td>
                 </tr>

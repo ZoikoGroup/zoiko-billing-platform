@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import TaxSetupStatus from "../../tax-governance/TaxSetupStatus";
 import {
   Receipt, DollarSign, Landmark, FileText, Globe, CheckCircle, TrendingUp, AlertTriangle, Settings,
@@ -21,6 +21,7 @@ import {
   BusinessInsights, QuickActions, ActionCenter,
 } from "../../../components/billing-shared";
 import { Button, DataTable, StatGroup } from "../../../components/billing-ui";
+import { mayEditBilling } from "../../../components/EditorOnly";
 
 // Tax.tax_type is an enum on the backend (see TaxType in models.py); these are
 // the only values getSummary()'s breakdown_by_type can key on.
@@ -36,6 +37,7 @@ const TAX_TYPE_META = {
 const CHART_COLORS = ["var(--color-accent-tax)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#f97316"];
 
 export default function TaxDashboardPage() {
+  const seesTotals = mayEditBilling();        // the server gives tax totals to billing roles only: do not ask, and say so (item 125)
   const navigate = useNavigate();
   const { baseCurrency, currencySymbol } = useCurrency();
   const {
@@ -82,7 +84,7 @@ export default function TaxDashboardPage() {
       if (isRefresh) setRefreshing(true); else setLoading(true);
 
       const [summaryRes, ratesRes, monthlyRes] = await Promise.allSettled([
-        taxApi.getSummary(summaryDateFrom, summaryDateTo),
+        seesTotals ? taxApi.getSummary(summaryDateFrom, summaryDateTo) : null,
         // per_page bumped from 100 -> 1000 (clamped server-side to 200 by
         // BaseRepository.list_paginated) so "Countries Covered" and the
         // other tiles/charts driven by this fetch reflect the org's whole
@@ -90,7 +92,7 @@ export default function TaxDashboardPage() {
         // configuration table (see utils/tax_catalogue.py) that a KPI tile
         // should never silently truncate.
         includeStatic ? taxApi.list({ per_page: 1000 }) : null,
-        includeStatic ? taxApi.getMonthlyTrend(6) : null,
+        includeStatic && seesTotals ? taxApi.getMonthlyTrend(6) : null,
       ]);
       if (!isCurrent()) return;
 
@@ -245,7 +247,8 @@ export default function TaxDashboardPage() {
     else exportDashboardToJson(payload, prefix);
   }, [summary, taxRates, monthlyTax, dateRange]);
 
-  const headerProps = {
+  const headerProps = !seesTotals ? { title: "Tax overview", subtitle: "Where each company's tax setup stands", icon: Receipt, iconGradient: "from-amber-500 to-orange-600",
+    crumbs: [{ label: "Billing", href: "/billing" }, { label: "Tax" }] } : {
     title: "Tax overview",
     subtitle: "Tax status, setup steps, collection, GST / VAT breakdown and jurisdiction analytics",
     icon: Receipt,
@@ -293,6 +296,7 @@ export default function TaxDashboardPage() {
 
       <TaxSetupStatus />
 
+      {!seesTotals ? <p role="note" data-testid="tax-totals-note" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700">Tax totals and charts are shown to your Org Admin and Billing Admins. You can read each invoice's tax on the invoice, and governed tax under <Link to="/billing/tax/governance/reports" className="font-semibold text-brand-700 underline">Governed tax reports</Link>.</p> : <>
       <BusinessInsights items={insightItems} />
 
       <ActionCenter items={taxActionItems} />
@@ -453,6 +457,7 @@ export default function TaxDashboardPage() {
           </DashboardChartErrorBoundary>
         </DashboardChartCard>
       </div>
+      </>}
     </div>
   );
 }

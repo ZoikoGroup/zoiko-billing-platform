@@ -20,7 +20,7 @@ vi.mock("../../../service/billingService", () => {
     collectionApi: { getAgingBuckets: none }, auditApi: { list: (...a) => h.audit(...a) }, settingsApi: { getHealth: () => Promise.resolve(null) },
   };
 });
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "INR", currencySymbol: "₹", formatCurrency: (v) => `₹${v}` }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: "INR", currencySymbol: "₹", formatCurrency: (v) => `₹${v}` }) }));
 vi.mock("../utils/DateRangeContext", async (o) => ({ ...(await o()), useBillingDateRange: () => ({ range: h.range, setRange() {}, customStart: "", customEnd: "",
   applyCustomRange() {}, reset() {}, dateRange: h.range === "custom" ? { date_from: "2026-12-01", date_to: "2026-12-28" } : {} }) }));
 

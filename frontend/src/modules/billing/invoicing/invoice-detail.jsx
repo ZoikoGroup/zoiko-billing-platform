@@ -17,6 +17,7 @@ import ConfirmDialog from "../../../components/ConfirmDialog";
 import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
 import { CreditStatusBadge, canStillCredit, mayWorkOnCredits } from "./credit-note-ui";
 import MovedDateNote from "../../../components/MovedDateNote";
+import { mayEditBilling } from "../../../components/EditorOnly";
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
@@ -379,10 +380,11 @@ export default function InvoiceDetailPage() {
   const hasBalanceDue = balanceDue > 0.005;
   const mayIssue = can("invoice.issue");
   const canFinalize = isDraft && mayIssue;
-  const canRecordPayment = hasBalanceDue && (isSent || isOverdue || isPartiallyPaid);
-  const canSendEmail = isDraft || isSent || isOverdue || isPartiallyPaid;
+  const mayEdit = mayEditBilling();          // a Finance Approver reads this page; the server refuses these to them (item 120)
+  const canRecordPayment = mayEdit && hasBalanceDue && (isSent || isOverdue || isPartiallyPaid);
+  const canSendEmail = mayEdit && (isDraft || isSent || isOverdue || isPartiallyPaid);
   const canCancel = !isClosed && mayIssue;
-  const canRecalculate = !isClosed;
+  const canRecalculate = mayEdit && !isClosed;
   const actionable = canFinalize || canRecordPayment || canSendEmail || canCancel || canRecalculate;
 
   const timelineEntries = (() => {
@@ -586,11 +588,11 @@ export default function InvoiceDetailPage() {
               </ul>
             )}
           </div>
-          <DraftSellerEntityCard invoice={invoice} onSaved={() => fetchInvoice({ silent: true })} />
+          {mayEdit && <DraftSellerEntityCard invoice={invoice} onSaved={() => fetchInvoice({ silent: true })} />}
           <div className="rounded-3xl border border-slate-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Quick Actions</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              {isDraft && (
+              {mayEdit && isDraft && (
                 <button disabled title="Edit invoice workflow is not registered yet" className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-500 disabled:cursor-not-allowed disabled:opacity-60" aria-label="Edit invoice unavailable">
                   <Edit3 className="h-3.5 w-3.5" /> Edit
                 </button>
@@ -598,12 +600,12 @@ export default function InvoiceDetailPage() {
               <button onClick={async () => { try { await governedTaxApi.downloadInvoicePdf(invoice.id, `invoice-${invoice.invoice_number || invoice.id}.pdf`); } catch (err) { setError(err?.message || "The PDF could not be downloaded."); } }} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Preview or download invoice as PDF">
                 <Printer className="h-3.5 w-3.5" /> {isDraft ? "Preview" : "Download"}
               </button>
-              {isDraft && (
+              {mayEdit && isDraft && (
                 <button onClick={() => setShowSendModal(true)} disabled={actionLoading === "send-email"} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-linear-to-r from-brand to-brand-hover px-3 py-2 text-xs font-medium text-white hover:shadow-lg disabled:opacity-50">
                   {actionLoading === "send-email" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />} Send
                 </button>
               )}
-              {isDraft && (
+              {mayEdit && isDraft && (
                 <button onClick={handleDeleteDraft} disabled={actionLoading === "delete"} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
                   {actionLoading === "delete" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />} Delete
                 </button>
@@ -628,7 +630,7 @@ export default function InvoiceDetailPage() {
                   {actionLoading === "send-email" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bell className="h-3.5 w-3.5" />} {isOverdue ? "Reminder" : alreadySent ? "Send again" : "Send Email"}
                 </button>
               )}
-              {!isDraft && (
+              {mayEdit && !isDraft && (
                 <button onClick={() => setShowDuplicateModal(true)} disabled={actionLoading === "duplicate"} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50" aria-label="Duplicate invoice">
                   {actionLoading === "duplicate" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />} Duplicate
                 </button>
@@ -638,22 +640,22 @@ export default function InvoiceDetailPage() {
                   <Undo2 className="h-3.5 w-3.5" /> Create credit note
                 </button>
               )}
-              {invoice.governed_tax && (isSent || isPaid || isOverdue || isPartiallyPaid) && (
+              {mayEdit && invoice.governed_tax && (isSent || isPaid || isOverdue || isPartiallyPaid) && (
                 <button onClick={() => navigate(`/billing/debit-notes?invoice_id=${id}`)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Create debit note for this invoice">
                   <FilePlus2 className="h-3.5 w-3.5" /> Debit Note
                 </button>
               )}
-              {isPaid && !invoice.fully_credited && (
+              {mayEdit && isPaid && !invoice.fully_credited && (
                 <button onClick={() => navigate(`/billing/refunds?create=1&invoice_id=${id}`)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Create refund for this invoice">
                   <RotateCcw className="h-3.5 w-3.5" /> Refund
                 </button>
               )}
-              {isOverdue && (
+              {mayEdit && isOverdue && (
                 <button onClick={() => navigate(`/billing/dunning?invoice_id=${id}`)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50" aria-label="Escalate overdue invoice">
                   <ShieldAlert className="h-3.5 w-3.5" /> Escalate
                 </button>
               )}
-              {isOverdue && (
+              {mayEdit && isOverdue && (
                 <button onClick={() => navigate(`/billing/payments?create=1&invoice_id=${id}&partial=1`)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-200 px-3 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50" aria-label="Record partial payment">
                   <CreditCard className="h-3.5 w-3.5" /> Partial Payment
                 </button>
@@ -674,7 +676,7 @@ export default function InvoiceDetailPage() {
                   <CreditCard className="h-3.5 w-3.5" /> View Invoice &amp; Payment Options
                 </a>
               )}
-              {!isDraft && !isClosed && publicLink && (
+              {mayEdit && !isDraft && !isClosed && publicLink && (
                 <button
                   onClick={handleRevokeLink}
                   disabled={actionLoading === "revoke-link"}

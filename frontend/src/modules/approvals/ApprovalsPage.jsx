@@ -23,6 +23,7 @@ export const TYPE_LABELS = {
   credit: "Credit notes, refunds & write-offs", debit: "Debit notes & tax adjustments", tax: "Tax registrations, activations & product tax codes",
   period: "Period close & limits", export: "Accounting export setup & corrections",
 };
+const HELD_TYPES = ["debit_note", "tax_adjustment", "export_setup"];
 const TYPE_ORDER = ["credit", "debit", "tax", "period", "export"];
 const SETUP_KEY = "zoiko_approvals_setup_collapsed";
 const readCollapsed = () => { try { return window.localStorage.getItem(SETUP_KEY) === "1"; } catch { return false; } };
@@ -322,6 +323,18 @@ export default function ApprovalsPage({ onChanged }) {
   const tab = ["waiting", "mine", "all", "decided"].includes(requested) ? requested : (data && waiting.length === 0 && all.length > 0 ? "all" : "waiting");
   const mineCount = data?.counts?.mine ?? (myId == null ? 0 : all.filter((i) => i.created_by_id === myId).length);
 
+  // A notice opens its own request (item 127): ?open=credit_note:9. One that is no longer waiting says so, once.
+  const wanted = params.get("open");
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!data || !wanted) return;
+    const [kind, wantedId] = wanted.split(":");
+    const found = (data.items || []).find((i) => String(i.id) === wantedId && (kind === "held" ? HELD_TYPES.includes(i.type) : i.type === kind));
+    setReview(found || null);
+    setGone(!found);
+    setParams((prev) => { const n = new URLSearchParams(prev); n.delete("open"); return n; }, { replace: true });
+  }, [data, wanted, setParams]);
+
   // "Requested by me" and "Decided" ask the server (its own filter), and again after every decision.
   useEffect(() => {
     let live = true;
@@ -372,6 +385,12 @@ export default function ApprovalsPage({ onChanged }) {
       </header>
 
       <SuccessMessage message={done} onDismiss={() => setDone(null)} />
+      {gone ? (
+        <p role="status" className="flex flex-wrap items-center gap-x-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800">
+          That request is no longer waiting: it was already decided or withdrawn.
+          <Link to="/billing/approvals?tab=decided" onClick={() => setGone(false)} className="font-semibold text-blue-800 underline">See what was decided</Link>
+        </p>
+      ) : null}
 
       {data ? <SetupCard data={data} isFa={isFa} open={!collapsed} forceOpen={hashOpen} onToggle={() => { const next = !collapsed; setCollapsed(next); writeCollapsed(next); }} /> : null}
 

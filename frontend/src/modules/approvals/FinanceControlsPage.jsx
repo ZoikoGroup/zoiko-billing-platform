@@ -8,7 +8,7 @@ import {
   listApprovalLimits, listPeriodCloses, previewPeriodClose, proposeApprovalLimit, requestPeriodClose, requestPeriodReopen,
 } from "../../service/approvalsService";
 import { listLegalEntities } from "../tax-governance/governanceService";
-import { parseInstant } from "../../utils/billing-helpers";
+import { formatDisplayDate } from "../../utils/billing-helpers";
 
 /* Finance controls (16 Dec 2026): tenant period close and approval limits, inside the finance area.
  * The Org Admin asks; the Finance Approver decides in Approvals. Nothing here changes a document by itself. */
@@ -18,7 +18,7 @@ const STATUS = {
   closed_override: ["Closed over discrepancies", "bg-orange-100 text-orange-900"], rejected: ["Rejected", "bg-red-100 text-red-900"],
   reopen_pending: ["Reopen waiting", "bg-amber-100 text-amber-900"], reopened: ["Open again", "bg-emerald-100 text-emerald-900"],
 };
-const when = (iso) => (iso ? (parseInstant(iso) || new Date(iso)).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
+const when = (iso) => formatDisplayDate(iso);
 const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); };
 
 function PeriodClose({ canRequest }) {
@@ -129,9 +129,10 @@ function PeriodClose({ canRequest }) {
                     <td className="px-3 py-2">{p.unresolved_count ? `${p.unresolved_count} (${Object.entries(p.unresolved_summary).map(([k, v]) => `${k}: ${v}`).join(", ")})` : "None"}
                       {p.override_reason && <p className="mt-1 text-xs text-slate-600">Override: {p.override_reason}</p>}</td>
                     <td className="px-3 py-2">{p.decided_by_name ? `${p.decided_by_name}, ${when(p.decided_at)}` : "—"}</td>
-                    <td className="px-3 py-2"><details><summary className="cursor-pointer text-blue-800 underline">{p.history.length} events</summary>
+                    <td className="px-3 py-2"><details><summary className="cursor-pointer text-blue-800 underline">{p.history.length} event{p.history.length === 1 ? "" : "s"}</summary>
                       <ol className="mt-1 space-y-1 text-xs text-slate-700">{p.history.map((h, i) => <li key={i}>{when(h.at)}: {h.event}{h.note ? ` — ${h.note}` : ""}</li>)}</ol></details></td>
-                    <td className="px-3 py-2">{canRequest && (p.status === "closed" || p.status === "closed_override") &&
+                    <td className="px-3 py-2">{!canRequest && /_pending$/.test(p.status) && <Link to="/billing/approvals" className="text-sm font-medium text-blue-800 underline">Decide in Approvals</Link>}
+                      {canRequest && (p.status === "closed" || p.status === "closed_override") &&
                       <button type="button" onClick={() => { setReopening(p); setFormError(null); }} className="text-sm font-medium text-blue-800 underline">Ask to reopen</button>}</td>
                   </tr>
                 );

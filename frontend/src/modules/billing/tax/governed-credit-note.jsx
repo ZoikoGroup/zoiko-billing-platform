@@ -51,9 +51,10 @@ export function AdjustStatus({ adjust }) {
 const REASON_MIN = 10;
 const NOTE_MAX = 1000;
 /** "Consulting" of a component is its label: "UK VAT 20%". One word for the whole note: "VAT", "GST", or "tax" when there are several. */
+const plainTax = (label) => { const s = String(label || "tax"); const m = s.match(/\b(VAT|CGST|SGST|IGST|UTGST|GST)\b/i); return m ? m[1].toUpperCase() : s; };
 export function taxWords(lines = []) {
   const parts = lines.flatMap((l) => l.components || []).filter((c) => Number(c.credited_tax ?? c.tax_amount ?? 0) !== 0 || Number(c.rate_percent) > 0);
-  const names = [...new Set(parts.map((c) => String(c.label || c.component_code || "tax").replace(/^(UK|Australian|Indian?)\s+/i, "")))];
+  const names = [...new Set(parts.map((c) => plainTax(c.label || c.component_code)))];
   const rates = [...new Set(parts.map((c) => Number(c.rate_percent)))];
   return { name: names.length === 1 ? names[0] : "tax", rates: rates.length && names.length === 1 ? rates.map((r) => `${r}%`).join(" and ") : null };
 }

@@ -289,6 +289,16 @@ describe("review drawer", () => {
     expect(await screen.findByRole("link", { name: "Open credit note CN-1" })).toHaveAttribute("href", "/billing/credit-notes/1");
   });
 
+  it("a notice opens its own request, and says so when it is no longer waiting (item 127)", async () => {
+    listApprovals.mockResolvedValue({ items: [item()], counts: {} });
+    const { unmount } = renderPage("/billing/approvals?open=credit_note:1");
+    expect(within(await screen.findByTestId("review-drawer")).getByRole("heading", { name: "Credit note CN-1" })).toBeInTheDocument();
+    unmount();
+    renderPage("/billing/approvals?open=refund:1");
+    expect(await screen.findByText(/That request is no longer waiting/)).toBeInTheDocument();
+    expect(screen.queryByTestId("review-drawer")).toBeNull();
+  });
+
   it("will not reject without a reason", async () => {
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     rejectItem.mockResolvedValue({});

@@ -5,6 +5,7 @@ import { Check, Circle, Clock } from "lucide-react";
 import { StepTrack } from "../../components/saas-ui";
 import { regimeIs } from "./regime";
 import { listActivations, listRegimeChanges, listRegistrations } from "./governanceService";
+import { mayEditBilling } from "../../components/EditorOnly";
 
 /* Setup stepper per seller entity (23 Dec 2026). Five steps from "details complete" to "governed tax on". Everything is derived
  * from data the screens already load: the entity row, its registrations, activations and regime changes. Nothing here writes. */
@@ -23,7 +24,8 @@ export const STEP_LABELS = ["Complete entity", "Add tax registration", "Request 
 /** `progress` = { registrations, activations, changes } (arrays, or null when they could not be read). Returns five steps:
  *  { n, label, state: "done" | "waiting" | "todo" | "unknown", who, hint, to?, action? }. Only the first step that is not done
  *  carries an action; later ones stay "to do" with no button. */
-export function setupSteps(entity, { incomplete, progress }) {
+export function setupSteps(entity, { incomplete, progress, acts: mayAct = true }) {
+  const you = mayAct ? "You (Org Admin)" : "Your Org Admin";           // a Finance Approver reads this list, they do not set tax up (item 125)
   const regs = progress?.registrations == null ? null : live(progress.registrations);
   const acts = progress?.activations == null ? null : live(progress.activations);
   const changes = progress?.changes == null ? null : progress.changes;
@@ -32,15 +34,15 @@ export function setupSteps(entity, { incomplete, progress }) {
   const regimePending = changes ? changes.some((c) => String(c.status).toUpperCase() === "PROPOSED") : false;
 
   const steps = [
-    { label: STEP_LABELS[0], done: !incomplete, who: "You (Org Admin)", to: `${BASE}/entities`, action: "Complete entity details",
+    { label: STEP_LABELS[0], done: !incomplete, who: you, to: `${BASE}/entities`, action: "Complete entity details",
       hint: "A real legal name and country are needed before anything else." },
-    { label: STEP_LABELS[1], done: regs ? regs.length > 0 : null, who: "You (Org Admin)", to: `${BASE}/registrations`, action: "Add registration",
+    { label: STEP_LABELS[1], done: regs ? regs.length > 0 : null, who: you, to: `${BASE}/registrations`, action: "Add registration",
       hint: "Where you are registered to charge tax, with your tax ID." },
-    { label: STEP_LABELS[2], done: acts ? acts.length > 0 : null, who: "You (Org Admin)", to: `${BASE}/activations`, action: "Request activation",
+    { label: STEP_LABELS[2], done: acts ? acts.length > 0 : null, who: you, to: `${BASE}/activations`, action: "Request activation",
       hint: "Ask Zoiko to turn tax on for a country, tax type and kind of sale." },
     { label: STEP_LABELS[3], done: approved, who: "Zoiko's tax approver", to: `${BASE}/activations`, action: "See activation status",
       hint: "Zoiko checks the registration and approves the activation." },
-    { label: STEP_LABELS[4], done: governed, who: "You request it; Zoiko's tax approver approves", to: regimeLink(entity.id), action: "Switch to Governed",
+    { label: STEP_LABELS[4], done: governed, who: `${mayAct ? "You request" : "Your Org Admin requests"} it; Zoiko's tax approver approves`, to: regimeLink(entity.id), action: "Switch to Governed",
       hint: "Switch the entity to governed tax so invoices use the activation." },
   ];
   // A step is never Done after an earlier one that is not: a later "yes" is shown as to do (it would not mean anything yet).
@@ -54,14 +56,14 @@ export function setupSteps(entity, { incomplete, progress }) {
   if (next === -1) next = steps.length;
   return steps.map((s, i) => {
     const n = i + 1;
-    const actor = ACTOR[i];
+    const actor = mayAct ? ACTOR[i] : ACTOR[i].replace("You", "Org Admin");
     if (s.done === true) return { n, label: s.label, state: "done", who: s.who, actor, hint: s.hint };
     if (s.done === null) return { n, label: s.label, state: "unknown", who: s.who, actor, hint: "Couldn't check this yet." };
     const isNext = i === next;
     // Waiting = the next move is someone else's: Zoiko approving an activation, or Zoiko approving a regime switch.
     const waiting = isNext && ((i === 3 && acts && acts.length > 0) || (i === 4 && regimePending));
     return { n, label: s.label, state: waiting ? "waiting" : "todo", who: s.who, actor, hint: s.hint, current: isNext,
-      ...(isNext ? { to: s.to, action: i === 4 && regimePending ? "See the request" : s.action } : {}) };
+      ...(isNext && mayAct ? { to: s.to, action: i === 4 && regimePending ? "See the request" : s.action } : {}) };
   });
 }
 
@@ -104,7 +106,7 @@ export function trackSteps(steps) {
 
 export function SetupStepper({ entity, incomplete, progress, name, variant = "list" }) {
   if (!progress) return <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">Checking setup…</p>;
-  const steps = setupSteps(entity, { incomplete, progress });
+  const steps = setupSteps(entity, { incomplete, progress, acts: mayEditBilling() });
   if (variant === "horizontal" || variant === "vertical") {
     return (
       <div data-testid={`stepper-${entity.id}`}>

@@ -993,7 +993,7 @@ export function DataTable({
                       <button
                         type="button"
                         onClick={() => onSort?.(col.key)}
-                        className="inline-flex items-center gap-0.5 transition-colors hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+                        className="inline-flex items-center gap-0.5 uppercase tracking-wider transition-colors hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
                         aria-label={`Sort by ${col.label}`}
                       >
                         {col.label}

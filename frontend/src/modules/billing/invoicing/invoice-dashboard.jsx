@@ -24,6 +24,7 @@ import {
 } from "../../../components/billing-shared";
 import { Button, StatGroup } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 
 const CHART_COLORS = ["var(--color-accent-invoicing)", "#FB923C", "#FDBA74", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899"];
 const CARD_GRADIENTS = [
@@ -308,7 +309,7 @@ export default function InvoiceDashboard() {
         customEnd={customEnd}
         onApplyCustomRange={applyCustomRange}
         onResetDateRange={resetDateRange}
-        primaryAction={<Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/invoices/create")}>Create Invoice</Button>}
+        primaryAction={<EditorOnly><Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/invoices/create")}>Create Invoice</Button></EditorOnly>}
       />
 
       <BusinessInsights items={insightItems} />
@@ -486,7 +487,7 @@ export default function InvoiceDashboard() {
               ))}
             </div>
           ) : (
-            <EmptyStateWidget message="No recent activity" icon={Activity} ctaText="Create Invoice" onCtaClick={() => navigate("/billing/invoices/create")} />
+            <EmptyStateWidget message="No recent activity" icon={Activity} ctaText={mayEditBilling() ? "Create Invoice" : undefined} onCtaClick={() => navigate("/billing/invoices/create")} />
           )}
         </ChartCard>
 
