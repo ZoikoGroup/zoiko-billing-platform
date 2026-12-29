@@ -1,0 +1,159 @@
+pdf_page_v1_1,field_no,technical_name,requirement_v1_1,changed_in_v1_2,nic_json_name,sent_today,where_the_value_is,what_to_do
+2,1.,Basic Details,Mandatory,no,,(section),,
+2,1.0,Version,Mandatory,"YES: sample value 1.1 becomes 1.2 (IN-28 p.98, para 67(ii))",Version,SENT,"constant ""1.1""","Value becomes ""1.2"", when the portal accepts it (plan, question 1)"
+2,1.1,IRN,Mandatory,no,Irn,NOT SENT (portal creates it),,"None: ""IRN should not be passed as part of the request"" (IN-W04)"
+2,1.2,Supply_Type_Code,Mandatory,"YES: adds SEZWPA, SEZWPNA, RCMDOM and RCMIMP (IN-28 p.98, para 67(iii))",TranDtls.SupTyp,MISSING,the invoice's buyer type,Add. Always B2B for what Zoiko supports today; every other code is refused
+2,1.3,Document_Type_Code,Mandatory,no,DocDtls.Typ,SENT,DocType,
+3,1.4,Document_Num,Mandatory,no,DocDtls.No,SENT,DocNo,"Refuse a number starting with 0: our check allows it, NIC rejects it (IN-W04)"
+3,1.5,Document_Date,Mandatory,no,DocDtls.Dt,SENT,"DocDate, as YYYY-MM-DD",Send as DD/MM/YYYY (IN-15 p.3)
+3,1.6,Additional_Currency_Code,Optional,no,ExpDtls.ForCur,NOT SENT (optional),Currency is sent as our own key,None: INR only
+3,1.7,Reverse_Charge,Optional,no,TranDtls.RegRev,NOT SENT (optional),,None: reverse charge is not supported
+3,1.8,IGST_Applicability_despite_Supplier_and_Recipient_located_in_same_State/UT,Optional,no,,NOT SENT (optional),,None
+3,2.,Document_Period,Optional,no,,NOT SENT (optional),,None
+3,2.1,Document_Period_Start_Date,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+3,2.2,Document_Period_End_Date,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+4,3.,Preceding Document / Contract Reference,Optional,no,,NOT SENT (optional),,None
+4,3.1,PrecedingDocumentReference,Optional,no,,NOT SENT (optional),,None
+4,3.1.1,Preceding_Document_Number,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+4,3.1.2,Preceding_Document_Date,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+4,3.1.3,Other_Reference,Optional,no,,NOT SENT (optional),,None
+4,3.2,Receipt / Contract References,Optional,no,,NOT SENT (optional),,None
+4,3.2.1,Receipt_Advice_Reference,Optional,no,,NOT SENT (optional),,None
+4,3.2.2,Receipt_Advice_Date,Optional,no,,NOT SENT (optional),,None
+4,3.2.3,Tender_or_Lot_Reference,Optional,no,,NOT SENT (optional),,None
+4,3.2.4,Contract_Reference,Optional,no,,NOT SENT (optional),,None
+4,3.2.5,External_Reference,Optional,no,,NOT SENT (optional),,None
+4,3.2.6,Project_Reference,Optional,no,,NOT SENT (optional),,None
+5,3.2.7,PO_Ref_Num,Optional,no,,NOT SENT (optional),,None
+5,3.2.8,PO_Ref_Date,Optional,no,,NOT SENT (optional),,None
+5,4.,Supplier Information,Mandatory,no,,(section),,
+5,4.1,Supplier_Legal_Name,Mandatory,no,SellerDtls.LglNm,MISSING,SellerLegalEntity.legal_name,Add
+5,4.2,Supplier_Trade_Name,Optional,no,SellerDtls.TrdNm,NOT SENT (optional),SellerLegalEntity.display_name,None
+5,4.3,Supplier_GSTIN,Mandatory,no,SellerDtls.Gstin,SENT,SellerGstin,
+5,4.4,Supplier_Address1,Mandatory,no,SellerDtls.Addr1,MISSING,SellerLegalEntity.address_line1 (can be empty),Add; refuse with a clear message when empty
+5,4.5,Supplier_Address2,Optional,no,,NOT SENT (optional),,None
+5,4.6,Supplier_Place,Mandatory,no,SellerDtls.Loc,MISSING,SellerLegalEntity.city (can be empty),Add; refuse when empty
+5,4.7,Supplier_State_Code,Mandatory,no,SellerDtls.Stcd,MISSING,SellerLegalEntity.subdivision_code,Add; must match the first two digits of the GSTIN (IN-W04)
+5,4.8,Supplier_Pincode,Mandatory,no,SellerDtls.Pin,MISSING,SellerLegalEntity.postal_code (can be empty),Add; refuse unless 6 digits
+5,4.9,Supplier_Phone,Optional,no,,NOT SENT (optional),,None
+5,4.10,Supplier_Email,Optional,no,,NOT SENT (optional),,None
+6,5.,Recipient Information,Mandatory,no,,(section),,
+6,5.1,Recipient_Legal_Name,Mandatory,no,BuyerDtls.LglNm,MISSING,"BillingCustomer.legal_name, else company_name",Add
+6,5.2,Recipient_Trade_Name,Optional,no,,NOT SENT (optional),,None
+6,5.3,Recipient_GSTIN,Mandatory,no,BuyerDtls.Gstin,SENT,BuyerGstin,
+6,5.4,Place_Of_Supply_State_Code,Mandatory,no,BuyerDtls.Pos,SENT,PlaceOfSupply,
+6,5.5,Recipient_Address1,Mandatory,no,BuyerDtls.Addr1,MISSING,"CustomerTaxAddress.line1, billing (can be empty)",Add; refuse when empty
+6,5.6,Recipient_Address2,Optional,no,,NOT SENT (optional),,None
+6,5.7,Recipient_Place,Mandatory,no,BuyerDtls.Loc,MISSING,CustomerTaxAddress.city (can be empty),Add; refuse when empty
+6,5.8,Recipient_State_Code,Mandatory,no,BuyerDtls.Stcd,MISSING,CustomerTaxAddress.subdivision_code,Add; must match the first two digits of the GSTIN (IN-W04)
+7,5.9,Recipient_Pincode,Optional,no,BuyerDtls.Pin,NOT SENT (optional),CustomerTaxAddress.postal_code,Send when held
+7,5.10,Country_Code_of_Export,Optional,no,,NOT SENT (optional),,None
+7,5.11,Recipient_Phone,Optional,no,,NOT SENT (optional),,None
+7,5.12,Recipient_email_ID,Optional,no,,NOT SENT (optional),,None
+7,6.,Payee Information,Optional,no,,NOT SENT (optional),,None
+7,6.1,Payee_Name,Optional,no,,NOT SENT (optional),,None
+7,6.2,Payee_Bank_Account_Number,Optional,no,,NOT SENT (optional),,None
+7,6.3,Mode_of_Payment,Optional,no,,NOT SENT (optional),,None
+7,6.4,Bank_Branch_Code,Optional,no,,NOT SENT (optional),,None
+7,6.5,Payment_Terms,Optional,no,,NOT SENT (optional),,None
+7,6.6,Payment_Instruction,Optional,no,,NOT SENT (optional),,None
+7,6.7,Credit_Transfer_Terms,Optional,no,,NOT SENT (optional),,None
+7,6.8,Direct_Debit_Terms,Optional,no,,NOT SENT (optional),,None
+8,6.9,Credit_Days,Optional,no,,NOT SENT (optional),,None
+8,7.,Delivery_Information,Optional,no,,NOT SENT (optional),,None
+8,7.1,Ship_To_Details,Optional,no,,NOT SENT (optional),,None
+8,7.2,Dispatch_From_Details,Optional,no,,NOT SENT (optional),,None
+8,8.,Invoice Item Details,Mandatory,no,,(section),,
+8,8.1,Item_List,Mandatory,no,ItemList,SENT,Items,
+8,9.,Document Total,Mandatory,no,,(section),,
+8,9.1,Document_Total_Details,Mandatory,no,ValDtls,SENT,Totals,
+8,10.,Extra Information,Optional,no,,NOT SENT (optional),,None
+8,10.1,Tax_Scheme,Mandatory only if its section is used,no,TranDtls.TaxSch,MISSING,fixed value GST,"Add: section 10 is optional in the form, but NIC's schema requires TaxSch"
+8,10.2,Remarks,Optional,no,,NOT SENT (optional),,None
+8,10.3,Port_Code,Optional,no,,NOT SENT (optional),,None
+9,10.4,Shipping_Bill_Number,Optional,no,,NOT SENT (optional),,None
+9,10.5,Shipping_Bill_Date,Optional,no,,NOT SENT (optional),,None
+9,10.6,Export_Duty_Amount,Optional,no,,NOT SENT (optional),,None
+9,10.7,Supplier_Can_Opt_Refund,Optional,no,,NOT SENT (optional),,None
+9,10.8,ECOM_GSTIN,Optional,no,,NOT SENT (optional),,None
+9,11.,Additional_Supporting_Documents,Optional,no,,NOT SENT (optional),,None
+9,11.1,Additional_Supporting_Documents_URL,Optional,no,,NOT SENT (optional),,None
+9,11.2,Additional_Supporting_Documents_base64,Optional,no,,NOT SENT (optional),,None
+9,11.3,Additional_Information,Optional,no,,NOT SENT (optional),,None
+9,12.,E-way Bill Details,Optional,no,,NOT SENT (optional),,None
+10,12.1,Transporter_ID,Optional,no,,NOT SENT (optional),,None
+10,12.2,Trans_Mode,Optional,no,,NOT SENT (optional),,None
+10,12.3,Trans_Distance,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+10,12.4,Transporter_Name,Optional,no,,NOT SENT (optional),,None
+10,12.5,Trans_Doc_No.,Optional,no,,NOT SENT (optional),,None
+10,12.6,Trans_Doc_Date,Optional,no,,NOT SENT (optional),,None
+10,12.7,Vehicle_No.,Optional,no,,NOT SENT (optional),,None
+10,12.8,Vehicle_Type,Optional,no,,NOT SENT (optional),,None
+11,A.1.0,Ship To Details,Optional,no,,NOT SENT (optional),,None
+11,A.1.0.1,ShipTo_Legal_Name,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+11,A.1.0.2,ShipTo_Trade_Name,Optional,no,,NOT SENT (optional),,None
+11,A.1.0.3,ShipTo_GSTIN,Optional,no,,NOT SENT (optional),,None
+11,A.1.0.4,ShipTo_Address1,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+11,A.1.0.5,ShipTo_Address2,Optional,no,,NOT SENT (optional),,None
+11,A.1.0.6,ShipTo_Place,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+11,A.1.0.7,ShipTo_Pincode,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+11,A.1.0.8,Ship_To_State_Code,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+12,A.1.1,Dispatch From Details,Optional,no,,NOT SENT (optional),,None
+12,A.1.1.1,DispatchFrom_Name,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+12,A.1.1.2,DispatchFrom_Address1,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+12,A.1.1.3,DispatchFrom_Address2,Optional,no,,NOT SENT (optional),,None
+12,A.1.1.4,DispatchFrom_Place,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+12,A.1.1.5,DispatchFrom_State_Code,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+12,A.1.1.6,DispatchFrom_Pincode,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+13,A.1.2,Item Details,Mandatory,no,,(section),,
+13,A.1.2.1,Sl_No.,Mandatory,no,ItemList.SlNo,SENT,SlNo,
+13,A.1.2.2,Item_Description,Optional,no,ItemList.PrdDesc,SENT,PrdDesc,NIC needs at least 3 characters and no double quote or backslash (IN-W04)
+13,A.1.2.3,Is_Service,Mandatory,no,ItemList.IsServc,MISSING,supply category of the line,Add. Always Y: only services are supported
+13,A.1.2.4,HSN_Code,Mandatory,no,ItemList.HsnCd,SENT,HsnCd,Zoiko sends 6-digit SAC codes on e-invoices
+13,A.1.2.5,BatchDetails,Optional,no,,NOT SENT (optional),,None
+13,A.1.2.6,Barcode,Optional,no,,NOT SENT (optional),,None
+13,A.1.2.7,Quantity,Optional,no,ItemList.Qty,SENT,"Qty, as text",Send as a number
+13,A.1.2.8,Free_Qty,Optional,no,,NOT SENT (optional),,None
+13,A.1.2.9,Unit_Of_Measurement,Optional,no,ItemList.Unit,NOT SENT (optional),,None: optional for services (IN-W04)
+13,A.1.2.10,Item_Price,Mandatory,no,ItemList.UnitPrice,MISSING,InvoiceItem.unit_price; needs the tax taken out for tax-inclusive prices,Add
+13,A.1.2.11,Gross_Amount,Mandatory,no,ItemList.TotAmt,MISSING,TaxQuoteLine.gross_unrounded; includes tax for tax-inclusive prices,"Add, ""exclusive of taxes"" (IN-15 p.13)"
+13,A.1.2.12,Item_Discount_Amount,Optional,no,ItemList.Discount,NOT SENT (optional),TaxQuoteLine line and document discounts,Send when there is a discount: taxable value = gross amount - discount (IN-W04)
+13,A.1.2.13,Pre_Tax_Value,Optional,no,,NOT SENT (optional),,None
+14,A.1.2.14,Item_Taxable_Value,Mandatory,no,ItemList.AssAmt,SENT,AssAmt,Send as a number
+14,A.1.2.15,GST_Rate,Mandatory,no,ItemList.GstRt,PARTIAL,"CgstRt, SgstRt, IgstRt sent separately","Send one rate: IGST, or CGST plus SGST added together (IN-W04)"
+14,A.1.2.16,IGST_Amt,Optional,no,ItemList.IgstAmt,SENT,IgstAmt,Send as a number
+14,A.1.2.17,CGST_Amt,Optional,no,ItemList.CgstAmt,SENT,CgstAmt,Send as a number
+14,A.1.2.18,SGST_UTGSTAmt,Optional,no,ItemList.SgstAmt,SENT,SgstAmt,Send as a number
+14,A.1.2.19,Comp_Cess_Rate_Ad_valorem,Optional,no,,NOT SENT (optional),,None
+14,A.1.2.20,Comp_Cess_Amt_Ad_Valorem,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.21,Comp_Cess_Amt_Non_Ad_Valorem,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.22,State_Cess_Rate_ad_valorem,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.23,State_Cess_Amt_Ad_Valorem,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.24,State_Cess_Amt_Non_Ad_Valorem,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.25,Other_Charges_Item_Level,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.26,Purchase_Order_Line_Reference,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.27,Item_Total_Amt,Mandatory,no,ItemList.TotItemVal,SENT,TotItemVal,Send as a number
+15,A.1.2.28,Origin_Country_Code,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.29,Unique_Serial_Number,Optional,no,,NOT SENT (optional),,None
+15,A.1.2.30,Product_Attribute_Details,Optional,no,,NOT SENT (optional),,None
+16,A.1.3,Document Total Details,Mandatory,no,,(section),,
+16,A.1.3.1,Taxable_Value_Total,Mandatory,no,ValDtls.AssVal,SENT,AssVal,Send as a number
+16,A.1.3.2,IGST_Amt_Total,Optional,no,ValDtls.IgstVal,SENT,IgstVal,Send as a number
+16,A.1.3.3,CGST_Am_Total,Optional,no,ValDtls.CgstVal,SENT,CgstVal,Send as a number
+16,A.1.3.4,SGST_UTGST_Amt_Total,Optional,no,ValDtls.SgstVal,SENT,SgstVal,Send as a number
+16,A.1.3.5,Comp_Cess_Amt_Total,Optional,no,,NOT SENT (optional),,None
+17,A.1.3.6,State_Cess_Amt_Total,Optional,no,,NOT SENT (optional),,None
+17,A.1.3.7,Discount_Amt_Invoice_Level,Optional,no,,NOT SENT (optional),,None
+17,A.1.3.8,Other_Charges_Invoice_Level,Optional,no,,NOT SENT (optional),,None
+17,A.1.3.9,Round_Off_Amount,Optional,no,,NOT SENT (optional),,None
+17,A.1.3.10,Total_Invoice_Value_INR,Mandatory,no,ValDtls.TotInvVal,SENT,TotInvVal,Send as a number
+17,A.1.3.11,Total_Invoice_Value_FCNR,Optional,no,,NOT SENT (optional),,None
+17,A.1.3.12,Paid_Amount,Optional,no,,NOT SENT (optional),,None
+17,A.1.3.13,Amount_Due_,Optional,no,,NOT SENT (optional),,None
+17,A.1.4,Batch Details,Optional,no,,NOT SENT (optional),,None
+17,A.1.4.1,Batch_Number,Mandatory only if its section is used,no,,NOT SENT (optional),,None
+17,A.1.4.2,Batch_Expiry_Date,Optional,no,,NOT SENT (optional),,None
+17,A.1.4.3,Warranty_Date,Optional,no,,NOT SENT (optional),,None
+18,A.1.5,Attribute Details of Item,Optional,no,,NOT SENT (optional),,None
+18,A.1.5.1,Attribute_Name,Optional,no,,NOT SENT (optional),,None
+18,A.1.5.2,Attribute_Value,Optional,no,,NOT SENT (optional),,None
