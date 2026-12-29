@@ -123,7 +123,7 @@ class ClassificationService:
             from app.modules.tax.india_gst import SAC_FLAG, SAC_RULE_TEXT
 
             # 4-digit SAC (78/2020-CT, IN-11): the product screen accepts it only when the tenant flag is enforce; the calculation then
-            # checks the seller entity's turnover band, and e-invoices always need 6 digits.
+            # checks the seller entity's turnover band, and Zoiko sends 6 digits on e-invoices.
             four = rollout.effective(self.db, SAC_FLAG, organization_id)[0] == "enforce"
             problem = check_hsn_sac(hsn_sac_code, code.supply_category == SupplyCategory.SERVICES, allow_four_digit_service=four)
             if problem:

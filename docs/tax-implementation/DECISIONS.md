@@ -165,7 +165,7 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 
 **Follow-up decisions of the Tax Lead, same day, after reading that evidence:**
 
-- **Question 3 stays.** E-invoices keep 6 digits as Zoiko's own choice, not as a legal requirement: a seller in the 4-digit band can still have to e-invoice. The refusal message must not say the law requires 6 digits. It will say "Zoiko sends 6-digit SAC codes on e-invoices". This wording ships with the SAC change.
+- **Question 3 stays.** E-invoices keep 6 digits as Zoiko's own choice, not as a legal requirement: a seller in the 4-digit band can still have to e-invoice. The refusal message must not say the law requires 6 digits. It will say "Zoiko sends 6-digit SAC codes on e-invoices". This wording ships with the SAC change. The turnover hint on the company screen (29 Dec 2026) says 4 digits are accepted only up to Rs 5 crore "and only when Zoiko has turned this on for your organization".
 - **Question 4 stays.** Exports are refused until the rate to send for EXPWOP is sourced.
 - **Finance Act 2026 s 157:** recorded as DRAFT, from 30.03.2026. The Act's own commencement clause is the main evidence and CBIC's page is support.
 - **The SAC change stays small.** Form version 1.2 (P0 before live e-invoicing) and the rule 46(s) declaration (P1, decision pending) are separate items: IN-GAP-09 and IN-GAP-10 in `GAP_MAP.md`.

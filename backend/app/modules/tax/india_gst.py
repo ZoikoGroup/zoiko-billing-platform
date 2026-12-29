@@ -115,8 +115,8 @@ TURNOVER_BANDS = (UPTO_5CR, ABOVE_5CR, UNKNOWN_BAND)
 SAC_FLAG = "india_sac_digits_by_turnover"
 _SAC_POLICY: contextvars.ContextVar = contextvars.ContextVar("india_sac_policy", default=None)
 
-SAC_RULE_TEXT = ("A service SAC has 6 digits and starts with 99. A seller with aggregate turnover up to Rs 5 crore may use "
-                 "4 digits (Notification 78/2020-CT); set the entity's turnover band in Setup.")
+SAC_RULE_TEXT = ("A service SAC has 6 digits and starts with 99. 4 digits are accepted only for a company up to Rs 5 crore "
+                 "(Notification 78/2020-CT), and only when Zoiko has turned this on for your organization.")
 
 
 def sac_policy_for(db, facts: dict, line) -> Optional[dict]:

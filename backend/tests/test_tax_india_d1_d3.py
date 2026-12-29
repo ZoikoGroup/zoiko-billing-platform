@@ -108,6 +108,14 @@ def _india_entity(w, band):                                                 # no
 
 @pytest.mark.parametrize("mode,band,sac,b2c,ok", [
     ("off",     "upto_5cr",  "9983",   False, False),
+    ("off",     "above_5cr", "9983",   False, False),
+    ("off",     "unknown",   "9983",   False, False),
+    ("off",     "upto_5cr",  None,     True,  False),
+    ("off",     "above_5cr", None,     True,  False),
+    ("off",     "unknown",   None,     True,  False),
+    ("off",     "upto_5cr",  "998314", False, True),
+    ("off",     "above_5cr", "998314", False, True),
+    ("off",     "unknown",   "998314", False, True),
     ("audit",   "upto_5cr",  "9983",   False, False),
     ("enforce", "upto_5cr",  "9983",   False, True),
     ("enforce", "upto_5cr",  "998314", False, True),
@@ -115,6 +123,7 @@ def _india_entity(w, band):                                                 # no
     ("enforce", "upto_5cr",  None,     True,  True),       # unregistered buyer: SAC may be missing
     ("enforce", "above_5cr", "9983",   False, False),
     ("enforce", "above_5cr", None,     True,  False),
+    ("enforce", "above_5cr", "998314", False, True),
     ("enforce", "unknown",   "9983",   False, False),
     ("enforce", "unknown",   None,     True,  False),
     ("enforce", "unknown",   "998314", False, True),       # today's rule still works
@@ -148,7 +157,10 @@ def _propose(w, code):                                                          
 def test_classification_four_digit_sac_only_when_the_tenant_flag_is_enforce(w):           # noqa: F811
     with pytest.raises(BadRequestException) as exc:
         _propose(w, "9983")
-    assert "SAC_INVALID" in str(exc.value) and "78/2020-CT" in str(exc.value)             # the message names the rule
+    # the exact text, the same as on the product screen (indiaGst.js, pinned in IndiaD1D3.test.jsx)
+    assert "(SAC_INVALID)" in str(exc.value)
+    assert ("A service SAC has 6 digits and starts with 99. 4 digits are accepted only for a company up to Rs 5 crore "
+            "(Notification 78/2020-CT), and only when Zoiko has turned this on for your organization.") in str(exc.value)
     set_flag(w["db"], w["org"].id, SAC, "audit")
     with pytest.raises(BadRequestException):
         _propose(w, "9983")
@@ -182,23 +194,37 @@ def _q(item):
     return _quote(item.product_id, item.id, _comps(("IN-CGST", "9", "90.00"), ("IN-SGST", "9", "90.00")))
 
 
+@pytest.mark.parametrize("band", ["upto_5cr", "above_5cr", "unknown"])
 @pytest.mark.parametrize("flag_mode,code", [("off", "SAC_INVALID"), ("audit", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE"),
                                             ("enforce", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE")])
-def test_an_einvoice_is_refused_with_a_four_digit_sac_in_every_mode(w, flag_mode, code):    # noqa: F811
+def test_an_einvoice_is_refused_with_a_four_digit_sac_in_every_mode_and_band(w, flag_mode, code, band):    # noqa: F811
     inv, item = _einvoice_world(w, "9983")
-    _india_entity(w, "upto_5cr")
+    _india_entity(w, band)
     if flag_mode != "off":
         set_flag(w["db"], w["org"].id, SAC, flag_mode)
     with pytest.raises(StatutoryRejected) as exc:
         EInvoiceService(w["db"]).build_payload(w["org"].id, inv, _q(item))
     assert exc.value.code == code
     if flag_mode != "off":
-        assert "6-digit" in str(exc.value) and "78/2020-CT" in str(exc.value)
+        # Zoiko's own choice, never presented as a legal requirement (DEC-2026-12-29-IN-PARTB, question 3)
+        assert "Zoiko sends 6-digit SAC codes on e-invoices" in str(exc.value)
+        assert "78/2020" not in str(exc.value) and "crore" not in str(exc.value)
 
 
-def test_a_six_digit_sac_still_builds_in_enforce(w):                                      # noqa: F811
+@pytest.mark.parametrize("band", ["upto_5cr", "above_5cr", "unknown"])
+def test_an_einvoice_without_a_sac_is_refused_even_in_enforce(w, band):                     # noqa: F811
+    inv, item = _einvoice_world(w, None)
+    _india_entity(w, band)
+    set_flag(w["db"], w["org"].id, SAC, "enforce")
+    with pytest.raises(StatutoryRejected) as exc:
+        EInvoiceService(w["db"]).build_payload(w["org"].id, inv, _q(item))
+    assert exc.value.code == "HSN_SAC_MISSING"
+
+
+@pytest.mark.parametrize("band", ["upto_5cr", "above_5cr", "unknown"])
+def test_a_six_digit_sac_still_builds_in_enforce(w, band):                                # noqa: F811
     inv, item = _einvoice_world(w, "998314")
-    _india_entity(w, "upto_5cr")
+    _india_entity(w, band)
     set_flag(w["db"], w["org"].id, SAC, "enforce")
     assert EInvoiceService(w["db"]).build_payload(w["org"].id, inv, _q(item))["Items"][0]["HsnCd"] == "998314"
 
@@ -338,3 +364,25 @@ def test_the_entity_band_defaults_to_unknown_is_writable_and_validated(w):      
         SellerLegalEntityUpdate(aggregate_turnover_band="over_9000")
     assert SellerLegalEntityUpdate(aggregate_turnover_band="upto_5cr").aggregate_turnover_band == "upto_5cr"
     assert "aggregate_turnover_band" in __import__("app.modules.tax.legal_entity_service", fromlist=["x"]).ENTITY_WRITABLE_FIELDS
+
+@pytest.mark.parametrize("band", ["upto_5cr", "above_5cr", "unknown"])
+def test_the_company_screen_gets_the_same_data_with_the_sac_flag_off_and_on(w, band):      # noqa: F811
+    """The turnover hint must read the same with the flag off and on. Its text is pinned in IndiaD1D3.test.jsx; here the API the
+    screen reads must not change with the flag."""
+    from app.modules.tax.router import list_legal_entities
+    from app.modules.tax.pagination import PageParams
+    from app.modules.tax.schemas import SellerLegalEntityListResponse
+
+    _india_entity(w, band)
+
+    def screen_data(mode):
+        if mode != "off":
+            set_flag(w["db"], w["org"].id, SAC, mode)
+        assert rollout.effective(w["db"], SAC, w["org"].id)[0] == mode
+        out = list_legal_entities(include_inactive=False, page=PageParams(cursor=None, limit=50), db=w["db"], organization_id=w["org"].id)
+        return SellerLegalEntityListResponse.model_validate(out, from_attributes=True).model_dump(mode="json")
+
+    off = screen_data("off")
+    assert [e["aggregate_turnover_band"] for e in off["items"] if e["id"] == w["entity"].id] == [band]
+    assert screen_data("audit") == off
+    assert screen_data("enforce") == off
