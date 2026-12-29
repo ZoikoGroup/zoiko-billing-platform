@@ -162,7 +162,7 @@ function SignInPage() {
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [oauthNotice, setOauthNotice] = useState(null);
+  const [oauthNotice, setOauthNotice] = useState(location.state?.sessionEnded ? "Your session ended. Sign in again to carry on where you were." : null);
   const [remember, setRemember] = useState(true);
   const [choice, setChoice] = useState(null); // { token } while the person picks Zoiko staff or Customer
 

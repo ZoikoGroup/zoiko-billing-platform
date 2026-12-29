@@ -17,7 +17,7 @@ export function ScrollRow({ children, activeKey, className = "", scrollerClassNa
 
   const showActive = useCallback(() => {
     const el = ref.current;
-    const active = el?.querySelector('[aria-current="page"]');
+    const active = el?.querySelector('[aria-current="page"], [role="tab"][aria-selected="true"]');
     if (el && active) el.scrollLeft = Math.max(0, active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2);
     measure();
   }, [measure]);

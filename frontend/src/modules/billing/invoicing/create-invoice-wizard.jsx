@@ -1990,6 +1990,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         </div>
       );
       case 6: return (
+        <div className="space-y-3">
+        <EstimateHeld estimate={taxEstimate} taxWord={taxWord} />
         <InvoicePDFPreview
           form={form}
           lineItems={lineItems}
@@ -2002,6 +2004,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           billingAddress={form.billing_address}
           shippingAddress={form.shipping_address}
         />
+        </div>
       );
       case 7: return (
         <div className="space-y-4">

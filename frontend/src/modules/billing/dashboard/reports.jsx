@@ -17,6 +17,7 @@ import { useCurrency } from "../utils/CurrencyContext";
 import { DataTable } from "../../../components/billing-ui";
 import { resolveDateRange } from "../utils/DateRangeContext";
 import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
+import { mayEditBilling } from "../../../components/EditorOnly";
 
 const REPORTS = [
   { id: "revenue", label: "Revenue", icon: DollarSign, description: "What you billed and collected each month.", more: { label: "Revenue forecast", href: "/billing/reports/forecast" } },
@@ -133,7 +134,7 @@ export default function ReportsPage() {
       invoiceApi.list({ per_page: 10, sort_by: "issue_date", sort_order: "desc", ...listRange }),
       dashboardApi.getPaymentTrend(undefined, seriesRange),
       paymentApi.list({ per_page: 10, status: "cleared", ...listRange }),
-      taxApi.getSummary(bounds.date_from, bounds.date_to),
+      mayEditBilling() ? taxApi.getSummary(bounds.date_from, bounds.date_to) : null,
       subscriptionApi.getReporting(listRange),
       subscriptionApi.list({ per_page: 10, ...listRange }),
     ]);
@@ -567,7 +568,7 @@ export default function ReportsPage() {
         <>
           <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-white to-slate-50/60 p-1.5 shadow-sm">
             <div role="tablist" aria-label="Report" className="flex gap-1 overflow-x-auto">
-              {REPORTS.map((t) => {
+              {REPORTS.filter((r) => r.id !== "tax" || mayEditBilling()).map((t) => {
                 const selected = t.id === activeReport;
                 const n = tabCounts[t.id];
                 return (

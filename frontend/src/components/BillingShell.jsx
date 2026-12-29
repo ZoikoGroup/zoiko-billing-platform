@@ -1144,6 +1144,13 @@ export default function BillingShell({ children }) {
   const drawerOpen = sidebarOpen && !isDesktopNav;
   const asideRef = useRef(null);
 
+  // The page you are on is never half hidden under the edge of the menu (item 119). Its group opens first, hence the short wait.
+  useEffect(() => {
+    if (!isDesktopNav) return undefined;
+    const t = setTimeout(() => asideRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest" }), 300);
+    return () => clearTimeout(t);
+  }, [shellPath, isDesktopNav]);
+
   // Drawer: Esc closes it, the page underneath can't scroll while it's open,
   // and the current page's link is scrolled into view. Overlay tap and
   // navigation (link click, browser back) already close it via onNavigate.

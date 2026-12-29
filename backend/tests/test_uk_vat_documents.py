@@ -104,8 +104,8 @@ def _non_uk_texts(db) -> dict:
             credit_note_type="adjustment", status="issued", issue_date=date(2026, 11, 20), reason="Goodwill",
             subtotal=D("100.00"), tax_amount=D("10.00"), discount_amount=D("0.00"), total_amount=D("110.00"),
             credit_note_number=f"CN-NUK-{key}", seller_entity_id=None)
-        out[f"{key}:credit_note"] = _text(generate_credit_note_pdf(note, w["customer"], w["config"], db=db)) \
-            .replace(f"{inv.invoice_number} dated {_long(inv.issue_date)}", "#<invoice id>")     # number and date since item 100
+        out[f"{key}:credit_note"] = re.sub(re.escape(inv.invoice_number) + r" dated [^\n]+", "#<invoice id>",      # since item 100
+                                           _text(generate_credit_note_pdf(note, w["customer"], w["config"], db=db)))
         q = make_quotation(db, w["org"].id, w["customer"].id, currency=inv.currency, quote_number=f"QUO-NUK-{key}")
         q.issue_date, q.valid_until = date(2026, 11, 2), date(2026, 12, 2)
         q.created_at = datetime(2026, 12, 23, 12, 0, 0)   # the PDF's Issue Date; fixed so the snapshot never ages
@@ -116,13 +116,8 @@ def _non_uk_texts(db) -> dict:
     return out
 
 
-def _long(day):
-    from app.modules.billing.services.pdf_service import _fmt_date
-
-    return _fmt_date(day)
-
-
 def test_18_non_uk_documents_are_identical_before_and_after(db_session):
+    """Recorded again on 29 Dec 2026: one date format, the name once in the footer, no internal reason (items 132, 135, 136)."""
     texts = _non_uk_texts(db_session)
     if os.environ.get("UK_VAT_CAPTURE_BEFORE") == "1":            # run once on the code BEFORE the UK change
         SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
@@ -374,7 +369,7 @@ def test_05_tax_point_printed_only_when_it_differs_from_the_issue_date(uk, tax_d
     t = _pdf(uk, inv, cfg)
     assert ("Tax point (time of supply)" in t) is shown
     if shown:
-        assert "28-05-2026" in t or "May 28, 2026" in t
+        assert "28 May 2026" in t
 
 
 def test_06_customer_uk_vat_number_is_labelled_vat_and_gstin_appears_nowhere(uk):
@@ -408,13 +403,13 @@ def test_06b_registry_numbers_are_labelled_by_their_type_and_country_never_gstin
 
 
 @pytest.mark.parametrize("applied", [True, False])
-def test_07_seller_vat_number_appears_once_with_and_without_document_prefs(uk, applied):
+def test_07_seller_vat_number_is_in_the_heading_and_the_footer_with_and_without_document_prefs(uk, applied):
     extra = dict(document_prefs_applied=True, tax_label="VAT", tax_id_label="VAT Registration Number",
                  tax_number=SELLER_VAT, vat_number=SELLER_VAT) if applied else dict(vat_number=SELLER_VAT)
     cfg = _uk_seller(uk, **extra)
     inv = _governed_invoice(uk, [(uk["svc"], 100, 1)])
     t = _pdf(uk, inv, cfg)
-    assert t.count("987654321") == 1 and f"VAT No. {SELLER_VAT}" in t and "GSTIN" not in t
+    assert t.count("987654321") == 2 and f"VAT No. {SELLER_VAT}" in t and "GSTIN" not in t
 
 
 def test_08_seller_with_only_a_company_number_gets_no_vat_or_gstin_label_and_no_uk_layout(uk):
@@ -475,7 +470,7 @@ def test_12_credit_note_prints_the_original_invoice_number_and_date_not_the_id(u
     inv = _manual_invoice(uk, [("Support", 100, 20)], "UK-ORIG-12")
     t = _note_pdf(uk, _uk_note(uk, inv), cfg)
     assert "Against invoice UK-ORIG-12 dated" in " ".join(t.split())
-    assert "June 01, 2026" in t or "01-06-2026" in t
+    assert "dated 1 June 2026" in " ".join(t.split())
     assert f"#{inv.id}" not in t and "Against Invoice" not in t
 
 
@@ -485,7 +480,7 @@ def test_12b_credit_note_prints_its_own_number_date_supplier_and_customer(uk):
     inv = _manual_invoice(uk, [("Support", 100, 20)], "UK-ORIG-12B")
     t = _note_pdf(uk, _uk_note(uk, inv, number="CN-UK-12B"), cfg)
     assert "CN-UK-12B" in t                                                  # its own number
-    assert "July 01, 2026" in t or "01-07-2026" in t                          # its own issue date
+    assert "1 July 2026" in t                          # its own issue date
     assert "Albion Cloud Services Limited" in t and "10 Fleet Street" in t and "EC4Y 1AA" in t   # supplier
     assert f"VAT No. {SELLER_VAT}" in t                                       # supplier VAT number
     assert "Test Customer" in t                                               # customer

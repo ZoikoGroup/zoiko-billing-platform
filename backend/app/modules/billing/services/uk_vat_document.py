@@ -283,14 +283,14 @@ def heading_name(s: SellerVat) -> str:
 
 
 def footer_lines(s: SellerVat, org_config) -> List[str]:
-    """Footer of a UK VAT document. The VAT number is printed once, in the seller block, so the footer never
-    repeats it (or a differently labelled copy of it); a company registration number keeps its own label."""
-    name = s.trading_name or s.legal_name
+    """Footer of a UK VAT document (item 132): the company once (its legal name on governed tax), then its address, its VAT
+    number with the same label as in the seller block, and its phone. A company registration number keeps its own label."""
+    name = heading_name(s)
     legal = s.legal_name if s.legal_name and s.legal_name != name else ""
     head = f"{name} ({legal})" if legal else name
     if s.company_registration and normalise_vat(s.company_registration) != normalise_vat(s.vat_number):
         head = f"{head} — Company registration no. {s.company_registration}"
-    return [f"{name} via Zoiko Billing", head, ", ".join(s.address_lines),
+    return [head, ", ".join(s.address_lines), f"{s.terms.number_label} {s.vat_number}" if s.vat_number else "",
             _clean(getattr(org_config, "billing_phone", None)) or _clean(getattr(org_config, "phone", None))]
 
 
@@ -755,7 +755,7 @@ def credit_note_facts(db: Optional[Session], credit_note, org_config,
                 label = labels[0]
             elif len(labels) > 1:
                 rate_note = f"{s.terms.tax} rate: see original invoice"
-        rows = [UkCreditRow(description=_clean(getattr(credit_note, "reason", None)) or "Credit note", quantity="1",
+        rows = [UkCreditRow(description="Credit note", quantity="1",
                             rate_label=label, net=total - tax, vat=tax)]
     not_vat = bool(original is not None and tax == 0 and _dec(getattr(original, "tax_amount", None)) != 0)
     return UkCreditFacts(

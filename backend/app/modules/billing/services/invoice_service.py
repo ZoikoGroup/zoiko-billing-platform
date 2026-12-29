@@ -35,6 +35,7 @@ from app.modules.billing.models import (
     SequenceReset,
     TaxRate,
 )
+from app.modules.billing.utils.document_dates import document_date
 from app.modules.billing.services.issuing_company import issuer_branding, issuing_config
 from app.modules.billing.services.price_resolver import PriceResolver
 from app.modules.billing.services.document_sequence import DocumentSequenceService
@@ -59,15 +60,6 @@ from app.modules.billing.utils.currency_utils import format_amount, round_money,
 logger = logging.getLogger("zoiko_billing")
 
 
-def _fmt_short_date(value) -> str:
-    """Format a date like the ZB-INV-006 preview: e.g. 5 Aug 2026."""
-    if not value:
-        return ""
-    if hasattr(value, "strftime"):
-        from app.modules.billing.utils.money_display import doc_date
-
-        return doc_date(value, "%d %b %Y").lstrip("0")
-    return str(value)
 
 INVOICE_ALLOWED_FIELDS = {
     "customer_id", "invoice_number", "invoice_type", "issue_date",
@@ -860,7 +852,7 @@ class InvoiceService:
         )
         from app.modules.billing.services.invoice_credits import attach_credits
 
-        attach_credits(self.db, organization_id, [i for i in listed["items"] if i.status == InvoiceStatus.PAID])
+        attach_credits(self.db, organization_id, listed["items"])
         return listed
 
     # ── Enterprise Dashboard ────────────────────────────────────────────────
@@ -1803,8 +1795,8 @@ class InvoiceService:
 
         review_url = f"{settings.FRONTEND_URL.rstrip('/')}/invoice/{self._public_invoice_token(invoice_id)}"
 
-        issue_date_str = _fmt_short_date(inv.issue_date or inv.created_at or utc_now_naive())
-        due_date_str = _fmt_short_date(inv.due_date or utc_now_naive())
+        issue_date_str = document_date(self.db, organization_id, inv, inv.issue_date or inv.created_at or utc_now_naive())
+        due_date_str = document_date(self.db, organization_id, inv, inv.due_date or utc_now_naive())
         items = self.item_repo.list_by_invoice(organization_id, invoice_id)
         # Line items and totals formatted by the billing service
         # (document_lines); the email template only displays them, in the
@@ -2150,9 +2142,7 @@ class InvoiceService:
                 return display_number(v if v is not None else 0, currency)
 
         def _fmt_date(d) -> Optional[str]:
-            from app.modules.billing.utils.money_display import doc_date
-
-            return doc_date(d, "%d %b %Y", prefs["date_pattern"]) if d else None
+            return document_date(self.db, inv.organization_id, inv, d, config) if d else None
 
         balance = Decimal(str(inv.balance_due if inv.balance_due is not None else inv.total_amount or 0))
         paid = Decimal(str(inv.paid_amount or 0))

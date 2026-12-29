@@ -1,4 +1,5 @@
 import { countryName, subdivisionOptions } from "../../utils/geo";
+import { shortDate } from "../../utils/dateText";
 import useCapabilities from "../../hooks/useCapabilities";
 import { useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
@@ -131,7 +132,7 @@ export function ObligationsScreen({ user }) {
               <span className="flex gap-1"><TaxStatusBadge status={r.status} /><TaxStatusBadge status={r.verification_status} /></span>
             </div>
             <p className={`text-xs ${MUTED}`}>
-              Valid {r.valid_from} → {r.valid_to || "open"} · recorded by {nameOf(r.created_by)} · evidence{" "}
+              Valid from {shortDate(r.valid_from)}{r.valid_to ? ` to ${shortDate(r.valid_to)}` : ""} · recorded by {nameOf(r.created_by)} · evidence{" "}
               {r.evidence_attached ? "document attached" : r.evidence_ref ? `ref ${r.evidence_ref}` : "none"}
             </p>
             {r.geo_review && (
@@ -162,7 +163,7 @@ export function ObligationsScreen({ user }) {
             </div>
             <p className={`text-sm ${STRONG}`}>{b.legal_basis}</p>
             <p className={`text-xs ${MUTED}`}>
-              Valid {b.valid_from} → {b.valid_to || "open"} · proposed by {nameOf(b.recorded_by)}
+              Valid from {shortDate(b.valid_from)}{b.valid_to ? ` to ${shortDate(b.valid_to)}` : ""} · proposed by {nameOf(b.recorded_by)}
               {b.approved_by ? ` · decided by ${nameOf(b.approved_by)}` : ""} · evidence {b.evidence_attached ? "document attached" : `ref ${b.evidence_ref}`}
             </p>
             {basisProposer && b.status === "PROPOSED" && !b.evidence_attached && (

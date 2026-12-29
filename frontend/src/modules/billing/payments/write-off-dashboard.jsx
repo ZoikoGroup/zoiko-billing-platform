@@ -18,6 +18,7 @@ import {
 } from "../../../components/billing-shared";
 import { Button, StatGroup } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 
 const CHART_COLORS = ["#B45309", "#10b981", "#f59e0b", "#ef4444", "#3b82f6", "#ec4899", "#FF9B4D", "#06b6d4"];
 const CARD_GRADIENTS = [
@@ -258,7 +259,7 @@ export default function WriteOffDashboard() {
         refreshing={refreshing}
         onExportCSV={() => handleExport("csv")}
         onExportJSON={() => handleExport("json")}
-        primaryAction={<Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/write-offs")}>New Write-off</Button>}
+        primaryAction={<EditorOnly><Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/write-offs")}>New Write-off</Button></EditorOnly>}
       />
 
       <BusinessInsights items={insightItems} />
@@ -294,7 +295,7 @@ export default function WriteOffDashboard() {
                 </PieChart>
               </ResponsiveContainer>
             ) : (
-              <EmptyStateWidget message="No status distribution data" icon={PieChartIcon} ctaText="New Write-off" onCtaClick={() => navigate("/billing/write-offs")} />
+              <EmptyStateWidget message="No status distribution data" icon={PieChartIcon} ctaText={mayEditBilling() ? "New Write-off" : undefined} onCtaClick={() => navigate("/billing/write-offs")} />
             )}
           </ChartErrorBoundary>
         </ChartCard>

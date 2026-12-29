@@ -38,6 +38,24 @@ describe("Migration panel on the Regime screen", () => {
     expect(screen.getByRole("button", { name: "Request the move" })).toBeDisabled();
   });
 
+  it("says beside each button that is off what to do first (item 142)", async () => {
+    show();
+    const ask = await screen.findByRole("button", { name: "Request the move" });
+    expect(ask).toHaveAccessibleDescription("Choose an effective date first.");
+    await userEvent.type(screen.getByLabelText("Effective date"), "2027-01-01");
+    expect(ask).toHaveAccessibleDescription("Type a reason of at least 5 characters.");
+    await userEvent.type(screen.getByLabelText("Reason"), "Pilot is ready");
+    expect(ask).toBeEnabled();
+    expect(screen.queryByTestId("disabled-reason")).not.toBeInTheDocument();
+  });
+
+  it("tells the approver why Approve and Reject are off", async () => {
+    svc.listMigrations.mockResolvedValue({ items: [{ id: 1, status: "REQUESTED", effective_date: "2027-01-01", reason: "Go" }] });
+    show({ role: "finance_approver" }, { ...legacy, tax_regime: "GOVERNED", country_code: "GB" });
+    expect(await screen.findByTestId("disabled-reason")).toHaveTextContent("Type a reason of at least 10 characters to approve or reject.");
+    expect(screen.getByTestId("migration-1")).toHaveTextContent("From 1 Jan 2027");
+  });
+
   it("runs a dry run and shows differences and not-determined cases, saying nothing was saved", async () => {
     svc.runMigrationDryRun.mockResolvedValue({ note: "Nothing was saved.", summary: { checked: 2, differ: 1, not_determined: 1 }, renewals: [],
       invoices: [{ invoice_id: 1, invoice_number: "INV-1", currency: "GBP", legacy_tax: "5.00", governed_tax: "20.00", difference: "15.00", differs: true, not_determined: false },

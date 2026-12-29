@@ -892,10 +892,10 @@ export default function CustomerListPage() {
           <span aria-hidden="true" className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-brand-300 ring-2 ring-white" />
         </span>
         <p className="text-slate-700 font-semibold">{getLabel("emptyState")}</p>
-        <p className="text-slate-500 text-sm mt-1">{filtered ? "Try adjusting your search or filters" : `Add your first ${getLabel("singularLower")} to get started`}</p>
+        <p className="text-slate-500 text-sm mt-1">{filtered ? "Try adjusting your search or filters" : !canEdit ? "Nothing has been added yet" : `Add your first ${getLabel("singularLower")} to get started`}</p>
         {filtered ? (
           <button type="button" onClick={() => { setSearch(""); clearFilters(); }} className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-all hover:-translate-y-px hover:border-slate-300 hover:shadow-sm"><X size={14} /> Reset search and filters</button>
-        ) : (
+        ) : canEdit && (
           <button type="button" onClick={openCreate} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand to-brand-hover px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-all hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25"><Plus size={15} /> Create a {getLabel("singularLower")}</button>
         )}
       </div>
@@ -941,7 +941,7 @@ export default function CustomerListPage() {
             hint="Billed, all time" to="/billing/customers/reports?tab=top" tooltip="Opens the top customers report" />
           <KpiCard label="Outstanding" value={formatDisplayCurrency(kpi.outstanding_balance || 0, baseCurrency)} icon={Wallet}
             tone={Number(kpi.outstanding_balance) > 0 ? "amber" : "emerald"}
-            hint={`${Number(kpi.customers_with_outstanding_balance) || 0} ${(kpi.customers_with_outstanding_balance === 1 ? singular : plural).toLowerCase()} owe`}
+            hint={`${Number(kpi.customers_with_outstanding_balance) || 0} ${(kpi.customers_with_outstanding_balance === 1 ? singular : plural).toLowerCase()} ${kpi.customers_with_outstanding_balance === 1 ? "owes" : "owe"}`}
             progress={Number(kpi.outstanding_balance) > 0 ? Math.min(100, ((Number(kpi.overdue_amount) || 0) / Number(kpi.outstanding_balance)) * 100) : undefined}
             to="/billing/customers/reports?tab=receivables" tooltip="Bar shows the overdue share. Opens receivables" />
           <KpiCard label="Avg collection" value={`${Math.round(Number(kpi.avg_collection_time_days) || 0)} days`} icon={Clock} tone="cyan"
@@ -1033,7 +1033,7 @@ export default function CustomerListPage() {
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={openImport} className={textBtn}><Upload size={16} /> Import</button>
+              {canEdit && <button onClick={openImport} className={textBtn}><Upload size={16} /> Import</button>}
               <div className="relative" ref={exportRef}>
                 <button type="button" onClick={() => setExportOpen((o) => !o)} aria-haspopup="menu" aria-expanded={exportOpen}
                   className={`${textBtn} ${exportOpen ? "border-slate-300 bg-slate-50 text-slate-900" : ""}`}>
@@ -1051,7 +1051,7 @@ export default function CustomerListPage() {
                   </div>
                 )}
               </div>
-              <button onClick={openCreate} className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all duration-150 hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>
+              {canEdit && <button onClick={openCreate} className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all duration-150 hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>}
             </div>
           </div>
 
@@ -1115,7 +1115,7 @@ export default function CustomerListPage() {
           )}
         </div>
 
-        {selectedIds.size > 0 && (
+        {canEdit && selectedIds.size > 0 && (
           <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 px-6 max-sm:px-4 py-3 bg-brand-50/95 backdrop-blur border-b border-brand-100">
             <span className="text-sm font-semibold text-brand-700">{selectedIds.size} selected</span>
             <button type="button" onClick={() => { setSelectedIds(new Set()); setSelectAll(false); }} className="text-xs font-medium text-brand-600 transition-colors hover:text-brand-800 hover:underline">Clear</button>
@@ -1207,8 +1207,8 @@ export default function CustomerListPage() {
                         </dl>
                         <div className="mt-2 flex items-center justify-end gap-1">
                           <button onClick={() => viewCustomer(customer)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="View" aria-label={`View ${customerName(customer)}`}><Eye size={16} /></button>
-                          <button onClick={() => editRow(customer)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${customerName(customer)}`}><Pencil size={16} /></button>
-                          <CustomerRowActions {...rowActionProps(customer)} size="lg" />
+                          {canEdit && <button onClick={() => editRow(customer)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${customerName(customer)}`}><Pencil size={16} /></button>}
+                          {canEdit && <CustomerRowActions {...rowActionProps(customer)} size="lg" />}
                         </div>
                       </div>
                     </div>
@@ -1278,8 +1278,8 @@ export default function CustomerListPage() {
                   <td className="pl-3 pr-6 py-3 text-right">
                     <div className="flex items-center justify-end gap-0.5">
                       <button onClick={() => viewCustomer(customer)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-70 transition-all group-hover/row:opacity-100 hover:bg-white hover:text-brand-600 hover:shadow-sm hover:ring-1 hover:ring-slate-200 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="View" aria-label={`View ${name}`}><Eye size={15} /></button>
-                      <button onClick={() => editRow(customer)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-70 transition-all group-hover/row:opacity-100 hover:bg-white hover:text-blue-600 hover:shadow-sm hover:ring-1 hover:ring-slate-200 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${name}`}><Pencil size={15} /></button>
-                      <CustomerRowActions {...rowActionProps(customer)} />
+                      {canEdit && <button onClick={() => editRow(customer)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-70 transition-all group-hover/row:opacity-100 hover:bg-white hover:text-blue-600 hover:shadow-sm hover:ring-1 hover:ring-slate-200 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${name}`}><Pencil size={15} /></button>}
+                      {canEdit && <CustomerRowActions {...rowActionProps(customer)} />}
                     </div>
                   </td>
                 </tr>

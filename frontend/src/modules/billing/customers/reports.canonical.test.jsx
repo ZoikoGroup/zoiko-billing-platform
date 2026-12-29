@@ -13,7 +13,7 @@ vi.mock("../../../service/billingService", () => ({
   dashboardApi: { getMonthlyRevenue: () => Promise.resolve({ monthly_revenue: [] }) },
 }));
 vi.mock("../../../components/HRPage", () => ({ default: ({ title, children }) => <div><h1>{title}</h1>{children}</div> }));
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "INR" }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: "INR" }) }));
 if (typeof window !== "undefined" && !window.ResizeObserver) {
   window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 }

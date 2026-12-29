@@ -36,6 +36,7 @@ class _UnsavedContext(TaxContextBuilder):
 
 class _Estimator(TaxDeterminationService):
     figures = None
+    records_certification = False      # item 131: same check, but nothing is written, so an estimate never waits for a lock
 
     def _persist(self, quote, organization_id, engine, lines, decimals, warnings) -> None:
         self.figures = self._figures(lines, decimals, engine.rounding_mode)       # worked out, not stored

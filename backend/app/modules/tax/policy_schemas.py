@@ -372,5 +372,6 @@ class EInvoiceCancel(_Strict):
 class GovernedCreditCreate(_Strict):
     lines: List[GovernedCreditLine] = Field(..., min_length=1, max_length=500)
     credit_note_type: str = Field("partial_credit", max_length=30)
-    reason: Optional[str] = Field(None, max_length=2000)
+    reason: Optional[str] = Field(None, max_length=2000)                 # internal (item 135)
+    customer_note: Optional[str] = Field(None, max_length=1000)          # printed for the customer
     issue_date: Optional[date] = None

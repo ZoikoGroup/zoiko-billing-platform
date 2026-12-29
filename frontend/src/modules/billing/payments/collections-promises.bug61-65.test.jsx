@@ -27,7 +27,7 @@ vi.mock("../../../service/billingService", () => ({
   invoiceApi: { list: vi.fn().mockResolvedValue({ items: [] }) },
   settingsApi: { get: () => Promise.resolve({}), getConfig: () => Promise.resolve({ base_currency: "INR" }) },
 }));
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "INR" }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: "INR" }) }));
 
 import CollectionsReceivablesPage from "./collections-receivables";
 import PromiseToPayPage from "./promise-to-pay";

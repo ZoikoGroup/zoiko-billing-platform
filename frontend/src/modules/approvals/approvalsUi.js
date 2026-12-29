@@ -1,17 +1,14 @@
-import { parseInstant } from "../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, formatDisplayDateTime, parseInstant } from "../../utils/billing-helpers";
 
 // Small presentation helpers for the Approvals inbox (23 Dec 2026). They only format what the API returned.
 
-export const money = (amount, currency) => {
-  if (amount == null) return null;
-  const n = Number(amount);
-  return `${currency ? `${currency} ` : ""}${Number.isFinite(n) ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : amount}`;
-};
+/** "£1,234.00": the same money format as every other billing screen. */
+export const money = (amount, currency) => (amount == null ? null : formatDisplayCurrency(amount, String(amount), currency));
 
 // Server times without a zone ("2026-12-23T06:54:00") are UTC: the shared parseInstant reads them that way (BUG-4).
 export const toDate = (iso) => parseInstant(iso) || new Date(NaN);
 
-export const fullDate = (iso) => (iso ? toDate(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+export const fullDate = (iso, country) => (iso ? formatDisplayDateTime(iso, { country }) : "");
 
 /** "just now", "5m ago", "2h ago", "3d ago", then the date. */
 export function ageText(iso, now = Date.now()) {
@@ -26,7 +23,7 @@ export function ageText(iso, now = Date.now()) {
   if (h < 24) return `${h}h ago`;
   const d = Math.floor(h / 24);
   if (d < 30) return `${d}d ago`;
-  return toDate(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+  return formatDisplayDate(toDate(iso));
 }
 
 /** The first sentence of an existing server message (a short line; the full text stays available). */

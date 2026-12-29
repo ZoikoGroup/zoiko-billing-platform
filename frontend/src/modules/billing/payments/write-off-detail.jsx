@@ -11,6 +11,8 @@ import { writeOffApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import { useAuth } from "../../../context/AuthContext";
+import EditorOnly from "../../../components/EditorOnly";
+import { rejectItem } from "../../../service/approvalsService";
 
 // Approval is restricted to Finance Approver only (P0-9: Super Admins no longer approve tenant finance actions) by design --
 // maker-checker separation of duties, enforced authoritatively by the
@@ -39,6 +41,7 @@ export default function WriteOffDetailPage() {
   const [actionLoading, setActionLoading] = useState(null);
 
   const [approving, setApproving] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [showReverseModal, setShowReverseModal] = useState(false);
@@ -238,17 +241,23 @@ export default function WriteOffDetailPage() {
               </button>
 
               {isDraft && (
-                <button onClick={() => handleAction("submit", () => writeOffApi.submit(writeOff.id))} disabled={actionLoading === "submit"}
+                <EditorOnly><button onClick={() => handleAction("submit", () => writeOffApi.submit(writeOff.id))} disabled={actionLoading === "submit"}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50">
                   {actionLoading === "submit" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Submit for Approval
-                </button>
+                </button></EditorOnly>
               )}
               {isPendingApproval && (
                 canApprove ? (
+                  <>
                   <button onClick={() => setApproving(true)} disabled={actionLoading === "approve"}
                     className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50">
                     {actionLoading === "approve" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Approve
                   </button>
+                  <button onClick={() => setRejecting(true)} disabled={actionLoading === "reject"}
+                    className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
+                    <Ban className="h-3.5 w-3.5" /> Reject
+                  </button>
+                  </>
                 ) : (
                   <div className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" title="Only a Finance Approver can approve this write-off. This separation of duties cannot be bypassed from your role.">
                     <span className="font-medium">Approval requires a Finance Approver.</span> Ask your Finance Approver to review this write-off — your role ({ROLE_LABELS[role] || role || "unknown"}) cannot approve it. They decide it in Approvals and you will be told the result.
@@ -256,28 +265,28 @@ export default function WriteOffDetailPage() {
                 )
               )}
               {isApproved && (
-                <button onClick={() => handleAction("execute", () => writeOffApi.execute(writeOff.id))} disabled={actionLoading === "execute"}
+                <EditorOnly><button onClick={() => handleAction("execute", () => writeOffApi.execute(writeOff.id))} disabled={actionLoading === "execute"}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50">
                   {actionLoading === "execute" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Execute Write-off
-                </button>
+                </button></EditorOnly>
               )}
               {isExecuted && (
                 <>
-                  <button onClick={handleSendEmail} disabled={actionLoading === "send-email"}
+                  <EditorOnly><button onClick={handleSendEmail} disabled={actionLoading === "send-email"}
                     className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 px-3 py-2 text-xs font-medium text-white hover:shadow-lg disabled:opacity-50">
                     {actionLoading === "send-email" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />} Email Notice
-                  </button>
-                  <button onClick={() => { setReverseReason(""); setShowReverseModal(true); }} disabled={actionLoading === "reverse"}
+                  </button></EditorOnly>
+                  <EditorOnly><button onClick={() => { setReverseReason(""); setShowReverseModal(true); }} disabled={actionLoading === "reverse"}
                     className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-orange-200 px-3 py-2 text-xs font-medium text-orange-700 hover:bg-orange-50 disabled:opacity-50">
                     <Undo2 className="h-3.5 w-3.5" /> Reverse Write-off
-                  </button>
+                  </button></EditorOnly>
                 </>
               )}
               {canCancel && (
-                <button onClick={() => { setCancelReason(""); setShowCancelModal(true); }} disabled={actionLoading === "cancel"}
+                <EditorOnly><button onClick={() => { setCancelReason(""); setShowCancelModal(true); }} disabled={actionLoading === "cancel"}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50">
                   {actionLoading === "cancel" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />} Cancel Write-off
-                </button>
+                </button></EditorOnly>
               )}
             </div>
           </div>
@@ -407,6 +416,14 @@ export default function WriteOffDetailPage() {
           message="This reduces the customer's outstanding balance and cannot be undone from here."
           onClose={() => setApproving(false)}
           onConfirm={(reason) => { setApproving(false); handleAction("approve", () => writeOffApi.approve(writeOff.id, reason)); }} />
+      )}
+
+      {/* The same action as Reject in the Approvals inbox (item 122): the server keeps every rule. */}
+      {rejecting && (
+        <DecisionReasonDialog title={`Reject writing off ${formatDisplayCurrency(writeOff.amount, "—", currency)}?`} confirmLabel="Reject write-off"
+          message="The write-off stops here and the invoice stays as it is. The person who asked is told your reason."
+          onClose={() => setRejecting(false)}
+          onConfirm={(reason) => { setRejecting(false); handleAction("reject", () => rejectItem("write_off", writeOff.id, reason)); }} />
       )}
 
       {showReverseModal && (

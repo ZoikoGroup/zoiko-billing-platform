@@ -14,7 +14,7 @@ vi.mock("../../../service/billingService", () => ({
   collectionApi: { getAgingBuckets: () => Promise.resolve({ buckets: [{ key: "current", bucket: "Current", amount: 123456789012.34, count: 1 }], total_outstanding: 123456789012.34 }) },
 }));
 vi.mock("../../../components/HRPage", () => ({ default: ({ title, children, actions }) => <div><h1>{title}</h1>{actions}{children}</div> }));
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "USD", formatCurrency: (v) => `$${v}` }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: "USD", formatCurrency: (v) => `$${v}` }) }));
 vi.mock("../utils/TerminologyContext", () => ({ useTerminology: () => ({ singular: "Customer", plural: "Customers" }) }));
 if (typeof window !== "undefined" && !window.ResizeObserver) {
   window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };

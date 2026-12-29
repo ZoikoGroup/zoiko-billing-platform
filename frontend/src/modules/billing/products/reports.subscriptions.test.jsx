@@ -17,7 +17,7 @@ vi.mock("../../../service/billingService", () => ({
   subscriptionApi: { list: vi.fn().mockResolvedValue({ items: [], total: 0 }), summary: (...a) => m.summary(...a) },
   dashboardApi: { getMonthlyRevenue: vi.fn().mockResolvedValue([]) },
 }));
-vi.mock("../utils/CurrencyContext", () => ({
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "",
   useCurrency: () => ({ formatCurrency: (v) => `₹${v}`, baseCurrency: "INR" }),
 }));
 if (typeof HTMLElement !== "undefined") HTMLElement.prototype.scrollTo = HTMLElement.prototype.scrollTo || function noop() {};

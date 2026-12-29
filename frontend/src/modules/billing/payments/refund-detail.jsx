@@ -13,6 +13,7 @@ import { refundApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import { useAuth } from "../../../context/AuthContext";
+import EditorOnly from "../../../components/EditorOnly";
 
 // Approval is restricted to Finance Approver only (P0-9: Super Admins no longer approve tenant finance actions) by design --
 // maker-checker separation of duties, enforced authoritatively by the
@@ -256,10 +257,10 @@ export default function RefundDetailPage() {
               </button>
 
               {isDraft && (
-                <button onClick={() => handleAction("submit", () => refundApi.submit(refund.id))} disabled={actionLoading === "submit"}
+                <EditorOnly><button onClick={() => handleAction("submit", () => refundApi.submit(refund.id))} disabled={actionLoading === "submit"}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50">
                   {actionLoading === "submit" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Submit for Approval
-                </button>
+                </button></EditorOnly>
               )}
               {isPendingApproval && (
                 <>
@@ -286,34 +287,34 @@ export default function RefundDetailPage() {
                 </>
               )}
               {isApproved && (
-                <button onClick={() => { setProcessForm({ gateway_refund_id: "", reference_number: refund.reference_number || "" }); setShowProcessModal(true); }} disabled={actionLoading === "process"}
+                <EditorOnly><button onClick={() => { setProcessForm({ gateway_refund_id: "", reference_number: refund.reference_number || "" }); setShowProcessModal(true); }} disabled={actionLoading === "process"}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50">
                   {actionLoading === "process" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wallet className="h-3.5 w-3.5" />} Start Processing
-                </button>
+                </button></EditorOnly>
               )}
               {isProcessing && (
                 <>
-                  <button onClick={() => handleAction("complete", () => refundApi.complete(refund.id), `Mark this refund of ${formatDisplayCurrency(refund.amount, "—", currency)} as completed? Confirm the money has actually been returned to the customer.`)} disabled={actionLoading === "complete"}
+                  <EditorOnly><button onClick={() => handleAction("complete", () => refundApi.complete(refund.id), `Mark this refund of ${formatDisplayCurrency(refund.amount, "—", currency)} as completed? Confirm the money has actually been returned to the customer.`)} disabled={actionLoading === "complete"}
                     className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50">
                     {actionLoading === "complete" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Mark Completed
-                  </button>
-                  <button onClick={() => { setFailReason(""); setShowFailModal(true); }} disabled={actionLoading === "fail"}
+                  </button></EditorOnly>
+                  <EditorOnly><button onClick={() => { setFailReason(""); setShowFailModal(true); }} disabled={actionLoading === "fail"}
                     className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
                     <XCircle className="h-3.5 w-3.5" /> Mark Failed
-                  </button>
+                  </button></EditorOnly>
                 </>
               )}
               {isCompleted && (
-                <button onClick={handleSendEmail} disabled={actionLoading === "send-email"}
+                <EditorOnly><button onClick={handleSendEmail} disabled={actionLoading === "send-email"}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 px-3 py-2 text-xs font-medium text-white hover:shadow-lg disabled:opacity-50">
                   {actionLoading === "send-email" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />} Email Receipt
-                </button>
+                </button></EditorOnly>
               )}
               {canCancel && (
-                <button onClick={() => { setCancelReason(""); setShowCancelModal(true); }} disabled={actionLoading === "cancel"}
+                <EditorOnly><button onClick={() => { setCancelReason(""); setShowCancelModal(true); }} disabled={actionLoading === "cancel"}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50">
                   {actionLoading === "cancel" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />} Cancel Refund
-                </button>
+                </button></EditorOnly>
               )}
             </div>
           </div>

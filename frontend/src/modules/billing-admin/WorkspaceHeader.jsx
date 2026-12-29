@@ -60,7 +60,7 @@ export default function WorkspaceHeader({ title, subtitle, icon: Icon, actions, 
               {initialsOf(user)}
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wider text-brand">Billing Administrator</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-brand">{user?.role === "finance_approver" ? "Finance Approver" : "Billing Administrator"}</p>
               <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-slate-900">Welcome back, {displayName}</h1>
               {hasOrgName && (
                 <p className="mt-0.5 truncate text-sm text-slate-500">

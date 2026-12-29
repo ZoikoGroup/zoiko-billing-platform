@@ -9,7 +9,7 @@ const m = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), currency: "KWD" })
 vi.mock("../../../service/billingService", () => ({
   dunningApi: { listLevels: (...a) => m.list(...a), createLevel: (...a) => m.create(...a), deleteLevel: vi.fn(), updateLevel: vi.fn() },
 }));
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: m.currency }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: m.currency }) }));
 
 import DunningLevelsPage, { validateDunningLevelForm } from "./dunning-levels";
 
