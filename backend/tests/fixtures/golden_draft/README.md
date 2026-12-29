@@ -5,3 +5,9 @@ DRAFT - expected values pending Tax Lead signature. Prepared by engineering, not
 These are NOT signed fixtures and the slot test in `tests/fixtures/golden_signed/` never reads this folder. A fixture
 moves to `golden_signed/` only when the Tax Lead signs it. Where a source could not be read, `expected` is null and
 `blocked` says why; no value is taken from memory. Synthetic rates are marked and prove date selection only.
+
+## Superseded
+
+`uk_b5_draft_v3.json`: on 29 Dec 2026 the Tax Lead approved all 8 cases as written (decision `DEC-2026-12-29-UK-GOLDEN` in
+`docs/tax-implementation/DECISIONS.md`). Case `DRAFT-UKB5-00N` is superseded by `golden_signed/GB_UKB5-00N.json`. The draft file is
+kept, unchanged apart from its label, as the record of what was reviewed. The other two files are still unsigned drafts.
