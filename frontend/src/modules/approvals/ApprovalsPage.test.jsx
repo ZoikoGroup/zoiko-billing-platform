@@ -253,6 +253,28 @@ describe("review drawer", () => {
     expect(await screen.findByText(/Credit note CN-1 approved/)).toBeInTheDocument();
   });
 
+  it("shows the invoice, net, VAT and total, the reason, and where the tax comes from; the banner links to the note (items 98 and 99)", async () => {
+    const doc = { invoice_id: 2, invoice_number: "INV/2026/00002", net: "100.00", tax: "20.00", total: "120.00", currency: "GBP", tax_name: "VAT", tax_basis: "from_invoice" };
+    listApprovals.mockResolvedValue({ items: [item({ document: doc, summary: "Work not delivered", reason_min: 10 }),
+      item({ key: "credit_note:2", id: "2", title: "Credit note CN-2", document: { ...doc, tax_basis: "typed" } })], counts: {} });
+    approveItem.mockResolvedValue({});
+    renderPage();
+    const row = await screen.findByTestId("approval-credit_note:1");
+    expect(row).toHaveTextContent("against INV/2026/00002 · GBP 100.00 + VAT GBP 20.00 = GBP 120.00");
+    expect(row).toHaveTextContent("Reason: Work not delivered");
+    expect(row).toHaveTextContent("Tax taken from the original invoice");
+    expect(screen.getByTestId("approval-credit_note:2")).toHaveTextContent("Tax typed by the person who asked");
+    expect(screen.getByLabelText("From")).toHaveAttribute("placeholder", "Any date");
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
+    const dialog = screen.getByRole("dialog", { name: /Approve: Credit note CN-1/ });
+    expect(within(dialog).getByRole("button", { name: "Approve" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), "Amounts checked");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined, reason: "Amounts checked" }));
+    expect(await screen.findByRole("link", { name: "Open credit note CN-1" })).toHaveAttribute("href", "/billing/credit-notes/1");
+  });
+
   it("will not reject without a reason", async () => {
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     rejectItem.mockResolvedValue({});

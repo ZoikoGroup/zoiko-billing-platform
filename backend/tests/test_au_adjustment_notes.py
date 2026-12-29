@@ -60,13 +60,13 @@ def test_automatic_gst_credit_note_is_blocked_until_a_reason_is_given(v3, issued
     cn = credit(v3, issued, None)
     assert svc.adjustment_note_warning(cn) == au.MISSING_REASON + " It can't be approved or issued until a reason is added."
     with pytest.raises(BadRequestException) as err:
-        svc.approve_credit_note(cn.id, org, checker)
+        svc.approve_credit_note(cn.id, org, checker, reason="checked and agreed")
     for part in (cn.credit_note_number, "reason is missing or too short", "(at least two words), e.g. 'Price corrected'",
                  "Australian adjustment notes must show it.", "Reject it and give this as the reason"):
         assert part in err.value.message, part                      # what the Finance Approver reads
     assert cn.status == CreditNoteStatus.DRAFT
     svc.update_credit_note(cn.id, org, v3["maker"].id, reason=REASON)
-    svc.approve_credit_note(cn.id, org, checker)
+    svc.approve_credit_note(cn.id, org, checker, reason="checked and agreed")
     assert svc.issue_credit_note(cn.id, org, v3["maker"].id).status == CreditNoteStatus.ISSUED
     assert svc.adjustment_note_warning(cn) is None
 
@@ -77,6 +77,8 @@ def test_a_note_approved_earlier_without_a_reason_is_still_refused_at_issue(v3, 
     v3["db"].commit()
     with pytest.raises(BadRequestException, match="short reason.*Void this credit note"):
         CreditNoteService(v3["db"]).issue_credit_note(cn.id, v3["org"].id, v3["maker"].id)
+    with pytest.raises(BadRequestException, match="short reason.*Void this credit note"):      # nor in one step
+        CreditNoteService(v3["db"]).issue_and_apply(cn.id, v3["org"].id, v3["maker"].id)
     assert cn.status == CreditNoteStatus.APPROVED
 
 

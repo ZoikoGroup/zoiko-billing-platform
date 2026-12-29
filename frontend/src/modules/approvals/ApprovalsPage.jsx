@@ -9,6 +9,7 @@ import { SuccessMessage } from "../../components/billing-shared";
 import { EmptyState, Skeleton, StatusPill } from "../../components/billing-ui";
 import { ScrollRow } from "../../components/scroll-row";
 import { approveItem, listApprovalHistory, listApprovals, rejectItem } from "../../service/approvalsService";
+import DocumentLine from "./DocumentLine";
 import ReviewDrawer from "./ReviewDrawer";
 import { ageText, firstSentence, fullDate, money } from "./approvalsUi";
 
@@ -231,7 +232,8 @@ function Row({ item, onReview, now }) {
           <span aria-hidden="true" className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700"><FileText size={16} /></span>
           <div className="min-w-0">
             <p className="break-words text-sm font-semibold text-slate-900">{item.title}</p>
-            {item.summary ? <p className="line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
+            <DocumentLine item={item} />
+            {item.summary ? <p className="line-clamp-2 break-words text-xs text-slate-600">{item.document ? `Reason: ${item.summary}` : item.summary}</p> : null}
           </div>
         </div>
       </td>
@@ -258,7 +260,8 @@ function Card({ item, onReview, now }) {
         <StatusPill tone="amber" icon={Clock}>Waiting</StatusPill>
       </div>
       {customerOf(item) ? <p className="mt-1 text-xs font-medium text-slate-800">Customer: {customerOf(item)}</p> : null}
-      {item.summary ? <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
+      <DocumentLine item={item} className="mt-1" />
+      {item.summary ? <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{item.document ? `Reason: ${item.summary}` : item.summary}</p> : null}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
         <span>{item.created_by ? `By ${item.created_by} · ` : ""}<span title={fullDate(item.created_at)}>{ageText(item.created_at, now)}</span></span>
         {item.amount != null ? <span className="text-sm font-semibold tabular-nums text-slate-900">{money(item.amount, item.currency)}</span> : null}
@@ -368,7 +371,7 @@ export default function ApprovalsPage({ onChanged }) {
       });
       setDialog(null);
       setReview(null);
-      setDone(`${item.title} ${mode === "reject" ? "rejected" : "approved"}.`);
+      setDone(<>{item.title} {mode === "reject" ? "rejected" : "approved"}.{item.link ? <> <Link to={item.link} className="font-semibold underline">Open {item.title.charAt(0).toLowerCase() + item.title.slice(1)}</Link></> : null}</>);
       await load();
       onChanged?.();
     } catch (err) {
@@ -469,11 +472,11 @@ export default function ApprovalsPage({ onChanged }) {
         </div>
         <div>
           <label htmlFor="ap-from" className="block text-xs font-medium text-slate-700">From</label>
-          <DateInput compact id="ap-from" value={from} onChange={(e) => setParam("from", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
+          <DateInput compact placeholder="Any date" id="ap-from" value={from} onChange={(e) => setParam("from", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
         </div>
         <div>
           <label htmlFor="ap-to" className="block text-xs font-medium text-slate-700">To</label>
-          <DateInput compact id="ap-to" value={to} onChange={(e) => setParam("to", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
+          <DateInput compact placeholder="Any date" id="ap-to" value={to} onChange={(e) => setParam("to", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
         </div>
         <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(); if (p.get("tab")) n.set("tab", p.get("tab")); return n; }, { replace: true })} disabled={!filtered}
           className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-blue-800 underline disabled:text-slate-500 disabled:no-underline md:min-h-10">

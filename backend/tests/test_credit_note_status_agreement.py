@@ -47,7 +47,7 @@ def test_report_and_preview_agree_credit_notes_count_only_once_issued(uk):
     assert (credited, net, n_prev, box1) == (D("0"), tax, 0, tax)
 
     # APPROVED but not issued: still neither (this is the disagreement the dry run found).
-    cns.approve_credit_note(note.id, org, uk["checker"].id)
+    cns.approve_credit_note(note.id, org, uk["checker"].id, reason="Checked and agreed")
     db.refresh(note)
     assert note.status.name == "APPROVED"
     credited, net, n_prev, box1 = _both(db, org, scope.id, inv, note.issue_date or inv.issue_date)

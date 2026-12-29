@@ -688,6 +688,7 @@ class BillingConfigurationService:
                 data.get("base_currency") or data.get("default_currency") or self.get_default_currency(organization_id),
                 "Flat penalty",
             )
+        self._keep_fee_currencies(organization_id, current, data)
         # R2-15: the flat late fee and default credit limit are in the base currency: store them at its minor units.
         if data.get("late_payment_fee_flat") is not None or data.get("credit_limit") is not None:
             from app.modules.billing.utils.currency_utils import round_money
@@ -712,6 +713,28 @@ class BillingConfigurationService:
         except Exception as e:
             logger.error("Failed to update billing configuration for organization_id=%s: %s", organization_id, str(e), exc_info=True)
             raise
+
+    def _keep_fee_currencies(self, organization_id: int, current, data: dict) -> None:
+        """A flat late fee belongs to the currency it was set in (item 101). A new amount is in the base currency; the same
+        amount saved again keeps its currency; and when the base currency changes, amounts already set stay in the old one."""
+        from decimal import Decimal
+
+        from app.modules.billing.models import DunningLevel
+
+        data.pop("late_payment_fee_currency", None)
+        old_base = self.get_default_currency(organization_id)
+        new_base = data.get("base_currency") or old_base
+        new_base = getattr(new_base, "value", new_base)
+        saved = Decimal(str(getattr(current, "late_payment_fee_flat", 0) or 0))
+        saved_in = getattr(current, "late_payment_fee_currency", None) or old_base
+        if data.get("late_payment_fee_flat") is not None and Decimal(str(data["late_payment_fee_flat"])) != saved:
+            data["late_payment_fee_currency"] = new_base
+        elif saved > 0:
+            data["late_payment_fee_currency"] = saved_in
+        if new_base != old_base:
+            self.db.query(DunningLevel).filter(DunningLevel.organization_id == organization_id, DunningLevel.fee_amount > 0,
+                                               DunningLevel.fee_currency.is_(None)).update(
+                {DunningLevel.fee_currency: old_base}, synchronize_session=False)
 
     def _mirror_timezone(self, organization_id: int, actor_id: int, timezone: str) -> None:
         """The scheduler and the organization profile read Organization.timezone; the configuration's

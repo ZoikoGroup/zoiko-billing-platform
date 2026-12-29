@@ -252,8 +252,8 @@ def test_debit_enforce_holds_without_a_number_then_issues_on_approval(gw, monkey
     req = gw["db"].query(FinanceApprovalRequest).one()
     svc = FinanceApprovalService(gw["db"])
     with pytest.raises(ForbiddenException):                         # the requester cannot approve
-        svc.decide(gw["org"].id, gw["maker"].id, req.id, approve=True, reason=None, executors=_executors(gw["db"]))
-    done = svc.decide(gw["org"].id, fa.id, req.id, approve=True, reason=None, executors=_executors(gw["db"]))
+        svc.decide(gw["org"].id, gw["maker"].id, req.id, approve=True, reason="Checked and agreed", executors=_executors(gw["db"]))
+    done = svc.decide(gw["org"].id, fa.id, req.id, approve=True, reason="Checked and agreed", executors=_executors(gw["db"]))
     assert done.state == "approved" and done.result_ref.startswith("debit_note:")
     note = gw["db"].query(DebitNote).one()
     assert note.created_by == gw["maker"].id and note.debit_note_number and note.total_amount == Decimal("60.00")
@@ -273,7 +273,7 @@ def test_debit_rejection_issues_nothing(gw, monkeypatch):
     assert svc.decide(gw["org"].id, fa.id, req.id, approve=False, reason="not agreed", executors=_executors(gw["db"])).state == "rejected"
     assert gw["db"].query(DebitNote).count() == 0
     with pytest.raises(BadRequestException):
-        svc.decide(gw["org"].id, fa.id, req.id, approve=True, reason=None, executors=_executors(gw["db"]))
+        svc.decide(gw["org"].id, fa.id, req.id, approve=True, reason="Checked and agreed", executors=_executors(gw["db"]))
 
 
 def test_debit_enforce_without_a_finance_approver_issues_as_today(gw, monkeypatch):
@@ -334,7 +334,7 @@ def test_export_setup_modes(gw, monkeypatch, counted):
     assert db.query(ZoikoSuiteBinding).count() == before
     req = db.query(FinanceApprovalRequest).one()
     svc = FinanceApprovalService(db)
-    done = svc.decide(gw["org"].id, fa.id, req.id, approve=True, reason=None, executors={"export_setup": lambda r: apply_held_setup(db, r)})
+    done = svc.decide(gw["org"].id, fa.id, req.id, approve=True, reason="Checked and agreed", executors={"export_setup": lambda r: apply_held_setup(db, r)})
     assert done.result_ref.startswith("binding:") and db.query(ZoikoSuiteBinding).count() == before + 1
 
 

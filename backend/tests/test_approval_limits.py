@@ -20,6 +20,7 @@ from app.modules.billing.services.refund_service import RefundService
 from app.modules.billing.services.write_off_service import WriteOffService
 from app.modules.tax import approval_thresholds as lim
 from app.modules.tax import finance_approvals_inbox as inbox
+from app.modules.tax.legal_entity_service import LegalEntityService
 from app.modules.tax.finance_approvals import FinanceApprovalRequest
 from tests.conftest import make_customer
 from tests.test_finance_checker import _fa, _hold_or_create, _issued, mode  # noqa: F401
@@ -35,6 +36,9 @@ def world(gw, monkeypatch):
     gw["admin"] = _user(db, "admin@thr.example", UserRole.ORG_ADMIN, gw["org"].id)
     gw["fa"] = _fa(gw)
     gw["cust"] = make_customer(db, gw["org"].id, code="C-T")
+    # a standalone credit is typed by hand only for a manual-tax company (item 91)
+    gw["cust"].billed_by_entity_id = LegalEntityService(db).create_entity(
+        gw["org"].id, gw["admin"].id, entity_code="MANUAL", legal_name="Manual Tax Ltd", country_code="GB").id
     db.commit()
     return gw
 

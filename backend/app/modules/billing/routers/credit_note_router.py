@@ -168,6 +168,20 @@ def bulk_delete_credit_notes(
     return SuccessResponse(message=f"Deleted {count} credit note(s)")
 
 
+@router.get("/flow", response_model=dict)
+def credit_note_flow(
+    invoice_id: Optional[int] = Query(None),
+    customer_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    _admin=Depends(get_current_billing_admin),
+):
+    """How a credit note for this invoice (or this customer, without an invoice) is made. The app decides, not the user."""
+    from app.modules.billing.services.credit_note_flow import flow_for
+
+    return flow_for(db, current_user.organization_id, invoice_id=invoice_id, customer_id=customer_id)
+
+
 @router.get("/{cn_id}", response_model=CreditNoteResponse)
 def get_credit_note(
     cn_id: int,
@@ -177,7 +191,7 @@ def get_credit_note(
     svc = CreditNoteService(db)
     cn = svc.get_credit_note(cn_id=cn_id, organization_id=current_user.organization_id)
     cn.adjustment_note_warning = svc.adjustment_note_warning(cn)      # plain attribute, not a column: nothing is saved
-    return cn
+    return svc.with_approver(cn)
 
 
 @router.put("/{cn_id}", response_model=CreditNoteResponse)
@@ -219,11 +233,14 @@ def approve_credit_note(
 @router.post("/{cn_id}/issue", response_model=CreditNoteResponse)
 def issue_credit_note(
     cn_id: int,
+    apply: bool = Query(False, description="Also apply it to its own invoice, in the same step"),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
 ):
     svc = CreditNoteService(db)
+    if apply:
+        return svc.issue_and_apply(cn_id, current_user.organization_id, current_user.id)
     return svc.issue_credit_note(
         cn_id=cn_id,
         organization_id=current_user.organization_id,

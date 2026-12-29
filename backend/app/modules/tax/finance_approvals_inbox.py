@@ -32,8 +32,9 @@ TYPE_TAB = {"registration": "tax", "activation": "tax", "credit_note": "credit",
             "debit_note": "debit", "tax_adjustment": "debit", "export_setup": "export", "period_close": "period",
             "approval_threshold": "period",
             "product_classification": "tax"}
-#: Decisions that need a reason of at least DECISION_REASON_MIN characters both ways (item 75)
-REASON_TYPES = ("registration", "activation", "product_classification")
+#: Decisions that need a reason of at least DECISION_REASON_MIN characters both ways (items 75 and 97)
+REASON_TYPES = ("registration", "activation", "product_classification", "credit_note", "refund", "write_off", "debit_note",
+                "tax_adjustment")
 HELD_KINDS = ("debit_note", "tax_adjustment", "export_setup")
 
 
@@ -51,15 +52,15 @@ def _plain(v):
 
 def _item(type_: str, id_: int, title: str, summary: str, by: Optional[int], at, link: str, *, amount=None, currency=None,
           impact: Optional[str] = None, diff=None, consequence: str = "", needs_mfa: bool = False,
-          customer: Optional[dict] = None) -> dict:
+          customer: Optional[dict] = None, document: Optional[dict] = None) -> dict:
     item = {"key": f"{type_}:{id_}", "type": type_, "id": id_, "tab": TYPE_TAB[type_], "title": title, "summary": summary,
-            "customer": customer,
+            "customer": customer, "document": document,
             "created_by_id": by, "created_at": _plain(at), "amount": None if amount is None else str(amount),
             "currency": currency, "tax_impact": impact, "link": link, "diff": diff or [],
             "consequence": consequence, "needs_mfa": needs_mfa,
             "reason_min": DECISION_REASON_MIN if type_ in REASON_TYPES else 0}
     # What the approver is shown. A decision that carries this token is refused if the request changed since it was opened.
-    item["version"] = hashlib.sha1(json.dumps([title, summary, item["amount"], currency, impact, item["diff"]],
+    item["version"] = hashlib.sha1(json.dumps([title, summary, item["amount"], currency, impact, item["diff"]] + ([document] if document else []),
                                               sort_keys=True, default=str).encode()).hexdigest()[:16]
     return item
 
@@ -126,6 +127,8 @@ def _approved_code(db: Session, organization_id: int, product_id: int) -> Option
 
 def collect(db: Session, organization_id: int) -> list[dict]:
     """Every pending item of the organization, oldest first. No cross-tenant rows: each query filters the organization."""
+    from app.modules.tax import approval_facts
+
     items: list[dict] = []
 
     # Tax registrations (new, or a change waiting; the registration keeps its current effect until approved)
@@ -175,16 +178,19 @@ def collect(db: Session, organization_id: int) -> list[dict]:
                            c.created_at, f"/billing/credit-notes/{c.id}", amount=c.total_amount, currency=c.currency,
                            customer=_customer(db, c.customer_id),
                            impact=f"Tax amount {c.tax_amount} {c.currency}" if c.tax_amount else None,
+                           document=approval_facts.credit_note(db, organization_id, c),
                            consequence="Approving lets it be issued and applied to the customer's account."))
     for r in db.query(Refund).filter(Refund.organization_id == organization_id, Refund.is_active == True,  # noqa: E712
                                      Refund.status == RefundStatus.PENDING_APPROVAL).order_by(Refund.id):
         items.append(_item("refund", r.id, f"Refund {r.refund_number}", r.reason or "", r.created_by, r.created_at,
                            f"/billing/refunds/{r.id}", amount=r.amount, currency=r.currency, customer=_customer(db, r.customer_id),
+                           document=approval_facts.lump_sum(db, organization_id, r),
                            consequence="Approving lets the refund be processed back to the customer."))
     for w in db.query(WriteOff).filter(WriteOff.organization_id == organization_id, WriteOff.is_active == True,  # noqa: E712
                                        WriteOff.status == WriteOffStatus.PENDING_APPROVAL).order_by(WriteOff.id):
         items.append(_item("write_off", w.id, f"Write-off {w.write_off_number}", w.reason or "", w.created_by, w.created_at,
                            f"/billing/write-offs/{w.id}", amount=w.amount, currency=w.currency, customer=_customer(db, w.customer_id),
+                           document=approval_facts.lump_sum(db, organization_id, w),
                            consequence="Approving lets the write-off be executed against the invoice balance."))
 
     # Held debit notes, tax adjustments and export setup (nothing is issued or changed while they wait)
@@ -195,7 +201,9 @@ def collect(db: Session, organization_id: int) -> list[dict]:
             lines = p.get("lines") or []
             diff = [{"field": f"Line {i + 1}", "old": None, "new": ", ".join(f"{k}: {v}" for k, v in sorted(l.items()) if v not in (None, ""))}
                     for i, l in enumerate(lines)]
-            extra = dict(amount=None, impact=p.get("reason"), customer=_invoice_customer(db, p.get("invoice_id")))
+            facts = approval_facts.held_debit(db, organization_id, p)
+            extra = dict(amount=facts and facts["total"], currency=facts and facts["currency"], document=facts, impact=p.get("reason"),
+                         customer=_invoice_customer(db, p.get("invoice_id")))
             link = f"/billing/invoices/{p.get('invoice_id')}" if p.get("invoice_id") else "/billing/debit-notes"
             cons = "Approving issues the document with its number and tax. Rejecting discards the request."
         else:

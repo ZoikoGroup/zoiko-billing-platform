@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Clock, X } from "lucide-react";
 import { StatusPill } from "../../components/saas-ui";
+import DocumentLine from "./DocumentLine";
 import { ageText, fullDate, money } from "./approvalsUi";
 
 export function Diff({ rows }) {
@@ -78,7 +79,8 @@ export default function ReviewDrawer({ item, suspended, onClose, onDecide }) {
             <StatusPill tone="amber" icon={Clock}>Waiting</StatusPill>
             {amount ? <span className="text-lg font-semibold tabular-nums text-slate-900">{amount}</span> : null}
           </div>
-          {item.summary ? <p className="text-sm text-slate-800">{item.summary}</p> : null}
+          <DocumentLine item={item} />
+          {item.summary ? <p className="text-sm text-slate-800">{item.document ? `Reason: ${item.summary}` : item.summary}</p> : null}
 
           <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-2 text-sm">
             <dt className="text-slate-600">Requested by</dt><dd className="font-medium text-slate-900">{item.created_by || "—"}</dd>

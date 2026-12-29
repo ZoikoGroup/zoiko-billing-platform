@@ -6,6 +6,7 @@ import { ArrowLeft, ScrollText, RefreshCw, AlertCircle, Loader2, Send, CheckCirc
 import HRPage from "../../../components/HRPage";
 import { Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
+import DecisionReasonDialog from "../../../components/DecisionReasonDialog";
 import { writeOffApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -19,73 +20,8 @@ import { useAuth } from "../../../context/AuthContext";
 // authorization decision.
 const CAN_APPROVE_WRITE_OFF_ROLES = ["finance_approver"];
 
-// pdfmake + vfs_fonts are lazy-loaded inside buildWriteOffPdf() so the
-// ~1.74 MB font bundle is only fetched when the user clicks "Download".
-
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
-}
-
-async function buildWriteOffPdf(writeOff, orgSettings = {}) {
-  const pdfMakeModule = await import("pdfmake/build/pdfmake");
-  const pdfFontsModule = await import("pdfmake/build/vfs_fonts");
-  const pdfMake = pdfMakeModule.default;
-  const pdfFonts = pdfFontsModule.default;
-  pdfMake.vfs = pdfFonts.pdfMake ? pdfFonts.pdfMake.vfs : pdfFonts;
-
-  const currency = writeOff.currency;
-  const fmt = (v) => {
-    if (v == null || v === "") return "—";
-    const num = Number(v);
-    if (Number.isNaN(num)) return "—";
-    return `${currency} ${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
-  const orgName = orgSettings.company_name || "Your Company";
-
-  const detailLines = [
-    { text: `Date: ${writeOff.executed_at ? formatDisplayDate(writeOff.executed_at) : formatDisplayDate(writeOff.created_at)}\n`, style: "dateLabel" },
-    { text: `Status: ${(writeOff.status || "").replace(/_/g, " ")}\n`, style: "dateLabel" },
-    { text: `Type: ${(writeOff.write_off_type || "").replace(/_/g, " ")}\n`, style: "dateLabel" },
-  ];
-  if (writeOff.adjustment_type) detailLines.push({ text: `Adjustment Type: ${writeOff.adjustment_type.replace(/_/g, " ")}\n`, style: "dateLabel" });
-  if (writeOff.invoice_id) detailLines.push({ text: `Against Invoice: #${writeOff.invoice_id}\n`, style: "dateLabel" });
-
-  const docDefinition = {
-    content: [
-      { text: "WRITE-OFF NOTICE", style: "title" },
-      { text: writeOff.write_off_number || `#${writeOff.id}`, style: "subtitle", margin: [0, 2, 0, 10] },
-      {
-        columns: [
-          { text: orgName, style: "companyName" },
-          { text: detailLines, alignment: "right" },
-        ],
-        margin: [0, 10, 0, 10],
-      },
-      { text: "Account", style: "sectionLabel", margin: [0, 0, 0, 4] },
-      { text: writeOff.customer_name || `#${writeOff.customer_id}`, style: "customerName" },
-      writeOff.customer_email ? { text: writeOff.customer_email, style: "addressDetail" } : "",
-      { text: "Reason", style: "sectionLabel", margin: [0, 10, 0, 4] },
-      { text: writeOff.reason || "—", style: "bodyText" },
-      {
-        columns: [{ width: "*", text: "" }, { width: 220, table: { body: [[{ text: "Amount", style: "totalsGrandLabel" }, { text: fmt(writeOff.amount), style: "totalsGrandValue" }]], widths: [120, "*"] }, layout: "noBorders" }],
-        margin: [0, 14, 0, 0],
-      },
-    ],
-    styles: {
-      title: { fontSize: 20, bold: true, color: "#B45309" },
-      subtitle: { fontSize: 11, color: "#6b7280" },
-      companyName: { fontSize: 13, bold: true, color: "#1e293b" },
-      dateLabel: { fontSize: 9, color: "#6b7280" },
-      sectionLabel: { fontSize: 9, bold: true, color: "#6b7280" },
-      customerName: { fontSize: 11, bold: true, color: "#1e293b" },
-      addressDetail: { fontSize: 9, color: "#6b7280" },
-      bodyText: { fontSize: 9, color: "#374151" },
-      totalsGrandLabel: { fontSize: 11, bold: true, color: "#1e293b" },
-      totalsGrandValue: { fontSize: 13, bold: true, color: "#B45309", alignment: "right" },
-    },
-    defaultStyle: { font: "Roboto" },
-  };
-  return pdfMake.createPdf(docDefinition);
 }
 
 export default function WriteOffDetailPage() {
@@ -102,6 +38,7 @@ export default function WriteOffDetailPage() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
 
+  const [approving, setApproving] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [showReverseModal, setShowReverseModal] = useState(false);
@@ -159,10 +96,18 @@ export default function WriteOffDetailPage() {
     }
   };
 
+  // The server makes the PDF, the same one the email attaches: the browser does not know which company issued it.
   const handleDownloadPdf = async () => {
     if (!writeOff) return;
-    const pdf = await buildWriteOffPdf(writeOff, {});
-    pdf.download(`${(writeOff.write_off_number || `write-off-${writeOff.id}`).replace(/[^a-zA-Z0-9-_]/g, "_")}.pdf`);
+    setActionLoading("pdf");
+    setError(null);
+    try {
+      await writeOffApi.downloadPdf(writeOff.id, `${(writeOff.write_off_number || `write-off-${writeOff.id}`).replace(/[^a-zA-Z0-9-_]/g, "_")}.pdf`);
+    } catch (err) {
+      setError(err?.message || "The PDF could not be downloaded.");
+    } finally {
+      setActionLoading(null);
+    }
   };
 
   if (loading) {
@@ -287,7 +232,7 @@ export default function WriteOffDetailPage() {
               <button onClick={() => window.print()} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
                 <Printer className="h-3.5 w-3.5" /> Print
               </button>
-              <button onClick={handleDownloadPdf} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
+              <button onClick={handleDownloadPdf} disabled={actionLoading === "pdf"} className="disabled:opacity-50 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
                 <Download className="h-3.5 w-3.5" /> Download
               </button>
 
@@ -299,7 +244,7 @@ export default function WriteOffDetailPage() {
               )}
               {isPendingApproval && (
                 canApprove ? (
-                  <button onClick={() => handleAction("approve", () => writeOffApi.approve(writeOff.id), `Approve writing off ${formatDisplayCurrency(writeOff.amount, "—", currency)}? This reduces the customer's outstanding balance and cannot be undone from here.`)} disabled={actionLoading === "approve"}
+                  <button onClick={() => setApproving(true)} disabled={actionLoading === "approve"}
                     className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50">
                     {actionLoading === "approve" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Approve
                   </button>
@@ -454,6 +399,13 @@ export default function WriteOffDetailPage() {
             <button onClick={() => setSendResult(null)} className="text-slate-500 hover:text-slate-600 text-xs">✕</button>
           </div>
         </div>
+      )}
+
+      {approving && (
+        <DecisionReasonDialog title={`Approve writing off ${formatDisplayCurrency(writeOff.amount, "—", currency)}?`} confirmLabel="Approve write-off"
+          message="This reduces the customer's outstanding balance and cannot be undone from here."
+          onClose={() => setApproving(false)}
+          onConfirm={(reason) => { setApproving(false); handleAction("approve", () => writeOffApi.approve(writeOff.id, reason)); }} />
       )}
 
       {showReverseModal && (

@@ -97,6 +97,8 @@ export default function DunningLevelsPage() {
   useEffect(() => { fetchLevels(); }, [fetchLevels]);
 
   const isEdit = Boolean(editingLevel);
+  // An unchanged flat fee keeps the currency it was set in; a new amount is in the base currency (item 101).
+  const feeCurrency = (Number(editingLevel?.fee_amount) > 0 && Number(editingLevel.fee_amount) === Number(form.fee_amount) && editingLevel.fee_currency) || baseCurrency;
 
   const openCreate = () => {
     setEditingLevel(null); setForm(emptyForm()); setFormError(null); setShowModal(true);
@@ -118,7 +120,7 @@ export default function DunningLevelsPage() {
 
   const handleSubmit = async () => {
     if (saving) return;
-    const problem = validateDunningLevelForm(form, { isEdit, currency: baseCurrency });
+    const problem = validateDunningLevelForm(form, { isEdit, currency: feeCurrency });
     if (problem) { setFormError(problem); return; }
     const common = {
       name: form.name.trim(),
@@ -234,7 +236,7 @@ export default function DunningLevelsPage() {
               { key: "action_type", label: "Action", render: (l) => <span className="capitalize text-slate-600">{(l.action_type || "").replace(/_/g, " ")}</span> },
               { key: "fee", label: "Fee", align: "right", render: (l) => (
                 <span className="text-slate-600">
-                  {Number(l.fee_amount) > 0 && formatDisplayCurrency(l.fee_amount, "—")}
+                  {Number(l.fee_amount) > 0 && formatDisplayCurrency(l.fee_amount, "—", l.fee_currency || baseCurrency)}
                   {Number(l.fee_percentage) > 0 && ` ${l.fee_percentage}%`}
                   {!Number(l.fee_amount) && !Number(l.fee_percentage) && "—"}
                 </span>
@@ -310,9 +312,10 @@ export default function DunningLevelsPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="dl-fee" className="block text-xs font-medium text-slate-600 mb-1">Flat Fee</label>
-                  <input id="dl-fee" type="number" {...amountInputProps(baseCurrency)} value={form.fee_amount} onChange={(e) => setForm((p) => ({ ...p, fee_amount: e.target.value }))}
-                    className={inputClass} />
+                  <div className="mb-1 flex gap-1 text-xs font-medium text-slate-600"><label htmlFor="dl-fee">Flat Fee</label>{feeCurrency ? <span>({feeCurrency})</span> : null}</div>
+                  <input id="dl-fee" type="number" {...amountInputProps(feeCurrency)} value={form.fee_amount} onChange={(e) => setForm((p) => ({ ...p, fee_amount: e.target.value }))}
+                    aria-describedby="dl-fee-note" className={inputClass} />
+                  <p id="dl-fee-note" className="mt-1 text-xs text-slate-600">Added only to {feeCurrency || "base currency"} invoices. Other currencies get only the percentage.</p>
                 </div>
                 <div>
                   <label htmlFor="dl-pct" className="block text-xs font-medium text-slate-600 mb-1">Fee Percentage</label>

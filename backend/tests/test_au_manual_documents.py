@@ -41,7 +41,10 @@ def texts(db, monkeypatch) -> dict:
             subtotal=D("100.00"), tax_amount=gst, discount_amount=D("0.00"), total_amount=100 + gst,
             credit_note_number=f"CN-{key}", seller_entity_id=None)
         out[f"{key}:credit_note"] = uk_docs._text(
-            generate_credit_note_pdf(note, w["customer"], w["config"], db=db)).replace(f"#{inv.id}", "#<invoice id>")
+            generate_credit_note_pdf(note, w["customer"], w["config"], db=db)).replace(      # one row since item 100
+                f"Against invoice\n{inv.invoice_number} dated {uk_docs._long(inv.issue_date)}",
+                f"Original invoice\n{inv.invoice_number}\nOriginal invoice date\n{uk_docs._long(inv.issue_date)}").replace(
+                f"{inv.invoice_number} dated {uk_docs._long(inv.issue_date)}", "#<invoice id>")     # number and date since item 100
         q = make_quotation(db, w["org"].id, w["customer"].id, currency="AUD", quote_number=f"QUO-{key}")
         q.issue_date, q.valid_until, q.created_at = date(2026, 11, 2), date(2026, 12, 2), datetime(2026, 12, 23, 12)
         q.subtotal, q.tax_amount, q.total_amount = D("1000"), gst * 10, 1000 + gst * 10

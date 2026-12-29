@@ -82,6 +82,7 @@ from app.modules.tax.tenant_tax_service import (
     view_legal_basis,
     view_registration,
 )
+from app.modules.billing.utils.pdf_response import pdf_response as _pdf_response
 from app.modules.tax.legal_entity_service import LegalEntityService
 from app.modules.tax.schemas import (
     SellerLegalEntityCreate,
@@ -2104,13 +2105,6 @@ def get_governed_debit_note(debit_note_id: int, db: Session = Depends(get_db),
             "customer_name": (customer.display_name or customer.company_name) if customer else None,
             "tax_split": statutory.debit_note_tax_split(db, organization_id, note.id),
             "einvoice": statutory.einvoice_facts(db, organization_id, "debit_note", note.id)}
-
-
-def _pdf_response(content: bytes, filename: str):
-    from fastapi.responses import Response
-
-    return Response(content=content, media_type="application/pdf",
-                    headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.post("/debit-notes/{debit_note_id}/send-email",

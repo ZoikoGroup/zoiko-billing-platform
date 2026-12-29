@@ -12,7 +12,7 @@ import { formatDisplayCurrency } from "../../../utils/billing-helpers";
 
 const AMOUNT = /^\d+(\.\d{1,3})?$/;
 
-export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCreated }) {
+export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCreated, taxLine }) {
   const base = useId();
   const errorId = `${base}-error`;
   const [data, setData] = useState(null);
@@ -61,7 +61,7 @@ export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCre
 
   return (
     <Modal open={open} onClose={busy ? undefined : onClose} title="Create debit note" icon={FilePlus2} size="lg"
-           description="An additional charge on this invoice. Tax comes from the invoice's committed tax snapshot: the original rates and rounding, never today's rates.">
+           description={taxLine || "An additional charge on this invoice. The tax uses the invoice's original rates and rounding, never today's rates."}>
       <div className="space-y-4">
         {error && <p role="alert" id={errorId} className="text-sm text-red-800">{error}</p>}
         {!data && !error && <p className="text-sm text-slate-600">Loading…</p>}
@@ -119,8 +119,10 @@ export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCre
 
         {created && (
           <div role="status" className="space-y-2 text-sm">
-            <p className="font-semibold text-slate-900">Debit note {created.debit_note_number} issued.</p>
-            <p>Total {formatDisplayCurrency(created.total_amount, "—", created.currency)}.</p>
+            {created.debit_note_number ? (<>
+              <p className="font-semibold text-slate-900">Debit note {created.debit_note_number} issued.</p>
+              <p>Total {formatDisplayCurrency(created.total_amount, "—", created.currency)}.</p>
+            </>) : <p className="font-semibold text-slate-900">Waiting for approval. A Finance Approver decides it, then the debit note gets its number and is issued.</p>}
             <div className="flex justify-end"><Button variant="primary" onClick={onClose}>Close</Button></div>
           </div>
         )}

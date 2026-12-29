@@ -34,6 +34,7 @@ from app.modules.billing.repositories.credit import (
 from app.modules.billing.repositories.invoice import InvoiceRepository
 from app.modules.billing.repositories.payment import PaymentRepository
 from app.modules.billing.services.issuing_company import issuer_branding
+from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import (
     filter_allowed, render_document_number, safe_commit_and_refresh, sequence_window_start,
@@ -437,6 +438,7 @@ class RefundService:
                 "You cannot approve a refund you submitted yourself. "
                 "Ask another Finance Approver to review it."
             ))
+        reason = require_decision_reason(reason, True)
         self._validate_status_transition(refund.status, RefundStatus.APPROVED)
         old_status = refund.status.value
         refund.status = RefundStatus.APPROVED
@@ -463,6 +465,7 @@ class RefundService:
                 "You cannot reject a refund you submitted yourself. "
                 "Ask another Finance Approver to review it."
             ))
+        reason = require_decision_reason(reason, False)
         self._validate_status_transition(refund.status, RefundStatus.REJECTED)
         old_status = refund.status.value
         refund.status = RefundStatus.REJECTED
@@ -477,7 +480,7 @@ class RefundService:
         from app.modules.tax.approval_notices import approval_decided
 
         approval_decided(self.db, organization_id, refund.created_by, f"Refund {refund.refund_number}", approved,
-                         reason=reason, entity_type="Refund", entity_id=refund.id)
+                         reason=reason, entity_type="Refund", entity_id=refund.id, link=f"/billing/refunds/{refund.id}")
         self.db.commit()
 
     def cancel_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> Refund:
@@ -618,6 +621,23 @@ class RefundService:
             **result,
         }
 
+    def _render_pdf(self, refund, customer, organization_id: int) -> bytes:
+        """The one PDF of this record: the email attachment and the Download button (item 102)."""
+        from app.modules.billing.services.pdf_service import generate_refund_pdf
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        return generate_refund_pdf(refund, customer, org_config, db=self.db)
+
+    @staticmethod
+    def _pdf_filename(refund) -> str:
+        return f"{refund.refund_number or f'refund-{refund.id}'}.pdf"
+
+    def get_pdf(self, refund_id: int, organization_id: int) -> tuple:
+        """(content, filename) for the Download button."""
+        refund = self.repo.get_by_id(refund_id, organization_id)
+        customer = self.customer_service.get_customer(refund.customer_id, organization_id)
+        return self._render_pdf(refund, customer, organization_id), self._pdf_filename(refund)
+
     def _send_email_best_effort(
         self, refund: Refund, organization_id: int, actor_id: int, trigger: str,
         raise_on_missing_email: bool = False,
@@ -634,10 +654,7 @@ class RefundService:
 
         pdf_bytes = None
         try:
-            from app.modules.billing.services.pdf_service import generate_refund_pdf
-            from app.modules.billing.services.settings_service import BillingConfigurationService
-            org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
-            pdf_bytes = generate_refund_pdf(refund, customer, org_config)
+            pdf_bytes = self._render_pdf(refund, customer, organization_id)
         except Exception as e:
             logger.warning("Failed to generate PDF for refund %d, sending without attachment: %s", refund.id, e)
 
@@ -655,7 +672,7 @@ class RefundService:
                 organization_id=organization_id,
                 db=self.db,
                 pdf_bytes=pdf_bytes,
-                pdf_filename=f"{refund.refund_number or f'refund-{refund.id}'}.pdf",
+                pdf_filename=self._pdf_filename(refund),
                 # BUG-15: one dedupe key per refund send. Without it the email engine keyed on
                 # template+recipient, so every refund email after the first to a customer
                 # was dropped as a duplicate. The automatic send is idempotent per record;

@@ -2540,6 +2540,10 @@ class InvoiceResponse(BaseModel):
     seller_entity_id: Optional[int] = None
     revision: Optional[int] = None           # R2-4: send it back as expected_revision on finalize
     operation_id: Optional[str] = None        # P3: the tax operation of a finalize (governed invoices), else null
+    governed_tax: bool = False                 # issued with an approved tax result: credit and debit notes take their tax from it
+    credited_amount: Optional[Decimal] = None  # credit notes applied to this invoice
+    fully_credited: bool = False               # credit notes, not money, settled it
+    credits: List[Dict[str, Any]] = []         # one invoice only: [{credit_note_id, credit_note_number, amount}]
     tax_invoice_warning: Optional[str] = None  # Australia: what the tax invoice is missing; set only when one is opened
     invoice_number: str
     invoice_type: InvoiceType
@@ -2655,6 +2659,8 @@ class InvoiceListItemResponse(BaseModel):
     # Customer details actually rendered by the list view (populated from
     # the relationship, same as InvoiceResponse.customer_name).
     customer_name: Optional[str] = None
+    governed_tax: bool = False                 # which credit and debit note form applies
+    fully_credited: bool = False               # settled by credit notes, not money
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -3090,6 +3096,8 @@ class CreditNoteResponse(BaseModel):
     issue_date: date
     approved_at: Optional[datetime] = None
     approved_by: Optional[int] = None
+    approved_by_name: Optional[str] = None       # one credit note only
+    governed_tax: bool = False                   # tax reversed from the invoice's approved result, never typed
     voided_at: Optional[datetime]
     voided_reason: Optional[str]
     adjustment_note_warning: Optional[str] = None  # Australia: the reason is missing; set only when one is opened
@@ -3638,6 +3646,7 @@ class DunningLevelResponse(BaseModel):
     action_type: str
     action_template: Optional[str]
     fee_amount: Decimal
+    fee_currency: Optional[str] = None                   # set by the server; empty = base currency
     fee_percentage: Decimal
     is_active: bool
     created_at: Optional[datetime]
@@ -4277,6 +4286,7 @@ class BillingConfigurationResponse(BaseModel):
     payment_reminder_days_before: int
     late_payment_fee_percentage: Decimal
     late_payment_fee_flat: Decimal
+    late_payment_fee_currency: Optional[str] = None      # set by the server; empty = base currency
 
     base_currency: CurrencyCode
     currency_precision: int

@@ -1868,8 +1868,9 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     if uk is not None:
         return _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, detail_rows, currency,
                                    org_logo_url)
-    if getattr(credit_note, "invoice_id", None):
-        detail_rows.append(("Against Invoice", f"#{credit_note.invoice_id}"))
+    against = _against_invoice(db, credit_note)
+    if against:
+        detail_rows.append(("Against Invoice", against))
 
     item_rows = [
         (credit_note.reason or "Credit note", "1", credit_note.subtotal, credit_note.tax_amount, credit_note.subtotal + (credit_note.tax_amount or 0) - (credit_note.discount_amount or 0)),
@@ -1896,15 +1897,28 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     )
 
 
+def _against_invoice(db, note) -> Optional[str]:
+    """The original invoice as the customer knows it: its number and date, never our internal id."""
+    if not getattr(note, "invoice_id", None):
+        return None
+    inv = None
+    if db is not None:
+        from app.modules.billing.models import Invoice
+
+        inv = db.query(Invoice).filter(Invoice.id == note.invoice_id, Invoice.organization_id == note.organization_id).first()
+    number = getattr(inv, "invoice_number", None) or getattr(note, "invoice_number", None)
+    dated = f" dated {_fmt_date(inv.issue_date)}" if inv is not None and inv.issue_date else ""
+    return f"{number}{dated}" if number else None
+
+
 def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, detail_rows, currency, org_logo_url):
     """UK Part A, G5/G6/G7: a UK VAT credit note (VAT Notice 700 paras 18.2.3 to 18.2.5). The original invoice's
     official number and date, never its internal id; the VAT rate of the original supply, never today's rate."""
     from app.modules.billing.services import uk_vat_document as ukdoc
 
     if uk.original_number:
-        detail_rows = detail_rows + [("Original invoice", uk.original_number)]
-    if uk.original_date:
-        detail_rows = detail_rows + [("Original invoice date", _fmt_date(uk.original_date))]
+        dated = f" dated {_fmt_date(uk.original_date)}" if uk.original_date else ""
+        detail_rows = detail_rows + [("Against invoice", f"{uk.original_number}{dated}")]
     org_id = getattr(credit_note, "organization_id", None)
     customer_lines = [getattr(customer, "billing_address", None), getattr(customer, "billing_country", None),
                       getattr(customer, "email", None)] + ukdoc.buyer_lines(db, org_id, customer,
@@ -1932,7 +1946,7 @@ def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, d
         reference_line=f"Credit note {credit_note.credit_note_number or ''}".strip() if adjusts else None,
         document_number=credit_note.credit_note_number or "",
         accent_color="#DC2626",
-        org_name=getattr(org_config, "company_name", None) or uk.seller.legal_name or "Zoiko Billing",
+        org_name=ukdoc.heading_name(uk.seller) or "Zoiko Billing",
         org_address_lines=ukdoc.seller_block_lines(uk.seller, org_config)
         + ukdoc.without_number(seller_ids, uk.seller.vat_number),
         org_logo_url=org_logo_url,
@@ -2082,13 +2096,35 @@ def _debit_rate_labels(db, debit_note, terms) -> List[str]:
     return [governed_rate_label(lines[i].outcome, lines[i].effective_rate, terms) for i in dict.fromkeys(ids) if i in lines]
 
 
-def generate_refund_pdf(refund, customer, org_config=None) -> bytes:
+def _money_document_seller(document, org_config, db=None):
+    """Heading, seller block and footer of a refund or write-off (item 102): the company that issues it, with the contact
+    details and the labelled VAT/GST number its invoices print. Returns (name, lines, footer lines or None, config)."""
+    from app.modules.billing.services import uk_vat_document as ukdoc
+    from app.modules.billing.services.document_prefs import prefs_from_config
+
+    org_config = issuing_config(db, document, org_config)        # item 77: the company that issues it
+    seller = ukdoc.seller(db, getattr(document, "organization_id", None), document, org_config)
+    seller_ids = _identifier_lines(db, document, None, org_config)[0]
+    if seller.tax_layout:
+        return (ukdoc.heading_name(seller) or "Zoiko Billing", ukdoc.seller_block_lines(seller, org_config)
+                + ukdoc.without_number(seller_ids, seller.vat_number),
+                ukdoc.footer_lines(seller, org_config), org_config)
+    value = lambda *names: next((v for v in (getattr(org_config, n, None) for n in names) if v), None)  # noqa: E731
+    number = value("gst_number", "vat_number", "business_registration_number")
+    label = prefs_from_config(org_config).registration_line   # Tax tab: "GSTIN: ..."
+    if not label and number:
+        label = ukdoc.seller_label(seller, org_config, number) if seller.local_labels else f"GSTIN: {number}"
+    lines = [value("address_line1"), value("address_line2"),
+             ", ".join(filter(None, [value("city"), value("state"), value("postal_code")])), value("country"),
+             ", ".join(filter(None, [value("billing_email", "email"), value("billing_phone", "phone")])), value("website"), label]
+    return value("company_name") or "Zoiko Billing", [ln for ln in lines if ln] + seller_ids, None, org_config
+
+
+def generate_refund_pdf(refund, customer, org_config=None, db=None) -> bytes:
     """Render a simple, clean refund receipt PDF. Refunds have no line items
     (a single lump-sum amount, like credit notes) so the "items" table gets
     one synthetic row summarizing the refund."""
-    org_config = issuing_config(None, refund, org_config)        # item 77: the company that issues it
-    org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
-    org_address_lines = _org_address_lines(org_config)
+    org_name, org_address_lines, footer_lines, org_config = _money_document_seller(refund, org_config, db)
     org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
 
     customer_address_lines = [
@@ -2143,16 +2179,15 @@ def generate_refund_pdf(refund, customer, org_config=None) -> bytes:
         total_amount=refund.amount,
         notes=getattr(refund, "reason", None),
         footer_text=getattr(org_config, "invoice_footer", None),
+        footer_lines=footer_lines,
     )
 
 
-def generate_write_off_pdf(write_off, customer, org_config=None) -> bytes:
+def generate_write_off_pdf(write_off, customer, org_config=None, db=None) -> bytes:
     """Render a simple, clean write-off notice PDF. Write-offs have no line
     items (a single lump-sum amount, like credit notes/refunds) so the
     "items" table gets one synthetic row summarizing the write-off."""
-    org_config = issuing_config(None, write_off, org_config)        # item 77: the company that issues it
-    org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
-    org_address_lines = _org_address_lines(org_config)
+    org_name, org_address_lines, footer_lines, org_config = _money_document_seller(write_off, org_config, db)
     org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
 
     customer_address_lines = [
@@ -2201,6 +2236,7 @@ def generate_write_off_pdf(write_off, customer, org_config=None) -> bytes:
         total_amount=write_off.amount,
         notes=getattr(write_off, "notes", None) or getattr(write_off, "reason", None),
         footer_text=getattr(org_config, "invoice_footer", None),
+        footer_lines=footer_lines,
     )
 
 

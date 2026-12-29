@@ -421,6 +421,7 @@ def make_customer(db, organization_id, code="CUST1", currency="USD", email="cust
         display_name="Test Customer",
         currency=currency,
         email=email,
+        billing_address="1 Test Street, Testtown",       # a business customer of a governed UK company needs one (T09)
     )
     db.add(customer)
     db.flush()

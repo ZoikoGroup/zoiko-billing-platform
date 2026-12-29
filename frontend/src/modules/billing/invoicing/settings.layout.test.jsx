@@ -70,6 +70,17 @@ describe("Invoice Settings layout", () => {
     expect(screen.getByText("No reminder is sent.")).toBeInTheDocument();
   });
 
+  it("a flat late fee belongs to one currency: the page says which, and what the others get (item 101)", async () => {
+    m.get.mockResolvedValue({ ...SAVED, late_payment_fee_flat: "500.00", late_payment_fee_percentage: "2.00", late_payment_fee_currency: "INR" });
+    await load();
+    expect(screen.getByText(/The flat amount is in INR and is added only to INR invoices; invoices in any other currency get only the percentage/)).toBeInTheDocument();
+    expect(screen.queryByText(/same number in its own currency/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("late-fee-example")).toHaveTextContent("520.00");
+    expect(screen.getByTestId("late-fee-example")).toHaveTextContent("The same balance in another currency → 20.00");
+    fireEvent.change(screen.getByLabelText("Late Payment Flat Fee"), { target: { value: "10" } });      // a new amount: the organization's currency
+    expect(screen.getByText(/The flat amount is in EUR/)).toBeInTheDocument();
+  });
+
   it("invalid values show an inline error and disable Save", async () => {
     await load();
     fireEvent.change(screen.getByLabelText("Invoice Numbering Prefix"), { target: { value: "IN V" } });

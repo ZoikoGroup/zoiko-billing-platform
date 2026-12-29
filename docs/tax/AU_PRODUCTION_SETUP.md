@@ -224,10 +224,11 @@ belong to a real business: never use it outside the test organization.
 
 ### 6c. Adjustment note
 
-- [ ] **Billing Admin:** open the invoice. In the **Governed tax** panel, click **Create governed credit note**, choose the full
+- [ ] **Billing Admin:** open the invoice. Click **Credit note**, choose the full
       credit and type the reason "Order cancelled". Click **Preview credit** (100.00 net, 10.00 tax, 110.00 gross), then
       **Confirm credit note**.
-- [ ] **Finance Approver:** approve the credit note. **Billing Admin:** issue it.
+- [ ] **Finance Approver:** approve the credit note, with a reason of at least 10 characters. **Billing Admin:** click
+      **Issue and apply to INV-…**, then confirm with **Issue and apply**.
 - [ ] Download the PDF. Check:
   - [ ] The title is **Adjustment Note**, with "Credit note CN-…" under it
   - [ ] The same company name, address and ABN; the customer; the issue date; the original invoice number

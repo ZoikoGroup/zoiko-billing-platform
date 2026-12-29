@@ -63,10 +63,17 @@ def test_split_groups_india_components_in_statutory_order_and_ignores_others():
 
 # ── invoice PDF ─────────────────────────────────────────────────────────
 
+def _without_uk_vat_number(india):
+    """The shared company is a UK one lent to these tests. Without its VAT number it prints the layout under test."""
+    india["entity"].primary_tax_id = None
+    india["db"].commit()
+
+
 def test_invoice_pdf_carries_the_split_irn_ack_and_signed_qr(india, fake, db_session):
     inv = _ready(india)
     _as_intra_state_gst(india["db"], _qid(india["db"], inv))
     issued = finalize(india, inv)
+    _without_uk_vat_number(india)
     from app.modules.billing.services.pdf_service import generate_invoice_pdf
 
     customer = india["in_buyer"]
@@ -106,6 +113,7 @@ def test_igst_shows_as_one_line(india, fake):
     t = TaxQuoteComponent.__table__
     _relabel(india["db"], t, t.c.tax_quote_id == _qid(india["db"], inv), component_code="IN-IGST")
     issued = finalize(india, inv)
+    _without_uk_vat_number(india)
     from app.modules.billing.services.pdf_service import generate_invoice_pdf
 
     text = _text(generate_invoice_pdf(issued, india["in_buyer"], list(issued.items), None, db=india["db"]))

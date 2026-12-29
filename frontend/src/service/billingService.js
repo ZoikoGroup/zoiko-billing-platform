@@ -701,7 +701,10 @@ export const creditNoteApi = {
   bulkDelete: (ids) => api.post(ENDPOINTS.CREDIT_NOTES_BULK_DELETE, { ids }),
   approve: (id, reason) =>
     api.post(buildUrl(ENDPOINTS.CREDIT_NOTE_APPROVE(id), reason ? { reason } : {})),
-  issue: (id) => api.post(ENDPOINTS.CREDIT_NOTE_ISSUE(id)),
+  // apply: also take it off its own invoice, in the same step
+  issue: (id, { apply = false } = {}) => api.post(buildUrl(ENDPOINTS.CREDIT_NOTE_ISSUE(id), apply ? { apply: true } : {})),
+  // how a credit note is made for this invoice, or for this customer without an invoice: the server decides
+  flow: (params) => api.get(buildUrl(`${ENDPOINTS.CREDIT_NOTES}/flow`, params)),
   sendEmail: (id) => api.post(ENDPOINTS.CREDIT_NOTE_SEND_EMAIL(id)),
   void: (id, reason) =>
     api.post(buildUrl(ENDPOINTS.CREDIT_NOTE_VOID(id), { reason })),
@@ -715,6 +718,7 @@ export const creditNoteApi = {
 };
 
 export const refundApi = {
+  downloadPdf: (id, filename) => downloadPdf(`${ENDPOINTS.REFUND(id)}/pdf`, filename || `refund-${id}.pdf`),
   list: (params) => api.get(buildUrl(ENDPOINTS.REFUNDS, params)),
   get: (id) => api.get(ENDPOINTS.REFUND(id)),
   create: (data) => api.post(ENDPOINTS.REFUNDS, data),
@@ -749,6 +753,7 @@ export const refundApi = {
 };
 
 export const writeOffApi = {
+  downloadPdf: (id, filename) => downloadPdf(`${ENDPOINTS.WRITE_OFF(id)}/pdf`, filename || `write-off-${id}.pdf`),
   list: (params) => api.get(buildUrl(ENDPOINTS.WRITE_OFFS, params)),
   get: (id) => api.get(ENDPOINTS.WRITE_OFF(id)),
   create: (data) => api.post(ENDPOINTS.WRITE_OFFS, data),

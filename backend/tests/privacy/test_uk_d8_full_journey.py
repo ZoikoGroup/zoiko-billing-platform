@@ -72,7 +72,7 @@ def _product(w, code, name):
 def _customer(w, name, country="United Kingdom"):
     return CustomerService(w["db"]).create_customer(
         w["org"].id, w["maker"].id, company_name=name, display_name=name, currency="GBP",
-        email=f"{name.lower().replace(' ', '.')}@buyer.example", billing_country=country)
+        email=f"{name.lower().replace(' ', '.')}@buyer.example", billing_country=country, billing_address="5 Sample Road")
 
 
 # ── the setup, as the admin and the approvers do it ──────────────────────────────────────────────────────────────

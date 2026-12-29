@@ -297,7 +297,8 @@ export default function InvoiceSettingsPage() {
       setSaving(true);
       setError(null);
       setSaved(false);
-      await settingsApi.update(toPayload(form));
+      const savedConfig = await settingsApi.update(toPayload(form));
+      if (savedConfig && "late_payment_fee_currency" in savedConfig) setServerConfig((p) => ({ ...p, late_payment_fee_currency: savedConfig.late_payment_fee_currency }));
       // The invoice form, terminology labels and other config readers must
       // see the new values on their next read, not a cached snapshot.
       invalidateConfigCache();
@@ -355,6 +356,9 @@ export default function InvoiceSettingsPage() {
   const orgLogo = serverConfig.logo_url || "";
   const logoPreview = !errors.logo ? (form.invoice_logo_url.trim() || orgLogo) : "";
   const currency = serverConfig.default_currency || serverConfig.base_currency || "";
+  // A flat fee keeps the currency it was set in; a new amount is in the organization's currency (item 101).
+  const sameFlatFee = original && Number(original.late_payment_fee_flat || 0) === Number(form.late_payment_fee_flat || 0) && Number(form.late_payment_fee_flat || 0) > 0;
+  const feeCurrency = (sameFlatFee && serverConfig.late_payment_fee_currency) || currency;
   const precision = serverConfig.currency_precision ?? 2;
   const taxLabel = serverConfig.tax_label || "Tax";
   const taxMethod = serverConfig.tax_calculation_method === "inclusive" || serverConfig.is_tax_inclusive_default ? "inclusive" : "exclusive";
@@ -455,7 +459,7 @@ export default function InvoiceSettingsPage() {
             {!errors.reminder && <p className="mt-1 text-xs text-slate-500">{reminderDays === 0 ? "No reminder is sent." : `Sent ${reminderDays} ${reminderDays === 1 ? "day" : "days"} before the due date.`}</p>}
           </SettingRow>
           <SettingRow label="Late fee" htmlFor="is-fee-pct"
-            hint={<>Charged once when an invoice becomes overdue, as a separate invoice numbered <span className="font-mono">…-LATE</span>. Percentage of the unpaid balance plus a flat amount; leave both empty for no fee. If your <a href="/billing/dunning/levels" className="font-medium text-brand-600 hover:underline">dunning levels</a> set their own fees, those are used instead. This is an organization default{currency ? <> with the flat amount shown in {currency}</> : null}. An invoice in another currency is charged the same number in its own currency, not converted.</>}>
+            hint={<>Charged once when an invoice becomes overdue, as a separate invoice numbered <span className="font-mono">…-LATE</span>. Percentage of the unpaid balance plus a flat amount; leave both empty for no fee. If your <a href="/billing/dunning/levels" className="font-medium text-brand-600 hover:underline">dunning levels</a> set their own fees, those are used instead. {feeCurrency ? <>The flat amount is in {feeCurrency} and is added only to {feeCurrency} invoices; invoices in any other currency get only the percentage.</> : <>The flat amount is added only to invoices in the currency it was set in; others get only the percentage.</>}</>}>
             <div className="grid grid-cols-2 gap-2">
               <div className="relative">
                 <input id="is-fee-pct" type="number" aria-label="Late Payment Fee (%)" min="0" max="100" step="0.01" inputMode="decimal" placeholder="0"
@@ -464,17 +468,18 @@ export default function InvoiceSettingsPage() {
                 <Unit>%</Unit>
               </div>
               <div className="relative">
-                <input type="number" aria-label="Late Payment Flat Fee" {...amountInputProps(currency)}
+                <input type="number" aria-label="Late Payment Flat Fee" {...amountInputProps(feeCurrency)}
                   value={form.late_payment_fee_flat} onChange={(e) => updateField("late_payment_fee_flat", e.target.value)}
                   aria-invalid={errors.feeFlat ? "true" : undefined} className={`pr-12 ${settingControlCls(errors.feeFlat)}`} />
-                <Unit>{currency || "flat"}</Unit>
+                <Unit>{feeCurrency || "flat"}</Unit>
               </div>
             </div>
             <FieldError>{errors.feePct || errors.feeFlat}</FieldError>
             {!errors.feePct && !errors.feeFlat && (
               <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 ring-1 ring-slate-100" data-testid="late-fee-example">
                 {hasFee
-                  ? <>Example: an overdue balance of 1000.00 → late fee <span className="font-semibold text-slate-900">{lateFeeExample(form.late_payment_fee_percentage, form.late_payment_fee_flat)}</span></>
+                  ? <>Example: an overdue balance of {feeCurrency ? `${feeCurrency} ` : ""}1000.00 → late fee <span className="font-semibold text-slate-900">{lateFeeExample(form.late_payment_fee_percentage, form.late_payment_fee_flat)}</span>
+                    {Number(form.late_payment_fee_flat) > 0 && <span className="block">The same balance in another currency → {lateFeeExample(form.late_payment_fee_percentage, 0)}, without the flat amount.</span>}</>
                   : "No late fee is charged."}
               </p>
             )}

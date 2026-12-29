@@ -274,6 +274,14 @@ def seller_block_lines(s: SellerVat, org_config) -> List[str]:
     return lines
 
 
+def heading_name(s: SellerVat) -> str:
+    """The name that heads the document: the legal name of a company on governed tax, never Billing Settings' company name."""
+    from app.modules.tax.enums import EntityTaxRegime
+
+    governed = getattr(s.entity, "tax_regime", None) == EntityTaxRegime.GOVERNED
+    return s.legal_name if governed and s.legal_name else s.trading_name or s.legal_name
+
+
 def footer_lines(s: SellerVat, org_config) -> List[str]:
     """Footer of a UK VAT document. The VAT number is printed once, in the seller block, so the footer never
     repeats it (or a differently labelled copy of it); a company registration number keeps its own label."""
@@ -365,15 +373,77 @@ def missing_buyer_particular(db: Optional[Session], organization_id: Optional[in
     """Reg 14(1)(e) before issue (26 Dec 2026): for an invoice that prints as a UK VAT invoice (GB seller with a VAT
     number, the same test the PDF uses) to a VAT-registered business buyer, the message for a missing buyer name or
     address; None when nothing is missing or the rule does not apply. The address is the customer's billing address,
-    because that is what the invoice prints."""
-    if customer is None or not buyer_vat_registered(db, organization_id, customer):
+    because that is what the invoice prints.
+
+    A company on governed VAT (release memo T09, 28 Dec 2026) needs the name of every customer, and the address of every
+    customer that is not a private person, whether or not a VAT number is on record."""
+    if customer is None:
         return None
-    if not seller(db, organization_id, invoice, org_config).uk_layout:
+    governed = governed_uk_seller(db, organization_id, invoice) is not None
+    registered = buyer_vat_registered(db, organization_id, customer)
+    if not governed and not registered:
+        return None
+    if not governed and not seller(db, organization_id, invoice, org_config).uk_layout:
         return None
     if not (_clean(getattr(customer, "display_name", None)) or _clean(getattr(customer, "company_name", None))):
         return MISSING_BUYER_NAME
-    if not _clean(getattr(customer, "billing_address", None)):
+    kind = getattr(customer, "customer_type", None)
+    private = _clean(getattr(kind, "value", kind)).lower() == "individual" and not registered
+    if not private and not _clean(getattr(customer, "billing_address", None)):
         return MISSING_BUYER_ADDRESS
+    return None
+
+
+#: Reg 14(1)(d) (UK-12c): "the name, address and registration number of the supplier".
+MISSING_SELLER_NAME = "Add the legal name of the company that issues this invoice — required on a UK VAT invoice"
+MISSING_SELLER_ADDRESS = "Add the address of the company that issues this invoice — required on a UK VAT invoice"
+MISSING_SELLER_VAT = "Add the VAT number of the company that issues this invoice — required on a UK VAT invoice"
+WRONG_SELLER_VAT = ("The VAT number on the company that issues this invoice is not the one in its VAT registration. "
+                    "Correct the company's VAT number before issuing")
+
+
+def governed_uk_seller(db: Optional[Session], organization_id: Optional[int], invoice) -> Any:
+    """The issuing company when it is a UK one on governed VAT, else None."""
+    from app.modules.tax.enums import EntityTaxRegime
+
+    entity = _entity(db, organization_id, invoice)
+    if entity is None or _clean(entity.country_code).upper() != "GB" or entity.tax_regime != EntityTaxRegime.GOVERNED:
+        return None
+    return entity
+
+
+def missing_seller_particular(db: Optional[Session], organization_id: Optional[int], invoice, org_config) -> Optional[str]:
+    """Before issue (release memo T08): what the invoice would print about a UK company on governed VAT must be complete,
+    and its VAT number must be the one registered for the tax date. None when nothing is wrong. Companies that type their
+    tax by hand are not checked: they may not be VAT-registered at all."""
+    entity = governed_uk_seller(db, organization_id, invoice)
+    if entity is None:
+        return None
+    from app.modules.billing.services.issuing_company import issuing_config
+    from app.modules.tax.enums import RegistrationStatus
+    from app.modules.tax.models import EntityTaxRegistration as Reg
+    from app.modules.tax.registry_models import TaxJurisdiction
+
+    config = issuing_config(db, invoice, org_config)
+    if not _clean(entity.legal_name):
+        return MISSING_SELLER_NAME
+    source = entity if _clean(entity.address_line1) else config             # the same choice as seller()
+    if not _clean(getattr(source, "address_line1", None)) or not (
+            _clean(getattr(source, "city", None)) or _clean(getattr(source, "postal_code", None))):
+        return MISSING_SELLER_ADDRESS
+    number = normalise_vat(seller(db, organization_id, invoice, config).vat_number)
+    if not number:
+        return MISSING_SELLER_VAT
+    day = tax_point(invoice)
+    rows = (db.query(Reg).join(TaxJurisdiction, TaxJurisdiction.id == Reg.jurisdiction_id)
+            .filter(Reg.organization_id == organization_id, Reg.seller_entity_id == entity.id,
+                    Reg.status == RegistrationStatus.ACTIVE, TaxJurisdiction.country_code == "GB").all())
+    registered = {normalise_vat(r.registration_number).removeprefix("XI")[:9] for r in rows
+                  if day is None or (r.valid_from <= day and (r.valid_to is None or r.valid_to > day))}
+    # Compared only with a registration that holds a normal number: nine digits, or twelve with a branch suffix.
+    registered = {n for n in registered if re.fullmatch(r"\d{9}", n)}
+    if registered and number.removeprefix("XI")[:9] not in registered:
+        return WRONG_SELLER_VAT
     return None
 
 

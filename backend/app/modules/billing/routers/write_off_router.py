@@ -27,6 +27,7 @@ from app.modules.billing.schemas import (
     WriteOffTimelineResponse,
     WriteOffUpdate,
 )
+from app.modules.billing.utils.pdf_response import pdf_response
 
 router = APIRouter(prefix="/write-offs", tags=["🧾 Write-offs"])
 
@@ -323,6 +324,16 @@ def send_write_off_email_endpoint(
     return svc.send_write_off_via_email(
         write_off_id=write_off_id, organization_id=current_user.organization_id, sent_by=current_user.id,
     )
+
+
+@router.get("/{write_off_id}/pdf", summary="The write-off as a PDF, the same one its email attaches")
+def download_write_off_pdf(
+    write_off_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    content, filename = WriteOffService(db).get_pdf(write_off_id, current_user.organization_id)
+    return pdf_response(content, filename)
 
 
 @router.get("/{write_off_id}/status-history", response_model=list[WriteOffStatusHistoryResponse])

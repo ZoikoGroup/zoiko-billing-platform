@@ -22,13 +22,26 @@ def approval_requested(db: Session, organization_id: int, maker_id: Optional[int
         entity_type=entity_type, entity_id=entity_id)
 
 
+def person_name(db: Session, user_id: Optional[int]) -> Optional[str]:
+    from app.modules.auth.models import User
+
+    u = db.query(User.first_name, User.last_name, User.email).filter(User.id == user_id).first() if user_id else None
+    return (f"{u[0] or ''} {u[1] or ''}".strip() or u[2]) if u else None
+
+
 def approval_decided(db: Session, organization_id: int, maker_id: Optional[int], what: str, approved: bool, *,
-                     reason: Optional[str], entity_type: str, entity_id: Optional[int], link: str = INBOX_LINK) -> int:
-    """Tell the person who asked that `what` was approved or rejected (with the reason for a rejection)."""
+                     reason: Optional[str], entity_type: str, entity_id: Optional[int], link: str = INBOX_LINK,
+                     decided_by: Optional[int] = None, number: Optional[str] = None, next_step: Optional[str] = None) -> int:
+    """Tell the person who asked that `what` was approved or rejected (with the reason for a rejection). With `decided_by` and
+    the document `number` the notice names the person, and says what to do next (item 99)."""
     if not maker_id:
         return 0
     verdict = "approved" if approved else "rejected"
+    title = f"{what} was {verdict}"
+    who = person_name(db, decided_by) if number else None
+    if who:
+        title = f"{who} {verdict} {number}" + (f": next, {next_step}" if approved and next_step else "")
     body = f"Reason: {reason.strip()}" if (reason or "").strip() and not approved else None
     return in_app.notify_recipients(
-        db, organization_id, in_app.APPROVAL_DECIDED, f"{what} was {verdict}", user_ids=[maker_id], body=body, link=link,
+        db, organization_id, in_app.APPROVAL_DECIDED, title, user_ids=[maker_id], body=body, link=link,
         entity_type=entity_type, entity_id=entity_id)

@@ -282,6 +282,8 @@ class LegalEntityService:
         if expected_version is not None and entity.version != expected_version:
             raise BadRequestException("This legal entity was modified by someone else. Reload and try again.")
 
+        if "legal_name" in data and not (data["legal_name"] or "").strip():
+            raise BadRequestException("Enter the company's legal name. It is printed on every invoice.")
         changed = {k: v for k, v in data.items() if getattr(entity, k) != v}
         if not changed:
             return entity

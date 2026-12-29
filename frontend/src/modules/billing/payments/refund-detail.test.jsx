@@ -15,6 +15,7 @@ import { AuthProvider } from "../../../context/AuthContext";
 // explicitly optional — those are unchanged.
 
 const mockGet = vi.fn();
+const mockDownloadPdf = vi.fn();
 const mockGetTimeline = vi.fn();
 const mockGetCustomerSummary = vi.fn();
 const mockSubmit = vi.fn();
@@ -29,6 +30,7 @@ const mockGetConfig = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
   refundApi: {
+    downloadPdf: (...args) => mockDownloadPdf(...args),
     get: (...args) => mockGet(...args),
     getTimeline: (...args) => mockGetTimeline(...args),
     getCustomerSummary: (...args) => mockGetCustomerSummary(...args),
@@ -101,7 +103,7 @@ beforeEach(() => {
 });
 
 describe("RefundDetailPage — happy path", () => {
-  it("approving a pending-approval refund asks for confirmation, then fires refundApi.approve exactly once with its id", async () => {
+  it("approving a pending-approval refund asks for a reason, then fires refundApi.approve exactly once with its id", async () => {
     // Approve is gated to finance_approver/super_admin (maker-checker
     // separation of duties) -- without a stored user in this role, the
     // component renders an explanatory panel instead of the button.
@@ -109,25 +111,25 @@ describe("RefundDetailPage — happy path", () => {
     // present (see AuthContext.jsx's mount effect), so both must be set.
     localStorage.setItem("zoiko_billing_access", "test-token");
     localStorage.setItem("zoiko_billing_user", JSON.stringify({ role: "finance_approver" }));
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     await loadPage({ status: "pending_approval" });
 
-    const approveBtn = await screen.findByRole("button", { name: /Approve/i });
-    fireEvent.click(approveBtn);
+    fireEvent.click(await screen.findByRole("button", { name: /Approve/i }));
+    const confirm = screen.getByRole("button", { name: "Approve refund" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Checked against the payment" } });
+    fireEvent.click(confirm);
 
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(mockApprove).toHaveBeenCalledTimes(1));
-    expect(mockApprove).toHaveBeenCalledWith(42);
+    expect(mockApprove).toHaveBeenCalledWith(42, "Checked against the payment");
   });
 
   it("declining the approve confirmation does not call refundApi.approve", async () => {
     localStorage.setItem("zoiko_billing_access", "test-token");
     localStorage.setItem("zoiko_billing_user", JSON.stringify({ role: "finance_approver" }));
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     await loadPage({ status: "pending_approval" });
 
-    const approveBtn = await screen.findByRole("button", { name: /Approve/i });
-    fireEvent.click(approveBtn);
+    fireEvent.click(await screen.findByRole("button", { name: /Approve/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(mockApprove).not.toHaveBeenCalled();
   });
@@ -250,5 +252,18 @@ describe("RefundDetailPage — process / fail dialogs", () => {
 
     await waitFor(() => expect(mockFail).toHaveBeenCalledWith(42, "Gateway declined"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("RefundDetailPage — Download", () => {
+  it("saves the server's PDF, the one the email attaches, and says so when it fails", async () => {
+    await loadPage();
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledWith(42, "RF-0042.pdf"));
+
+    mockDownloadPdf.mockRejectedValueOnce(new Error("The PDF could not be downloaded."));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(await screen.findByText("The PDF could not be downloaded.")).toBeInTheDocument();
   });
 });

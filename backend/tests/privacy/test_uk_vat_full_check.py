@@ -547,7 +547,7 @@ def _credit(w, inv_id, fraction):
     note = ok(w.as_("maker").post(f"{T}/invoices/{inv_id}/credit-notes", json={
         "lines": [{"invoice_item_id": r["id"], "fraction": fraction} for r in rows], "reason": "Service cancelled"}), 201)
     assert w.as_("maker").post(f"{CN}/{note['credit_note_id']}/approve").status_code in (400, 403)   # not the maker
-    ok(w.as_("finance").post(f"{CN}/{note['credit_note_id']}/approve"))
+    ok(w.as_("finance").post(f"{CN}/{note['credit_note_id']}/approve", params=WHY))
     ok(w.as_("maker").post(f"{CN}/{note['credit_note_id']}/issue"))
     w.db.expire_all()
     return note
@@ -563,7 +563,7 @@ def test_06_a_credit_note_reverses_the_vat_and_refers_to_the_invoice(uk, fractio
     pdf = download(uk, "credit-notes", note["credit_note_id"])
     s = flat(pdf)
     seller_is_uk1(s)
-    for part in ("Credit Note", note["credit_note_number"], "Issue Date", f"Original invoice {number}", "Original invoice date",
+    for part in ("Credit Note", note["credit_note_number"], "Issue Date", f"Against invoice {number} dated",
                  "Leeds Buyer Ltd", "20%", "VAT credited", *(f"£{D(v):.2f}" for v in expected)):
         assert part in s, (part, s)
     assert marks(pdf) == [] and "Draft" not in s, s
