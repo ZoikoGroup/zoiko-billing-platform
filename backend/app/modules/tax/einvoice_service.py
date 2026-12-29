@@ -267,11 +267,10 @@ class EInvoiceService:
             hsn = getattr(cls, "hsn_sac_code", None)
             problem = check_hsn_sac(hsn, True)
             if problem == "SAC_INVALID" and re.match(r"^99\d{2}$", (hsn or "").strip()) and self._sac_flag_active(organization_id):
-                # No SAC relief is ever applied here. 78/2020-CT (IN-11): 6 digits above Rs 5 crore; the e-invoice threshold is Rs 5 crore
-                # (10/2023-CT, IN-05b), so a document that needs an e-invoice carries the 6-digit SAC.
-                raise StatutoryRejected(f"Line {ql.line_number} has a 4-digit SAC. An e-invoice always needs the 6-digit SAC "
-                                        "(Notification 78/2020-CT: 4 digits only up to Rs 5 crore turnover; e-invoicing applies above "
-                                        "that). Enter the 6-digit SAC on the product.", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE")
+                # No SAC relief is ever applied here. Six digits is Zoiko's own choice (DEC-2026-12-29-IN-PARTB), not a legal claim: the
+                # two turnover tests look at different years, so a seller in the 4-digit band can still have to e-invoice.
+                raise StatutoryRejected(f"Line {ql.line_number} has a 4-digit SAC. Zoiko sends 6-digit SAC codes on e-invoices. "
+                                        "Enter the 6-digit SAC on the product.", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE")
             if problem:
                 raise StatutoryRejected(f"Line {ql.line_number} has no valid SAC ({problem}).", problem)
             entry = {"SlNo": str(ql.line_number), "PrdDesc": (getattr(item, "description", "") or "")[:300],

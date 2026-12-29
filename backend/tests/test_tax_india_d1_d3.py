@@ -108,6 +108,14 @@ def _india_entity(w, band):                                                 # no
 
 @pytest.mark.parametrize("mode,band,sac,b2c,ok", [
     ("off",     "upto_5cr",  "9983",   False, False),
+    ("off",     "above_5cr", "9983",   False, False),
+    ("off",     "unknown",   "9983",   False, False),
+    ("off",     "upto_5cr",  None,     True,  False),
+    ("off",     "above_5cr", None,     True,  False),
+    ("off",     "unknown",   None,     True,  False),
+    ("off",     "upto_5cr",  "998314", False, True),
+    ("off",     "above_5cr", "998314", False, True),
+    ("off",     "unknown",   "998314", False, True),
     ("audit",   "upto_5cr",  "9983",   False, False),
     ("enforce", "upto_5cr",  "9983",   False, True),
     ("enforce", "upto_5cr",  "998314", False, True),
@@ -115,6 +123,7 @@ def _india_entity(w, band):                                                 # no
     ("enforce", "upto_5cr",  None,     True,  True),       # unregistered buyer: SAC may be missing
     ("enforce", "above_5cr", "9983",   False, False),
     ("enforce", "above_5cr", None,     True,  False),
+    ("enforce", "above_5cr", "998314", False, True),
     ("enforce", "unknown",   "9983",   False, False),
     ("enforce", "unknown",   None,     True,  False),
     ("enforce", "unknown",   "998314", False, True),       # today's rule still works
@@ -182,23 +191,37 @@ def _q(item):
     return _quote(item.product_id, item.id, _comps(("IN-CGST", "9", "90.00"), ("IN-SGST", "9", "90.00")))
 
 
+@pytest.mark.parametrize("band", ["upto_5cr", "above_5cr", "unknown"])
 @pytest.mark.parametrize("flag_mode,code", [("off", "SAC_INVALID"), ("audit", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE"),
                                             ("enforce", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE")])
-def test_an_einvoice_is_refused_with_a_four_digit_sac_in_every_mode(w, flag_mode, code):    # noqa: F811
+def test_an_einvoice_is_refused_with_a_four_digit_sac_in_every_mode_and_band(w, flag_mode, code, band):    # noqa: F811
     inv, item = _einvoice_world(w, "9983")
-    _india_entity(w, "upto_5cr")
+    _india_entity(w, band)
     if flag_mode != "off":
         set_flag(w["db"], w["org"].id, SAC, flag_mode)
     with pytest.raises(StatutoryRejected) as exc:
         EInvoiceService(w["db"]).build_payload(w["org"].id, inv, _q(item))
     assert exc.value.code == code
     if flag_mode != "off":
-        assert "6-digit" in str(exc.value) and "78/2020-CT" in str(exc.value)
+        # Zoiko's own choice, never presented as a legal requirement (DEC-2026-12-29-IN-PARTB, question 3)
+        assert "Zoiko sends 6-digit SAC codes on e-invoices" in str(exc.value)
+        assert "78/2020" not in str(exc.value) and "crore" not in str(exc.value)
 
 
-def test_a_six_digit_sac_still_builds_in_enforce(w):                                      # noqa: F811
+@pytest.mark.parametrize("band", ["upto_5cr", "above_5cr", "unknown"])
+def test_an_einvoice_without_a_sac_is_refused_even_in_enforce(w, band):                     # noqa: F811
+    inv, item = _einvoice_world(w, None)
+    _india_entity(w, band)
+    set_flag(w["db"], w["org"].id, SAC, "enforce")
+    with pytest.raises(StatutoryRejected) as exc:
+        EInvoiceService(w["db"]).build_payload(w["org"].id, inv, _q(item))
+    assert exc.value.code == "HSN_SAC_MISSING"
+
+
+@pytest.mark.parametrize("band", ["upto_5cr", "above_5cr", "unknown"])
+def test_a_six_digit_sac_still_builds_in_enforce(w, band):                                # noqa: F811
     inv, item = _einvoice_world(w, "998314")
-    _india_entity(w, "upto_5cr")
+    _india_entity(w, band)
     set_flag(w["db"], w["org"].id, SAC, "enforce")
     assert EInvoiceService(w["db"]).build_payload(w["org"].id, inv, _q(item))["Items"][0]["HsnCd"] == "998314"
 

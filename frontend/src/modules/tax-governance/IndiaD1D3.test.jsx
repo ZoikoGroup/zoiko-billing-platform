@@ -88,7 +88,7 @@ describe("D3: the turnover band on the India company", () => {
     const band = within(dialog).getByLabelText(/Aggregate turnover/);
     expect(band).toHaveValue("unknown");
     expect(within(dialog).getByText(/6 above Rs 5 crore, 4 allowed up to Rs 5 crore \(Notification 78\/2020-CT\)/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/E-invoices always carry 6 digits/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Zoiko sends 6-digit SAC codes on e-invoices/)).toBeInTheDocument();
   });
 
   it("saving unchanged does not send the band; choosing one sends it", async () => {

@@ -21,7 +21,7 @@ Only `docs/tax-implementation/sources/ORIGINALS_COMPARISON.md` and `SOURCE_REGIS
 |---|---|---|---|---|
 | `india_gst.py` `_SAC_RE` / `check_hsn_sac` | 6 digits starting 99, always | none | none | optional, request-scoped relief (see 3) |
 | `einvoice_service.needs_irn` | obligation AND buyer has a GSTIN | export detection (flag) | none | none |
-| `einvoice_service.build_payload` | 6-digit SAC via `check_hsn_sac`; buyer GSTIN passed through | export refusal `EXPORT_FIELD_NEEDS_SOURCE` | none | a 4-digit SAC is refused with its own code and a message naming 78/2020-CT |
+| `einvoice_service.build_payload` | 6-digit SAC via `check_hsn_sac`; buyer GSTIN passed through | export refusal `EXPORT_FIELD_NEEDS_SOURCE` | none | a 4-digit SAC is refused with its own code and the message "Zoiko sends 6-digit SAC codes on e-invoices" |
 | `rule_packs/in_gst.py` (India pack) | `check_hsn_sac(entry.hsn_sac, True)`; exports are already refused as `INDIA_EXPORT_RULES_NOT_APPROVED` | **not edited** | none | **not edited** (see below) |
 | `classification_service.propose` | SAC syntax check on the product | none | none | 4-digit accepted when the tenant flag is `enforce` |
 | `context_builder` facts | seller entity facts hash into the determination fingerprint | none | none | **not changed** (no new facts, so no fingerprint change) |
@@ -46,7 +46,7 @@ Only `docs/tax-implementation/sources/ORIGINALS_COMPARISON.md` and `SOURCE_REGIS
   - `enforce` and band `upto_5cr`: a service SAC of 4 digits (`99` plus two digits) is accepted in the calculation; a missing SAC is accepted when the line's transaction class is B2C (an unregistered buyer).
   - band `above_5cr` or `unknown`: today's rule.
   - `audit`: logs "would now be accepted" and changes nothing.
-  - E-invoice: `build_payload` never uses the relief. A 4-digit SAC is refused with `SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE`. Reason: IN-11 requires 6 digits above ₹5 crore and IN-05b sets the e-invoice threshold at ₹5 crore, so an entity that must e-invoice is above the 4-digit band (see question 3).
+  - E-invoice: `build_payload` never uses the relief. A 4-digit SAC is refused with `SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE`. Reason: Zoiko's own choice, not a legal requirement (see question 3 and section 7).
 - "4 digits" for services is taken as `99` plus two digits (the comparison file's own example is 9983). The register does not define the 4-digit SAC format itself (question 2).
 
 ## 4. D1: exports (needs source)
@@ -86,4 +86,4 @@ All seven questions are answered in `DECISIONS.md`, `DEC-2026-12-29-IN-PARTB`.
 - E-invoice: turnover in "any preceding financial year from 2017-18 onwards" (IN-05a, 70/2020-CT p.1).
 - SAC digits: turnover in "the preceding Financial Year" (IN-11 p.1).
 
-A seller that once passed Rs 5 crore and later fell below it can be in the 4-digit band and still have to e-invoice. The refusal of 4-digit SACs on e-invoices stays, because the decision keeps 6 digits on all of them. The refusal message in `einvoice_service.build_payload` gives the old reason and should be reworded with the SAC change.
+A seller that once passed Rs 5 crore and later fell below it can be in the 4-digit band and still have to e-invoice. The refusal of 4-digit SACs on e-invoices stays, because the decision keeps 6 digits on all of them. The refusal message in `einvoice_service.build_payload` now says "Zoiko sends 6-digit SAC codes on e-invoices" and no longer cites the law.
