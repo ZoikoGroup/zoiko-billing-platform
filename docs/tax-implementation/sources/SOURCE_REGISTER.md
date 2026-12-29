@@ -11,7 +11,7 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 | Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
 |---|---|---|---|---|
 | GB | 25 | 0 | 0 | 4 |
-| AU | 14 | 0 | 3 | 0 |
+| AU | 17 | 0 | 0 | 0 |
 | EU | 0 | 4 | 1 | 0 |
 | IN | 16 | 2 | 2 | 0 |
 | CA | 0 | 3 | 1 | 0 |
@@ -455,34 +455,34 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 - Facts / what to fetch: p.1: "external territories - that is, all territories except the ACT, the NT and Jervis Bay Territory" || p.1 headings: "Ashmore and Cartier Islands", "Australian Antarctic Territory" || p.2 headings: "Christmas Island", "Cocos (Keeling) Islands", "Coral Sea Islands", "Heard Island and McDonald Islands" || p.3 heading: "Norfolk Island"
 - Status: DRAFT; reviewer: (empty)
 
-### AU-21 LCR 2016/1 GST and carrying on an enterprise in the indirect tax zone
+### AU-21 LCR 2016/1 GST and carrying on an enterprise in the indirect tax zone (Australia)
 - Authority: Australian Taxation Office
-- URL: https://www.ato.gov.au/law/
-- Section: the ruling
+- URL: https://www.ato.gov.au/law/view/document?DocID=COG/LCR20161/NAT/ATO/00001&PiT=99991231235958
+- Section: LCR 2016/1 paras 11A, 24, 26, 27, 74
 - Governs: external territories and the indirect tax zone (AU-05 p.9 points to it)
-- Effective date: EMPTY
-- Retrieved: (none) (NOT_ACCESSIBLE)
-- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Effective date: p.4 (para 11A): "This Ruling is a public ruling with effect from 5 May 2016"
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-21 p.1 (cover sheet): "This is a consolidated version of the ruling which was published on 19 November 2025" || AU-21 p.2 (header): "Status: legally binding" || AU-21 p.6 (para 24): "A non-resident entity that locates its employees, officers or agents outside Australia does not have a GST enterprise presence." || AU-21 p.6 (para 26): "The 'indirect tax zone' includes all land territory of Australia (except external Territories), the coastal sea and the installations described in section 5C of the Customs Act 1901." || AU-21 p.6 (para 27): "The external Territories that are not in the 'indirect tax zone' are: Christmas Island Cocos (Keeling) Islands Territory of Ashmore and Cartier Islands Norfolk Island Heard Island, and McDonald Islands." || AU-21 p.12 (para 74): "a supplier is required to register if its annualised GST turnover equals, or exceeds, A$75,000 or A$150,000 for non-profit bodies."
 - Status: DRAFT; reviewer: (empty)
 
-### AU-22 GSTR 2013/1 (tax invoices; title to be confirmed when read)
+### AU-22 GSTR 2013/1 Goods and services tax: tax invoices
 - Authority: Australian Taxation Office
-- URL: https://www.ato.gov.au/law/
-- Section: the ruling
+- URL: https://www.ato.gov.au/law/view/document?DocID=GST/GSTR20131/NAT/ATO/00001&PiT=99991231235958
+- Section: GSTR 2013/1 paras 7, 8, 12, 13, 18, 20, 21, 28, 34, 36, 43, 45, 55, 59, 72
 - Governs: the "approved form" of a tax invoice
-- Effective date: EMPTY
-- Retrieved: (none) (NOT_ACCESSIBLE)
-- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Effective date: p.15 (para 59): "This Ruling applies on and from 1 July 2010."
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-22 p.1 (cover sheet): "This is a consolidated version of the ruling which was published on 3 April 2019" || AU-22 p.2 (header): "Page status: legally binding" || AU-22 p.4 (para 7): "A document is in the approved form for a tax invoice if it includes the information required by subsection 29-70(1) and otherwise meets the requirements of that subsection." || AU-22 p.4 (para 7): "This is subject to subsections 48-57(1) and 54-50(1) in relation to GST groups and GST branches respectively." || AU-22 p.4 (footnote 5): "This Ruling constitutes approval in writing by the Commissioner under subsection 388-50(1) of Schedule 1 to the Taxation Administration Act 1953 (TAA 1953) for such documents to be in an approved form for tax invoices." || AU-22 p.4 (para 8): "provide additional approved form requirements for tax invoices where the consideration for the taxable supply is expressed in a foreign currency, or in barter credits, respectively." || AU-22 p.5 (para 12): "A document in electronic form that meets the requirements of subsection 29-70(1) (and if applicable, subsections 48-57(1) and 54-50(1)), will be in the approved form for a tax invoice." || AU-22 p.5 (para 13): "This means that the information does not have to be specifically stated or in a particular format." || AU-22 p.6 (para 18): "This requirement may be satisfied by including the words 'Tax Invoice'" || AU-22 p.6 (para 20): "A tax invoice cannot include words that indicate that the price of what is supplied is inclusive of GST to the extent the supply is not a taxable supply." || AU-22 p.6 (para 20): "a supplier may issue a document headed 'tax invoice' for a supply that is not a taxable supply if it shows that the price of the supply does not include GST." || AU-22 p.6 (para 21): "Information sufficient to identify the supplier or recipient includes, but is not limited to, the legal name of the entity or the registered business name." || AU-22 p.8 (para 28): "A tax invoice must contain sufficient information to identify the thing or things supplied, including the quantity supplied." || AU-22 p.9 (para 34): "As long as a document meets the requirements of subsections 29-70(1), 48-57(1) and 54-50(1), it will be a tax invoice regardless of how it is structured." || AU-22 p.9 (para 36): "showing the amount of GST payable for each taxable supply" || AU-22 p.12 (para 43): "if it contains a transposition error in the ABN then the ABN is missing information as the document does not contain the correct ABN." || AU-22 p.12 (para 45): "A part number or code may not be sufficient to identify what has been supplied and a document that purports to identify what is supplied in that way is not a tax invoice." || AU-22 p.14 (para 55): "When the supplier becomes aware the document issued does not meet the requirements for a tax invoice they can cancel and reissue the document for the supply." || AU-22 p.19 (para 72, not binding): "the identity or ABN of the recipient if the total price of the supply or supplies is at least $1,000" || AU-22 p.19 (para 72, not binding): "it sets out the GST branch registration number of the GST branch (if applicable) (subsection 54-50(1))."
 - Status: DRAFT; reviewer: (empty)
 
-### AU-23 GSTR 2013/2 (adjustment notes; title to be confirmed when read)
+### AU-23 GSTR 2013/2 Goods and services tax: adjustment notes
 - Authority: Australian Taxation Office
-- URL: https://www.ato.gov.au/law/
-- Section: the ruling
+- URL: https://www.ato.gov.au/law/view/document?DocID=GST/GSTR20132/NAT/ATO/00001&PiT=99991231235958
+- Section: GSTR 2013/2 paras 8, 19-21, 23, 25, 31, 33, 41, 60, 68
 - Governs: the "approved form" of an adjustment note
-- Effective date: EMPTY
-- Retrieved: (none) (NOT_ACCESSIBLE)
-- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Effective date: p.14 (para 60): "This Ruling applies on and from its date of issue."
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-23 p.1 (cover sheet): "This is a consolidated version of the ruling which was published on 3 April 2019" || AU-23 p.2 (header): "Status: legally binding" || AU-23 p.4 (para 8): "The supplier must issue an adjustment note within 28 days of the earlier of:" || AU-23 p.4 (para 8): "becoming aware of the adjustment (where the supplier issued, or was requested to issue, a tax invoice)." || AU-23 p.7 (para 19): "There is no adjustment where an adjustment event occurs in the same tax period as the GST or input tax credit is attributable." || AU-23 p.8 (para 20): "A document is in the approved form for an adjustment note if it includes the information required by subsection 29-75(1), including the additional information requirements which the Commissioner has determined in the legislative instrument, and if applicable section 54-50 (which is about GST branches)." || AU-23 p.8 (footnote 19): "The Commissioner has determined the other information that an adjustment note must contain in A New Tax System (Goods and Services Tax) Adjustment Note Information Requirements Determination 2012." || AU-23 p.8 (footnote 20): "This Ruling constitutes approval in writing by the Commissioner under subsection 388-50(1) of Schedule 1 to the Taxation Administration Act 1953 (TAA 1953) for such documents to be in an approved form for adjustment notes." || AU-23 p.8 (para 21): "provides additional approved form requirements for adjustment notes where the consideration for the taxable supply is expressed in a foreign currency." || AU-23 p.8 (para 23): "A document in electronic form that meets the requirements of subsections 29-75(1) and 54-50(1) (if applicable) will be in the approved form for an adjustment note." || AU-23 p.9 (para 25): "This means that the information does not have to be specifically stated or in a particular format." || AU-23 p.10 (para 31): "This requirement may be satisfied by including the words 'Adjustment Note'" || AU-23 p.10 (para 33): "making it clear if the adjustment to the price is a debit or credit amount for the supplier or the recipient, or a positive or negative amount for the supplier or the recipient." || AU-23 p.11 (para 41): "the adjustment note may show the difference in the price by the inclusion of any two of the following three amounts as follows." || AU-23 p.16 (para 68, not binding): "There is no particular form that an adjustment note needs to be in"
 - Status: DRAFT; reviewer: (empty)
 
 ## European Union
@@ -745,7 +745,7 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 
 ## Licences: Australian sources
 
-Read 28 December 2026. "In the app" is the Redistribution permission to choose when the evidence is captured, as the Tax Lead
+Read 28 December 2026 (AU-21 to AU-23: 29 December 2026). "In the app" is the Redistribution permission to choose when the evidence is captured, as the Tax Lead
 decided (28 Dec 2026): each publisher's own terms decide; where ATO terms are not clear, Denied, keeping only the link and hash.
 
 | Sources | Publisher | Licence text (quoted) | Where | In the app |
@@ -753,7 +753,8 @@ decided (28 Dec 2026): each publisher's own terms decide; where ATO terms are no
 | AU-10, AU-17, AU-19, AU-20 | Federal Register of Legislation | "With the exception of the Commonwealth Coat of Arms, and where otherwise noted, all content on the Federal Register of Legislation (the Legislation Register) is provided under Creative Commons Attribution 4.0 International (the CC BY 4.0 licence)." | https://www.legislation.gov.au/terms-of-use, "Copyright" | **Permitted**, with the attribution below |
 | S16 (AU-01, AU-04), AU-02, AU-03 (AU-06), AU-05 | Australian Taxation Office | "You are free to copy, adapt, modify, transmit and distribute this material as you wish (but not in any way that suggests the ATO or the Commonwealth endorses you or any of your services or products)." | "Copyright notice" on the last page of each PDF: S16 p.98, AU-02 p.54, AU-02b p.65, AU-03 p.11, AU-05 p.22 | **Permitted** |
 | AU-07 (GSTR 2001/2) | Australian Taxation Office | NOT FOUND IN SOURCES: no copyright notice in the PDF's text, and the ATO's copyright page refuses automated reading (HTTP 403) | – | **Denied** if ever registered: link and hash only |
-| AU-21 to AU-23 | Australian Taxation Office | Not captured yet | – | Decide when they are read |
+| AU-21 (LCR 2016/1), AU-23 (GSTR 2013/2) | Australian Taxation Office | "You are free to copy, adapt, modify, transmit and distribute this material as you wish (but not in any way that suggests the ATO or the Commonwealth endorses you or any of your services or products)." | Last page of each PDF: AU-21 p.15, AU-23 p.26 | **Permitted** |
+| AU-22 (GSTR 2013/1) | Australian Taxation Office | NOT FOUND IN SOURCES: no copyright notice in the PDF's text, although AU-21 and AU-23 have one | – | **Denied** if ever registered: link and hash only, as for AU-07 |
 | AU-08, AU-09, AU-18 | Australian Business Register; Australia Post | Not checked | – | Not registered in the app |
 
 Attribution the Legislation Register asks for, unchanged content: "Sourced from the Federal Register of Legislation at [full date

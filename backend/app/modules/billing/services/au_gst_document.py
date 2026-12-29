@@ -11,6 +11,9 @@ this document. An AU business that does none of these keeps the normal layout.
 
 Issuing is refused only for a company on automatic Australian GST (``on_automatic_gst``). A company that types its tax by
 hand sees the same message as a warning and can still issue (Tax Lead decision C1, 28 Dec 2026).
+
+On automatic GST the ABN must also be the one of the company's GST registration. A missing address only warns: the Act and
+the ATO ask for the seller's identity and ABN, not its address (Tax Lead decisions, 29 Dec 2026).
 """
 import re
 from decimal import Decimal
@@ -27,6 +30,9 @@ MISSING_SELLER_NAME = "Add the seller's name — required on an Australian tax i
 MISSING_BUYER = ("Add the customer's name or ABN — required on an Australian tax invoice of $1,000 or more")
 MISSING_REASON = ("Give a short reason for the adjustment (at least two words), e.g. 'Price corrected'. "
                   "Australian adjustment notes must show it.")
+WRONG_ABN = ("The ABN of the company that issues this invoice is not the one in its approved Australian GST registration for "
+             "the tax date. Correct the company's ABN, or its GST registration, before issuing")
+MISSING_ADDRESS = "Add the address of the company that issues this invoice, so your customer can see who it is from"
 MISSING_DESCRIPTION = "Add a description to every line — required on an Australian tax invoice"
 
 
@@ -164,12 +170,47 @@ def adjustment_check(db: Session, organization_id: int, note, org_config, *, tax
 def issue_check(db: Session, organization_id: int, invoice, customer, org_config) -> tuple:
     """(message, blocks): the first missing tax-invoice item, and whether issuing is refused for it. (None, False) when
     nothing is missing."""
-    message = missing_particular(db, organization_id, invoice, customer, org_config)
-    if message is None:
-        return None, False
-    from app.modules.billing.services.uk_vat_document import _entity
+    from app.modules.billing.services import uk_vat_document as docs
 
-    return message, on_automatic_gst(db, organization_id, _entity(db, organization_id, invoice))
+    entity = docs._entity(db, organization_id, invoice)
+    automatic = on_automatic_gst(db, organization_id, entity)
+    message = missing_particular(db, organization_id, invoice, customer, org_config)
+    if message is not None:
+        return message, automatic
+    s = docs.seller(db, organization_id, invoice, org_config)
+    if not s.is_au or not s.gst_seller:
+        return None, False
+    if automatic and not registered_abn(db, organization_id, entity, s.vat_number, invoice):
+        return WRONG_ABN, True
+    if not _has_address(db, invoice, entity, org_config):
+        return MISSING_ADDRESS, False
+    return None, False
+
+
+def registered_abn(db: Session, organization_id: int, entity, abn, invoice) -> bool:
+    """The ABN the invoice prints is the one of an active Australian GST registration of this company on the tax date (Tax
+    Lead decision, 29 Dec 2026; the UK does the same with the VAT number). Digits are compared, spaces are not."""
+    from app.modules.tax.enums import RegistrationStatus
+    from app.modules.tax.models import EntityTaxRegistration as Reg
+    from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+
+    day = getattr(invoice, "tax_date", None) or getattr(invoice, "issue_date", None)
+    rows = (db.query(Reg).join(TaxJurisdiction, TaxJurisdiction.id == Reg.jurisdiction_id)
+            .join(TaxTypeDefinition, TaxTypeDefinition.id == Reg.tax_type_id)
+            .filter(Reg.organization_id == organization_id, Reg.seller_entity_id == entity.id,
+                    Reg.status == RegistrationStatus.ACTIVE, TaxJurisdiction.country_code == "AU",
+                    TaxTypeDefinition.code == "GST").all())
+    return valid_abn(abn) in {valid_abn(r.registration_number) or "" for r in rows
+                              if day is None or (r.valid_from <= day and (r.valid_to is None or r.valid_to > day))}
+
+
+def _has_address(db: Session, invoice, entity, org_config) -> bool:
+    """A street and a town or postcode, from the same place seller() takes the printed address from."""
+    from app.modules.billing.services.issuing_company import issuing_config
+
+    source = entity if _clean(getattr(entity, "address_line1", None)) else issuing_config(db, invoice, org_config)
+    return bool(_clean(getattr(source, "address_line1", None)) and (_clean(getattr(source, "city", None))
+                                                                    or _clean(getattr(source, "postal_code", None))))
 
 
 def missing_particular(db: Optional[Session], organization_id: Optional[int], invoice, customer,

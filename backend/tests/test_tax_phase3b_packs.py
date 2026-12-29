@@ -157,7 +157,8 @@ def _activate(w, entity, market, registration_valid_to=None):
     tenant = TenantTaxService(w["db"])
     reg = tenant.create_registration(w["org"].id, w["maker"].id, seller_entity_id=entity.id,
                                      jurisdiction_id=market["jurisdiction"].id, tax_type_id=market["tax_type"].id,
-                                     registration_number=f"{market['jurisdiction'].code}-REG",
+                                     registration_number={"AU": "51824753556"}.get(       # an ABN: invoices are checked against it
+                                         market["jurisdiction"].code, f"{market['jurisdiction'].code}-REG"),
                                      valid_from=date(2020, 1, 1), valid_to=registration_valid_to)
     for cls in SERVICES:
         act = tenant.propose_activation(w["org"].id, w["maker"].id, seller_entity_id=entity.id,
