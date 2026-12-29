@@ -223,9 +223,13 @@ class GovernedDebitService:
         invoice = self.db.query(Invoice).filter(Invoice.id == note.invoice_id, Invoice.organization_id == organization_id).first()
         org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
         pdf_bytes = None
+        from app.modules.tax.document_statutory import EInvoiceQrUnreadable
+
         try:
             pdf_bytes = generate_debit_note_pdf(note, customer, org_config, db=self.db,
                                                 invoice_number=invoice.invoice_number if invoice else None)
+        except EInvoiceQrUnreadable:
+            raise                               # never emailed without its QR code
         except Exception as exc:                                                    # noqa: BLE001
             log.warning("Failed to generate PDF for debit note %d, sending without attachment: %s", note.id, exc)
         delivered = False

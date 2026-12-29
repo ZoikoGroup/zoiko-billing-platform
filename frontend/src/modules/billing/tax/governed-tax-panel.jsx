@@ -105,7 +105,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
   const downloadPdf = async () => {
     setDownloading(true);
     try {
-      await governedTaxApi.downloadInvoicePdf(invoiceId, `invoice-${summary?.invoice_number || invoiceId}.pdf`);
+      await governedTaxApi.downloadInvoicePdf(invoiceId, `${summary?.status === "DRAFT" ? "draft-" : ""}invoice-${summary?.invoice_number || invoiceId}.pdf`);
     } catch (err) {
       setError(err?.message || "The PDF could not be downloaded.");
     } finally {

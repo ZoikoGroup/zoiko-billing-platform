@@ -683,7 +683,10 @@ async function fetchPdf(path) {
   const { getAccessToken, API_BASE_URL } = await import("./api");
   const token = getAccessToken();
   const res = await fetch(`${API_BASE_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!res.ok) throw new Error("The PDF could not be downloaded.");
+  if (!res.ok) {                              // the server says why a PDF is held, e.g. an unreadable e-invoice QR code
+    const body = await Promise.resolve(res).then((r) => r.json()).catch(() => null);
+    throw new Error((res.status < 500 && body?.message) || "The PDF could not be downloaded.");
+  }
   return res.blob();
 }
 

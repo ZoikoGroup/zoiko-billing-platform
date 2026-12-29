@@ -366,6 +366,10 @@ class EInvoiceService:
         record.operation_id = operation_id or record.operation_id
         self.db.commit()
 
+        if record.payload_json is None or record.seller_gstin is None:
+            # Stored under a key this environment does not have. Never ask or send with an empty value.
+            raise StatutoryPending("The stored e-invoice data cannot be read, so nothing is sent to the tax authority. "
+                                   "Contact Zoiko support.", "EINVOICE_PAYLOAD_UNREADABLE")
         if record.attempts > 0 and record.state == EInvoiceState.PENDING:
             known = self._lookup(gateway, record)            # unknown outcome: ask before any resubmission
             if known is not None:

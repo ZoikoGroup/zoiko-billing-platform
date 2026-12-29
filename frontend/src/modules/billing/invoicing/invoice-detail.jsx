@@ -597,7 +597,7 @@ export default function InvoiceDetailPage() {
                   <Edit3 className="h-3.5 w-3.5" /> Edit
                 </button>
               )}
-              <button onClick={async () => { try { await governedTaxApi.downloadInvoicePdf(invoice.id, `invoice-${invoice.invoice_number || invoice.id}.pdf`); } catch (err) { setError(err?.message || "The PDF could not be downloaded."); } }} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Preview or download invoice as PDF">
+              <button onClick={async () => { try { await governedTaxApi.downloadInvoicePdf(invoice.id, `${isDraft ? "draft-" : ""}invoice-${invoice.invoice_number || invoice.id}.pdf`); } catch (err) { setError(err?.message || "The PDF could not be downloaded."); } }} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Preview or download invoice as PDF">
                 <Printer className="h-3.5 w-3.5" /> {isDraft ? "Preview" : "Download"}
               </button>
               {mayEdit && isDraft && (
