@@ -56,6 +56,19 @@ describe("Pause a country (item 111)", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("names the sale types that were suspended separately, and offers no Resume when that is all there is", async () => {
+    const off = [{ jurisdiction: "GB", tax_type: "VAT", transaction_class: "B2B_SERVICES" }];
+    only({ ...open, state: "PAUSED", suspended_separately: off });
+    const { unmount } = render(<MarketPauseCard user={reviewer} />);
+    expect(await screen.findByText("Suspended separately, and not reopened by Resume: Services to businesses.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resume UK VAT" })).toBeEnabled();
+    unmount();
+    only({ ...open, state: "SUSPENDED", suspended_separately: off });
+    render(<MarketPauseCard user={reviewer} />);
+    expect(await screen.findByText(/Every sale type was suspended separately/)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("each country has its own card, and pausing one leaves the other alone", async () => {
     only(australia, open);
     svc.requestMarketPause.mockResolvedValue({ ...australia, waiting });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/billing-ui";
 import { platformRolesOf } from "../../config/roles";
 import { MAKER_REASON, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
+import { shortClassLabel } from "./gates";
 import { decideMarketPause, listMarketPauses, requestMarketPause } from "./taxRegistryService";
 import { DECISION_REASON_MIN, InlineError, MUTED, PANEL, ReasonModal, STRONG, formatDateTime, usePeopleNames, useStepUp } from "./shared";
 
@@ -9,6 +10,7 @@ const STATE_TEXT = {
   OPEN: "Open. New invoices can be issued.",
   PAUSED: "Paused. New invoices are held until it is resumed.",
   PARTLY_PAUSED: "Partly paused. Some sale types are still open.",
+  SUSPENDED: "Every sale type was suspended separately. Open them one by one below.",
   NOT_OPEN: "Not open yet.",
 };
 
@@ -52,7 +54,7 @@ function CountryPause({ initial, user, onChanged }) {
   };
   const modal = {
     pause: [`Pause ${name}`, `Asks a different person to suspend all ${label} sale types at once. Issued invoices, PDFs and credit notes keep working.`],
-    resume: [`Resume ${name}`, "Asks a different person to open again the sale types that were open before the pause."],
+    resume: [`Resume ${name}`, "Asks a different person to open again the sale types that this pause closed. Any that were suspended separately stay suspended."],
     approve: [`Approve: ${verb.toLowerCase()} ${name}`, `This takes effect at once for every company that charges ${name}. Approving needs MFA.`],
     reject: [`Reject: ${verb.toLowerCase()} ${name}`, "Nothing changes. The person who asked sees your reason."],
   }[asking] || ["", ""];
@@ -65,6 +67,12 @@ function CountryPause({ initial, user, onChanged }) {
           <p className={`text-sm ${STRONG}`} aria-live="polite">{STATE_TEXT[state.state]}</p>
           {state.paused_reason && state.state !== "OPEN" && (
             <p className={`text-sm ${MUTED}`}>Paused {formatDateTime(state.paused_at)}: {state.paused_reason}</p>
+          )}
+          {state.state !== "SUSPENDED" && state.suspended_separately?.length > 0 && (
+            <p className={`text-sm ${MUTED}`}>
+              Suspended separately, and not reopened by Resume: {state.suspended_separately.map((s) =>
+                shortClassLabel(s.transaction_class) + (s.jurisdiction === country ? "" : ` (${s.jurisdiction})`)).join(", ")}.
+            </p>
           )}
           {waiting && (
             <p className={`mt-1 text-sm ${STRONG}`}>

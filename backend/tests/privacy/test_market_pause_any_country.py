@@ -81,6 +81,68 @@ def test_australia_is_paused_and_resumed_in_one_action_and_the_uk_does_not_notic
     ok(au.as_("maker").post(f"{INV}/{inv_id}/finalize"))
 
 
+def _suspend(w, sale_type, place="AU"):
+    """The ordinary way: one sale type switched off by a maker and a different publisher."""
+    from app.modules.auth.models import User
+    from app.modules.tax.enums import TaxOperatingMode
+    from app.modules.tax.policy_service import MarketAvailabilityService
+
+    who = lambda name: w.db.query(User).filter_by(email=f"{name}@example.com").one().id  # noqa: E731
+    row = next(v for v in w.db.query(V).filter_by(status=PlatformVersionStatus.ACTIVE, transaction_class=TransactionClass[sale_type])
+               if v.jurisdiction.code == place)
+    s, why = MarketAvailabilityService(w.db), "Switched off on purpose"
+    new = s.draft(actor_id=who("market.maker"), jurisdiction_id=row.jurisdiction_id, tax_type_id=row.tax_type_id,
+                  transaction_class=row.transaction_class, mode=TaxOperatingMode.SUSPENDED, tenant_config_permitted=False, gates=row.gates)
+    s.validate(actor_id=who("market.maker"), version_id=new.id)
+    s.submit(actor_id=who("market.maker"), version_id=new.id, reason=why)
+    s.approve(actor_id=who("market.publisher"), version_id=new.id, reason=why)
+    s.publish(actor_id=who("market.publisher"), version_id=new.id, reason=why)
+    w.db.commit()
+
+
+def _suspended(w, place="AU"):
+    return {sale_type for (code, _, sale_type), (mode, _) in _active(w).items() if code == place and mode == "SUSPENDED"}
+
+
+def test_a_sale_type_suspended_before_the_pause_stays_suspended_after_resume(au):  # noqa: F811
+    _suspend(au, "B2C_DIGITAL")
+    was = _active(au)
+    off = [{"jurisdiction": "AU", "tax_type": "GST", "transaction_class": "B2C_DIGITAL"}]
+    start = ok(au.as_("market.maker").get(f"{PAUSES}/AU"))
+    assert (start["state"], start["suspended_separately"], start["paused_reason"]) == ("OPEN", off, None)
+    r = au.as_("market.maker").post(f"{PAUSES}/AU/request", json={"action": "resume", **BACK})
+    assert r.status_code == 400 and "nothing to resume" in r.text, r.text                            # not this action's to reopen
+
+    paused = _do(au, "AU", "pause")
+    assert (paused["state"], paused["suspended_separately"]) == ("PAUSED", off) and len(_suspended(au)) == 4
+    back = _do(au, "AU", "resume", BACK)
+    assert (back["state"], back["suspended_separately"]) == ("OPEN", off)
+    assert _suspended(au) == {"B2C_DIGITAL"} and _active(au) == was
+
+
+def test_a_sale_type_suspended_while_a_request_waits_is_not_reopened(au):  # noqa: F811
+    ask = lambda action: ok(au.as_("market.maker").post(f"{PAUSES}/AU/request", json={"action": action, **WHY}), 201)  # noqa: E731
+    decide = lambda yes: au.as_("market.publisher").post(f"{PAUSES}/AU/decide", json={"approve": yes, **WHY})  # noqa: E731
+    for action, sale_type in (("pause", "B2C_DIGITAL"), ("resume", "B2B_DIGITAL")):
+        ask(action)
+        _suspend(au, sale_type)
+        before = _active(au)
+        r = decide(True)
+        assert r.status_code == 409 and "Reject it and ask again" in r.text, r.text
+        assert _active(au) == before
+        ok(decide(False))
+        _do(au, "AU", action)
+    assert _suspended(au) == {"B2C_DIGITAL", "B2B_DIGITAL"}
+
+
+def test_a_country_whose_sale_types_were_all_suspended_separately_cannot_be_resumed(au):  # noqa: F811
+    _open(au, "GB", "VAT", "B2B_SERVICES")
+    _suspend(au, "B2B_SERVICES", "GB")
+    assert ok(au.as_("market.maker").get(f"{PAUSES}/GB"))["state"] == "SUSPENDED"
+    for action in ("pause", "resume"):
+        assert au.as_("market.maker").post(f"{PAUSES}/GB/request", json={"action": action, **WHY}).status_code == 400
+
+
 def test_a_pause_covers_every_province_tax_and_sale_type_of_the_country(au):  # noqa: F811
     for place, tax, sale_type in (("CA", "GST", "B2B_SERVICES"), ("CA", "GST", "B2C_GOODS"), ("CA-QC", "QST", "B2B_SERVICES")):
         _open(au, place, tax, sale_type)
@@ -104,3 +166,4 @@ def test_a_uk_request_made_before_this_change_can_still_be_decided(au, monkeypat
         ok(au.as_("market.maker").post(f"{PAUSES}/GB/request", json={"action": "pause", **WHY}), 201)
     assert au.db.query(V).filter_by(status=PlatformVersionStatus.IN_APPROVAL).one().notes == "Pause UK VAT"
     assert ok(au.as_("market.publisher").post(f"{PAUSES}/GB/decide", json={"approve": True, **WHY}))["state"] == "PAUSED"
+    assert _do(au, "GB", "resume", BACK)["state"] == "OPEN" and _suspended(au, "GB") == set()        # and resumed: the old marker counts

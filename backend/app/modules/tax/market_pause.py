@@ -3,7 +3,8 @@
 One request covers every open sale type of the country and one decision by a different person carries it out, through the same
 market availability versions, approval records and audit entries as the long way round. Pausing publishes a SUSPENDED version of
 each open sale type: new governed invoices are held; issued invoices, their PDFs and their credit notes do not change. Resuming
-publishes again what was open before the pause: same mode, same gates and evidence, checked again. Nothing here commits."""
+publishes again what this action paused: same mode, same gates and evidence, checked again. A sale type that somebody suspended
+separately, before or during the pause, stays suspended. Nothing here commits."""
 from typing import Optional
 
 from sqlalchemy import and_, or_
@@ -66,23 +67,40 @@ class MarketPauseService:
                 return action, rows
         return None, []
 
-    def _before_pause(self, row) -> Optional[V]:
-        """What was published before the pause of this sale type."""
-        while row is not None and row.mode == TaxOperatingMode.SUSPENDED:
-            row = self.db.get(V, row.predecessor_id) if row.predecessor_id else None
-        return row
+    def _paused_from(self, row) -> Optional[V]:
+        """What this action's pause replaced, or None when this sale type was not suspended by it."""
+        if row.mode != TaxOperatingMode.SUSPENDED or not self._is_ours(row, "pause") or not row.predecessor_id:
+            return None
+        before = self.db.get(V, row.predecessor_id)
+        return before if before is not None and before.mode != TaxOperatingMode.SUSPENDED else None
+
+    def _check_unchanged(self, action: str, rows: list) -> None:
+        """A sale type may have been suspended separately while the request waited; approving must not undo or claim that."""
+        key = lambda r: (r.jurisdiction_id, r.tax_type_id, r.transaction_class)  # noqa: E731
+        now = {key(r): r for r in self._rows((S.ACTIVE,), lock=True)}
+        for row in rows:
+            current = now.get(key(row))
+            fits = current is not None and (current.mode != TaxOperatingMode.SUSPENDED if action == "pause"
+                                            else self._paused_from(current) is not None)
+            if not fits:
+                raise ConflictException(f"The sale types of {self.name} changed after this request was made. Reject it and ask again.")
 
     def state(self) -> dict:
         active = self._rows((S.ACTIVE,))
-        paused = [r for r in active if r.mode == TaxOperatingMode.SUSPENDED]
+        paused = [r for r in active if self._paused_from(r) is not None]
+        separate = [r for r in active if r.mode == TaxOperatingMode.SUSPENDED and r not in paused]
+        covered = len(active) - len(separate)
         action, waiting = self._waiting()
         request = self.svc.approvals.get_request(waiting[0].approval_request_id) if waiting else None
         last = max(paused, key=lambda r: r.id, default=None)
         why = self.svc.approvals.get_request(last.approval_request_id) if last is not None and last.approval_request_id else None
         return {
             "country": self.country, "label": self.label, "name": self.name,
-            "state": "NOT_OPEN" if not active else "PAUSED" if len(paused) == len(active) else "PARTLY_PAUSED" if paused else "OPEN",
+            "state": "NOT_OPEN" if not active else "SUSPENDED" if not covered else "PAUSED" if len(paused) == covered
+            else "PARTLY_PAUSED" if paused else "OPEN",
             "sale_types": [{"transaction_class": r.transaction_class.name, "mode": r.mode.name} for r in active],
+            "suspended_separately": [{"jurisdiction": r.jurisdiction.code, "tax_type": r.tax_type.code,
+                                      "transaction_class": r.transaction_class.name} for r in separate],
             "paused_at": last.published_at if last is not None else None, "paused_reason": why.reason if why is not None else None,
             "waiting": None if not waiting else {
                 "action": action, "reason": request.reason, "requested_by": waiting[0].maker_user_id,
@@ -100,9 +118,9 @@ class MarketPauseService:
             plan = [(r, TaxOperatingMode.SUSPENDED, False, r.gates) for r in active if r.mode != TaxOperatingMode.SUSPENDED]
             nothing = f"{self.name} is not open, so there is nothing to pause."
         else:
-            old = [(r, self._before_pause(r)) for r in active if r.mode == TaxOperatingMode.SUSPENDED]
+            old = [(r, self._paused_from(r)) for r in active]
             plan = [(r, o.mode, o.tenant_config_permitted, o.gates) for r, o in old if o is not None]
-            nothing = f"{self.name} is not paused, so there is nothing to resume."
+            nothing = f"{self.name} was not paused with this action, so there is nothing to resume."
         if not plan:
             raise BadRequestException(nothing)
         for row, mode, permitted, gates in plan:
@@ -117,9 +135,11 @@ class MarketPauseService:
 
     def decide(self, *, actor_id: int, approve: bool, reason: str) -> dict:
         """All sale types or none: a refusal on one raises, and the caller's transaction is dropped."""
-        _, rows = self._waiting(lock=True)
+        action, rows = self._waiting(lock=True)
         if not rows:
             raise ConflictException(f"No request to pause or resume {self.name} is waiting.")
+        if approve:
+            self._check_unchanged(action, rows)
         for row in rows:
             if not approve:
                 self.svc.reject(actor_id=actor_id, version_id=row.id, reason=reason)

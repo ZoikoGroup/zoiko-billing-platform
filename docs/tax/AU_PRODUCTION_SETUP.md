@@ -276,7 +276,8 @@ belong to a real business: never use it outside the test organization.
 - **Wrong and submitted:** the Checker rejects it with a reason, and the Maker starts again.
 - **To stop Australia at once:** Market availability, **Pause Australia GST**. A Tax Reviewer asks with a reason; a different Tax
   Publisher approves with MFA. New invoices are held; issued invoices and their credit notes keep working. **Resume Australia
-  GST** opens it again the same way.
+  GST** opens it again the same way. It reopens only what the pause closed: a sale type that was suspended separately stays
+  suspended, and the card names it.
 - **Wrong and published:** don't edit it. Stop, tell the Tax Lead, and don't issue Australian invoices until it is settled.
 
 ## Decided by the Tax Lead, 28 December 2026
