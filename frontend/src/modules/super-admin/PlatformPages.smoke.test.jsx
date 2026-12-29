@@ -163,6 +163,7 @@ vi.mock("../../service/commandCenterService", () => ({
 }));
 
 vi.mock("../../api/client", () => ({
+  getStoredUser: () => null,
   apiFetch: vi.fn((path) => {
     if (path === "/api/auth/me") return Promise.resolve({ id: 1, platform_role: "platform_administrator" });
     if (path === "/api/super-admin/users") {
@@ -267,7 +268,7 @@ describe("TenantHealthPage capability gating", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByText(/does not include the reliability\.read capability/i)).toBeInTheDocument()
+      expect(screen.getByRole("heading", { name: "No access to Tenant Health" })).toBeInTheDocument()
     );
     expect(screen.queryByText(/unable to load tenant telemetry/i)).not.toBeInTheDocument();
   });
@@ -286,7 +287,7 @@ describe("TenantHealthPage capability gating", () => {
     );
 
     await waitFor(() => expect(screen.getByText(/^2 organizations/i)).toBeInTheDocument());
-    expect(screen.queryByText(/does not include the reliability\.read capability/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No access to/)).not.toBeInTheDocument();
   });
 });
 

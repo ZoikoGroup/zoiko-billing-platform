@@ -32,6 +32,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ForbiddenException
+from app.core.people import person_label
 from app.modules.auth.models import PlatformRole, User, UserRole
 from app.modules.super_admin import owner_bootstrap as ob
 
@@ -133,6 +134,15 @@ def pending_signoff_gates(db: Session) -> dict:
         if cs._aware(g.expires_at) > now:
             out["G8"] = out.get("G8", 0) + 1
     return out
+
+
+def role_holders(db: Session, roles: list) -> list:
+    """[{role, holders: [label]}] in the order asked: active Zoiko staff only, named as staff screens name people."""
+    return [{"role": role.value,
+             "holders": sorted((person_label(u) for u in db.query(User).filter(
+                 User.role == UserRole.SUPER_ADMIN, User.organization_id.is_(None), User.is_active.is_(True),
+                 User.holds_platform_role(role))), key=str.lower)}
+            for role in roles]
 
 
 def other_active_approvers(db: Session, target: User) -> int:

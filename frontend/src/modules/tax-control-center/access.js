@@ -7,8 +7,11 @@ import { hasAnyPlatformRole, platformRolesOf } from "../../config/roles";
 export const TAX_REVIEWER = "tax_reviewer";
 export const TAX_PUBLISHER = "tax_publisher";
 
+// The role lists are exported so a closed page names exactly the roles its check uses.
+export const TAX_REGISTRY_READERS = [TAX_REVIEWER, TAX_PUBLISHER];
+
 export function canReadTaxRegistry(platformRole) {
-  return hasAnyPlatformRole(platformRole, [TAX_REVIEWER, TAX_PUBLISHER]);
+  return hasAnyPlatformRole(platformRole, TAX_REGISTRY_READERS);
 }
 
 /** Draft, amend, validate, submit (the maker). */
@@ -44,21 +47,26 @@ export const TENANT_TAX_APPROVER = "tenant_tax_approver";
 export const RELEASE_SIGNATORY = "release_signatory";
 export const AUDITOR = "auditor";
 
+export const TENANT_APPROVAL_READERS = [TENANT_TAX_APPROVER];
+export const COMPLIANCE_READERS = [TENANT_TAX_APPROVER, TAX_PUBLISHER, AUDITOR];
+export const CERTIFICATION_READERS = [RELEASE_SIGNATORY, TAX_PUBLISHER, AUDITOR];
+export const CERTIFICATION_MODE_CHANGERS = ["platform_administrator"];
+
 export function canReadTenantApprovals(platformRole) {
-  return hasAnyPlatformRole(platformRole, [TENANT_TAX_APPROVER]);
+  return hasAnyPlatformRole(platformRole, TENANT_APPROVAL_READERS);
 }
 
 export function canReadComplianceDashboard(platformRole) {
-  return hasAnyPlatformRole(platformRole, [TENANT_TAX_APPROVER, TAX_PUBLISHER, AUDITOR]);
+  return hasAnyPlatformRole(platformRole, COMPLIANCE_READERS);
 }
 
 export function canReadCertification(platformRole) {
-  return hasAnyPlatformRole(platformRole, [RELEASE_SIGNATORY, TAX_PUBLISHER, AUDITOR]);
+  return hasAnyPlatformRole(platformRole, CERTIFICATION_READERS);
 }
 
 /** Change a flag's enforcement mode (tax_certification.mode): the platform administrator only (D-R2-c). */
 export function canChangeCertificationModes(platformRole) {
-  return hasAnyPlatformRole(platformRole, ["platform_administrator"]);
+  return hasAnyPlatformRole(platformRole, CERTIFICATION_MODE_CHANGERS);
 }
 
 /** Register scopes, move state, sign gates, switch flags (tax_certification.manage / .sign). */

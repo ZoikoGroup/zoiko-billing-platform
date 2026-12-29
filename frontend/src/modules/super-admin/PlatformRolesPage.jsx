@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Lock, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner } from "../../components/billing-shared";
 import {
-  PLATFORM_ROLE_DESCRIPTIONS, PLATFORM_ROLE_LABELS, RELEASE_GATES, SELF_ASSIGN_REFUSED_ROLES, SENSITIVE_PLATFORM_ROLES, TAX_PLATFORM_ROLES, canManagePlatformRoles,
+  PLATFORM_ROLE_DESCRIPTIONS, PLATFORM_ROLE_LABELS, PLATFORM_ROLE_MANAGERS, RELEASE_GATES, SELF_ASSIGN_REFUSED_ROLES, SENSITIVE_PLATFORM_ROLES, TAX_PLATFORM_ROLES, canManagePlatformRoles,
   conflictingRolesOf, platformRolesOf,
 } from "../../config/roles";
 import { getPlatformRole, listPlatformUsers, listRoleChanges, setPlatformRoles } from "../../service/platformRoleService";
@@ -23,16 +24,6 @@ import { APPROVAL_ROLES, changeSummary, roleLabel, saveToast, whoCanApprove } fr
  * Shown only when the caller holds platform_role.manage (platform_administrator);
  * the backend enforces it, plus MFA step-up for the tax roles, no self-assignment
  * of them, and the last-tenant-tax-approver protection. */
-
-function NoAccess() {
-  return (
-    <div className="mx-auto max-w-xl rounded-xl border border-slate-200 bg-white p-6 text-center" role="alert">
-      <Lock className="mx-auto mb-3 h-8 w-8 text-slate-500" aria-hidden="true" />
-      <h1 className="text-lg font-bold text-slate-900">No access to Platform Roles</h1>
-      <p className="mt-2 text-sm text-slate-600">This page is for platform administrators.</p>
-    </div>
-  );
-}
 
 // Every role a user holds: the list when the API sends it, else the single primary role.
 const heldOf = (t) => (Array.isArray(t.platform_roles) && t.platform_roles.length ? t.platform_roles : t.platform_role ? [t.platform_role] : []);
@@ -271,7 +262,7 @@ export default function PlatformRolesPage() {
   }, [toast]);
 
   if (!user) return <Navigate to="/login" replace />;
-  if (!allowed) return <NoAccess />;
+  if (!allowed) return <RoleAccessNotice title="Platform Roles" roles={PLATFORM_ROLE_MANAGERS} />;
   const current = users.find((u) => u.id === selected) || null;
 
   const focusRow = (id) => requestAnimationFrame(() => {

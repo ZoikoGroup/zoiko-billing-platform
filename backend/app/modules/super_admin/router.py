@@ -594,6 +594,28 @@ def _platform_role_target(db: Session, user_id: int) -> User:
     return target
 
 
+@router.get("/platform-role-holders", summary="Who holds the platform roles a page needs (names only, for 'no access' pages)")
+def list_platform_role_holders(
+    roles: str = Query(..., min_length=1, max_length=300, description="Comma-separated platform roles"),
+    current_user=Depends(get_current_super_admin),
+    db: Session = Depends(get_db),
+):
+    """Item 115: a page that is closed to someone names who can open it. For any signed-in Zoiko staff member, whatever
+    their own role (the people who need it are those without one); never for tenant users. Only active staff, and only the
+    label staff screens already use for a person: no ids, status, MFA or other roles."""
+    from app.core.exceptions import BadRequestException
+    from app.modules.auth.models import PlatformRole
+    from app.modules.super_admin import platform_role_service as prs
+
+    wanted = []
+    for raw in dict.fromkeys(r.strip().lower() for r in roles.split(",") if r.strip()):
+        try:
+            wanted.append(PlatformRole(raw))
+        except ValueError:
+            raise BadRequestException(f"Unknown platform role {raw!r}.")
+    return {"roles": prs.role_holders(db, wanted)}
+
+
 @router.get("/users/{user_id}/platform-role", summary="A Super Admin's platform role, gates and guard facts")
 def get_platform_role(
     user_id: int,

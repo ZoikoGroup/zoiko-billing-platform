@@ -197,6 +197,6 @@ describe("SupportAccessPage (ZB-SEC-PRIV-001)", () => {
 
     renderPage();
 
-    expect(await screen.findByText(/Your role can't use support access/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No access to Support Access" })).toBeInTheDocument();
   });
 });

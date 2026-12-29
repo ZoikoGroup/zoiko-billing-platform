@@ -22,6 +22,7 @@ from pypdf import PdfReader
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
 from app.core.dependencies import get_current_user
@@ -59,10 +60,20 @@ NOT_UK1 = ("Zoiko Test India", "Zoiko Test Group", "29ABCDE1234F1Z5", "GSTIN", "
 
 # ── the world, built once and copied for each test ───────────────────────────────────────────────────────────────
 
+#: Any fixed number: every test process on the same server takes this one lock before it creates or drops a database.
+_DB_COPY_LOCK = 118_2026
+
+
 def _admin_sql(*statements):
-    engine = create_engine(PG_URL, isolation_level="AUTOCOMMIT")
+    """CREATE / DROP DATABASE, one process at a time.
+
+    Names carry the process id, so runs never share data. But several processes copying a database at the same moment can
+    make PostgreSQL on Windows fail with "could not extend file … Bad file descriptor" (it says "Check free disk space";
+    the disk was fine). The lock belongs to this connection, so it is let go even if a statement fails."""
+    engine = create_engine(PG_URL, isolation_level="AUTOCOMMIT", poolclass=NullPool)
     try:
         with engine.connect() as c:
+            c.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _DB_COPY_LOCK})
             for s in statements:
                 c.execute(text(s))
     finally:

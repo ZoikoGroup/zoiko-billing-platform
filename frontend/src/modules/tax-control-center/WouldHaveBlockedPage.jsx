@@ -5,7 +5,8 @@ import { Navigate } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
 import { PageHeader } from "../../components/billing-ui";
-import { canReadCertification } from "./access";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
+import { CERTIFICATION_READERS, canReadCertification } from "./access";
 import { getWouldHaveBlocked } from "./wouldHaveBlockedService";
 import { InlineError, MUTED, PANEL, STRONG } from "./shared";
 
@@ -35,7 +36,7 @@ export default function WouldHaveBlockedPage() {
   }, [allowed, from, to, flag]);
   if (!user) return <Navigate to="/login" replace />;
   if (!allowed) {
-    return <section className={PANEL}><p className={MUTED}>This report is for release signatories, the Tax Publisher and the Auditor.</p></section>;
+    return <RoleAccessNotice title="Would have blocked" roles={CERTIFICATION_READERS} />;
   }
   const items = data?.items || [];
   return (

@@ -74,9 +74,11 @@ describe("BUG-12.4 Pricing Plans honours ?product_id", () => {
 
   it("Refresh keeps the product scope", async () => {
     renderAt("/billing/products/pricing-plans?product_id=7");
-    await waitFor(() => expect(m.planList).toHaveBeenCalled());
+    // The list being asked for is not the page being shown: until the answer arrives there is only a spinner, no Refresh.
+    const refresh = await screen.findByRole("button", { name: "Refresh" });
+    await waitFor(() => expect(refresh).toBeEnabled());
     const before = m.planList.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    fireEvent.click(refresh);
     await waitFor(() => expect(m.planList.mock.calls.length).toBeGreaterThan(before));
     expect(lastParams().product_id).toBe(7);
   });
