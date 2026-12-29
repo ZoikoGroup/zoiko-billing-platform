@@ -103,7 +103,7 @@ export function availabilityAction(id, action, body = {}) {
 }
 
 /** Item 111: pause or resume every sale type of a country at once. */
-export const getMarketPause = (country) => api.get(`${BASE}/market-pause/${country}`);
+export const listMarketPauses = () => api.get(`${BASE}/market-pause`);
 export const requestMarketPause = (country, body) => api.post(`${BASE}/market-pause/${country}/request`, body);
 export const decideMarketPause = (country, body) => api.post(`${BASE}/market-pause/${country}/decide`, body);
 

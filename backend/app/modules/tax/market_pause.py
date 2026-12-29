@@ -6,45 +6,62 @@ each open sale type: new governed invoices are held; issued invoices, their PDFs
 publishes again what was open before the pause: same mode, same gates and evidence, checked again. Nothing here commits."""
 from typing import Optional
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ConflictException
 from app.modules.tax.enums import PlatformVersionStatus as S
-from app.modules.tax.enums import TaxOperatingMode, TransactionClass
+from app.modules.tax.enums import TaxOperatingMode
 from app.modules.tax.policy_models import TaxMarketAvailabilityVersion as V
 from app.modules.tax.policy_service import MarketAvailabilityService
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
 
-#: country code -> (jurisdiction code, tax type code, name on the screen, sale types)
-MARKETS = {"GB": ("GB", "VAT", "UK VAT", (TransactionClass.B2B_SERVICES, TransactionClass.B2C_SERVICES,
-                                          TransactionClass.B2B_DIGITAL, TransactionClass.B2C_DIGITAL))}
 _WAITING = (S.IN_APPROVAL, S.APPROVED)
+#: Short names people use; every other country goes by its name in the registry.
+_LABELS = {"GB": "UK"}
+
+
+def list_states(db: Session) -> list:
+    """Every country that has an open or paused market, or a pause request waiting, by name."""
+    codes = {country or code for country, code in db.query(TaxJurisdiction.country_code, TaxJurisdiction.code).join(
+        V, V.jurisdiction_id == TaxJurisdiction.id).filter(V.status.in_((S.ACTIVE, *_WAITING)))}
+    states = [MarketPauseService(db, code).state() for code in codes]
+    return sorted((s for s in states if s["state"] != "NOT_OPEN" or s["waiting"]), key=lambda s: s["name"])
 
 
 class MarketPauseService:
+    """Covers every tax and sale type of the country, its states and provinces included."""
+
     def __init__(self, db: Session, country: str):
         self.db = db
-        market = MARKETS.get((country or "").upper())
-        if market is None:
-            raise BadRequestException("This action is available for UK VAT only.")
-        jurisdiction, tax, self.name, self.classes = market
-        self.jurisdiction = db.query(TaxJurisdiction).filter_by(code=jurisdiction).first()
-        self.tax_type = db.query(TaxTypeDefinition).filter_by(code=tax).first()
-        if self.jurisdiction is None or self.tax_type is None:
-            raise BadRequestException(f"{self.name} is not set up on this platform.")
+        self.country = (country or "").strip().upper()
+        places = db.query(TaxJurisdiction).filter(or_(
+            TaxJurisdiction.country_code == self.country,
+            and_(TaxJurisdiction.country_code.is_(None), TaxJurisdiction.code == self.country))).order_by(TaxJurisdiction.id).all()
+        if not places:
+            raise BadRequestException(f"{self.country or 'This country'} is not set up on this platform.")
+        self.places = [p.id for p in places]
+        top = next((p for p in places if p.code == self.country), places[0])
+        self.label = _LABELS.get(self.country, top.name)
+        taxes = [code for (code,) in db.query(TaxTypeDefinition.code).join(V, V.tax_type_id == TaxTypeDefinition.id).filter(
+            V.jurisdiction_id.in_(self.places), V.status == S.ACTIVE).distinct().order_by(TaxTypeDefinition.code)]
+        self.name = f"{self.label} {', '.join(taxes) or 'tax'}"
         self.svc = MarketAvailabilityService(db)
 
     def _rows(self, statuses, lock: bool = False) -> list:
-        q = self.db.query(V).filter(V.jurisdiction_id == self.jurisdiction.id, V.tax_type_id == self.tax_type.id,
-                                    V.transaction_class.in_(self.classes), V.status.in_(statuses)).order_by(V.id)
+        q = self.db.query(V).filter(V.jurisdiction_id.in_(self.places), V.status.in_(statuses)).order_by(V.id)
         return (q.with_for_update().populate_existing() if lock else q).all()
 
     def _marker(self, action: str) -> str:
-        return f"{action.capitalize()} {self.name}"
+        return f"{action.capitalize()} {self.label}: every sale type"
+
+    def _is_ours(self, row, action: str) -> bool:
+        # "Pause UK VAT" is how the first version of this action (item 111) marked its requests; one may still be waiting.
+        return row.notes == self._marker(action) or (self.country == "GB" and row.notes == f"{action.capitalize()} UK VAT")
 
     def _waiting(self, lock: bool = False) -> tuple:
         for action in ("pause", "resume"):
-            rows = [r for r in self._rows(_WAITING, lock) if (r.notes or "") == self._marker(action)]
+            rows = [r for r in self._rows(_WAITING, lock) if self._is_ours(r, action)]
             if rows:
                 return action, rows
         return None, []
@@ -63,7 +80,7 @@ class MarketPauseService:
         last = max(paused, key=lambda r: r.id, default=None)
         why = self.svc.approvals.get_request(last.approval_request_id) if last is not None and last.approval_request_id else None
         return {
-            "name": self.name,
+            "country": self.country, "label": self.label, "name": self.name,
             "state": "NOT_OPEN" if not active else "PAUSED" if len(paused) == len(active) else "PARTLY_PAUSED" if paused else "OPEN",
             "sale_types": [{"transaction_class": r.transaction_class.name, "mode": r.mode.name} for r in active],
             "paused_at": last.published_at if last is not None else None, "paused_reason": why.reason if why is not None else None,
@@ -74,7 +91,8 @@ class MarketPauseService:
         }
 
     def request(self, *, actor_id: int, action: str, reason: str) -> dict:
-        self.db.query(TaxJurisdiction.id).filter(TaxJurisdiction.id == self.jurisdiction.id).with_for_update().one()
+        self.db.query(TaxJurisdiction.id).filter(TaxJurisdiction.id.in_(self.places)).order_by(
+            TaxJurisdiction.id).with_for_update().all()
         if self._waiting()[1]:
             raise ConflictException(f"A request to pause or resume {self.name} is already waiting for approval.")
         active = self._rows((S.ACTIVE,))
