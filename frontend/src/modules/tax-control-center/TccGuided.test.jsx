@@ -400,8 +400,7 @@ describe("approvals inbox (items 154 and 155)", () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ can_approve: false, reason_if_not: "You submitted it." })]));
     show("inbox");
     expect(await screen.findByText(/You submitted it\./)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Reject/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /^Review and approve/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^(Reject|Review and approve)/ })).toBeNull();
   });
 });
 

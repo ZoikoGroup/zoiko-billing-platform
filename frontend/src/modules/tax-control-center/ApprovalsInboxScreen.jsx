@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 
 import { Button, FormModal, Select } from "../../components/billing-ui";
@@ -13,6 +13,7 @@ import {
   usePeopleNames, useStepUp, useSuccessToast,
 } from "./shared";
 import { ACTION_HELP, ButtonHelp, REJECT_START, plainError, useCountryChoice, useListTools } from "./guide";
+import { MarketPartWarning } from "./separation";
 import { goldenSummary, plainProblems } from "./plainText";
 import { CodesTable, RemovedWarning, SetComparison } from "./TaxCodesScreen";
 import { AvailabilityFacts, GateList } from "./MarketAvailabilityScreen";
@@ -140,6 +141,8 @@ export function InboxReview({ item, user }) {
 }
 
 /** "ZB-TC v2", "Market availability #3": the start of the row's text; the title for kinds that have no summary. */
+/** Item 165: a pack whose fixtures wait for signatures, and this person may sign them. */
+export const toSign = (item) => (item.kind === "rule_pack" && item.can_sign && item.fixtures?.pending > 0 ? item.fixtures.pending : 0);
 const itemName = (item) => (item.summary ? item.summary.split(" · ")[0] : item.title);
 /** What is being decided, in one sentence (item 154). */
 const itemText = (item) => item.sentence || item.summary || item.title;
@@ -171,6 +174,7 @@ function ReviewAndApprove({ item, user, again, onCancel, onApprove }) {
                  onCancel={onCancel} onSubmit={onApprove}>
       <p className={`text-sm font-semibold ${STRONG}`}>{what}</p>
       <RemovedWarning codes={item.changes?.removed} />
+      {item.kind === "market_availability" && <MarketPartWarning versionId={item.id} />}
       <button type="button" className="text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300"
               onClick={() => setConfirming(false)}>
         Back to the review
@@ -247,6 +251,7 @@ export default function ApprovalsInboxScreen({ user }) {
   const [kind, setKind] = useState("");
   const [tab, setTab] = useState("waiting");
   // From a "Submitted" toast: /super-admin/tax/inbox?item=rule_pack-12 finds the item, and opens it for someone who can decide it.
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const [wanted, setWanted] = useState(params.get("item"));
   const list = useCursorList(({ cursor }) => listApprovalsInbox({ cursor }), [], { all: true });
@@ -285,7 +290,7 @@ export default function ApprovalsInboxScreen({ user }) {
   const items = list.items.map((i) => ({ ...i, key: `${i.kind}-${i.id}` }));
   const tools = useListTools({
     initialSearch: wanted ? `#${wanted.split("-")[1]}` : "",
-    items, noun: "items waiting", country, setCountry, countryOf: (i) => i.country_code, statusOf: (i) => i.kind, statusLabel: kindLabel, needsMe: (i) => i.can_approve,
+    items, noun: "items waiting", country, setCountry, countryOf: (i) => i.country_code, statusOf: (i) => i.kind, statusLabel: kindLabel, needsMe: (i) => i.can_approve || toSign(i) > 0,
     searchText: (i) => `#${i.id} ${itemText(i)} ${i.title} ${i.summary || ""} ${kindLabel(i.kind)} ${nameOf(i.submitted_by) || ""} ${i.reason || ""} ${countryName(i.country_code) || ""}`,
   });
   const found = wanted && list.items.find((i) => `${i.kind}-${i.id}` === wanted);
@@ -302,7 +307,7 @@ export default function ApprovalsInboxScreen({ user }) {
         <RemovedWarning codes={item.changes?.removed} />
         <p className={`text-xs ${STRONG}`}>{item.reason ? `Reason: ${item.reason}` : "No reason given."}</p>
         {!item.can_approve && (
-          <p id={`why-${item.key}`} className={`text-xs ${MUTED}`}><strong>Approve unavailable:</strong> {item.reason_if_not}</p>
+          <p id={`why-${item.key}`} className={`text-xs ${MUTED}`}><strong>{toSign(item) ? "First:" : "Approve unavailable:"}</strong> {item.reason_if_not}</p>
         )}
       </div>
     ) },
@@ -319,14 +324,22 @@ export default function ApprovalsInboxScreen({ user }) {
               Open page<span className="sr-only"> of {itemName(item)}</span>
             </Link>
           )}
-          <Button size="sm" disabled={!item.can_approve} title={ACTION_HELP.rate.reject} aria-describedby={item.can_approve ? undefined : `why-${item.key}`}
-                  onClick={() => setDeciding({ item, how: "reject" })}>
-            Reject<span className="sr-only">: {itemName(item)}</span>
-          </Button>
-          <Button size="sm" variant="primary" disabled={!item.can_approve} loading={busy === item.key} title="Opens the details first. Nothing is approved until you confirm with a reason."
-                  aria-describedby={item.can_approve ? undefined : `why-${item.key}`} onClick={() => setDeciding({ item, how: "approve" })}>
-            Review and approve<span className="sr-only">: {itemName(item)}</span>
-          </Button>
+          {(item.can_approve || toSign(item) > 0) && (
+            <Button size="sm" title={ACTION_HELP.rate.reject} onClick={() => setDeciding({ item, how: "reject" })}>
+              Reject<span className="sr-only">: {itemName(item)}</span>
+            </Button>
+          )}
+          {item.can_approve ? (
+            <Button size="sm" variant="primary" loading={busy === item.key} title="Opens the details first. Nothing is approved until you confirm with a reason."
+                    onClick={() => setDeciding({ item, how: "approve" })}>
+              Review and approve<span className="sr-only">: {itemName(item)}</span>
+            </Button>
+          ) : toSign(item) > 0 && (
+            <Button size="sm" variant="primary" title="Opens the rule pack at its fixtures. Nothing is signed until you sign there."
+                    onClick={() => navigate(`/super-admin/tax/rule-packs?open=${item.id}&section=fixtures`)}>
+              Sign the {toSign(item)} fixture{toSign(item) === 1 ? "" : "s"}<span className="sr-only"> of {itemName(item)}</span>
+            </Button>
+          )}
         </div>
       );
     } },

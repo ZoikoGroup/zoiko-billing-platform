@@ -163,15 +163,24 @@ const taxText = (v) => (v?.tax == null ? "no tax worked out" : `tax ${v.tax}`);
 
 const EXPECTED_TITLE = { signed: "Expected (signed)", rejected: "Expected (rejected)" };
 
-/** Who decided, and when: "Signed" as a chip, then "Name (email) · 28 Dec 2026, 10:48". */
+/** Who decided, and when, on one line (item 168): "Signed by Name (email) · 28 Dec 2026, 10:48", with the reason on request. */
 function DecisionNote({ decision }) {
+  const [shown, setShown] = useState(false);
+  const signed = decision.decision === "signed";
+  // Why a fixture was rejected is what the maker needs, so it is never folded.
+  const open = shown || !signed;
   return (
-    <p className="my-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-      <TaxStatusBadge status={decision.decision === "signed" ? "SIGNED" : "REJECTED"} />
-      <span className={`text-xs ${MUTED}`}>
-        {decision.actor_label || "An unknown account"} · {formatShortDateTime(decision.at)}{decision.reason ? ` · ${decision.reason}` : ""}
-      </span>
-    </p>
+    <div className="my-1" data-testid={`decision-${decision.fixture_id}`}>
+      <p className={`text-xs ${MUTED}`}>
+        <span className={`font-semibold ${signed ? "text-emerald-800 dark:text-emerald-200" : "text-red-800 dark:text-red-200"}`}>{signed ? "Signed" : "Rejected"}</span>
+        {" "}by {decision.actor_label || "an unknown account"} · {formatShortDateTime(decision.at)}
+        {signed && decision.reason && (
+          <button type="button" onClick={() => setShown((v) => !v)} aria-expanded={shown} aria-label={`${shown ? "Hide" : "Show"} the reason for ${decision.fixture_id}`}
+            className="ml-2 font-semibold text-brand-700 underline dark:text-brand-300">{shown ? "Hide reason" : "Show reason"}</button>
+        )}
+      </p>
+      {open && decision.reason && <p className={`mt-0.5 break-words text-xs ${STRONG}`}>Reason: {decision.reason}</p>}
+    </div>
   );
 }
 

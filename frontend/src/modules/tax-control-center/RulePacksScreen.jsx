@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 
 import { canWriteTaxRegistry } from "./access";
@@ -81,6 +82,8 @@ export default function RulePacksScreen({ user }) {
   const [country, setCountry] = useCountryChoice();
   const codes = useMemo(() => [...list.items, ...catalogue].flatMap((p) => countriesOf(p.markets)), [list.items, catalogue]);
   useOpenFromLink(list.items, setOpen);
+  const [params] = useSearchParams();
+  const [link] = useState(() => ({ id: params.get("open"), section: params.get("section") }));        // the section is for the linked pack only
   const tools = useListTools({
     items: list.items, noun: "registry versions", country, setCountry, countryCodes: codes, countryOf: (r) => countriesOf(r.markets), needsMe: needsMyAction(user),
     searchText: (r) => `#${r.id} ${r.code} v${r.version} ${countryName(packCountry(r.markets)) || ""} ${marketsSummary(r.markets)} ${r.runs?.class_name || ""} ${humanize(r.status)}`,
@@ -105,7 +108,7 @@ export default function RulePacksScreen({ user }) {
       <RulePackCatalogue items={catalogue} country={country} canWrite={canWrite} busy={busy} onRegister={register} />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} size="drawer" title={open && <PackTitle pack={open} />}
                    label={open ? packLabel(open) : ""}>
-        {open && <PackDetail key={open.id} pack={open} user={user} onChanged={(updated) => { setOpen(updated); list.reload(); }} />}
+        {open && <PackDetail key={open.id} pack={open} user={user} startAt={String(open.id) === link.id ? link.section : null} onChanged={(updated) => { setOpen(updated); list.reload(); }} />}
         {toast.element}
       </DetailModal>
     </section>

@@ -40,7 +40,7 @@ const IDS = ["DRAFT-UK-001", "DRAFT-UK-003", "DRAFT-UK-009"];
 const PUBLISHER = { id: 7, platform_role: "tax_publisher" };
 const REVIEWER = { id: 9, platform_role: "tax_reviewer" };
 const versions = [
-  { version: "1", class_name: "UkVatDomesticServices", code_hash: HASH, catalogue_default: true, registered: true, source_refs: ["S11"] },
+  { version: "1", class_name: "UkVatDomesticServices", code_hash: HASH, catalogue_default: true, registered: true, retained: true, source_refs: ["S11"] },
   { version: "2", class_name: "UkVatDomesticServicesV2", code_hash: HASH, catalogue_default: false, registered: false, source_refs: ["S11"] }];
 const coded = (code, markets, over = {}) => ({ code, version: "1", markets, rounding_rule: "PER_LINE", rounding_mode: "HALF_UP", versions,
   source_dependencies: [{ handoff_ref: `SRC-${markets[0].jurisdiction_code}`, title: null, approved: true, reason: null }], ...over });
@@ -220,7 +220,7 @@ describe("the packs in code (item 42)", () => {
     expect(card).not.toHaveTextContent("SRC-AU");
     expect(card.querySelector("img[data-flag]")).toBeInTheDocument();
     expect(within(card).getByText("Not registered")).toHaveClass("rounded-full");
-    expect(within(card).getByText("Catalogue default")).toHaveClass("rounded-full");
+    expect(within(card).getByText("In retention.json")).toHaveClass("rounded-full");
     expect(card).toHaveTextContent("code exists, no registry version yet");
     fireEvent.change(screen.getByLabelText("Filter by country"), { target: { value: "GB" } });
     expect(screen.getByRole("button", { name: /^United Kingdom/ })).toHaveAttribute("aria-expanded", "true");
@@ -231,7 +231,7 @@ describe("the packs in code (item 42)", () => {
     reg.registerRulePack.mockResolvedValue(pack({ id: 4, version: "2", status: "PENDING_REVIEW" }));
     render(<RulePacksScreen user={REVIEWER} />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole("button", { name: /^United Kingdom/ }));
-    expect(screen.queryByRole("button", { name: "Register draft" })).toBeNull();      // the default version is registered already
+    expect(screen.queryByRole("button", { name: "Register draft" })).toBeNull();      // the suggested version is registered already
     expect(reg.registerRulePack).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Register v2 as a draft" }));
     await waitFor(() => expect(reg.registerRulePack).toHaveBeenCalledWith({ code: CODE, version: "2" }));

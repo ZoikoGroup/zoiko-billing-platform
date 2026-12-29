@@ -45,6 +45,10 @@ def is_retired(db: Session, revision_id: int) -> bool:
     return revision_id in _entries(db, [revision_id], "source_retired")
 
 
+def retired_ids(db: Session, ids: Iterable[int]) -> set:
+    return set(_entries(db, ids, "source_retired"))
+
+
 def _log(db: Session, actor_id: int, revision_id: int, *, new: dict, metadata: dict, reason: Optional[str] = None) -> None:
     PlatformAuditService(db).log_no_commit(
         actor_id=actor_id, actor_role="super_admin", action=PlatformAuditAction.UPDATE, entity_type=ENTITY,

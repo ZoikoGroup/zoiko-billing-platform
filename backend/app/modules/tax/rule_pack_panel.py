@@ -150,6 +150,7 @@ def _people_item(db: Session, row: TaxRulePackVersion) -> dict:
 
 
 def checklist(db: Session, row: TaxRulePackVersion) -> dict:
+    from app.modules.tax import tcc_guidance
     from app.modules.tax.regression.runner import currency_problem
     from app.modules.tax.rule_pack_integrity import MATCH, integrity_of
     from app.modules.tax.rule_pack_retention import entry
@@ -203,4 +204,4 @@ def checklist(db: Session, row: TaxRulePackVersion) -> dict:
     items.append(_item("retention", "Code is kept for this version (retention.json)", FAILED if kept else OK, kept))
     items.append(_people_item(db, row))
     return {"code": row.code, "version": row.version, "code_version": code_version_of(row), "items": items,
-            "fixtures": counts, "regression_current": problem is None, "regression_problem": problem}
+            "running_commit": tcc_guidance.RUNNING_COMMIT, "fixtures": counts, "regression_current": problem is None, "regression_problem": problem}

@@ -85,7 +85,7 @@ from app.modules.tax.registry_service import (
     privileged_source_view,
 )
 
-from app.modules.tax import source_lifecycle
+from app.modules.tax import source_lifecycle, tcc_guidance
 
 logger = logging.getLogger("zoiko_billing.tax.registry")
 
@@ -721,6 +721,19 @@ def amend_market_availability(
     return view_availability(row)
 
 
+@admin_router.get("/market-availability/gate-references", summary="Records a launch gate's evidence can point to")
+def market_gate_references(country: Optional[str] = Query(None, max_length=10), db: Session = Depends(get_db),
+                           _user=Depends(require_capability("tax_registry.read"))):
+    return tcc_guidance.gate_references(db, country)
+
+
+@admin_router.get("/market-availability/{version_id}/tenant-deciders",
+                  summary="Who may decide companies' requests for this market, and whether you may (display only)")
+def market_tenant_deciders(version_id: int, db: Session = Depends(get_db),
+                           current_user=Depends(require_capability("tax_registry.read"))):
+    return tcc_guidance.tenant_deciders(db, MarketAvailabilityService(db).get(version_id), current_user)
+
+
 def _availability_action(action: str, capability: str, step_up: bool):
     def handler(
         version_id: int,
@@ -894,6 +907,7 @@ def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_cap
         declared["source_dependencies"] = [source_dependency_status(db, ref) for ref in pack.source_refs]
         # Every coded version (24 Dec 2026, item 23), and whether the registry has it yet.
         declared["versions"] = [{**v, "registered": v["version"] in registered.get(code, set()),
+                                 "retained": tcc_guidance.is_retained(code, v["version"], v["code_hash"]),
                                  "source_refs": list(getattr(rule_pack_class(code, v["version"]), "source_refs", ()) or ())}
                                 for v in coded_versions(code)]
         items.append(declared)

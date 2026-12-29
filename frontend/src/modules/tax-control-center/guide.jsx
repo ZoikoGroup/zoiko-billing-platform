@@ -414,8 +414,17 @@ function Actions({ actions, busyKey, highlight }) {
  * actions: ActionBar actions, the current step's with variant "primary". error: what went wrong, beside the button.
  * highlight: a number that goes up after a save (item 152): the next step's button is focused and ringed for a moment.
  */
-export function GuideBar({ steps, current, skipped, done, cards, label, next, version, user, actions = [], busyKey, error, ended = false,
-                           highlight = 0, testId, children }) {
+/** Without the steps in `omit` (indexes): a step that this item never has (item 164). */
+function without(omit, { steps, current, skipped = [], done = {}, cards }) {
+  const keep = steps.map((_, i) => i).filter((i) => !omit.includes(i));
+  const at = (i) => keep.filter((k) => k < i).length;
+  return { steps: keep.map((i) => steps[i]), current: at(current), skipped: skipped.filter((i) => keep.includes(i)).map(at),
+           done: Object.fromEntries(keep.map((i, n) => [n, done?.[i]])), cards: cards && keep.map((i) => cards[i]) };
+}
+
+export function GuideBar({ omit, label, next, version, user, actions = [], busyKey, error, ended = false,
+                           highlight = 0, testId, children, ...progress }) {
+  const { steps, current, skipped, done, cards } = omit?.length ? without(omit, progress) : progress;
   const phone = useMediaQuery(BELOW_SM);
   const any = actions.some((a) => !a.hidden);
   const pinned = any || Boolean(next?.role);                    // nothing to pin once nobody has anything left to do

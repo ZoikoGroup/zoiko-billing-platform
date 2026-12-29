@@ -84,6 +84,9 @@ def _versions(db: Session, user, model, kind: str, title) -> list:
     for row in db.query(model).filter(model.status == PlatformVersionStatus.IN_APPROVAL).all():
         request = db.get(ApprovalRequest, row.approval_request_id) if row.approval_request_id else None
         can, why = _verdict(user, {row.maker_user_id, row.created_by_user_id} - {None})
+        facts = {}
+        if kind == "rule_pack":                              # item 165: who may sign, before the signatures are counted
+            facts["can_sign"] = can
         if can and kind == "rule_pack":                      # item 36: every fixture signed first
             from app.modules.tax.rule_pack_signoff import signoff_problem
 
@@ -93,7 +96,7 @@ def _versions(db: Session, user, model, kind: str, title) -> list:
             "kind": kind, "id": row.id, "title": title(row),
             "submitted_by": row.maker_user_id, "submitted_at": _iso(row.submitted_at),
             "can_approve": can, "reason_if_not": why, "reason": request.reason if request is not None else None,
-            **_contents(db, kind, row),
+            **_contents(db, kind, row), **facts,
         })
     return items
 
@@ -135,7 +138,7 @@ def _contents(db: Session, kind: str, row) -> dict:
         signed = f"{c['signed']} of {c['total']} fixtures signed" if c["total"] else "no fixtures to sign"
         countries = {str(m.get("jurisdiction_code") or "").split("-")[0] for m in row.markets or []}
         sentence = f"Rule pack {row.code} v{row.version}, which decides {_short(markets, 3) or 'no market'}; {signed}"
-        return {"country_code": countries.pop() if len(countries) == 1 else None,
+        return {"fixtures": c, "country_code": countries.pop() if len(countries) == 1 else None,
                 "summary": f"{row.code} v{row.version} · {_short(markets, 3)} · {signed}", "sentence": sentence}
     return {"summary": None}
 

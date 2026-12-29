@@ -12,7 +12,7 @@ vi.setConfig({ testTimeout: 20000 });
 const { svc, current } = vi.hoisted(() => ({
   current: { user: null },
   svc: Object.fromEntries(["listTaxCodeSets", "taxCodeSetAction", "listMarketAvailability", "availabilityAction", "draftAvailability",
-    "getClassSupport", "listStagedRates", "getStagedRateComparison", "stagedRateAction", "listRulePacks", "getRulePackCatalogue",
+    "getTenantDeciders", "getGateReferences", "getClassSupport", "listStagedRates", "getStagedRateComparison", "stagedRateAction", "listRulePacks", "getRulePackCatalogue",
     "rulePackAction", "listSourceRevisions", "listApprovalsInbox", "approveInboxItem", "listJurisdictions", "listTaxTypes",
     "listTaxPeople", "getRegression", "getRetroPreview", "listRollbackCandidates"].map((k) => [k, vi.fn()])),
 }));
@@ -244,8 +244,7 @@ describe("evidence references (item 49)", () => {
   });
 
   it("gives an example per gate, blocks saving a gate's own name, and fills a reference from the registry", async () => {
-    svc.listSourceRevisions.mockImplementation(() => page([{ id: 11, handoff_ref: "UK-11a", title: "VATA 1994 s.2" }]));
-    svc.listRulePacks.mockImplementation(() => page([packOf({ status: "ACTIVE" })]));
+    svc.getGateReferences.mockResolvedValue({ groups: [{ key: "sources", label: "Sources", items: ["UK-11a: VATA 1994 s.2 (rev 11)"] }] });
     svc.draftAvailability.mockResolvedValue(market({ id: 8 }));
     const form = await openForm();
     const refs = within(form).getAllByLabelText("Evidence ref");
@@ -259,11 +258,9 @@ describe("evidence references (item 49)", () => {
     expect(await within(form).findByText("Correct the evidence ref of gate 01 first.")).toBeInTheDocument();
     expect(svc.draftAvailability).not.toHaveBeenCalled();
 
-    click(within(form), "Pick the evidence of gate 01 from the registry");
-    const pick = await within(form).findByLabelText("Registry references for gate 01");
-    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(expect.arrayContaining([
-      "UK-11a: VATA 1994 s.2 (rev 11)", "GB-VAT-DOMESTIC-SERVICES v3 (Active)",
-      "GB-VAT-DOMESTIC-SERVICES v3 golden report: 11 passed, 0 failed at abc1234"]));
+    click(within(form), "Insert reference for gate 01");
+    const pick = await within(form).findByLabelText("References for gate 01");
+    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a reference…", "UK-11a: VATA 1994 s.2 (rev 11)"]);
     type(pick, "UK-11a: VATA 1994 s.2 (rev 11)");
     expect(refs[0]).toHaveValue("UK-11a: VATA 1994 s.2 (rev 11)");
     click(within(form), "Save draft");

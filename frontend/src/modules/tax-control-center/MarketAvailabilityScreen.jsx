@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { AlertTriangle, Plus } from "lucide-react";
 
 import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
@@ -11,18 +11,19 @@ import MarketPauseCard from "./MarketPauseCard";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
 import {
-  amendAvailability, availabilityAction, draftAvailability, fetchAllPages, getClassSupport, getEvidenceBundle, listJurisdictions,
-  listMarketAvailability, listRulePacks, listSourceRevisions, listTaxTypes,
+  amendAvailability, availabilityAction, draftAvailability, getClassSupport, getEvidenceBundle, getGateReferences, listJurisdictions,
+  listMarketAvailability, listTaxTypes,
 } from "./taxRegistryService";
 import {
   CountryFlag, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
-  TaxTable, ValidationList, VersionTimeline, apiEnum, countryName, humanize, useApprovalVerdict, useCursorList, usePeopleNames, useReferenceList,
+  TaxTable, ValidationList, VersionTimeline, apiEnum, countryName, formatShortDate, humanize, saveFile, useApprovalVerdict, useCursorList, usePeopleNames, useReferenceList,
   ShowWithdrawn, WithdrawnNote, useStepUp, useSuccessToast, useWithdraw, errorNode, CountryCell, countryOfJurisdiction } from "./shared";
 import {
   ACTION_HELP, FIELD_HELP, GuideBar, GuidedField, GuideLayout, LAST_CHANGE, REJECT_START, STEP_CARDS, needsMyAction, plainError,
   useActions, useCountryChoice, useListTools, useOpenFromLink, versionDone, withHelp,
 } from "./guide";
 import { plainProblems } from "./plainText";
+import { MarketDuties, MarketPartWarning } from "./separation";
 
 import { platformRolesOf } from "../../config/roles";
 /* P6 Market availability: jurisdiction × tax type × transaction class -> the
@@ -114,46 +115,67 @@ function ClassSupport({ jurisdictionId, taxTypeId, value }) {
   );
 }
 
-/** Sources, rule packs and their golden reports as ready-made references; loaded once, on the first click. */
-function useRegistryReferences() {
-  const [state, setState] = useState({ options: null, busy: false, error: null });
-  const load = async () => {
-    if (state.options || state.busy) return;
-    setState({ options: null, busy: true, error: null });
-    try {
-      const [sources, packs] = await Promise.all([fetchAllPages(listSourceRevisions), fetchAllPages(listRulePacks)]);
-      const refs = [
-        ...sources.filter((s) => !s.retirement).map((s) => `${s.handoff_ref ? `${s.handoff_ref}: ` : "Source: "}${s.title} (rev ${s.id})`),
-        ...packs.map((p) => `${p.code} v${p.version} (${humanize(p.status)})`),
-        ...packs.filter((p) => p.golden_test_report).map((p) => {
-          const r = p.golden_test_report;
-          return `${p.code} v${p.version} golden report: ${r.passed} passed, ${r.failed} failed at ${r.commit}`;
-        }),
-      ];
-      setState({ options: [...new Set(refs)].map((v) => ({ value: v, label: v })), busy: false, error: null });
-    } catch (err) {
-      setState({ options: null, busy: false, error: plainError(err, "Couldn't load the registry.") });
-    }
-  };
+/** Item 167: what a gate's evidence can point to, for the draft's country; loaded with the form. */
+function useGateReferences(country) {
+  const [state, setState] = useState({ groups: null, error: null });
+  const load = useCallback(() => Promise.resolve(getGateReferences(country))
+    .then((d) => setState({ groups: d?.groups || [], error: null }))
+    .catch((err) => setState({ groups: null, error: plainError(err, "Couldn't load the references.") })), [country]);
+  useEffect(() => { load(); }, [load]);
   return { ...state, load };
 }
 
-function PickFromRegistry({ gate, refs, onPick }) {
+const LINK_BUTTON = "min-h-6 text-xs font-semibold text-brand-700 underline underline-offset-2 max-sm:min-h-11 dark:text-brand-300";
+const ownReference = (v) => `Market availability ${v.id}: ${v.jurisdiction_code} ${v.tax_type}, ${shortClassLabel(v.transaction_class).toLowerCase()}`;
+
+function InsertReference({ gate, refs, existing, onPick }) {
   const [open, setOpen] = useState(false);
-  if (!open) {
-    return (
-      <button type="button" className="mt-1.5 min-h-[1.5rem] text-xs font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300"
-              aria-label={`Pick the evidence of gate ${gate.no} from the registry`} onClick={() => { setOpen(true); refs.load(); }}>
-        Pick from registry
-      </button>
-    );
-  }
-  if (refs.error) return <p role="alert" className="mt-1.5 text-xs text-red-700">{refs.error}</p>;
-  if (!refs.options) return <p className={`mt-1.5 text-xs ${MUTED}`}>Loading the registry…</p>;
-  if (!refs.options.length) return <p className={`mt-1.5 text-xs ${MUTED}`}>The registry has no source or rule pack yet.</p>;
+  const groups = [
+    ...(gate.no === "07" && existing ? [{ key: "own", label: "This draft", items: [ownReference(existing)] }] : []),
+    ...(refs.groups || []),
+  ].filter((g) => g.items.length);
   return (
-    <Select className="mt-1.5" value="" options={refs.options} placeholder="Choose a source, rule pack or report…"
-            aria-label={`Registry references for gate ${gate.no}`} onChange={(v) => { if (v) { onPick(v); setOpen(false); } }} />
+    <div className="mt-1.5 space-y-1">
+      {!open ? (
+        <button type="button" className={LINK_BUTTON} onClick={() => { setOpen(true); if (refs.error) refs.load(); }}>
+          Insert reference<span className="sr-only"> for gate {gate.no}</span>
+        </button>
+      ) : refs.error ? <p role="alert" className="text-xs text-red-700 dark:text-red-300">{refs.error}</p>
+        : !refs.groups ? <p className={`text-xs ${MUTED}`}>Loading the references…</p>
+          : !groups.length ? <p className={`text-xs ${MUTED}`}>There is no captured source, rate, rule pack, regression run or export yet.</p>
+            : (
+              <select className={FORM_CONTROL_CLASS} value="" aria-label={`References for gate ${gate.no}`} onChange={(e) => { if (e.target.value) { onPick(e.target.value); setOpen(false); } }}>
+                <option value="">Choose a reference…</option>
+                {groups.map((g) => <optgroup key={g.key} label={g.label}>{g.items.map((v) => <option key={v} value={v}>{v}</option>)}</optgroup>)}
+              </select>
+            )}
+      {gate.no === "06" && refs.groups && !refs.groups.find((g) => g.key === "exports")?.items.length && <ExportNow existing={existing} refs={refs} onPick={onPick} />}
+      {gate.no === "07" && !existing && <p className={`text-xs ${MUTED}`}>Save the draft first to get its number. Then open it with Amend and insert it here.</p>}
+    </div>
+  );
+}
+
+/** Gate 06 wants proof that evidence can be exported: do it from here, and refer to that export. */
+function ExportNow({ existing, refs, onPick }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  if (!existing) return <p className={`text-xs ${MUTED}`}>There is no evidence export yet. Save the draft first, then export its evidence here with Amend.</p>;
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const bundle = await getEvidenceBundle("market_availability", existing.id, "json");
+      saveFile(`tax-evidence-market_availability-${existing.id}.json`, JSON.stringify(bundle, null, 2), "application/json");
+      onPick(`Evidence export of market availability ${existing.id}, ${formatShortDate(bundle?.generated_at || new Date().toISOString())}, SHA-256 ${String(bundle?.bundle_sha256 || "").slice(0, 12)}`);
+      refs.load();
+    } catch (err) { setError(plainError(err, "The export failed.")); } finally { setBusy(false); }
+  };
+  return (
+    <div className="text-xs">
+      <span className={MUTED}>There is no evidence export yet. </span>
+      <button type="button" className={LINK_BUTTON} disabled={busy} title="Downloads this draft's evidence, records the export and fills in the reference." onClick={run}>{busy ? "Exporting…" : "Export evidence now"}</button>
+      {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
+    </div>
   );
 }
 
@@ -178,10 +200,10 @@ function useAllJurisdictions(open) {
   return items;
 }
 
-export function GateEditor({ mode, gates, onChange }) {
+export function GateEditor({ mode, gates, onChange, existing = null, country }) {
   const problems = gateProblems(mode, gates);
   const required = mandatoryGates(mode);
-  const refs = useRegistryReferences();
+  const refs = useGateReferences(country);
   const update = (key, field, value) => onChange({ ...gates, [key]: { ...gates[key], [field]: value } });
   return (
     <fieldset className="space-y-3">
@@ -212,7 +234,7 @@ export function GateEditor({ mode, gates, onChange }) {
                 <input id={`${base}-ev`} className={FORM_CONTROL_CLASS} value={entry.evidence_ref || ""} placeholder={g.example}
                        aria-invalid={evidence ? true : undefined}
                        onChange={(e) => update(g.key, "evidence_ref", e.target.value)} maxLength={1000} />
-                <PickFromRegistry gate={g} refs={refs} onPick={(v) => update(g.key, "evidence_ref", v)} />
+                <InsertReference gate={g} refs={refs} existing={existing} onPick={(v) => update(g.key, "evidence_ref", v)} />
               </GuidedField>
               <GuidedField label="Notes" htmlFor={`${base}-notes`} className="sm:col-span-2 lg:col-span-3">
                 <input id={`${base}-notes`} className={FORM_CONTROL_CLASS} value={entry.notes || ""}
@@ -311,7 +333,7 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
         <input type="checkbox" checked={Boolean(form.tenant_config_permitted)} onChange={set("tenant_config_permitted")} />
         Tenants may configure their own approved rate here (needs gate 01 PASSED)
       </label>
-      <GateEditor mode={form.mode} gates={form.gates} onChange={(gates) => setForm((f) => ({ ...f, gates }))} />
+      <GateEditor existing={existing} country={existing?.jurisdiction_code || jurisdictions.find((j) => String(j.id) === String(form.jurisdiction_id))?.code} mode={form.mode} gates={form.gates} onChange={(gates) => setForm((f) => ({ ...f, gates }))} />
       <GuidedField label="Notes" htmlFor={`${base}-n`}>
         <textarea id={`${base}-n`} rows={2} className={FORM_CONTROL_CLASS} value={form.notes} onChange={set("notes")} />
       </GuidedField>
@@ -411,6 +433,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
       <WithdrawnNote version={version} />
       <ValidationList title="Validation errors: correct these with Amend" items={plainProblems(version.validation_errors)} />
       <AvailabilityFacts version={version} />
+      <MarketDuties version={version} />
       <ScheduleInfo version={version} />
       <CancelSchedule version={version} kind="market_availability" user={user} stepUp={stepUp} onChanged={onChanged} />
       <RollbackControls kind="market_availability" version={version} user={user} stepUp={stepUp} onChanged={onChanged} />
@@ -424,7 +447,9 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
                     onCancel={() => setPublishing(null)}
                     onSubmit={(when, form) => { setPublishing(null);
                       act("publish", () => stepUp.run((body) => availabilityAction(version.id, "publish", { ...when, ...body }))
-                        .catch((err) => { setPublishing({ form, error: plainError(err) }); return null; })); }} />
+                        .catch((err) => { setPublishing({ form, error: plainError(err) }); return null; })); }}>
+        <MarketPartWarning versionId={version.id} />
+      </PublishModal>
       <ReasonModal {...actions.dialog} busy={false}
                    minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
                    title={{ reject: "Reject this availability version", approve: "Approve this availability version" }[reasonFor] || "Submit for approval"}
@@ -433,7 +458,9 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
                    onSubmit={(reason) => { const action = reasonFor; actions.stopAsking();
                      act(action, () => (action === "approve"
                        ? stepUp.run((body) => availabilityAction(version.id, "approve", { reason, ...body }))
-                       : availabilityAction(version.id, action, { reason })), reason); }} />
+                       : availabilityAction(version.id, action, { reason })), reason); }}>
+        {reasonFor === "approve" && <MarketPartWarning versionId={version.id} />}
+      </ReasonModal>
       <EvidenceExport noun="market availability" filename={`tax-evidence-market_availability-${version.id}`}
                       fetchBundle={(format) => getEvidenceBundle("market_availability", version.id, format)} />
       {stepUp.modal}

@@ -41,7 +41,7 @@ export function previewUtc(local, timeZone) {
 }
 
 /** `initial`: what was typed before the server refused it; onSubmit(body, form) gives it back (item 155). */
-export function PublishModal({ open, version, noun, busy, error, initial, onCancel, onSubmit }) {
+export function PublishModal({ open, version, noun, busy, error, initial, onCancel, onSubmit, children }) {
   const base = useId();
   const [mode, setMode] = useState("now");
   const [local, setLocal] = useState("");
@@ -67,6 +67,7 @@ export function PublishModal({ open, version, noun, busy, error, initial, onCanc
     <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={short || errorNode(error)} title={`Publish this ${noun}`}
                submitLabel={mode === "now" ? "Publish now" : "Schedule"}
                description="Publishing needs MFA. A scheduled version activates at that local time, after its checks run again.">
+      {children}
       <fieldset className="space-y-2">
         <legend className={`text-sm font-semibold ${STRONG}`}>When</legend>
         {[["now", "Publish now"], ["schedule", "Schedule at a local date and time"]].map(([value, label]) => (

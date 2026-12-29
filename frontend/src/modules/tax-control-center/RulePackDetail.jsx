@@ -1,14 +1,15 @@
 import DateInput from "../../components/DateInput";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, Copy, Minus, X } from "lucide-react";
 
 import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
+import { PackDuties } from "./separation";
 import { platformRolesOf } from "../../config/roles";
 import { approveBlockedReason, canApproveTaxRegistry, canReadTaxRegistry, canWriteTaxRegistry } from "./access";
 import { amendRulePack, getEvidenceBundle, rulePackAction, runRegression } from "./taxRegistryService";
 import { getRulePackChecklist } from "./rulePackReviewService";
 import {
-  CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, EvidenceExport, InlineError, MUTED, ReasonModal, ResultSummary,
+  CountryCell, countryName, CountryFlag, DECISION_REASON_MIN, DefinitionList, EvidenceExport, InlineError, MUTED, ReasonModal, ResultSummary,
   STRONG, TaxStatusBadge, ValidationList, VersionTimeline, errorNode, formatShortDateTime, humanize,
   WithdrawnNote, useApprovalVerdict, usePeopleNames, useStepUp, useSuccessToast, useWithdraw,
 } from "./shared";
@@ -187,7 +188,23 @@ function StartDateModal({ open, pack, onClose, onDone }) {
   );
 }
 
-function GoldenReportModal({ open, pack, onClose, onDone }) {
+/** Text typed only to get past the form (item 163). */
+const FILLER = /^(test(ing)?|tests?\s*\d*|abc\w{0,4}|asdf\w*|qwerty|x{3,}|to-?do|tbd|n\/?a|none|null|dummy|sample|example|placeholder|foo(bar)?|suite|commit|deadbeef|abc1234|1234567\d*|(.)\4{3,})$/i;
+export const isPlaceholder = (text) => { const t = String(text || "").trim(); return FILLER.test(t) || /^https?:\/\/(www\.)?example\./i.test(t); };
+const SHA_TEXT = /^[0-9a-f]{7,40}$/i;
+const RUN_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+/;
+/** Warnings only: a report can be about an earlier commit on purpose. */
+export function commitWarning(commit, running) {
+  const c = String(commit || "").trim().toLowerCase();
+  if (!c) return null;
+  if (!SHA_TEXT.test(c)) return "This doesn't look like a commit: it is 7 to 40 characters, only 0-9 and a-f. Copy it from the CI run.";
+  return running && !running.startsWith(c) && !c.startsWith(running) ? `The server runs another commit (${running.slice(0, 12)}). Use the CI run of the version that is running, or say why not in the notes.` : null;
+}
+export const runUrlWarning = (url) => (String(url || "").trim() && !RUN_URL.test(String(url).trim())
+  ? "This isn't the address of a CI run. It looks like https://github.com/…/actions/runs/ and a number." : null);
+const Hint = ({ children, testId }) => <p role="status" data-testid={testId} className="mt-1 text-xs font-medium text-amber-900 dark:text-amber-200">{children}</p>;
+
+function GoldenReportModal({ open, pack, running, onClose, onDone }) {
   const base = useId();
   const blank = { suite: "", commit: "", passed: "", failed: "0", ci_run_url: "", notes: "" };
   const [form, setForm] = useState(blank);
@@ -199,6 +216,8 @@ function GoldenReportModal({ open, pack, onClose, onDone }) {
   }, [open, pack]);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const submit = async () => {
+    const filler = [["Suite", form.suite], ["Commit", form.commit], ["CI run URL", form.ci_run_url]].find(([, v]) => isPlaceholder(v));
+    if (filler) { setError(`${filler[0]} is only a placeholder ("${String(filler[1]).trim()}"). Copy the real value from the CI run.`); return; }
     setBusy(true);
     setError(null);
     const report = { suite: form.suite, commit: form.commit, passed: Number(form.passed), failed: Number(form.failed),
@@ -214,9 +233,19 @@ function GoldenReportModal({ open, pack, onClose, onDone }) {
   const HELP = { suite: "The name of the test run, for example the test file.", commit: "The code version the tests ran on, as shown in the CI run.",
                  passed: "How many worked examples gave the right tax.", failed: "How many gave a different tax. It must be 0 before the pack can be validated.",
                  ci_run_url: "The address of the test run, so the approver can open it." };
+  const NOTE = { ci_run_url: "GitHub → Actions → the green 'CI — Test Gate' run for the merged pull request → copy the page address." };
+  const warning = { commit: commitWarning(form.commit, running), ci_run_url: runUrlWarning(form.ci_run_url) };
   const field = (key, label, props = {}) => (
-    <GuidedField label={label} htmlFor={`${base}-${key}`} required={props.required} help={HELP[key]}>
+    <GuidedField label={label} htmlFor={`${base}-${key}`} required={props.required} help={HELP[key]} hint={NOTE[key]}>
       <input id={`${base}-${key}`} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
+      {key === "commit" && running && (
+        <p className={`mt-1 flex flex-wrap items-center gap-x-2 text-xs ${MUTED}`} data-testid="running-commit">
+          <span>The server runs <code title={running}>{running.slice(0, 12)}</code></span>
+          <button type="button" className="min-h-6 font-semibold text-brand-700 underline underline-offset-2 max-sm:min-h-11 dark:text-brand-300"
+                  onClick={() => setForm((f) => ({ ...f, commit: running }))}>Use this<span className="sr-only"> commit</span></button>
+        </p>
+      )}
+      {warning[key] && <Hint testId={`${key}-warning`}>{warning[key]}</Hint>}
     </GuidedField>
   );
   return (
@@ -279,13 +308,20 @@ const DONE_TEXT = {
 
 const REVIEWER = "maker";
 const OTHER_PUBLISHER = "checker";
+/** Item 164: no single time zone means there is no one start date to set; null when a start date makes sense. */
+export function noStartDate(pack) {
+  if (pack.default_timezone !== null || pack.valid_from) return null;
+  const country = packCountry(pack.markets);
+  return `Start date: not needed. ${country ? `${countryName(country)} spans several time zones` : "This pack covers places in several time zones"}; each company's sale types set their own start date.`;
+}
+
 /** What to do now, and whose step it is ("maker" or "checker"; the step bar turns that into people). */
 export function nextStep(pack, live, step) {
   if (step === DONE) return { what: "Nothing: it goes live at the scheduled time." };
   const f = live?.fixtures;
   return {
     [REPORT]: { what: "Attach the golden-test report.", role: REVIEWER },
-    [VALIDATE]: { what: `Validate it.${pack.valid_from ? "" : " Set a start date first if it must not apply from the beginning."}`, role: REVIEWER },
+    [VALIDATE]: { what: `Validate it.${pack.valid_from || noStartDate(pack) ? "" : " Set a start date first if it must not apply from the beginning."}`, role: REVIEWER },
     [REGRESSION]: { what: "Run the regression.", role: REVIEWER },
     [SUBMIT]: { what: "Submit it for approval, with a reason.", role: REVIEWER },
     [SIGN]: { what: f?.rejected ? `${f.rejected} fixture(s) rejected, ${f.pending} pending: settle them before approving.` : `Sign the fixtures (${f?.pending} pending), then approve.`, role: OTHER_PUBLISHER },
@@ -296,10 +332,10 @@ export function nextStep(pack, live, step) {
 
 // ── sections ─────────────────────────────────────────────────────────────
 
-function Section({ title, summary, open, onToggle, children }) {
+function Section({ title, summary, open, onToggle, sectionRef, children }) {
   const id = useId();
   return (
-    <section className="rounded-xl border border-slate-200 dark:border-slate-700" aria-label={title}>
+    <section ref={sectionRef} className="rounded-xl border border-slate-200 dark:border-slate-700" aria-label={title}>
       <h3>
         <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={id}
           className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
@@ -348,7 +384,7 @@ export function Checklist({ data }) {
 }
 
 
-export function PackDetail({ pack, user, onChanged }) {
+export function PackDetail({ pack, user, onChanged, startAt }) {
   const [reporting, setReporting] = useState(false);
   const [publishing, setPublishing] = useState(null);        // null, or what was typed before an error
   const [dating, setDating] = useState(false);
@@ -382,6 +418,14 @@ export function PackDetail({ pack, user, onChanged }) {
   // Anything that changes the version, a signature or a regression run changes the checklist.
   useEffect(() => { if (canRead) loadLive(); }, [canRead, loadLive, pack, review.version, regressionRuns]);
 
+  // Item 165: "Sign the N fixtures" in the inbox opens the panel at them, once they are on the page.
+  const fixtures = useRef(null);
+  useEffect(() => {
+    if (startAt !== "fixtures" || !review.loaded) return;
+    fixtures.current?.scrollIntoView?.({ block: "start" });
+    fixtures.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [startAt, review.loaded]);
+
   const regression = () => act("regression", async () => (await runRegression("rule_pack", pack.id)) || {});
 
   const withdraw = useWithdraw({ version: pack, editable: EDITABLE, canWrite, user, noun: "rule pack version", actions,
@@ -409,12 +453,13 @@ export function PackDetail({ pack, user, onChanged }) {
     [APPROVE]: pack.approved_at && { by: by(pack.checker_user_id), at: pack.approved_at },
   };
   const tax = pack.markets?.[0]?.tax_type || "";
+  const undated = noStartDate(pack);
   const reportLabel = report ? "Replace golden-test report" : "Attach golden-test report";
 
   return (
     <GuideLayout footerTestId="pack-actions">
       {closed ? <ClosedBanner pack={pack} /> : (
-        <GuideBar cards={STEP_CARDS.pack} error={actions.error} testId="pack-progress" steps={STEPS} current={step} skipped={skippedSteps(pack, now, step)} done={done} label="Steps for this rule pack"
+        <GuideBar cards={STEP_CARDS.pack} error={actions.error} testId="pack-progress" steps={STEPS} omit={undated ? [START] : undefined} current={step} skipped={skippedSteps(pack, now, step)} done={done} label="Steps for this rule pack"
           next={next} version={pack} user={user} busyKey={busy || review.busy} actions={!OPEN.includes(s) ? [] : withHelp("pack", [
             { key: "report", label: reportLabel, variant: "primary", hidden: !editable || step !== REPORT, onClick: () => setReporting(true) },
             { key: "validate", label: "Validate", variant: primary(VALIDATE), hidden: !editable,
@@ -433,6 +478,7 @@ export function PackDetail({ pack, user, onChanged }) {
               onClick: () => setPublishing({}) },
             withdraw.action,
           ])}>
+          {undated && <p className={`text-sm ${MUTED}`} data-testid="no-start-date">{undated}</p>}
           {now?.fixtures.total > 0 && <p className={`text-sm ${MUTED}`} data-testid="fixture-counts">Fixtures: {countsText(now.fixtures)}</p>}
         </GuideBar>
       )}
@@ -443,6 +489,8 @@ export function PackDetail({ pack, user, onChanged }) {
       <ScheduleInfo version={pack} />
       <CancelSchedule version={pack} kind="rule_pack" user={user} stepUp={stepUp} onChanged={onChanged} />
       <RollbackControls kind="rule_pack" version={pack} user={user} stepUp={stepUp} onChanged={onChanged} />
+
+      <PackDuties pack={pack} user={user} />
 
       <div className="space-y-3">
         <Section title="Overview" summary={`${pack.code} v${pack.version}`} {...section("overview")}>
@@ -467,7 +515,7 @@ export function PackDetail({ pack, user, onChanged }) {
           {editable && (
             <div className="flex flex-wrap gap-2">
               {step !== REPORT && <Button size="sm" onClick={() => setReporting(true)}>{reportLabel}</Button>}
-              <Button size="sm" onClick={() => setDating(true)}>{pack.valid_from ? "Change start date" : "Set start date"}</Button>
+              {!undated && <Button size="sm" onClick={() => setDating(true)}>{pack.valid_from ? "Change start date" : "Set start date"}</Button>}
             </div>
           )}
         </Section>
@@ -492,7 +540,7 @@ export function PackDetail({ pack, user, onChanged }) {
           <RegressionPanel kind="rule_pack" id={pack.id} user={user} reloadKey={regressionRuns} hideRun closed={closed} tax={tax} onStatus={onRegression} />
         </Section>
 
-        <Section title="Fixtures" summary={counts ? countsText(counts) : ""} {...section("fixtures")}>
+        <Section sectionRef={fixtures} title="Fixtures" summary={counts ? countsText(counts) : ""} {...section("fixtures")}>
           <FixturesSection pack={pack} user={user} review={review} />
         </Section>
 
@@ -527,7 +575,7 @@ export function PackDetail({ pack, user, onChanged }) {
                      act(action, () => (action === "approve"
                        ? stepUp.run((body) => rulePackAction(pack.id, "approve", { reason, ...body }))
                        : rulePackAction(pack.id, action, { reason })), reason); }} />
-      <GoldenReportModal open={reporting} pack={pack} onClose={() => setReporting(false)}
+      <GoldenReportModal open={reporting} pack={pack} running={live?.running_commit} onClose={() => setReporting(false)}
                          onDone={(updated) => { setReporting(false); onChanged(updated); toast.show(DONE_TEXT.report()); }} />
       {withdraw.modal}
       {stepUp.modal}

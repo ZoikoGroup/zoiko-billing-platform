@@ -14,7 +14,7 @@ const { svc, current, mfaFlags } = vi.hoisted(() => ({
     "listStagedRates", "getStagedRateComparison", "stagedRateAction", "stageRate", "amendStagedRate", "listRateVersionsForKey",
     "listMarketAvailability", "listMarketPauses", "getClassSupport", "draftAvailability", "amendAvailability", "availabilityAction", "listJurisdictions",
     "listRulePacks", "getRulePackCatalogue", "registerRulePack", "amendRulePack", "rulePackAction", "getStagedRate",
-    "listAuthorities", "listTaxTypes", "listComponents", "listTaxPeople", "getEvidenceBundle", "getRegression", "runRegression",
+    "listAuthorities", "listTaxTypes", "listComponents", "listTaxPeople", "getEvidenceBundle", "getTenantDeciders", "getGateReferences", "getRegression", "runRegression",
     "cancelScheduledActivation", "decideActivationCancellation",
     "listRollbackCandidates", "proposeRollback", "decideRollback",
     "getRetroPreview", "runRetroPreview", "listRetroAnalyses",
@@ -133,15 +133,13 @@ describe("access", () => {
 // ── P8 approvals inbox: maker-checker, step-up, pagination ──────────────
 
 describe("approvals inbox", () => {
-  it("disables approve with the backend's reason as text", async () => {
+  it("offers no approve button, and gives the backend's reason as text", async () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({
       can_approve: false, reason_if_not: "You prepared or submitted this change; a different person must approve it.",
     })]));
     renderAt("/super-admin/tax/inbox");
-    const approve = await screen.findByRole("button", { name: /^Review and approve/ });
-    expect(approve).toBeDisabled();
-    expect(screen.getByText(/a different person must approve it/)).toBeInTheDocument();
-    expect(approve).toHaveAttribute("aria-describedby");
+    expect(await screen.findByText(/a different person must approve it/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Review and approve/ })).toBeNull();
   });
 
   it("prompts for step-up and retries the approval once with the code", async () => {
@@ -579,7 +577,7 @@ describe("rule packs", () => {
 
   it("registers a pack from the catalogue", async () => {
     current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer" };
-    svc.getRulePackCatalogue.mockResolvedValue({ items: [{ code: "AU-GST-DOMESTIC-SERVICES", version: "1",
+    svc.getRulePackCatalogue.mockResolvedValue({ items: [{ code: "AU-GST-DOMESTIC-SERVICES", version: "1", versions: [{ version: "1", registered: false }],
       markets: [{ jurisdiction_code: "AU", tax_type: "GST" }], rounding_rule: "PER_DOCUMENT", rounding_mode: "HALF_UP",
       source_dependencies: [{ handoff_ref: "S16", title: null, approved: false, reason: "not in the source register" }] }] });
     svc.registerRulePack.mockResolvedValue({ ...pack, id: 13, code: "AU-GST-DOMESTIC-SERVICES", status: "PENDING_REVIEW" });
@@ -587,7 +585,8 @@ describe("rule packs", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Australia/ }));       // a country's packs open on click
     expect((await screen.findAllByText(/not in the source register/)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Register draft" }));
-    await waitFor(() => expect(svc.registerRulePack).toHaveBeenCalledWith({ code: "AU-GST-DOMESTIC-SERVICES" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Register v1 as a draft" }));
+    await waitFor(() => expect(svc.registerRulePack).toHaveBeenCalledWith({ code: "AU-GST-DOMESTIC-SERVICES", version: "1" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Checklist/ }));
     expect(await screen.findByText("Source S16 approved")).toBeVisible();           // the version's own live checklist
   });

@@ -316,6 +316,8 @@ def list_pending(db: Session, user) -> list:
             view.update(_staff_facts(db, kind, row, view, approvers))
             view["can_decide"] = blocked is None
             view["reason_if_not"] = blocked
+            part = market_part(_availability_of(db, kind, row), user.id)              # item 166: display only
+            view["not_you"] = f"you {part} this market" if part else "you made this request" if blocked else None
             items.append(view)
     return items
 
@@ -324,17 +326,23 @@ def get_proposal_view(db: Session, kind: str, proposal_id: int) -> dict:
     return _view(db, kind, load_proposal(db, kind, proposal_id))
 
 
+def market_part(availability, user_id: int) -> Optional[str]:
+    """What this person did to the market: "drafted and submitted", "published"… None when they had no part in it."""
+    if availability is None:
+        return None
+    did = [word for word, who in (("drafted", availability.created_by_user_id), ("submitted", availability.maker_user_id),
+                                  ("approved", availability.checker_user_id), ("published", availability.publisher_user_id))
+           if who is not None and who == user_id]
+    return " and ".join(filter(None, (", ".join(did[:-1]), did[-1]))) if did else None
+
+
 def market_conflict(db: Session, kind: str, row, user) -> Optional[str]:
     """Reason the approver may not decide: they authored, submitted or approved
     the market availability this activation depends on."""
     if kind != "activation":
         return None
     availability = current_availability(db, row.jurisdiction_id, row.tax_type_id, row.transaction_class)
-    if availability is None:
-        return None
-    involved = {availability.created_by_user_id, availability.maker_user_id, availability.checker_user_id,
-                availability.publisher_user_id} - {None}
-    if user.id in involved:
+    if market_part(availability, user.id):
         return "You authored or published this market; a different approver must decide tenant proposals for it."
     return None
 
