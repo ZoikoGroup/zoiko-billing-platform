@@ -17,6 +17,7 @@ const WORDS = [
 ];
 /** What the check needs → where to do it. The first pattern that fits is used. */
 const FIXES = [
+  [/^Gate .* cites /i, "Fix it with Amend, under Launch gates: use Insert reference to choose a captured, current source."],
   [/evidence (is )?not captured|redistribution permission|usage rights revoked/i, "Fix it in Source register: open the source and capture its evidence."],
   [/^Source \S+ is not approved: not in the source register/i, "Fix it in Source register: register the source, then capture its evidence."],
   [/licen[cs]e/i, "Fix it in Source licences."],

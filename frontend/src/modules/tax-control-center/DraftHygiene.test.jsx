@@ -248,8 +248,7 @@ describe("evidence references (item 49)", () => {
     svc.draftAvailability.mockResolvedValue(market({ id: 8 }));
     const form = await openForm();
     const refs = within(form).getAllByLabelText("Evidence ref");
-    expect(refs[0]).toHaveAttribute("placeholder", "e.g. GB-LEG: VATA 1994 s.2 (UK-11a)");
-    expect(refs[3]).toHaveAttribute("placeholder", "e.g. GB-VAT-DOMESTIC-SERVICES v3: 11 fixtures signed");
+    expect(refs[0]).toHaveAttribute("placeholder", "e.g. GB-LEG: VATA 1994 s.2 (UK-11a)");         // the market is British (item 173)
     refs.forEach((r) => expect(r.placeholder).toMatch(/^e\.g\. /));
     type(refs[0], "Legal authority");
     expect(await within(form).findByText(/This repeats the gate's name/)).toBeInTheDocument();
@@ -260,9 +259,9 @@ describe("evidence references (item 49)", () => {
 
     click(within(form), "Insert reference for gate 01");
     const pick = await within(form).findByLabelText("References for gate 01");
-    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a reference…", "UK-11a: VATA 1994 s.2 (rev 11)"]);
-    type(pick, "UK-11a: VATA 1994 s.2 (rev 11)");
-    expect(refs[0]).toHaveValue("UK-11a: VATA 1994 s.2 (rev 11)");
+    fireEvent.click(within(pick).getByRole("checkbox", { name: "UK-11a: VATA 1994 s.2 (rev 11)" }));
+    click(within(pick), "Insert");
+    expect(refs[0]).toHaveValue("Legal authority; UK-11a: VATA 1994 s.2 (rev 11)");          // what was typed is kept
     click(within(form), "Save draft");
     await waitFor(() => expect(svc.draftAvailability).toHaveBeenCalledTimes(1));
   });

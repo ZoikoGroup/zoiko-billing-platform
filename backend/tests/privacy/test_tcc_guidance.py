@@ -96,11 +96,12 @@ def test_gate_references_list_sources_rates_packs_runs_and_exports_of_the_countr
     client = client_for(staff["pub"])
     refs = lambda **q: {g["key"]: g["items"] for g in client.get(f"{R}/market-availability/gate-references", params=q).json()["groups"]}  # noqa: E731
     gb = refs(country="GB")
-    assert list(gb) == ["sources", "rates", "rule_packs", "regression", "exports"]
+    assert list(gb) == ["primary_sources", "sources", "rates", "rule_packs", "golden_reports", "fixtures", "regression", "exports"]
     assert gb["exports"] == []
     assert any("GB-VAT" in r and "rate version" in r and "20%" in r for r in gb["rates"])
-    assert any("GB-VAT-DOMESTIC-SERVICES" in p and "0 of " in p and "fixtures signed" in p for p in gb["rule_packs"])
-    assert all(", captured " in s for s in gb["sources"])
+    assert any("GB-VAT-DOMESTIC-SERVICES" in p and "0 of " in p and "fixtures signed" in p for p in gb["fixtures"])
+    assert any(p.startswith("GB-VAT-DOMESTIC-SERVICES v3 (rule pack ") for p in gb["rule_packs"])
+    assert all(", captured " in s for s in gb["primary_sources"] + gb["sources"])
     market = db_session.query(TaxMarketAvailabilityVersion).filter_by(jurisdiction_id=staff["gb"].id).first()
     assert client.get(f"{R}/evidence-bundles/market_availability/{market.id}").status_code == 200
     export, = refs(country="GB")["exports"]

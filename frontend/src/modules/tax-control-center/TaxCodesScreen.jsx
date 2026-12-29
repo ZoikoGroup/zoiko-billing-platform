@@ -223,7 +223,7 @@ function DraftSetModal({ open, onClose, onDone, sets }) {
         says what is sold, not where.
       </p>
       <GuidedField label="Notes" htmlFor={notesId} hint="For the approver: what this version is for, the country, and the official source you used.">
-        <textarea id={notesId} className={FORM_CONTROL_CLASS} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <textarea autoComplete="off" id={notesId} className={FORM_CONTROL_CLASS} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </GuidedField>
     </FormModal>
   );
@@ -281,7 +281,7 @@ function CodeFormModal({ set, existing, open, onClose, onDone }) {
                  disabled={Boolean(existing)} autoComplete="off" onChange={put("code")} />
         </GuidedField>
         <GuidedField label="Label" htmlFor={`${base}-name`} required hint="Tenants see this when they choose a code for a product.">
-          <input id={`${base}-name`} className={FORM_CONTROL_CLASS} value={form.name} maxLength={255} required onChange={put("name")} />
+          <input autoComplete="off" id={`${base}-name`} className={FORM_CONTROL_CLASS} value={form.name} maxLength={255} required onChange={put("name")} />
         </GuidedField>
         <GuidedField help="What is sold: services, digital services or goods. The rule pack treats them differently." label="Supply type" htmlFor={`${base}-supply`} required>
           <Select id={`${base}-supply`} value={form.supply_category} onChange={put("supply_category")} options={SUPPLY_TYPES}
@@ -301,7 +301,7 @@ function CodeFormModal({ set, existing, open, onClose, onDone }) {
         </p>
       )}
       <GuidedField label="Description (optional)" htmlFor={`${base}-description`} hint="For example what it covers and the official source.">
-        <textarea id={`${base}-description`} className={FORM_CONTROL_CLASS} rows={2} value={form.description} onChange={put("description")} />
+        <textarea autoComplete="off" id={`${base}-description`} className={FORM_CONTROL_CLASS} rows={2} value={form.description} onChange={put("description")} />
       </GuidedField>
     </FormModal>
   );

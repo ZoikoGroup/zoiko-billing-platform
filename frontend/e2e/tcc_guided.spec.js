@@ -30,6 +30,32 @@ const VIEWS = [
   { name: "rule-packs-panel", path: "rule-packs", who: REVIEWER, open: (p) => openRow(p) },
   { name: "tax-codes", path: "tax-codes", who: REVIEWER },
   { name: "tax-codes-panel", path: "tax-codes", who: REVIEWER, open: (p) => openRow(p) },
+  // Items 162-168. Their "before" pictures are of the pages as items 143-161 left them.
+  { name: "new-register-draft", path: "rule-packs", who: REVIEWER, open: async (p) => {
+    await p.getByRole("button", { name: /^United Kingdom/ }).click();
+    if (PHASE === "after") await p.getByRole("button", { name: "Register draft" }).first().click();
+    else await p.getByRole("listitem", { name: "GB-VAT-DOMESTIC-SERVICES" }).scrollIntoViewIfNeeded();
+  } },
+  { name: "new-golden-report", path: "rule-packs", who: REVIEWER, open: async (p) => {
+    await openRow(p, /#1$/);
+    await p.getByRole("dialog").getByRole("button", { name: /^Attach golden-test report/ }).first().click();
+  } },
+  { name: "new-au-pack-panel", path: "rule-packs", who: PUBLISHER, open: (p) => openRow(p, /#2$/) },
+  { name: "new-market-duties", path: "availability", who: PUBLISHER, open: (p) => openRow(p, /#3$/) },
+  { name: "new-market-approve", path: "availability", who: PUBLISHER, open: async (p) => {
+    await openRow(p, /#1$/);
+    await p.getByRole("dialog").getByRole("button", { name: /^Approve/ }).first().click();
+  } },
+  { name: "new-gate-references", path: "availability", who: REVIEWER, open: async (p) => {
+    await openRow(p, /#2$/);
+    const amend = p.getByRole("dialog").getByRole("button", { name: /^Amend/ }).first();
+    if (!(await amend.isVisible())) await p.getByRole("dialog").getByText(/^More/).first().click();        // a phone folds the extra actions
+    await amend.click();
+    const pick = p.getByRole("button", { name: PHASE === "after" ? "Insert reference for gate 07" : "Pick the evidence of gate 07 from the registry" });
+    await pick.scrollIntoViewIfNeeded();
+    await pick.click();
+  } },
+  { name: "new-tenant-approvals", path: "../tax-approvals", who: PUBLISHER },
 ];
 async function openRow(p, name) {
   const button = p.locator('section[aria-labelledby$="-title"]').getByRole("button", { name: name || /^Open (?!page)/ }).first();
@@ -49,7 +75,7 @@ const scrollBody = (p, y) => p.evaluate((top) => {
 }, y);
 
 for (const view of VIEWS) {
-  test(view.name, async ({ browser }) => {
+  test(view.name.replace("new-", "item 162-168: "), async ({ browser }) => {
     test.setTimeout(120_000);
     const problems = [];
     for (const [width, height] of SIZES) {
@@ -59,7 +85,7 @@ for (const view of VIEWS) {
       // The dev server can drop a page file under load ("Zoiko Billing was updated"): open the page again, at most 3 times.
       for (let tries = 0; tries < 3; tries += 1) {
         await page.goto(`${WEB}/super-admin/tax/${view.path}`);
-        if (await page.locator("section h2").first().waitFor({ timeout: 25_000 }).then(() => true, () => false)) break;
+        if (await page.locator("section h2, main h1").first().waitFor({ timeout: 25_000 }).then(() => true, () => false)) break;
       }
       await page.waitForLoadState("networkidle").catch(() => {});
       if (view.open) { await view.open(page); await page.waitForTimeout(1200); }

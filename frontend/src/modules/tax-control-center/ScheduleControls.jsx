@@ -81,16 +81,16 @@ export function PublishModal({ open, version, noun, busy, error, initial, onCanc
         <>
           <FormGrid>
             <GuidedField label="Local date and time" htmlFor={`${base}-local`} required help="When it goes live, by the clock in the country it applies to.">
-              <input id={`${base}-local`} type="datetime-local" required className={FORM_CONTROL_CLASS} value={local}
+              <input autoComplete="off" id={`${base}-local`} type="datetime-local" required className={FORM_CONTROL_CLASS} value={local}
                      onChange={(e) => setLocal(e.target.value)} />
             </GuidedField>
             <GuidedField label="Time zone (IANA)" help="The place whose clock is meant, written like Europe/London or Australia/Sydney." htmlFor={`${base}-zone`} required={!version?.default_timezone}>
-              <input id={`${base}-zone`} className={FORM_CONTROL_CLASS} value={zone} placeholder="Europe/London"
+              <input autoComplete="off" id={`${base}-zone`} className={FORM_CONTROL_CLASS} value={zone} placeholder="Europe/London"
                      required={!version?.default_timezone} onChange={(e) => setZone(e.target.value)} />
             </GuidedField>
           </FormGrid>
           <GuidedField label="UTC offset (only when the time happens twice, as clocks go back)" htmlFor={`${base}-offset`}>
-            <input id={`${base}-offset`} className={FORM_CONTROL_CLASS} value={offset} placeholder="+01:00" maxLength={6}
+            <input autoComplete="off" id={`${base}-offset`} className={FORM_CONTROL_CLASS} value={offset} placeholder="+01:00" maxLength={6}
                    onChange={(e) => setOffset(e.target.value)} />
           </GuidedField>
           <p className={`text-sm ${MUTED}`} aria-live="polite">
@@ -101,7 +101,7 @@ export function PublishModal({ open, version, noun, busy, error, initial, onCanc
       )}
       <GuidedField label="Reason" htmlFor={`${base}-reason`} required
              hint={`Recorded in the approval record and the audit log (at least ${DECISION_REASON_MIN} characters).`}>
-        <textarea id={`${base}-reason`} className={FORM_CONTROL_CLASS} rows={3} value={reason} required
+        <textarea autoComplete="off" id={`${base}-reason`} className={FORM_CONTROL_CLASS} rows={3} value={reason} required
                   onChange={(e) => setReason(e.target.value)} />
       </GuidedField>
     </FormModal>

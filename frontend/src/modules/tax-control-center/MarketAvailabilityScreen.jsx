@@ -1,28 +1,29 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { AlertTriangle, Plus } from "lucide-react";
 
 import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
-  GATES, GATE_STATUSES, MODES, SUPPLY_LABELS, TRANSACTION_CLASSES, TRANSACTION_CLASS_LABELS, emptyGates, evidenceProblem, gateProblems,
+  GATES, GATE_STATUSES, MODES, SUPPLY_LABELS, TRANSACTION_CLASSES, TRANSACTION_CLASS_LABELS, copiedGates, emptyGates, evidenceProblem, gateCount, gateExample, gateProblems,
   mandatoryGates, shortClassLabel,
 } from "./gates";
 import MarketPauseCard from "./MarketPauseCard";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
 import {
-  amendAvailability, availabilityAction, draftAvailability, getClassSupport, getEvidenceBundle, getGateReferences, listJurisdictions,
+  amendAvailability, availabilityAction, draftAvailability, getClassSupport, getEvidenceBundle, listJurisdictions,
   listMarketAvailability, listTaxTypes,
 } from "./taxRegistryService";
 import {
   CountryFlag, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
-  TaxTable, ValidationList, VersionTimeline, apiEnum, countryName, formatShortDate, humanize, saveFile, useApprovalVerdict, useCursorList, usePeopleNames, useReferenceList,
+  TaxTable, ValidationList, VersionTimeline, apiEnum, countryName, humanize, useApprovalVerdict, useCursorList, usePeopleNames, useReferenceList,
   ShowWithdrawn, WithdrawnNote, useStepUp, useSuccessToast, useWithdraw, errorNode, CountryCell, countryOfJurisdiction } from "./shared";
 import {
   ACTION_HELP, FIELD_HELP, GuideBar, GuidedField, GuideLayout, LAST_CHANGE, REJECT_START, STEP_CARDS, needsMyAction, plainError,
   useActions, useCountryChoice, useListTools, useOpenFromLink, versionDone, withHelp,
 } from "./guide";
 import { plainProblems } from "./plainText";
+import { InsertReference, ownReference, useGateReferences } from "./gateReferences";
 import { MarketDuties, MarketPartWarning } from "./separation";
 
 import { platformRolesOf } from "../../config/roles";
@@ -53,7 +54,8 @@ const AFTER = {
   ROLLED_BACK: "Nothing: it was rolled back.", REJECTED: "Nothing: it was rejected. Draft a new version if needed.",
   WITHDRAWN: "Nothing: it was withdrawn. Draft a new version if needed.",
 };
-const DONE = versionDone("market_availability");
+const VERSION_DONE = versionDone("market_availability");
+const DONE = (key, result) => (key === "gate07" ? "Gate 07 is filled in and marked passed. Next: Validate." : VERSION_DONE(key, result));
 const opts = (values) => values.map((v) => ({ value: v, label: humanize(v) }));
 
 /** 28 Dec 2026, item 48: the tenant wizard's plain name, with the stored code small beside it. */
@@ -115,70 +117,6 @@ function ClassSupport({ jurisdictionId, taxTypeId, value }) {
   );
 }
 
-/** Item 167: what a gate's evidence can point to, for the draft's country; loaded with the form. */
-function useGateReferences(country) {
-  const [state, setState] = useState({ groups: null, error: null });
-  const load = useCallback(() => Promise.resolve(getGateReferences(country))
-    .then((d) => setState({ groups: d?.groups || [], error: null }))
-    .catch((err) => setState({ groups: null, error: plainError(err, "Couldn't load the references.") })), [country]);
-  useEffect(() => { load(); }, [load]);
-  return { ...state, load };
-}
-
-const LINK_BUTTON = "min-h-6 text-xs font-semibold text-brand-700 underline underline-offset-2 max-sm:min-h-11 dark:text-brand-300";
-const ownReference = (v) => `Market availability ${v.id}: ${v.jurisdiction_code} ${v.tax_type}, ${shortClassLabel(v.transaction_class).toLowerCase()}`;
-
-function InsertReference({ gate, refs, existing, onPick }) {
-  const [open, setOpen] = useState(false);
-  const groups = [
-    ...(gate.no === "07" && existing ? [{ key: "own", label: "This draft", items: [ownReference(existing)] }] : []),
-    ...(refs.groups || []),
-  ].filter((g) => g.items.length);
-  return (
-    <div className="mt-1.5 space-y-1">
-      {!open ? (
-        <button type="button" className={LINK_BUTTON} onClick={() => { setOpen(true); if (refs.error) refs.load(); }}>
-          Insert reference<span className="sr-only"> for gate {gate.no}</span>
-        </button>
-      ) : refs.error ? <p role="alert" className="text-xs text-red-700 dark:text-red-300">{refs.error}</p>
-        : !refs.groups ? <p className={`text-xs ${MUTED}`}>Loading the references…</p>
-          : !groups.length ? <p className={`text-xs ${MUTED}`}>There is no captured source, rate, rule pack, regression run or export yet.</p>
-            : (
-              <select className={FORM_CONTROL_CLASS} value="" aria-label={`References for gate ${gate.no}`} onChange={(e) => { if (e.target.value) { onPick(e.target.value); setOpen(false); } }}>
-                <option value="">Choose a reference…</option>
-                {groups.map((g) => <optgroup key={g.key} label={g.label}>{g.items.map((v) => <option key={v} value={v}>{v}</option>)}</optgroup>)}
-              </select>
-            )}
-      {gate.no === "06" && refs.groups && !refs.groups.find((g) => g.key === "exports")?.items.length && <ExportNow existing={existing} refs={refs} onPick={onPick} />}
-      {gate.no === "07" && !existing && <p className={`text-xs ${MUTED}`}>Save the draft first to get its number. Then open it with Amend and insert it here.</p>}
-    </div>
-  );
-}
-
-/** Gate 06 wants proof that evidence can be exported: do it from here, and refer to that export. */
-function ExportNow({ existing, refs, onPick }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  if (!existing) return <p className={`text-xs ${MUTED}`}>There is no evidence export yet. Save the draft first, then export its evidence here with Amend.</p>;
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const bundle = await getEvidenceBundle("market_availability", existing.id, "json");
-      saveFile(`tax-evidence-market_availability-${existing.id}.json`, JSON.stringify(bundle, null, 2), "application/json");
-      onPick(`Evidence export of market availability ${existing.id}, ${formatShortDate(bundle?.generated_at || new Date().toISOString())}, SHA-256 ${String(bundle?.bundle_sha256 || "").slice(0, 12)}`);
-      refs.load();
-    } catch (err) { setError(plainError(err, "The export failed.")); } finally { setBusy(false); }
-  };
-  return (
-    <div className="text-xs">
-      <span className={MUTED}>There is no evidence export yet. </span>
-      <button type="button" className={LINK_BUTTON} disabled={busy} title="Downloads this draft's evidence, records the export and fills in the reference." onClick={run}>{busy ? "Exporting…" : "Export evidence now"}</button>
-      {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
-    </div>
-  );
-}
-
 function useAllJurisdictions(open) {
   const [items, setItems] = useState([]);
   useEffect(() => {
@@ -231,13 +169,13 @@ export function GateEditor({ mode, gates, onChange, existing = null, country }) 
                         options={opts(GATE_STATUSES)} placeholder="" />
               </GuidedField>
               <GuidedField label="Evidence ref" htmlFor={`${base}-ev`} help={FIELD_HELP.gate_evidence} error={evidence} className="lg:col-span-2">
-                <input id={`${base}-ev`} className={FORM_CONTROL_CLASS} value={entry.evidence_ref || ""} placeholder={g.example}
+                <input autoComplete="off" id={`${base}-ev`} className={FORM_CONTROL_CLASS} value={entry.evidence_ref || ""} placeholder={gateExample(g, country)}
                        aria-invalid={evidence ? true : undefined}
                        onChange={(e) => update(g.key, "evidence_ref", e.target.value)} maxLength={1000} />
-                <InsertReference gate={g} refs={refs} existing={existing} onPick={(v) => update(g.key, "evidence_ref", v)} />
+                <InsertReference gate={g} refs={refs} existing={existing} value={entry.evidence_ref} onPick={(v) => update(g.key, "evidence_ref", v)} />
               </GuidedField>
               <GuidedField label="Notes" htmlFor={`${base}-notes`} className="sm:col-span-2 lg:col-span-3">
-                <input id={`${base}-notes`} className={FORM_CONTROL_CLASS} value={entry.notes || ""}
+                <input autoComplete="off" id={`${base}-notes`} className={FORM_CONTROL_CLASS} value={entry.notes || ""}
                        onChange={(e) => update(g.key, "notes", e.target.value)} />
               </GuidedField>
             </FormGrid>
@@ -253,7 +191,35 @@ export function GateEditor({ mode, gates, onChange, existing = null, country }) 
   );
 }
 
-function AvailabilityFormModal({ open, existing, onClose, onDone }) {
+/** Item 175: the same gates count for each sale type of a country. Only fills in this form: each market is still checked,
+ *  approved and published on its own. */
+function CopyGates({ markets, onCopy }) {
+  const id = useId();
+  const [from, setFrom] = useState("");
+  const [copied, setCopied] = useState(null);
+  if (!markets.length) return null;
+  const source = markets.find((m) => String(m.id) === from);
+  return (
+    <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+      <label htmlFor={id} className={`mb-1 block text-sm font-semibold ${STRONG}`}>Copy gates from another market of this country</label>
+      <div className="flex flex-wrap gap-2">
+        <div className="min-w-0 flex-1 basis-60">
+          <Select id={id} value={from} onChange={(v) => setFrom(String(v?.target ? v.target.value : v))} placeholder="Choose a market…"
+                  options={markets.map((m) => ({ value: String(m.id), label: `#${m.id} ${m.jurisdiction_code} ${m.tax_type}, ${shortClassLabel(m.transaction_class).toLowerCase()} (${gateCount(m.mode, m.gates).text})` }))} />
+        </div>
+        <Button type="button" size="sm" disabled={!source} onClick={() => { onCopy(source); setCopied(source.id); }}>Copy gates</Button>
+      </div>
+      <p className={`mt-1 text-xs ${MUTED}`} role="status">
+        {copied ? `Copied gates 01 to 06 from #${copied}. Check each one for this sale type. Gate 07 names the market itself, so it stays empty.`
+          : "Replaces gates 01 to 06 below. This market is still validated, approved and published on its own."}
+      </p>
+    </div>
+  );
+}
+
+const CLOSED = ["REJECTED", "WITHDRAWN"];
+
+function AvailabilityFormModal({ open, existing, markets = [], onClose, onDone }) {
   const jurisdictions = useAllJurisdictions(open && !existing);
   const taxTypes = useReferenceList(listTaxTypes, open && !existing);
   const base = useId();
@@ -262,6 +228,9 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const place = existing?.jurisdiction_id ?? form.jurisdiction_id;
+  const siblings = markets.filter((m) => m.id !== existing?.id && place && String(m.jurisdiction_id) === String(place) && !CLOSED.includes(m.status)
+    && GATES.some((g) => m.gates?.[g.key]?.evidence_ref));
   useEffect(() => {
     if (!open) return;
     setError(null);
@@ -279,9 +248,9 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
     }
     setBusy(true);
     setError(null);
-    const gates = Object.fromEntries(Object.entries(form.gates).map(([k, v]) => [k, {
-      status: v.status, ...(v.evidence_ref ? { evidence_ref: v.evidence_ref } : {}), ...(v.notes ? { notes: v.notes } : {}),
-    }]));
+    // The backend keeps what isn't sent: a text that was emptied here goes as null, or the old one would stay.
+    const text = (k, v, field) => (v[field] ? { [field]: v[field] } : existing?.gates?.[k]?.[field] ? { [field]: null } : {});
+    const gates = Object.fromEntries(Object.entries(form.gates).map(([k, v]) => [k, { status: v.status, ...text(k, v, "evidence_ref"), ...text(k, v, "notes") }]));
     const common = { mode: apiEnum(form.mode), tenant_config_permitted: Boolean(form.tenant_config_permitted), gates,
                      ...(form.notes ? { notes: form.notes } : {}) };
     try {
@@ -305,7 +274,7 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
       <FormGrid>
         <GuidedField label="Jurisdiction" htmlFor={`${base}-j`} required help="The country, or the state or province, whose tax this is.">
           {existing ? (
-            <input id={`${base}-j`} className={FORM_CONTROL_CLASS} value={existing.jurisdiction_code || existing.jurisdiction_id} disabled />
+            <input autoComplete="off" id={`${base}-j`} className={FORM_CONTROL_CLASS} value={existing.jurisdiction_code || existing.jurisdiction_id} disabled />
           ) : (
             <Select id={`${base}-j`} value={form.jurisdiction_id} onChange={set("jurisdiction_id")} required placeholder="Choose…"
                     options={jurisdictions.map((j) => ({ value: j.id, label: `${j.code} — ${j.name}` }))} />
@@ -313,7 +282,7 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
         </GuidedField>
         <GuidedField label="Tax type" htmlFor={`${base}-t`} required help="The tax, such as VAT or GST.">
           {existing ? (
-            <input id={`${base}-t`} className={FORM_CONTROL_CLASS} value={existing.tax_type || existing.tax_type_id} disabled />
+            <input autoComplete="off" id={`${base}-t`} className={FORM_CONTROL_CLASS} value={existing.tax_type || existing.tax_type_id} disabled />
           ) : (
             <Select id={`${base}-t`} value={form.tax_type_id} onChange={set("tax_type_id")} required placeholder="Choose…"
                     options={taxTypes.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` }))} />
@@ -333,9 +302,10 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
         <input type="checkbox" checked={Boolean(form.tenant_config_permitted)} onChange={set("tenant_config_permitted")} />
         Tenants may configure their own approved rate here (needs gate 01 PASSED)
       </label>
+      <CopyGates key={place || "none"} markets={siblings} onCopy={(m) => setForm((f) => ({ ...f, gates: copiedGates(m.gates) }))} />
       <GateEditor existing={existing} country={existing?.jurisdiction_code || jurisdictions.find((j) => String(j.id) === String(form.jurisdiction_id))?.code} mode={form.mode} gates={form.gates} onChange={(gates) => setForm((f) => ({ ...f, gates }))} />
       <GuidedField label="Notes" htmlFor={`${base}-n`}>
-        <textarea id={`${base}-n`} rows={2} className={FORM_CONTROL_CLASS} value={form.notes} onChange={set("notes")} />
+        <textarea autoComplete="off" id={`${base}-n`} rows={2} className={FORM_CONTROL_CLASS} value={form.notes} onChange={set("notes")} />
       </GuidedField>
     </FormModal>
   );
@@ -360,7 +330,7 @@ export function GateList({ version }) {
     { checkText: EDITABLE.includes(version.status) }), [version]);
   return (
     <div>
-      <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Launch gates</h3>
+      <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Launch gates <span className={`font-normal ${MUTED}`} data-testid="gate-count">{gateCount(version.mode, version.gates).text}</span></h3>
       {version.mode === "PROVIDER_APPROVED" && (
         <p className={`mb-2 text-xs ${MUTED}`}>Provider market: gate 05 must be PASSED with evidence (rule G1).</p>
       )}
@@ -376,6 +346,12 @@ export function GateList({ version }) {
               <p className={`mt-1 text-xs ${MUTED}`}>
                 Evidence: {entry.evidence_ref || "—"}{entry.notes ? ` · Notes: ${entry.notes}` : ""}
               </p>
+              {(version.gate_warnings || []).filter((w) => w.gate === g.key).map((w) => (
+                <p key={w.message} data-testid={`gate-warning-${g.no}`} className="mt-1 flex items-start gap-1.5 text-xs font-medium text-amber-900 dark:text-amber-200">
+                  <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words">This gate {w.message}. {w.refused && EDITABLE.includes(version.status) ? "The market can't be validated until you choose another source with Amend." : "Check it before you go on."}</span>
+                </p>
+              ))}
               {problems[g.key].length > 0 && (
                 <p className="mt-1 text-xs text-amber-900 dark:text-amber-200">{problems[g.key].join(" ")}</p>
               )}
@@ -386,6 +362,10 @@ export function GateList({ version }) {
     </div>
   );
 }
+
+const GATE_07 = GATES.find((g) => g.no === "07").key;
+/** Nothing written in gate 07 yet, and nobody said it doesn't apply or failed. */
+const gate07Open = (version) => { const g = version.gates?.[GATE_07] || {}; return !g.evidence_ref && ["NOT_STARTED", "PASSED", undefined].includes(g.status); };
 
 function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
   const toast = useSuccessToast();
@@ -437,6 +417,13 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
       <ScheduleInfo version={version} />
       <CancelSchedule version={version} kind="market_availability" user={user} stepUp={stepUp} onChanged={onChanged} />
       <RollbackControls kind="market_availability" version={version} user={user} stepUp={stepUp} onChanged={onChanged} />
+      {canWrite && EDITABLE.includes(s) && gate07Open(version) && (
+        <div data-testid="fill-gate-07" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-800 dark:bg-blue-950">
+          <p className={`min-w-0 flex-1 basis-60 break-words ${STRONG}`}>Gate 07 needs this market&apos;s own number. It now has one: <strong>{ownReference(version)}</strong>.</p>
+          <Button size="sm" loading={actions.busy === "gate07"} title="Marks gate 07 passed with this market's number as its evidence. You can change it with Amend."
+                  onClick={() => act("gate07", () => amendAvailability(version.id, { gates: { [GATE_07]: { status: "PASSED", evidence_ref: ownReference(version) } } }))}>Mark gate 07 passed with it</Button>
+        </div>
+      )}
       <GateList version={version} />
       <div>
         <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>History</h3>
@@ -479,7 +466,7 @@ export default function MarketAvailabilityScreen({ user }) {
   const [saves, setSaves] = useState(0);
   const [country, setCountry] = useCountryChoice();
   useOpenFromLink(list.items, setOpen);
-  const gatesPassed = (r) => GATES.filter((g) => r.gates?.[g.key]?.status === "PASSED").length;
+  const gatesPassed = (r) => { const c = gateCount(r.mode, r.gates); return c.passed / c.required; };
   const tools = useListTools({
     items: list.items, noun: "versions", country, setCountry, countryOf: (r) => countryOfJurisdiction(r.jurisdiction_code), needsMe: needsMyAction(user),
     searchText: (r) => `#${r.id} ${r.jurisdiction_code} ${countryName(countryOfJurisdiction(r.jurisdiction_code)) || ""} ${r.tax_type} ${TRANSACTION_CLASS_LABELS[r.transaction_class] || ""} ${r.transaction_class} ${humanize(r.mode)}`,
@@ -495,7 +482,7 @@ export default function MarketAvailabilityScreen({ user }) {
     { key: "market", label: "Market", nowrap: true, sort: "text", sortValue: (r) => `${r.jurisdiction_code} ${r.tax_type}`, render: (r) => `${r.jurisdiction_code} · ${r.tax_type}` },
     { key: "transaction_class", label: "Class", sort: "text", sortValue: (r) => TRANSACTION_CLASS_LABELS[r.transaction_class] || r.transaction_class, render: (r) => <span className="block min-w-[12rem]"><ClassLabel value={r.transaction_class} /></span> },
     { key: "mode", label: "Mode", sort: "text", sortValue: (r) => humanize(r.mode), render: (r) => humanize(r.mode) },
-    { key: "gates", label: "Gates passed", sort: "number", sortValue: gatesPassed, render: (r) => `${gatesPassed(r)} of 7` },
+    { key: "gates", label: "Gates passed", sort: "number", sortValue: gatesPassed, render: (r) => gateCount(r.mode, r.gates).text },
     { key: "status", label: "Status", sort: "status", render: (r) => <TaxStatusBadge status={r.status} /> },
     LAST_CHANGE,
   ];
@@ -507,7 +494,7 @@ export default function MarketAvailabilityScreen({ user }) {
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="availability-title" className={`text-lg font-bold ${STRONG}`}>Market availability</h2>
-          <p className={`text-sm ${MUTED}`}>Nothing calculates tax in a market until all seven gates pass and a second person publishes it.</p>
+          <p className={`text-sm ${MUTED}`}>Nothing calculates tax in a market until every required gate has passed and a second person publishes it.</p>
         </div>
         {canWrite && <Button variant="primary" size="sm" icon={Plus} className="max-sm:min-h-11" title="Starts a new version. Nothing changes until a second person approves it."
                              onClick={() => setForm({ existing: null })}>Draft availability</Button>}
@@ -522,7 +509,7 @@ export default function MarketAvailabilityScreen({ user }) {
         {open && <AvailabilityDetail key={open.id} highlight={saves} version={open} user={user} onEdit={() => setForm({ existing: open })}
                                      onChanged={(updated) => { setOpen(updated); list.reload(); }} />}
       </DetailModal>
-      <AvailabilityFormModal open={Boolean(form)} existing={form?.existing} onClose={() => setForm(null)}
+      <AvailabilityFormModal open={Boolean(form)} existing={form?.existing} markets={list.items} onClose={() => setForm(null)}
                              onDone={(saved) => { setForm(null); if (saved?.id) { setOpen(saved); setSaves((n) => n + 1); } list.reload(); }} />
     </section>
     </div>

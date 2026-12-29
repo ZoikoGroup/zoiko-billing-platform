@@ -230,7 +230,7 @@ export function RateFormModal({ open, onClose, onDone, existing, user, fillEmpty
 
   const text = (key, label, props = {}) => (
     <GuidedField label={label} htmlFor={ids[key]} required={props.required} help={FIELD_HELP[key]}>
-      <input id={ids[key]} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
+      <input autoComplete="off" id={ids[key]} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
     </GuidedField>
   );
   const keyLine = existing

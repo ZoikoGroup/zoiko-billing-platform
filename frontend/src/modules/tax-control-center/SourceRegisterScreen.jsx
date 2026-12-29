@@ -113,7 +113,7 @@ function RegisterSourceModal({ open, onClose, onDone, sources }) {
                       options={authorities.map((a) => ({ value: a.id, label: `${a.code} — ${a.name}` }))} />
             </GuidedField>
             <GuidedField label="Handoff ref" htmlFor={ids.h} hint="For example S11." help={FIELD_HELP.handoff}>
-              <input id={ids.h} className={FORM_CONTROL_CLASS} maxLength={10} value={form.handoff_ref} onChange={set("handoff_ref")} />
+              <input autoComplete="off" id={ids.h} className={FORM_CONTROL_CLASS} maxLength={10} value={form.handoff_ref} onChange={set("handoff_ref")} />
             </GuidedField>
             <GuidedField label="Source tier" htmlFor={ids.t} required help={FIELD_HELP.tier}>
               <Select id={ids.t} value={form.source_tier} onChange={set("source_tier")} options={opts(TIERS)} placeholder="" />
@@ -123,22 +123,22 @@ function RegisterSourceModal({ open, onClose, onDone, sources }) {
             </GuidedField>
           </FormGrid>
           <GuidedField label="Permanent URL" htmlFor={ids.u} required hint="Must be a permanent https:// address." help={FIELD_HELP.url}>
-            <input id={ids.u} type="url" className={FORM_CONTROL_CLASS} value={form.permanent_url} onChange={set("permanent_url")} required pattern="https://.+"
+            <input autoComplete="off" id={ids.u} type="url" className={FORM_CONTROL_CLASS} value={form.permanent_url} onChange={set("permanent_url")} required pattern="https://.+"
                    title="An address that starts with https://" />
           </GuidedField>
           {warnings}
           <GuidedField label="Title" htmlFor={ids.ti} required>
-            <input id={ids.ti} className={FORM_CONTROL_CLASS} value={form.title} onChange={set("title")} required />
+            <input autoComplete="off" id={ids.ti} className={FORM_CONTROL_CLASS} value={form.title} onChange={set("title")} required />
           </GuidedField>
           <GuidedField label="Citation" htmlFor={ids.c} required help={FIELD_HELP.citation}>
-            <input id={ids.c} className={FORM_CONTROL_CLASS} value={form.citation} onChange={set("citation")} required />
+            <input autoComplete="off" id={ids.c} className={FORM_CONTROL_CLASS} value={form.citation} onChange={set("citation")} required />
           </GuidedField>
           <FormGrid>
             <GuidedField label="Language" htmlFor={ids.l} required help={FIELD_HELP.language}>
-              <input id={ids.l} className={FORM_CONTROL_CLASS} value={form.language} onChange={set("language")} required minLength={2} maxLength={10} />
+              <input autoComplete="off" id={ids.l} className={FORM_CONTROL_CLASS} value={form.language} onChange={set("language")} required minLength={2} maxLength={10} />
             </GuidedField>
             <GuidedField label="Internal notes" htmlFor={ids.n}>
-              <input id={ids.n} className={FORM_CONTROL_CLASS} value={form.internal_notes} onChange={set("internal_notes")} />
+              <input autoComplete="off" id={ids.n} className={FORM_CONTROL_CLASS} value={form.internal_notes} onChange={set("internal_notes")} />
             </GuidedField>
           </FormGrid>
         </>

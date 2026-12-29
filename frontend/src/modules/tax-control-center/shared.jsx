@@ -637,7 +637,7 @@ export function ReasonModal({ open, title, description, submitLabel, busy, error
       {children}
       <Field label={optional ? "Reason (optional)" : "Reason"} htmlFor={id} required={!optional}
              hint={`${hint ? `${hint} ` : ""}Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>
-        <textarea id={id} className={FORM_CONTROL_CLASS} rows={3} value={reason} minLength={minLength}
+        <textarea autoComplete="off" id={id} className={FORM_CONTROL_CLASS} rows={3} value={reason} minLength={minLength}
                   onChange={(e) => setReason(e.target.value)} required={!optional} />
       </Field>
     </FormModal>
@@ -699,7 +699,7 @@ export function OptionalReasonInput({ value, onChange, label = "Reason (optional
   return (
     <label htmlFor={id} className="block min-w-0 flex-1 text-xs">
       <span className={`mb-1 block font-semibold ${MUTED}`}>{label}</span>
-      <input id={id} className={FORM_CONTROL_CLASS} value={value} maxLength={2000}
+      <input autoComplete="off" id={id} className={FORM_CONTROL_CLASS} value={value} maxLength={2000}
              placeholder={`Why, in ${DECISION_REASON_MIN}+ characters (kept in the audit log)`}
              onChange={(e) => onChange(e.target.value)} />
     </label>

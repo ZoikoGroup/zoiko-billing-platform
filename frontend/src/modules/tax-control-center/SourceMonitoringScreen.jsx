@@ -57,10 +57,10 @@ function AddMonitor({ onDone }) {
                  title="Monitor an official source" submitLabel="Add"
                  description="https only, on an allowlisted official host. Detection only: nothing is published from it.">
         <FormGrid>
-          <GuidedField label="Title" htmlFor={`${id}-t`} required><input id={`${id}-t`} className={FORM_CONTROL_CLASS} required value={form.title} onChange={set("title")} /></GuidedField>
-          <GuidedField help={FIELD_HELP.handoff} label="Source reference (e.g. S11)" htmlFor={`${id}-r`}><input id={`${id}-r`} className={FORM_CONTROL_CLASS} value={form.handoff_ref} onChange={set("handoff_ref")} /></GuidedField>
+          <GuidedField label="Title" htmlFor={`${id}-t`} required><input autoComplete="off" id={`${id}-t`} className={FORM_CONTROL_CLASS} required value={form.title} onChange={set("title")} /></GuidedField>
+          <GuidedField help={FIELD_HELP.handoff} label="Source reference (e.g. S11)" htmlFor={`${id}-r`}><input autoComplete="off" id={`${id}-r`} className={FORM_CONTROL_CLASS} value={form.handoff_ref} onChange={set("handoff_ref")} /></GuidedField>
         </FormGrid>
-        <GuidedField help={"The official page to look at. It must start with https:// and be on an official site that we allow."} label="Monitoring URL" htmlFor={`${id}-u`} required><input id={`${id}-u`} type="url" className={FORM_CONTROL_CLASS} required value={form.monitoring_url} onChange={set("monitoring_url")} /></GuidedField>
+        <GuidedField help={"The official page to look at. It must start with https:// and be on an official site that we allow."} label="Monitoring URL" htmlFor={`${id}-u`} required><input autoComplete="off" id={`${id}-u`} type="url" className={FORM_CONTROL_CLASS} required value={form.monitoring_url} onChange={set("monitoring_url")} /></GuidedField>
         <GuidedField help={FIELD_HELP.risk_tier} label="Risk tier" htmlFor={`${id}-k`} required>
           <Select id={`${id}-k`} value={form.risk_tier} onChange={set("risk_tier")} options={TIERS} placeholder="" aria-label="Risk tier" />
         </GuidedField>
@@ -100,10 +100,10 @@ function ProposeChange({ monitor, onDone }) {
           </GuidedField>
         )}
         {needsValue && form.action === "CHANGE_URL" && (
-          <GuidedField label="New URL" htmlFor={`${id}-v`} required><input id={`${id}-v`} type="url" className={FORM_CONTROL_CLASS} required value={form.value} onChange={set("value")} /></GuidedField>
+          <GuidedField label="New URL" htmlFor={`${id}-v`} required><input autoComplete="off" id={`${id}-v`} type="url" className={FORM_CONTROL_CLASS} required value={form.value} onChange={set("value")} /></GuidedField>
         )}
         <GuidedField label="Reason" htmlFor={`${id}-why`} required>
-          <textarea id={`${id}-why`} className={FORM_CONTROL_CLASS} rows={3} required minLength={3} value={form.reason} onChange={set("reason")} />
+          <textarea autoComplete="off" id={`${id}-why`} className={FORM_CONTROL_CLASS} rows={3} required minLength={3} value={form.reason} onChange={set("reason")} />
         </GuidedField>
       </FormModal>
     </>
@@ -230,7 +230,7 @@ function Reviews({ user, reviews, reload }) {
                   <>
                     <label className="text-xs">
                       <span className={`block ${MUTED}`}>New source revision #</span>
-                      <input className={FORM_CONTROL_CLASS} inputMode="numeric" aria-label={`Source revision for review ${r.id}`} value={revisions[r.id] || ""}
+                      <input autoComplete="off" className={FORM_CONTROL_CLASS} inputMode="numeric" aria-label={`Source revision for review ${r.id}`} value={revisions[r.id] || ""}
                              onChange={(e) => setRevisions((v) => ({ ...v, [r.id]: e.target.value }))} />
                     </label>
                     <Button size="sm" title={ACTION_HELP.monitor.dismiss} onClick={() => actions.ask(`DISMISSED-${r.id}`)}>Dismiss</Button>

@@ -496,10 +496,13 @@ class MarketAvailabilityService(_VersionWorkflow):
         return errors
 
     def _draft_errors(self, row: TaxMarketAvailabilityVersion) -> list[str]:
-        """Item 49: an evidence reference must be one. An empty one is already reported by ``errors``."""
+        """Item 49: an evidence reference must be one (an empty one is already reported by ``errors``). Item 176: a required
+        gate can't rest on a source without evidence, a retired one or a replaced revision."""
         from app.modules.tax.draft_hygiene import evidence_problems
+        from app.modules.tax.gate_sources import source_errors
 
-        return [p for p in evidence_problems(row.gates) if not p.endswith("without an evidence reference.")]
+        return [p for p in evidence_problems(row.gates) if not p.endswith("without an evidence reference.")] \
+            + source_errors(self.db, row)
 
     def describe(self, row) -> dict:
         return {

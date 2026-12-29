@@ -65,7 +65,7 @@ function FlagRow({ item, modes, onChanged }) {
             </FullLabelSelect>
           </Field>
           <Field label="Reason (recorded in the audit log)" htmlFor={`${id}-reason`}>
-            <input id={`${id}-reason`} className={FORM_CONTROL_CLASS} value={reason} maxLength={2000}
+            <input autoComplete="off" id={`${id}-reason`} className={FORM_CONTROL_CLASS} value={reason} maxLength={2000}
                    onChange={(e) => setReason(e.target.value)} />
           </Field>
           <button type="submit" disabled={busy || unchanged || reason.trim().length < 5}

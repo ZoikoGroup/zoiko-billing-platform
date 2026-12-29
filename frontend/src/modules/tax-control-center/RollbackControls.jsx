@@ -82,12 +82,12 @@ function ProposeModal({ open, kind, version, onCancel, onDone }) {
       )}
       {kind === "rule_pack" && !quarantine && (
         <Field label="Time zone whose date the rollback starts on (IANA)" htmlFor={`${id}-zone`}>
-          <input id={`${id}-zone`} className={FORM_CONTROL_CLASS} value={zone} placeholder="Europe/London"
+          <input autoComplete="off" id={`${id}-zone`} className={FORM_CONTROL_CLASS} value={zone} placeholder="Europe/London"
                  onChange={(e) => setZone(e.target.value)} />
         </Field>
       )}
       <Field label="Reason" htmlFor={`${id}-reason`} required>
-        <textarea id={`${id}-reason`} className={FORM_CONTROL_CLASS} rows={3} minLength={3} required value={reason}
+        <textarea autoComplete="off" id={`${id}-reason`} className={FORM_CONTROL_CLASS} rows={3} minLength={3} required value={reason}
                   onChange={(e) => setReason(e.target.value)} />
       </Field>
       <label className={`flex items-start gap-2 text-sm ${STRONG}`}>

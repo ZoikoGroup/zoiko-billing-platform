@@ -644,7 +644,7 @@ export function useListTools({ items, noun, searchText, countryOf, country, setC
           <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Search</span>
           <span className="relative block">
             <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input id={`${base}-search`} type="search" value={search} onChange={(e) => setSearch(e.target.value)} className={`${FORM_CONTROL_CLASS} !pl-9`} placeholder="Type a word or number" />
+            <input autoComplete="off" id={`${base}-search`} type="search" value={search} onChange={(e) => setSearch(e.target.value)} className={`${FORM_CONTROL_CLASS} !pl-9`} placeholder="Type a word or number" />
           </span>
         </label>
         {countryOf && <CountryFilter id={`${base}-country`} value={country} onChange={setCountry}

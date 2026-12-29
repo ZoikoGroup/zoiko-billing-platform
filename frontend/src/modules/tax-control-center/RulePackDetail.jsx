@@ -237,7 +237,7 @@ function GoldenReportModal({ open, pack, running, onClose, onDone }) {
   const warning = { commit: commitWarning(form.commit, running), ci_run_url: runUrlWarning(form.ci_run_url) };
   const field = (key, label, props = {}) => (
     <GuidedField label={label} htmlFor={`${base}-${key}`} required={props.required} help={HELP[key]} hint={NOTE[key]}>
-      <input id={`${base}-${key}`} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
+      <input autoComplete="off" id={`${base}-${key}`} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
       {key === "commit" && running && (
         <p className={`mt-1 flex flex-wrap items-center gap-x-2 text-xs ${MUTED}`} data-testid="running-commit">
           <span>The server runs <code title={running}>{running.slice(0, 12)}</code></span>

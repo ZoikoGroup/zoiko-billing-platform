@@ -132,7 +132,7 @@ function CommentThread({ rule, comments, canComment, onAdd }) {
         <form onSubmit={send} className="mt-2 space-y-2">
           <InlineError message={error} />
           <Field label={replyTo ? `Reply on ${rule.id}` : `Add a comment on ${rule.id}`} htmlFor={`${id}-t`}>
-            <textarea id={`${id}-t`} className={FORM_CONTROL_CLASS} rows={2} value={text} maxLength={4000}
+            <textarea autoComplete="off" id={`${id}-t`} className={FORM_CONTROL_CLASS} rows={2} value={text} maxLength={4000}
                       onChange={(e) => setText(e.target.value)} />
           </Field>
           <div className="flex gap-2">

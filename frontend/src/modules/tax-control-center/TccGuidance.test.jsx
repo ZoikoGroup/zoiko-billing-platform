@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { axe } from "../../test/a11y";
 
-// Items 162 to 168 (29 Dec 2026). Display only: the backend keeps every rule, and tests/privacy/test_tcc_guidance.py checks what it says.
+// Items 162 to 177 (29 Dec 2026). Display only: the backend keeps every rule, and tests/privacy/test_tcc_guidance.py checks what it says.
 vi.setConfig({ testTimeout: 20000 });
 
 const { svc, review, current } = vi.hoisted(() => {
@@ -24,6 +24,8 @@ vi.mock("./rulePackReviewService", async (importOriginal) =>
 import TaxControlCenterPage from "./TaxControlCenterPage";
 import { commitWarning, isPlaceholder, noStartDate, runUrlWarning } from "./RulePackDetail";
 import { suggestedVersion } from "./RulePackCatalogue";
+import { groupsFor, joinReferences } from "./gateReferences";
+import { GATES, copiedGates, gateCount, gateExample } from "./gates";
 import { resetPeopleCache } from "./shared";
 
 const page = (items) => Promise.resolve({ items, next_cursor: null });
@@ -228,44 +230,206 @@ describe("166: separation of duties is visible", () => {
   });
 });
 
-describe("167: insert a reference as gate evidence", () => {
-  const GROUPS = [{ key: "sources", label: "Sources", items: ["UK-11: VATA 1994, captured 20 Dec 2026"] },
-    { key: "rule_packs", label: "Rule packs", items: ["GB-VAT v3 (Active): 9 of 9 fixtures signed"] }, { key: "exports", label: "Evidence exports", items: [] }];
+// ── Gates: items 167 and 169 to 177 ─────────────────────────────────────
 
-  const editor = async (over) => {
-    svc.getGateReferences.mockResolvedValue({ groups: GROUPS });
-    svc.listMarketAvailability.mockImplementation(() => page([market({ status: "PENDING_REVIEW", maker_user_id: null, ...over })]));
+const AU10 = "AU-10: GST Act 1999 (rev 16), captured 20 Dec 2026", AU05 = "AU-05: GSTR 2019/1 (rev 14), captured 19 Dec 2026", AU06 = "AU-06: LCR 2018/1 (rev 15), captured 19 Dec 2026";
+const RUN14 = "Regression run 14, 28 Dec 2026, AU-GST-DOMESTIC-SERVICES v3: 0 differences in 12 test cases";
+const SIGNED = "AU-GST-DOMESTIC-SERVICES v3 (rule pack 3): 9 of 9 fixtures signed", GOLDEN = "AU-GST-DOMESTIC-SERVICES v3 golden report: 9 passed, 0 failed, commit 47b1d009a1a1";
+const GROUPS = [
+  { key: "primary_sources", label: "Primary legal sources", items: [AU10] }, { key: "sources", label: "Other sources", items: [AU05, AU06] },
+  { key: "rates", label: "Rates", items: [] }, { key: "rule_packs", label: "Rule packs", items: ["AU-GST-DOMESTIC-SERVICES v3 (rule pack 3, active)"] },
+  { key: "golden_reports", label: "Golden reports", items: [GOLDEN] }, { key: "fixtures", label: "Fixture signing", items: [SIGNED] },
+  { key: "regression", label: "Regression runs", items: [RUN14] }, { key: "exports", label: "Evidence exports", items: [] }];
+const auMarket = (over = {}) => market({ jurisdiction_id: 3, jurisdiction_code: "AU", tax_type: "GST", transaction_class: "B2B_SERVICES", status: "PENDING_REVIEW", maker_user_id: null, ...over });
+const passed = (evidence_ref) => ({ status: "PASSED", evidence_ref });
+const KEYS = GATES.map((g) => g.key);
+/** Every gate passed, but 05, which doesn't apply. */
+const DONE_GATES = Object.fromEntries(GATES.map((g) => [g.key, g.no === "05" ? { status: "NOT_APPLICABLE", notes: "No provider" } : passed(`Evidence ${g.no} of #4`)]));
+
+const openAmend = async (over, rows = []) => {
+  svc.getGateReferences.mockResolvedValue({ groups: GROUPS });
+  svc.listMarketAvailability.mockImplementation(() => page([auMarket(over), ...rows]));
+  show("availability?open=5");
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(await dialog.findByRole("button", { name: /^Amend/ }));
+  await waitFor(() => expect(svc.getGateReferences).toHaveBeenCalledWith("AU"));
+  return within((await screen.findAllByRole("dialog")).at(-1));
+};
+const pickerOf = async (form, no) => { click(form, `Insert reference for gate ${no}`); return within(await form.findByRole("group", { name: `References for gate ${no}` })); };
+const evidence = (form, no) => form.getAllByLabelText("Evidence ref")[Number(no) - 1];
+
+describe("167, 170 to 172: insert references as gate evidence", () => {
+  it.each([["01", ["Primary legal sources"]], ["02", ["Primary legal sources", "Other sources"]], ["03", ["Regression runs", "Golden reports"]],
+    ["04", ["Fixture signing", "Golden reports"]], ["06", []], ["07", ["This draft"]]])("gate %s offers first what it is about", (no, first) => {
+    const { fits, others } = groupsFor(no, GROUPS, auMarket());
+    expect(fits.map((g) => g.label)).toEqual(first);
+    expect([...fits, ...others].every((g) => g.items.length)).toBe(true);
+    expect(others.some((g) => fits.includes(g))).toBe(false);
+  });
+
+  it("puts several sources into one reference, and shows what is already chosen", async () => {
+    const form = await openAmend();
+    let pick = await pickerOf(form, "02");
+    expect(pick.getAllByRole("group").map((g) => g.querySelector("legend").textContent)).toEqual(
+      ["Primary legal sources", "Other sources", "Rule packs", "Golden reports", "Fixture signing", "Regression runs"]);
+    for (const name of [AU05, AU10, AU06]) fireEvent.click(pick.getByRole("checkbox", { name }));
+    click(pick, "Insert 3 references");
+    expect(evidence(form, "02")).toHaveValue(`${AU10}; ${AU05}; ${AU06}`);
+    pick = await pickerOf(form, "02");
+    expect(pick.getByRole("checkbox", { name: AU05 })).toBeChecked();
+    fireEvent.click(pick.getByRole("checkbox", { name: AU05 }));
+    click(pick, "Insert 2 references");
+    expect(evidence(form, "02")).toHaveValue(`${AU10}; ${AU06}`);
+  });
+
+  it("offers regression runs for gate 03", async () => {
+    const form = await openAmend();
+    const pick = await pickerOf(form, "03");
+    fireEvent.click(pick.getByRole("checkbox", { name: RUN14 }));
+    click(pick, "Insert");
+    expect(evidence(form, "03")).toHaveValue(RUN14);
+  });
+
+  it("keeps what a person typed, and tells apart references that start the same", () => {
+    expect(joinReferences("Contract 7; A 1", ["A 1", "A 1 b"], ["A 1 b"])).toBe("Contract 7; A 1 b");
+    expect(joinReferences("A 1 b", ["A 1", "A 1 b"], [])).toBe("");
+    expect(joinReferences(null, ["A"], ["A"])).toBe("A");
+  });
+
+  it("refuses more text than the field holds", async () => {
+    const long = ["x", "y"].map((c) => c.repeat(600));
+    svc.getGateReferences.mockResolvedValue({ groups: [{ key: "sources", label: "Other sources", items: long }] });
+    svc.listMarketAvailability.mockImplementation(() => page([auMarket()]));
     show("availability?open=5");
-    const dialog = within(await screen.findByRole("dialog"));
-    fireEvent.click(await dialog.findByRole("button", { name: /^Amend/ }));
-    await waitFor(() => expect(svc.getGateReferences).toHaveBeenCalledWith("GB"));
-    return within((await screen.findAllByRole("dialog")).at(-1));
-  };
-
-  it("groups what the registry holds, and gate 07 can point at this draft", async () => {
-    const form = await editor();
-    click(form, "Insert reference for gate 07");
-    const pick = await form.findByLabelText("References for gate 07");
-    expect([...pick.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["This draft", "Sources", "Rule packs"]);
-    const own = within(pick).getAllByRole("option").find((o) => o.value.startsWith("Market availability 5:"));
-    type(pick, own.value);
-    expect(form.getAllByLabelText("Evidence ref")[6]).toHaveValue(own.value);
+    fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: /^Amend/ }));
+    const form = within((await screen.findAllByRole("dialog")).at(-1));
+    await waitFor(() => expect(svc.getGateReferences).toHaveBeenCalled());
+    const pick = await pickerOf(form, "02");
+    for (const box of pick.getAllByRole("checkbox")) fireEvent.click(box);
+    expect(pick.getByRole("alert")).toHaveTextContent("the field holds 1000");
+    expect(pick.getByRole("button", { name: "Insert 2 references" })).toBeDisabled();
   });
 
   it("gate 06 exports the evidence and refers to it", async () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() }));
     svc.getEvidenceBundle.mockResolvedValue({ generated_at: "2026-12-29T09:00:00Z", bundle_sha256: "f".repeat(64) });
-    const form = await editor();
+    const form = await openAmend();
     fireEvent.click(await form.findByRole("button", { name: "Export evidence now" }));
-    await waitFor(() => expect(form.getAllByLabelText("Evidence ref")[5].value).toMatch(/^Evidence export of market availability 5, 29 Dec 2026, SHA-256 f{12}$/));
+    await waitFor(() => expect(evidence(form, "06").value).toMatch(/^Evidence export of market availability 5, 29 Dec 2026, SHA-256 f{12}$/));
     expect(svc.getEvidenceBundle).toHaveBeenCalledWith("market_availability", 5, "json");
     vi.unstubAllGlobals();
   });
 
-  it("a new draft is told to save first", async () => {
+  it("asks a new draft for its jurisdiction first, and gate 07 to be saved first", async () => {
     show("availability");
-    fireEvent.click((await screen.findAllByRole("button", { name: /Draft|New market/ }))[0]);
-    expect(await screen.findByText(/^Save the draft first to get its number\./)).toBeInTheDocument();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Draft availability" }))[0]);
+    const form = within(await screen.findByRole("dialog"));
+    expect(form.getByText(/^Save the draft first to get its number\./)).toBeInTheDocument();
+    click(form, "Insert reference for gate 01");
+    expect(form.getByText(/^Choose the jurisdiction first/)).toBeInTheDocument();
+    expect(svc.getGateReferences).not.toHaveBeenCalled();
+  });
+});
+
+describe("169: no browser suggestions", () => {
+  it("every text field of the Tax Control Center switches autofill off", () => {
+    const files = import.meta.glob("./*.jsx", { query: "?raw", import: "default", eager: true });
+    const open = [];
+    for (const [file, text] of Object.entries(files)) {
+      if (file.includes(".test.")) continue;
+      for (const m of text.matchAll(/<(?:input|textarea)\b/g)) {
+        const tag = text.slice(m.index, m.index + 700).split(/\/>|<\//)[0];
+        if (!/type="(checkbox|radio|file)"/.test(tag) && !/autoComplete="(off|one-time-code)"/.test(tag)) open.push(`${file}: ${tag.slice(0, 60)}`);
+      }
+    }
+    expect(Object.keys(files).length).toBeGreaterThan(30);
+    expect(open).toEqual([]);
+  });
+});
+
+describe("173: examples of the market's own country", () => {
+  it("shows Australian ones for Australia, British ones for the UK and neutral ones elsewhere", async () => {
+    const all = (code) => GATES.map((g) => gateExample(g, code)).join(" | ");
+    expect(all("AU")).not.toMatch(/VATA|UK-|GB/);
+    expect(all("AU-NSW")).toBe(all("AU"));
+    expect(all("GB")).toMatch(/VATA 1994/);
+    for (const other of ["FR", undefined]) expect(all(other)).not.toMatch(/VATA|UK-|GB|AU/);
+    const form = await openAmend();
+    expect(evidence(form, "01").placeholder).toMatch(/^e\.g\. AU-10/);
+  });
+});
+
+describe("174: gate 07 in one click", () => {
+  const own = "Market availability #5, AU GST, services to businesses";
+  it("fills in the number of the saved draft, without Amend", async () => {
+    svc.listMarketAvailability.mockImplementation(() => page([auMarket()]));
+    svc.amendAvailability.mockResolvedValue(auMarket({ gates: { [KEYS[6]]: passed(own) } }));
+    show("availability?open=5");
+    const offer = await screen.findByTestId("fill-gate-07");
+    expect(offer).toHaveTextContent(own);
+    click(within(offer), "Mark gate 07 passed with it");
+    await waitFor(() => expect(svc.amendAvailability).toHaveBeenCalledWith(5, { gates: { [KEYS[6]]: passed(own) } }));
+    await waitFor(() => expect(screen.queryByTestId("fill-gate-07")).toBeNull());
+  });
+  it.each([["the gate has its evidence", REVIEWER, { gates: { [KEYS[6]]: passed("Market availability #5") } }], ["it was submitted", REVIEWER, { status: "IN_APPROVAL" }],
+    ["the person can't prepare markets", PUBLISHER, {}]])("isn't offered when %s", async (_, user, over) => {
+    current.user = user;
+    svc.listMarketAvailability.mockImplementation(() => page([auMarket(over)]));
+    show("availability?open=5");
+    await screen.findByTestId("market-duties");
+    expect(screen.queryByTestId("fill-gate-07")).toBeNull();
+  });
+});
+
+describe("175: copy the gates of another sale type", () => {
+  it("copies gates 01 to 06 of a market of the same country, and never gate 07", async () => {
+    const rows = [auMarket({ id: 4, transaction_class: "B2C_SERVICES", status: "ACTIVE", gates: DONE_GATES }), market({ id: 1, gates: DONE_GATES }), auMarket({ id: 3, status: "REJECTED", gates: DONE_GATES })];
+    svc.amendAvailability.mockResolvedValue(auMarket());
+    const form = await openAmend({}, rows);
+    const from = form.getByLabelText("Copy gates from another market of this country");
+    expect(within(from).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a market…", "#4 AU GST, services to consumers (6 of 6 required · 1 not applicable)"]);
+    type(from, "4");
+    click(form, "Copy gates");
+    expect(evidence(form, "02")).toHaveValue("Evidence 02 of #4");
+    expect(evidence(form, "07")).toHaveValue("");
+    expect(form.getAllByLabelText("Status")[6]).toHaveValue("NOT_STARTED");
+    expect(form.getByText(/^Copied gates 01 to 06 from #4\./)).toBeInTheDocument();
+    expect(svc.amendAvailability).not.toHaveBeenCalled();                                  // nothing is saved, validated or sent on
+    click(form, "Save changes");
+    await waitFor(() => expect(svc.amendAvailability).toHaveBeenCalledTimes(1));
+    expect(svc.availabilityAction).not.toHaveBeenCalled();
+    expect(copiedGates(DONE_GATES)[KEYS[4]]).toEqual({ status: "NOT_APPLICABLE", evidence_ref: "", notes: "No provider" });
+  });
+  it("sends an emptied evidence text as empty, so that the old one doesn't stay", async () => {
+    svc.amendAvailability.mockResolvedValue(auMarket());
+    const form = await openAmend({ gates: { [KEYS[0]]: { status: "NOT_STARTED", evidence_ref: "AU-10 rev 19" } } });
+    type(evidence(form, "01"), "");
+    click(form, "Save changes");
+    await waitFor(() => expect(svc.amendAvailability).toHaveBeenCalled());
+    expect(svc.amendAvailability.mock.calls[0][1].gates[KEYS[0]]).toEqual({ status: "NOT_STARTED", evidence_ref: null });
+  });
+});
+
+describe("176: a gate that cites a source without evidence", () => {
+  it("says so at the gate, in the draft and to the approver", async () => {
+    const gate_warnings = [{ gate: KEYS[0], message: "cites AU-10 rev 19, which has no captured evidence", refused: true }, { gate: KEYS[2], message: "cites AU-05 rev 3, which is retired", refused: false }];
+    svc.listMarketAvailability.mockImplementation(() => page([auMarket({ gate_warnings, status: "VALIDATION_FAILED",
+      validation_errors: [`Gate ${KEYS[0]} cites AU-10 rev 19, which has no captured evidence.`] })]));
+    show("availability?open=5");
+    expect(await screen.findByTestId("gate-warning-01")).toHaveTextContent("This gate cites AU-10 rev 19, which has no captured evidence. The market can't be validated until you choose another source with Amend.");
+    expect(screen.getByTestId("gate-warning-03")).toHaveTextContent("This gate cites AU-05 rev 3, which is retired. Check it before you go on.");
+    expect(screen.getByText(/^Gate 01 \(Legal authority and usage rights\) cites AU-10 rev 19.*Fix it with Amend, under Launch gates: use Insert reference/)).toBeInTheDocument();
+  });
+});
+
+describe("177: what a complete market counts", () => {
+  it("doesn't wait for a gate that is not applicable", async () => {
+    expect(gateCount("NATIVE_RULEPACK_APPROVED", DONE_GATES).text).toBe("6 of 6 required · 1 not applicable");
+    expect(gateCount("PROVIDER_APPROVED", DONE_GATES).text).toBe("6 of 7 required");       // gate 05 can't be waived there
+    expect(gateCount("NATIVE_RULEPACK_APPROVED", {}).text).toBe("0 of 7 required");
+    svc.listMarketAvailability.mockImplementation(() => page([auMarket({ gates: DONE_GATES })]));
+    show("availability");
+    expect(await screen.findByText("6 of 6 required · 1 not applicable")).toBeInTheDocument();
   });
 });
 

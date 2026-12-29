@@ -45,18 +45,18 @@ function SignModal({ target, onClose, onSubmit, busy, error }) {
       </Field>
       {result === "PASS" && (
         <Field label="Evidence reference" htmlFor={`${id}-e`} required>
-          <input id={`${id}-e`} className={FORM_CONTROL_CLASS} value={evidence} onChange={(e) => setEvidence(e.target.value)} required />
+          <input autoComplete="off" id={`${id}-e`} className={FORM_CONTROL_CLASS} value={evidence} onChange={(e) => setEvidence(e.target.value)} required />
         </Field>
       )}
       {result === "NOT_APPLICABLE" && (
         <Field label="Rationale" htmlFor={`${id}-n`} required hint="Only for a requirement that truly does not apply.">
-          <textarea id={`${id}-n`} className={FORM_CONTROL_CLASS} rows={3} value={rationale} minLength={10}
+          <textarea autoComplete="off" id={`${id}-n`} className={FORM_CONTROL_CLASS} rows={3} value={rationale} minLength={10}
                     onChange={(e) => setRationale(e.target.value)} required />
         </Field>
       )}
       {(result === "FAIL" || result === "BLOCKED") && (
         <Field label="Why" htmlFor={`${id}-w`} required>
-          <textarea id={`${id}-w`} className={FORM_CONTROL_CLASS} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} required />
+          <textarea autoComplete="off" id={`${id}-w`} className={FORM_CONTROL_CLASS} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} required />
         </Field>
       )}
       {(result === "PASS" || result === "NOT_APPLICABLE") && (
@@ -86,7 +86,7 @@ function NewScopeModal({ open, onClose, onSubmit, busy, error }) {
                onSubmit={() => onSubmit(Object.fromEntries(Object.entries(form).filter(([, v]) => String(v || "").trim())))}>
       {fields.map(([key, label, required = true]) => (
         <Field key={key} label={label} htmlFor={`${id}-${key}`} required={required}>
-          <input id={`${id}-${key}`} className={FORM_CONTROL_CLASS} value={form[key] || ""} required={required}
+          <input autoComplete="off" id={`${id}-${key}`} className={FORM_CONTROL_CLASS} value={form[key] || ""} required={required}
                  onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
         </Field>
       ))}

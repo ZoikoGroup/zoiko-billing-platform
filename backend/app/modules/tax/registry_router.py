@@ -68,6 +68,7 @@ from app.modules.tax.policy_schemas import (
     RulePackRegisterRequest,
     TaxCodeUpsertRequest,
 )
+from app.modules.tax.gate_sources import with_warnings
 from app.modules.tax.policy_service import (
     ActivationCancellationService,
     MarketAvailabilityService,
@@ -670,6 +671,10 @@ def publish_staged_rate(
 # a different TAX_PUBLISHER approves and publishes with MFA step-up.
 # ═════════════════════════════════════════════════════════════════════════
 
+def _market_view(db: Session, row) -> dict:
+    return with_warnings(db, [row], view_availability)[0]
+
+
 @admin_router.get("/market-availability", summary="List market availability versions")
 def list_market_availability(
     status_filter: Optional[PlatformVersionStatus] = Query(None, alias="status"),
@@ -684,7 +689,7 @@ def list_market_availability(
     elif not include_withdrawn:
         q = q.filter(TaxMarketAvailabilityVersion.status != PlatformVersionStatus.WITHDRAWN)
     rows, next_cursor = paginate(q.order_by(TaxMarketAvailabilityVersion.id).all(), page)
-    return {"items": [view_availability(r) for r in rows], "next_cursor": next_cursor}
+    return {"items": with_warnings(db, rows, view_availability), "next_cursor": next_cursor}
 
 
 @admin_router.get("/market-availability/class-support",
@@ -705,7 +710,7 @@ def draft_market_availability(
     payload = data.model_dump(exclude_none=True)
     row = MarketAvailabilityService(db).draft(actor_id=current_user.id, **payload)
     db.commit()
-    return view_availability(row)
+    return _market_view(db, row)
 
 
 @admin_router.patch("/market-availability/{version_id}", summary="Amend a draft availability version")
@@ -718,7 +723,7 @@ def amend_market_availability(
     row = MarketAvailabilityService(db).amend(actor_id=current_user.id, version_id=version_id,
                                               changes=data.model_dump(exclude_unset=True))
     db.commit()
-    return view_availability(row)
+    return _market_view(db, row)
 
 
 @admin_router.get("/market-availability/gate-references", summary="Records a launch gate's evidence can point to")
@@ -758,7 +763,7 @@ def _availability_action(action: str, capability: str, step_up: bool):
                           utc_offset=data.utc_offset)
         row = getattr(svc, action)(**kwargs)
         db.commit()
-        return view_availability(row)
+        return _market_view(db, row)
     return handler
 
 
@@ -1149,7 +1154,7 @@ def _withdraw(service, view):
 
 for _path, _service, _view, _noun in (
         ("tax-code-sets", TaxCodeSetService, view_code_set, "tax-code set version"),
-        ("market-availability", MarketAvailabilityService, lambda _db, row: view_availability(row), "market availability version"),
+        ("market-availability", MarketAvailabilityService, lambda db, row: _market_view(db, row), "market availability version"),
         ("rule-packs", RulePackService, lambda db, row: panel_view(db, row), "rule-pack version")):
     admin_router.add_api_route(f"/{_path}/{{version_id}}/withdraw", _withdraw(_service, _view), methods=["POST"],
                                summary=f"Withdraw a {_noun} that was never submitted")
