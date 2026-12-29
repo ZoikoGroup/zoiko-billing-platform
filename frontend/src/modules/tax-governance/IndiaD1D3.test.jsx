@@ -124,9 +124,7 @@ describe("D3: the turnover band on the India company", () => {
 
 describe("D3: the SAC messages name the rule", () => {
   it("the SAC error names 78/2020-CT and the Rs 5 crore band; a 4-digit 99xx is left to the server", () => {
-    expect(HSN_SAC_MESSAGES.SAC_INVALID).toMatch(/6 digits and starts with 99/);
-    expect(HSN_SAC_MESSAGES.SAC_INVALID).toMatch(/78\/2020-CT/);
-    expect(HSN_SAC_MESSAGES.SAC_INVALID).toMatch(/Rs 5 crore/);
+    expect(HSN_SAC_MESSAGES.SAC_INVALID).toBe("A service SAC has 6 digits and starts with 99. 4 digits are accepted only for a company up to Rs 5 crore (Notification 78/2020-CT), and only when Zoiko has turned this on for your organization.");
     expect(checkHsnSac("9983", true)).toBeNull();
     expect(checkHsnSac("1234", true)).toBe("SAC_INVALID");
     expect(checkHsnSac("998314", true)).toBeNull();

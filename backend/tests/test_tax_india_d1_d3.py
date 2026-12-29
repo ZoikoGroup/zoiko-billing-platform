@@ -157,7 +157,10 @@ def _propose(w, code):                                                          
 def test_classification_four_digit_sac_only_when_the_tenant_flag_is_enforce(w):           # noqa: F811
     with pytest.raises(BadRequestException) as exc:
         _propose(w, "9983")
-    assert "SAC_INVALID" in str(exc.value) and "78/2020-CT" in str(exc.value)             # the message names the rule
+    # the exact text, the same as on the product screen (indiaGst.js, pinned in IndiaD1D3.test.jsx)
+    assert "(SAC_INVALID)" in str(exc.value)
+    assert ("A service SAC has 6 digits and starts with 99. 4 digits are accepted only for a company up to Rs 5 crore "
+            "(Notification 78/2020-CT), and only when Zoiko has turned this on for your organization.") in str(exc.value)
     set_flag(w["db"], w["org"].id, SAC, "audit")
     with pytest.raises(BadRequestException):
         _propose(w, "9983")
