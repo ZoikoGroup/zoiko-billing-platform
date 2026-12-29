@@ -121,6 +121,7 @@ describe("Pilot readiness (items 186 to 190, 192, 197, 198)", () => {
     expect(within(pack).getByText("Done").closest(".rounded-full").className).toContain("emerald");
     expect(within(screen.getByText("Item mfa").closest("tr")).getByText("Not done").closest(".rounded-full").className).toContain("amber");
     expect(screen.queryByRole("link", { name: /^Item/ })).toBeNull();
+    expect(screen.getByText("Item mfa").closest("tr")).toHaveTextContent("Open Configuration (your role can't open this screen)");
     cleanup();
     current.user = AUDITOR;
     readiness();

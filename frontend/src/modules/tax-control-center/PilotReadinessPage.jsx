@@ -200,7 +200,7 @@ function CountryLaunch({ launch, roles }) {
         {r.detail && <p>{r.detail}</p>}
         {!r.done && (r.next || r.link) && (
           <p className="mt-1" data-testid="next-step">
-            {r.next && <><span className="font-semibold">Next:</span> {r.next} </>}<ScreenLink to={r.link} roles={roles}>{r.link_label || "Open the screen"}</ScreenLink>
+            {r.next && <><span className="font-semibold">Next:</span> {r.next} </>}<ScreenLink to={r.link} roles={roles}>{r.link_label || "Open the screen"}</ScreenLink>{!canOpen(r.link, roles) && " (your role can't open this screen)"}
           </p>
         )}
         <Evidence items={r.evidence} roles={roles} />

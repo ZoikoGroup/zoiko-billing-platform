@@ -24,7 +24,9 @@ export function ScrollRow({ children, activeKey, className = "", scrollerClassNa
     measure();
   }, [measure]);
 
-  useLayoutEffect(() => { showActive(); }, [activeKey, showActive]);
+  // The arrow buttons take room when they appear, so the current tab is brought into view once more then.
+  const withArrows = arrows && (edge.left || edge.right);
+  useLayoutEffect(() => { showActive(); }, [activeKey, showActive, withArrows]);
 
   // A resize or a phone rotation changes what fits: keep the current tab in view again. (No ResizeObserver: scrollbars
   // appearing inside this row could resize it and re-trigger itself.)
@@ -34,7 +36,6 @@ export function ScrollRow({ children, activeKey, className = "", scrollerClassNa
   }, [showActive]);
 
   if (arrows) {
-    const more = edge.left || edge.right;
     const go = (way) => {
       const el = ref.current;
       const left = el.scrollLeft + way * Math.max(160, el.clientWidth * 0.7);
@@ -49,9 +50,9 @@ export function ScrollRow({ children, activeKey, className = "", scrollerClassNa
     );
     return (
       <div className={`flex items-stretch gap-2 ${className}`} data-testid="scroll-row">
-        {more && arrow(-1, ChevronLeft, "Show earlier tabs", edge.left)}
+        {withArrows && arrow(-1, ChevronLeft, "Show earlier tabs", edge.left)}
         <div ref={ref} onScroll={measure} className={`relative min-w-0 flex-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${scrollerClassName}`}>{children}</div>
-        {more && arrow(1, ChevronRight, "Show more tabs", edge.right)}
+        {withArrows && arrow(1, ChevronRight, "Show more tabs", edge.right)}
       </div>
     );
   }
