@@ -19,5 +19,17 @@ See `_TEMPLATE.json` (ignored by the harness). Required: `id`, `scope`, `signed.
 `signed.status` = `SIGNED`, `registry` (the published rate the fixture assumes), `case`, `expected`.
 A fixture with `synthetic: true` is refused here: synthetic fixtures live only inside tests.
 
-Today this folder holds no signed fixture, so the signed-fixture test is skipped with the reason
-"NEEDS PEOPLE (Tax Lead)". The skip is the honest status.
+`case.pack_version` names the exact rule pack version the Tax Lead reviewed, and the harness runs that version. Without it the
+catalogue's default version runs.
+
+A held case (no tax may be charged) is written `"expected": {"tax": null, "outcome": "NOT_DETERMINED"}`: every line must be held, with
+no rate and no tax. A result of 0% fails it.
+
+## What is here
+
+| Scope | Files | Decision |
+|---|---|---|
+| UK domestic pilot, `GB-VAT-DOMESTIC-SERVICES` version 3 | `GB_UKB5-001.json` to `GB_UKB5-008.json` | `DEC-2026-12-29-UK-GOLDEN` |
+
+Nothing is signed for any other country or version. If the folder is ever empty, the signed-fixture test is skipped with the
+reason "NEEDS PEOPLE (Tax Lead)".
