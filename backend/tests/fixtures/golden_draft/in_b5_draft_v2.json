@@ -1,0 +1,1141 @@
+{
+  "name": "India draft golden fixtures, IN-GST-DOMESTIC-SERVICES version 2",
+  "label": "DRAFT - engineering expectations for adviser review; not signed evidence; never read by golden_signed",
+  "fixtures": [
+    {
+      "id": "DRAFT-INB5-001",
+      "title": "Different States, business buyer: IGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-09"
+      ],
+      "source_lines": [
+        "IN-01g p.7 (IGST Act s 5(1)): \"there shall be levied a tax called the integrated goods and services tax on all inter-State supplies of goods or services or both\"",
+        "IN-01g p.8 (IGST Act s 7(3)): \"supply of services, where the location of the supplier and the place of supply are in- (a) two different States; (b) two different Union territories; or (c) a State and a Union territory, shall be treated as a supply of services in the course of inter-State trade or commerce.\"",
+        "IN-01g p.10 (IGST Act s 12(2)(a)): \"made to a registered person shall be the location of such person;\"",
+        "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-001",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": true,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ],
+        "buyer_gstin_states": [
+          "29"
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-IGST",
+                "rate": "18",
+                "tax": "180.00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-002",
+      "title": "Different States, software sold as a digital service to a consumer: IGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-09"
+      ],
+      "source_lines": [
+        "IN-01g p.7 (IGST Act s 5(1)): \"there shall be levied a tax called the integrated goods and services tax on all inter-State supplies of goods or services or both\"",
+        "IN-01g p.8 (IGST Act s 7(3)): \"supply of services, where the location of the supplier and the place of supply are in- (a) two different States; (b) two different Union territories; or (c) a State and a Union territory, shall be treated as a supply of services in the course of inter-State trade or commerce.\"",
+        "IN-01g p.10 (IGST Act s 12(2)(b)): \"made to any person other than a registered person shall be,- (i) the location of the recipient where the address on record exists; and (ii) the location of the supplier of services in other cases.\"",
+        "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-002",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-IGST",
+                "rate": "18",
+                "tax": "180.00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-003",
+      "title": "Same Union territory without a legislature (Chandigarh): CGST and UTGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-04",
+        "IN-10"
+      ],
+      "source_lines": [
+        "IN-01a p.19 (CGST Act s 9(1)): \"there shall be levied a tax called the central goods and services tax on all intra-State supplies of goods or services or both\"",
+        "IN-01g p.8 (IGST Act s 8(2)): \"supply of services where the location of the supplier and the place of supply of services are in the same State or same Union territory shall be treated as intra-State supply\"",
+        "IN-01a p.14 (CGST Act s 2(114)): \"'Union territory' means the territory of- (a) the Andaman and Nicobar Islands; (b) Lakshadweep; (c) Dadra and Nagar Haveli and Daman and Diu; (d) Ladakh; (e) Chandigarh; and (f) Other territory.\"",
+        "IN-04 p.9 (11/2017-Central Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\"",
+        "IN-10 p.9 (11/2017-Union Territory Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-CGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        },
+        {
+          "component": "IN-UTGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-10 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-003",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "CH",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-CGST",
+                "rate": "9",
+                "tax": "90.00"
+              },
+              {
+                "code": "IN-UTGST",
+                "rate": "9",
+                "tax": "90.00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-004",
+      "title": "Two different Union territories (Chandigarh to Ladakh): IGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-09"
+      ],
+      "source_lines": [
+        "IN-01g p.8 (IGST Act s 7(3)): \"supply of services, where the location of the supplier and the place of supply are in- (a) two different States; (b) two different Union territories; or (c) a State and a Union territory, shall be treated as a supply of services in the course of inter-State trade or commerce.\"",
+        "IN-01a p.14 (CGST Act s 2(114)): \"'Union territory' means the territory of- (a) the Andaman and Nicobar Islands; (b) Lakshadweep; (c) Dadra and Nagar Haveli and Daman and Diu; (d) Ladakh; (e) Chandigarh; and (f) Other territory.\"",
+        "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-004",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "LA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-IGST",
+                "rate": "18",
+                "tax": "180.00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-005",
+      "title": "Same State (Maharashtra): CGST and SGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-04"
+      ],
+      "source_lines": [
+        "IN-01a p.19 (CGST Act s 9(1)): \"there shall be levied a tax called the central goods and services tax on all intra-State supplies of goods or services or both\"",
+        "IN-01g p.8 (IGST Act s 8(2)): \"supply of services where the location of the supplier and the place of supply of services are in the same State or same Union territory shall be treated as intra-State supply\"",
+        "IN-04 p.9 (11/2017-Central Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-CGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-005",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "MH",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": null,
+      "blocked": "NOT FOUND IN SOURCES: the SGST rate. Each State sets it in its own notification, and none is in the source register (IN-12 was never collected). The central notifications give only CGST 9%."
+    },
+    {
+      "id": "DRAFT-INB5-006",
+      "title": "No service code (SAC) on the line: held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-21"
+      ],
+      "source_lines": [
+        "IN-21 p.43 (rule 46(g)): \"Harmonised System of Nomenclature code for goods or services;\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [],
+      "case": {
+        "id": "DRAFT-INB5-006",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": null
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-INB5-007",
+      "title": "4-digit service code while india_sac_digits_by_turnover is off: held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-11",
+        "IN-21"
+      ],
+      "source_lines": [
+        "IN-21 p.43 (rule 46(g)): \"Harmonised System of Nomenclature code for goods or services;\"",
+        "IN-11 p.1: \"Up to rupees five crores 4\"; \"more than rupees five crores 6\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [],
+      "case": {
+        "id": "DRAFT-INB5-007",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "9983"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-INB5-008",
+      "title": "4-digit service code with india_sac_digits_by_turnover on, seller up to Rs 5 crore: taxed",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-11",
+        "IN-09"
+      ],
+      "source_lines": [
+        "IN-11 p.1: \"Up to rupees five crores 4\"; \"more than rupees five crores 6\"",
+        "IN-01g p.8 (IGST Act s 7(3)): \"supply of services, where the location of the supplier and the place of supply are in- (a) two different States; (b) two different Union territories; or (c) a State and a Union territory, shall be treated as a supply of services in the course of inter-State trade or commerce.\"",
+        "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-008",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "9983"
+          }
+        ],
+        "four_digit_sac_on": true
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-IGST",
+                "rate": "18",
+                "tax": "180.00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-009",
+      "title": "Buyer outside India (export): refused",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01"
+      ],
+      "source_lines": [
+        "IN-01g p.3 (IGST Act s 2(6)), export of services: \"(ii) the recipient of service is located outside India; (iii) the place of supply of service is outside India;\" The treatment is not decided (DEC-2026-12-29-IN-PARTB), so the pack refuses."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [],
+      "case": {
+        "id": "DRAFT-INB5-009",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "US",
+        "buyer_state": null,
+        "business": true,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-INB5-010",
+      "title": "Buyer is a Special Economic Zone unit: refused",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01"
+      ],
+      "source_lines": [
+        "IN-01g p.8 (IGST Act s 7(5)(b)): \"to or by a Special Economic Zone developer or a Special Economic Zone unit\" is inter-State. The treatment is not decided, so the pack refuses."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [],
+      "case": {
+        "id": "DRAFT-INB5-010",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": true,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ],
+        "buyer_sez": true
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-INB5-011",
+      "title": "Foreign seller, digital service to a consumer in India (OIDAR): refused",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01"
+      ],
+      "source_lines": [
+        "IN-01d p.64 (Finance Act 2023 s 160): \"'non-taxable online recipient' means any unregistered person receiving online information and database access or retrieval services located in taxable territory.\" The treatment is not decided, so the pack refuses."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [],
+      "case": {
+        "id": "DRAFT-INB5-011",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "GB",
+        "seller_state": null,
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-INB5-012",
+      "title": "Invoice not in INR: refused",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01"
+      ],
+      "source_lines": [
+        "No source for another currency is relied on. The pack covers INR only and refuses the rest."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [],
+      "case": {
+        "id": "DRAFT-INB5-012",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "USD",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-INB5-013",
+      "title": "Rounding, IGST: 0.25 at 18% is 0.045, rounded half up to 0.05",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-15",
+        "IN-01",
+        "IN-09"
+      ],
+      "source_lines": [
+        "IN-15 p.14 (FORM GST INV-01): \"Amount of IGST payable per item (rounded off to 2 decimals)\"",
+        "For the Tax Lead: IN-01a p.119 (CGST Act s 170) says \"The amount of tax ... shall be rounded off to the nearest rupee\". See DEC-2026-12-29-IN-B5, question 2",
+        "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-013",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "0.25",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "0.05",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "0.05",
+            "components": [
+              {
+                "code": "IN-IGST",
+                "rate": "18",
+                "tax": "0.05"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-014",
+      "title": "Rounding, CGST and UTGST: each 0.045 is rounded on its own to 0.05, together 0.10",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-15",
+        "IN-01",
+        "IN-04",
+        "IN-10"
+      ],
+      "source_lines": [
+        "IN-15 p.14 (FORM GST INV-01): \"Amount of IGST payable per item (rounded off to 2 decimals)\"",
+        "For the Tax Lead: IN-01a p.119 (CGST Act s 170) says \"The amount of tax ... shall be rounded off to the nearest rupee\". See DEC-2026-12-29-IN-B5, question 2",
+        "IN-04 p.9 (11/2017-Central Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\"",
+        "IN-10 p.9 (11/2017-Union Territory Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-CGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        },
+        {
+          "component": "IN-UTGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-10 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-014",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "CH",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "0.50",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "0.10",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "0.10",
+            "components": [
+              {
+                "code": "IN-CGST",
+                "rate": "9",
+                "tax": "0.05"
+              },
+              {
+                "code": "IN-UTGST",
+                "rate": "9",
+                "tax": "0.05"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-015A",
+      "title": "GSTIN in Karnataka, supply address in Chandigarh, seller in Chandigarh. Reading A, supply address: CGST and UTGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-04",
+        "IN-10"
+      ],
+      "source_lines": [
+        "IN-01g p.10 (IGST Act s 12(2)(a)): \"made to a registered person shall be the location of such person;\"",
+        "IN-01g p.8 (IGST Act s 8(2)): \"supply of services where the location of the supplier and the place of supply of services are in the same State or same Union territory shall be treated as intra-State supply\"",
+        "IN-04 p.9 (11/2017-Central Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\"",
+        "IN-10 p.9 (11/2017-Union Territory Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-CGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        },
+        {
+          "component": "IN-UTGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-10 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-015A",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "CH",
+        "business": true,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ],
+        "buyer_gstin_states": [
+          "29"
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-CGST",
+                "rate": "9",
+                "tax": "90.00"
+              },
+              {
+                "code": "IN-UTGST",
+                "rate": "9",
+                "tax": "90.00"
+              }
+            ]
+          }
+        ]
+      },
+      "place_of_supply_reading": "SUPPLY_ADDRESS",
+      "blocked": "DECISION NEEDED (Tax Lead): place of supply for a buyer with a GSTIN, DEC-2026-12-29-IN-B5 question 1. Not offered for signature until one reading is chosen. This is what the code does today."
+    },
+    {
+      "id": "DRAFT-INB5-015B",
+      "title": "The same sale. Reading B, registered location: IGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-09"
+      ],
+      "source_lines": [
+        "IN-01g p.10 (IGST Act s 12(2)(a)): \"made to a registered person shall be the location of such person;\"",
+        "IN-01g p.8 (IGST Act s 7(3)): \"supply of services, where the location of the supplier and the place of supply are in- (a) two different States; (b) two different Union territories; or (c) a State and a Union territory, shall be treated as a supply of services in the course of inter-State trade or commerce.\"",
+        "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-015B",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "CH",
+        "business": true,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ],
+        "buyer_gstin_states": [
+          "29"
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-IGST",
+                "rate": "18",
+                "tax": "180.00"
+              }
+            ]
+          }
+        ]
+      },
+      "place_of_supply_reading": "REGISTERED_LOCATION",
+      "blocked": "DECISION NEEDED (Tax Lead): place of supply for a buyer with a GSTIN, DEC-2026-12-29-IN-B5 question 1. Not offered for signature until one reading is chosen. "
+    },
+    {
+      "id": "DRAFT-INB5-016A",
+      "title": "GSTIN in Chandigarh, supply address in Karnataka, seller in Chandigarh. Reading A, supply address: IGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-09"
+      ],
+      "source_lines": [
+        "IN-01g p.10 (IGST Act s 12(2)(a)): \"made to a registered person shall be the location of such person;\"",
+        "IN-01g p.8 (IGST Act s 7(3)): \"supply of services, where the location of the supplier and the place of supply are in- (a) two different States; (b) two different Union territories; or (c) a State and a Union territory, shall be treated as a supply of services in the course of inter-State trade or commerce.\"",
+        "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-016A",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": true,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ],
+        "buyer_gstin_states": [
+          "04"
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-IGST",
+                "rate": "18",
+                "tax": "180.00"
+              }
+            ]
+          }
+        ]
+      },
+      "place_of_supply_reading": "SUPPLY_ADDRESS",
+      "blocked": "DECISION NEEDED (Tax Lead): place of supply for a buyer with a GSTIN, DEC-2026-12-29-IN-B5 question 1. Not offered for signature until one reading is chosen. This is what the code does today."
+    },
+    {
+      "id": "DRAFT-INB5-016B",
+      "title": "The same sale. Reading B, registered location: CGST and UTGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-04",
+        "IN-10"
+      ],
+      "source_lines": [
+        "IN-01g p.10 (IGST Act s 12(2)(a)): \"made to a registered person shall be the location of such person;\"",
+        "IN-01g p.8 (IGST Act s 8(2)): \"supply of services where the location of the supplier and the place of supply of services are in the same State or same Union territory shall be treated as intra-State supply\"",
+        "IN-04 p.9 (11/2017-Central Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\"",
+        "IN-10 p.9 (11/2017-Union Territory Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-CGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        },
+        {
+          "component": "IN-UTGST",
+          "rate_percent": "9",
+          "valid_from": "2017-07-01",
+          "valid_to": null,
+          "origin": "IN-10 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-016B",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": true,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ],
+        "buyer_gstin_states": [
+          "04"
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-CGST",
+                "rate": "9",
+                "tax": "90.00"
+              },
+              {
+                "code": "IN-UTGST",
+                "rate": "9",
+                "tax": "90.00"
+              }
+            ]
+          }
+        ]
+      },
+      "place_of_supply_reading": "REGISTERED_LOCATION",
+      "blocked": "DECISION NEEDED (Tax Lead): place of supply for a buyer with a GSTIN, DEC-2026-12-29-IN-B5 question 1. Not offered for signature until one reading is chosen. "
+    }
+  ]
+}

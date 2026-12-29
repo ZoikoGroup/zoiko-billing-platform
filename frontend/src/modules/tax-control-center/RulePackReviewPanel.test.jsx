@@ -164,6 +164,15 @@ describe("fixtures", () => {
     expect(btn("Sign DRAFT-UKB5-006")).toBeEnabled();
   });
 
+  it("names the taxes that make up an Indian line, so IGST and CGST + UTGST can be told apart", async () => {
+    const both = { tax: "180.00", lines: [{ outcome: "STANDARD", rate: "18", tax: "180.00", components: [
+      { code: "IN-CGST", rate: "9", tax: "90.00" }, { code: "IN-UTGST", rate: "9", tax: "90.00" }] }] };
+    setup({ fixtures: [fx({ fixture_id: "DRAFT-INB5-003", code_version: "2", expected: both, actual: both })] });
+    await show(publisher);
+    fireEvent.click(btn("Show values of DRAFT-INB5-003"));
+    expect(screen.getAllByText("Line 1: STANDARD, rate 18%, tax 180.00 (IN-CGST 90.00 + IN-UTGST 90.00)").length).toBe(2);
+  });
+
   it("a decision made on another version's results does not count as signed", async () => {
     setup({ decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7, at: "2026-12-18T10:00:00Z", stale: true }] });
     await show(publisher);
