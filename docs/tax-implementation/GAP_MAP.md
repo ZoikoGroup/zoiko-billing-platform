@@ -156,6 +156,23 @@ Contract, secrets, circuit breaker and conformance kit exist; `PROVIDER_REGISTRY
 
 Built in P1-4/P1-5 (fakes, live OFF): GST pack with SAC, GSTIN checksum, IRP contract + fake, IRN/QR/ack, cancel window, STATUTORY_PENDING, obligations. UI built in R2-12 (GSTIN checksum feedback, HSN/SAC, CGST/SGST/IGST split on the invoice panel and PDFs, IRP status/IRN/ack/signed QR, debit notes list/detail/create/PDF). Still missing: real GSP adapter, B2C QR, IRN for credit/debit notes, e-way bill, deadline alerts. Original list: e-invoice applicability from PAN turnover; CGST/SGST/UTGST/IGST place-of-supply; HSN/SAC; GSTIN checksum + lookup; IRP generate / get-by-document / signed QR; STATUTORY_PENDING; IRN cancel window; sandbox failure tests; INR fixture (1,000.00 → 90.00 + 90.00 or IGST 180.00). Build the IRP gateway against a contract with a fake until ClearTax / Masters India is chosen.
 
+### India source gaps (DEC-2026-12-29-IN-PARTB)
+
+Owner of every row: Rugvedh. SOURCE FOUND means the document is in `SOURCE_REGISTER.md` as DRAFT and waits for the Tax Lead's review.
+
+| Id | What was or is missing | Status |
+| --- | --- | --- |
+| IN-GAP-01 | Start date of Finance Act 2023 ss 160-162 | SOURCE FOUND: 1 October 2023 (IN-24 p.2) |
+| IN-GAP-02 | Start date of the IGST (Amendment) Act 2023 | SOURCE FOUND: 1 October 2023 (IN-25 p.14) |
+| IN-GAP-03 | Start date of Finance Act 2026 s 157, which omits IGST s 13(8)(b), intermediary services | SOURCE FOUND, one point open. The Act makes only ss 153-155 wait for a notification (IN-01f p.1), so none is expected for s 157. CBIC's page says 30.03.2026 (IN-W08). NEEDS SOURCE: the general rule that an Act with no stated date starts on assent |
+| IN-GAP-04 | Changes to CGST rule 46 after 26 December 2022 | SOURCE FOUND: 38/2023-CT, 51/2023-CT, 20/2024-CT (IN-26, IN-25, IN-27); current text on CBIC's page (IN-W07) |
+| IN-GAP-05 | Current consolidated CGST and IGST Acts as one document | NEEDS SOURCE. CBIC shows current text section by section; its PDFs stop at 2022 and 2020 |
+| IN-GAP-06 | Annexure to 11/2017-CTR | SOURCE FOUND (IN-29), as first issued. NEEDS SOURCE: any later change to the Annexure |
+| IN-GAP-07 | E-invoice master codes and validation rules | SOURCE FOUND as web pages (IN-W04, IN-W05, IN-W06). NEEDS SOURCE: which IGST rate to send for EXPWOP |
+| IN-GAP-08 | E-invoice threshold changes between 70/2020-CT and 10/2023-CT (from one hundred to ten crore) | NEEDS SOURCE. Not needed for today's threshold |
+| IN-GAP-09 | E-invoice form version 1.2 from 1 January 2027 (IN-28 p.98) | OPEN, code. `einvoice_service.SCHEMA_VERSION` is 1.1. No effect today because live e-invoicing is off; needed before it is switched on |
+| IN-GAP-10 | Rule 46(s) declaration on invoices by a seller above the e-invoice threshold that are not e-invoiced (IN-21 p.43) | OPEN, code. The declaration text was not found in the app. Needs a Tax Lead decision before an Indian pilot |
+
 ## Statutory FX and authority verification
 
 The only FX is `billing/services/exchange_rate_service.py` (open.er-api + hardcoded fallback) — **safe today and now enforced**: no tax path imports or calls it, guarded by `backend/tests/test_tax_fx_fence.py`. Done (P1-1): FX policy per jurisdiction/transaction/supply/currency; approved source and date rules; FX snapshot on quote; hold on missing/stale rate. Done (P1-9): HMRC VAT and ABN Lookup adapters behind flags (fakes only). Missing: India Rule 34; VIES adapter. `VerificationStatus` now has NOT_VALID / UNAVAILABLE / EXPIRED / REVIEW_REQUIRED (P1-4).
