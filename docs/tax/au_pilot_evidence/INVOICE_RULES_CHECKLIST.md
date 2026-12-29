@@ -13,7 +13,7 @@ Prepared by engineering. It is not tax advice and nobody has signed it.
 
 | Requirement | Source | Where on the PDF | Result | Test |
 |---|---|---|---|---|
-| In the approved form | s 29-70(1)(b); AU-22 p.4 para 7 | The whole document: there is no set layout | Pass, if the items below pass. Tax Lead to confirm (GAPS P0-6) | the tests below |
+| In the approved form | s 29-70(1)(b); AU-22 p.4 para 7 | The whole document: there is no set layout | Pass, if the items below pass. Agreed for the pilot; DRAFT until the Tax Lead has read the paragraph (GAPS P0-6) | the tests below |
 | Intended to be a tax invoice | s 29-70(1)(d) | Title "Tax Invoice" when GST is charged, "Invoice" when not | Pass | EV T02-T05 |
 | Seller's identity | s 29-70(1)(c)(i) | Top block: legal name | Pass. A company can't lose its legal name | EV T08 |
 | Seller's ABN | s 29-70(1)(c)(i) | Top block, "ABN 80 000 000 001" | Pass. Blocked when it is missing, invalid, or not the one in the company's GST registration on the tax date | EV T08 |
@@ -29,7 +29,7 @@ Prepared by engineering. It is not tax advice and nobody has signed it.
 
 | Requirement | AU-19 | Where on the PDF | Result |
 |---|---|---|---|
-| In the approved form | s 29-75(1) of the Act; AU-23 p.8 para 20 | The whole document: there is no set layout | Pass, if items (a) to (g) pass. Tax Lead to confirm (GAPS P0-6) |
+| In the approved form | s 29-75(1) of the Act; AU-23 p.8 para 20 | The whole document: there is no set layout | Pass, if items (a) to (g) pass. Agreed for the pilot; DRAFT until the Tax Lead has read the paragraph (GAPS P0-6) |
 | Intended to be an adjustment note, and its effect | (a) | Title "Adjustment Note"; "GST credited" or "GST added" | Pass |
 | Supplier's identity and ABN | (b) | Top block | Pass |
 | Recipient's identity or ABN | (c) | "Bill To" | Pass |

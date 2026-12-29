@@ -28,6 +28,9 @@ All pages in steps 1 to 5 are under **Super Admin → Tax & Compliance → Tax C
 - [ ] Pull requests #230 (adjustment notes), #236 (double-credit fix) and #238 (ABN check) are merged and deployed. The deploy also loads the authority
       `AU-LEG`, which step 1 needs.
 - [ ] The P0 gaps in [au_pilot_evidence/GAPS.md](au_pilot_evidence/GAPS.md) have been read.
+- [ ] **The pilot company is not a GST branch and not in a GST group.** Ask the company and write down who confirmed it and when:
+      name ____________ date ____________. If it is either, stop: it stays out of the pilot until the app has a branch-number
+      field (Tax Lead, 29 Dec 2026).
 - [ ] The maker has the original PDFs. They are not in git. File names and SHA-256 values are in
       [MANIFEST_AU.csv](../tax-implementation/sources/MANIFEST_AU.csv).
 - [ ] The Tax Lead has reviewed the quotes in [SOURCE_REGISTER.md](../tax-implementation/sources/SOURCE_REGISTER.md) and the
@@ -271,6 +274,9 @@ belong to a real business: never use it outside the test organization.
 
 - **Wrong draft, not yet submitted:** the Maker uses **Amend** or **Withdraw draft**.
 - **Wrong and submitted:** the Checker rejects it with a reason, and the Maker starts again.
+- **To stop Australia at once:** Market availability, **Pause Australia GST**. A Tax Reviewer asks with a reason; a different Tax
+  Publisher approves with MFA. New invoices are held; issued invoices and their credit notes keep working. **Resume Australia
+  GST** opens it again the same way.
 - **Wrong and published:** don't edit it. Stop, tell the Tax Lead, and don't issue Australian invoices until it is settled.
 
 ## Decided by the Tax Lead, 28 December 2026

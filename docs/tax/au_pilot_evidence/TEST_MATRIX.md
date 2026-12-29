@@ -46,7 +46,7 @@ PostgreSQL, with every publishing gate on.
 | T25 | GST changed after issue | EV `test_t25_nobody_can_change_the_gst_…` (5 people, 10 ways each; an adjustment note works) | Covered |
 | T26 | Accessibility and local formats | Frontend `*.a11y.test.jsx` (screens, not specific to Australia) | Partly. PDFs and emails have no accessibility test: GAPS P1-7 |
 | T27 | PDF or email fails | EV `test_t27_…` (PDF, email) | Covered |
-| T28 | Switching the pilot off | EV `test_t28_suspending_the_australian_market_…`: new invoices stop, issued ones and their credits keep working | Covered. The all-tenants emergency switch is tested on the UK only |
+| T28 | Switching the pilot off | EV `test_t28_suspending_the_australian_market_…`: new invoices stop, issued ones and their credits keep working; `test_market_pause_any_country.py` (the one-action pause and resume) | Covered. The all-tenants emergency switch is tested on the UK only |
 | T29 | Trail from product to invoice | EV `test_t01_t29_…` (product code, rate, rule pack hash, history) | Partly. The ledger end is out of scope |
 | T30 | A rule enacted later | EV `test_t19_t30_…` | Partly. The date mechanism is proven; no future Australian rule is in any pack |
 
