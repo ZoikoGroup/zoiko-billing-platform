@@ -3,8 +3,8 @@
 Made by `backend/tests/privacy/test_uk_pilot_samples.py` through the real endpoints. Everything in them is made up.
 The PDFs are not in the repository; they are written to `docs/tax/uk_pilot_evidence/samples/`, which is git-ignored.
 
-- Made: 2026-12-28 13:29 UTC
-- Build (last commit when made): `f813e916ed1b53095c9d5b446452742c6b0a6133`
+- Made: 2026-12-29 04:36 UTC
+- Build (last commit when made): `183b782f27c7b53647dedc09e1fe3c3c56fae241`
 - Environment: local, PostgreSQL, Python 3.11.9, Windows
 - Test data: the `uk` fixture of `backend/tests/privacy/test_uk_vat_full_check.py`
 - Rule pack code hash on every invoice below: `26f2276a61553d458fb902ef5647e0ddf4a06098c86bd7fe8ad4a95e3f7c1c9d`
@@ -14,13 +14,13 @@ one file only: use it to check that a file somebody sends you is the one describ
 
 | File | What it is | Invoice | Tax calculation | SHA-256 |
 |---|---|---|---|---|
-| 01_uk_b2b_saas_invoice.pdf | UK business customer, SaaS (DIG-STD) | INV/2026/00001 | 1 | `6184c74605355dd88cdca0b27fe98f530b17779df7191b81d604eb96d9d57353` |
-| 02_uk_b2c_saas_invoice.pdf | Private person, SaaS (DIG-STD) | INV/2026/00002 | 2 | `60ac1e311ce6f65b81ad17a97fdc5ea247f6c090d091b1837cf2c72f333b75a6` |
-| 03_uk_b2b_services_invoice.pdf | UK business customer, setup fee (SVC-STD) | INV/2026/00003 | 3 | `9d3fe1c65b58addf001a349d83d9e0f289d059eeea2022e0f6774788656a4e35` |
-| 04_uk_mixed_invoice.pdf | SaaS and setup fee on one invoice | INV/2026/00004 | 4 | `5bd7822e216955241992cda5a268ed41b012b53978f3d600bb315e88d105c0f3` |
-| 05_full_credit_note.pdf | Full credit of sample 02 | INV/2026/00002 | 2 | `5a20680bbbee2ec940aa5cdfeaddb99813322121956263658d13de21d21d9e01` |
-| 06_partial_credit_note.pdf | Half of sample 04 credited | INV/2026/00004 | 4 | `5526cd11685b034a3104c93e79e6c80e810cec0f16ef32f1f5099dbea2a51232` |
-| 07_paid_invoice.pdf | Sample 01 after payment in full | INV/2026/00001 | 1 | `d6467eb674d1baf1af1074fc3dde4cd3bf0610f9fcc7748bd622e9b7dee8ccd1` |
+| 01_uk_b2b_saas_invoice.pdf | UK business customer, SaaS (DIG-STD) | INV/2026/00001 | 1 | `881b05413b144f0ca6aa9b36dc4c3a2e3e5f145b38a2058736ebffa1aca96c27` |
+| 02_uk_b2c_saas_invoice.pdf | Private person, SaaS (DIG-STD) | INV/2026/00002 | 2 | `5b1ce6e49dc8bb4f5570d58ecb2bbbcc3dd783ee13be2b44635926bfdfd8afc4` |
+| 03_uk_b2b_services_invoice.pdf | UK business customer, setup fee (SVC-STD) | INV/2026/00003 | 3 | `611eb8a4f55f6917c83643b6e1f892750f84e5c366289722074a9f6e287088a8` |
+| 04_uk_mixed_invoice.pdf | SaaS and setup fee on one invoice | INV/2026/00004 | 4 | `c8d4a6072bd9b269f10225c934d410a9fb0cc4800d88f3f03757b9bbcbfb39c1` |
+| 05_full_credit_note.pdf | Full credit of sample 02 | INV/2026/00002 | 2 | `a6ebaee566007cefe393635bd1492ab4020f61534fa2180607d2d9b301e0ab3c` |
+| 06_partial_credit_note.pdf | Half of sample 04 credited | INV/2026/00004 | 4 | `4e381653fc62f074db6bbcc8b801796440a421cfcfc3229f1920f01c6685a8df` |
+| 07_paid_invoice.pdf | Sample 01 after payment in full | INV/2026/00001 | 1 | `1622163e4328493f29ab709f421fea4cc113054e6000a0ea79c093669304908c` |
 
 There is no receipt PDF in the app. Proof of payment is the receipt email plus the invoice, which then shows PAID.
 
@@ -37,7 +37,7 @@ Zoiko Test UK Ltd
 via Zoiko Billing
 AMOUNT DUE
 £120.00
-Payment is due by 27-01-2027
+Payment is due by 28-01-2027
 Zoiko Test UK Ltd
 10 Example Street
 London, EC1A 1AA
@@ -54,9 +54,9 @@ United Kingdom
 leeds.buyer.ltd@example.com
 VAT No. GB987654321
 Issue Date
-28-12-2026
+29-12-2026
 Due Date
-27-01-2027
+28-01-2027
 Balance Due
 £120.00
 Description
@@ -75,7 +75,7 @@ SAAS
  £20.00
  £120.00
 Amount in words
-£One Hundred Twenty Only
+One hundred and twenty pounds only
  Subtotal
  £100.00
  Total excluding VAT
@@ -104,7 +104,7 @@ Zoiko Test UK Ltd
 via Zoiko Billing
 AMOUNT DUE
 £120.00
-Payment is due by 27-01-2027
+Payment is due by 28-01-2027
 Zoiko Test UK Ltd
 10 Example Street
 London, EC1A 1AA
@@ -120,9 +120,9 @@ Sam Sample
 United Kingdom
 sam.sample@example.com
 Issue Date
-28-12-2026
+29-12-2026
 Due Date
-27-01-2027
+28-01-2027
 Balance Due
 £120.00
 Description
@@ -141,7 +141,7 @@ SAAS
  £20.00
  £120.00
 Amount in words
-£One Hundred Twenty Only
+One hundred and twenty pounds only
  Subtotal
  £100.00
  Total excluding VAT
@@ -170,7 +170,7 @@ Zoiko Test UK Ltd
 via Zoiko Billing
 AMOUNT DUE
 £60.00
-Payment is due by 27-01-2027
+Payment is due by 28-01-2027
 Zoiko Test UK Ltd
 10 Example Street
 London, EC1A 1AA
@@ -187,9 +187,9 @@ United Kingdom
 leeds.buyer.ltd@example.com
 VAT No. GB987654321
 Issue Date
-28-12-2026
+29-12-2026
 Due Date
-27-01-2027
+28-01-2027
 Balance Due
 £60.00
 Description
@@ -208,7 +208,7 @@ SETUP-FEE
  £10.00
  £60.00
 Amount in words
-£Sixty Only
+Sixty pounds only
  Subtotal
  £50.00
  Total excluding VAT
@@ -237,7 +237,7 @@ Zoiko Test UK Ltd
 via Zoiko Billing
 AMOUNT DUE
 £180.00
-Payment is due by 27-01-2027
+Payment is due by 28-01-2027
 Zoiko Test UK Ltd
 10 Example Street
 London, EC1A 1AA
@@ -254,9 +254,9 @@ United Kingdom
 leeds.buyer.ltd@example.com
 VAT No. GB987654321
 Issue Date
-28-12-2026
+29-12-2026
 Due Date
-27-01-2027
+28-01-2027
 Balance Due
 £180.00
 Description
@@ -283,7 +283,7 @@ SETUP-FEE
  £10.00
  £60.00
 Amount in words
-£One Hundred Eighty Only
+One hundred and eighty pounds only
  Subtotal
  £150.00
  Total excluding VAT
@@ -320,13 +320,13 @@ Sam Sample
 United Kingdom
 sam.sample@example.com
 Issue Date
-December 28, 2026
+December 29, 2026
 Type
-Partial Credit
+Full credit
 Status
 Issued
 Against invoice
-INV/2026/00002 dated December 28, 2026
+INV/2026/00002 dated December 29, 2026
 Description
 Qty
 VAT rate
@@ -334,6 +334,7 @@ Net amount
 VAT
 Total
 SaaS
+1
 20%
 £100.00
 £20.00
@@ -369,13 +370,13 @@ United Kingdom
 leeds.buyer.ltd@example.com
 VAT No. GB987654321
 Issue Date
-December 28, 2026
+December 29, 2026
 Type
-Partial Credit
+Partial credit
 Status
 Issued
 Against invoice
-INV/2026/00004 dated December 28, 2026
+INV/2026/00004 dated December 29, 2026
 Description
 Qty
 VAT rate
@@ -383,11 +384,13 @@ Net amount
 VAT
 Total
 SaaS
+50% of 1
 20%
 £50.00
 £10.00
 £60.00
 Setup fee
+50% of 1
 20%
 £25.00
 £5.00
@@ -415,7 +418,7 @@ Zoiko Test UK Ltd
 via Zoiko Billing
 AMOUNT DUE
 £0.00
-Payment is due by 27-01-2027
+Payment is due by 28-01-2027
 Zoiko Test UK Ltd
 10 Example Street
 London, EC1A 1AA
@@ -432,9 +435,9 @@ United Kingdom
 leeds.buyer.ltd@example.com
 VAT No. GB987654321
 Issue Date
-28-12-2026
+29-12-2026
 Due Date
-27-01-2027
+28-01-2027
 Balance Due
 £0.00
 Description
@@ -453,7 +456,7 @@ SAAS
  £20.00
  £120.00
 Amount in words
-£One Hundred Twenty Only
+One hundred and twenty pounds only
  Subtotal
  £100.00
  Total excluding VAT
@@ -482,5 +485,5 @@ Terms & Conditions
 Subject: Payment received by Zoiko Test UK Ltd
 
 ```text
-Review the payment, refund, dispute, or reconciliation status. Zoiko Billing Payment Received Dear Leeds Buyer Ltd, We have received your payment to Zoiko Test UK Ltd. Here are the details: Payment Number PAY-00001 Payment Date 2026-12-28 Amount GBP 120.00 Payment Method Thank you for your payment. If you have any questions regarding this transaction, please contact us. View receipt Zoiko Test UK Ltd — VAT no. GB123456789, 10 Example Street, London, EC1A 1AA, United Kingdom This is an automated billing message sent by Zoiko Test UK Ltd.
+Review the payment, refund, dispute, or reconciliation status. Zoiko Billing Payment Received Dear Leeds Buyer Ltd, We have received your payment to Zoiko Test UK Ltd. Here are the details: Payment Number PAY-00001 Payment Date 2026-12-29 Amount GBP 120.00 Thank you for your payment. If you have any questions regarding this transaction, please contact us. View receipt Zoiko Test UK Ltd — VAT no. GB123456789, 10 Example Street, London, EC1A 1AA, United Kingdom This is an automated billing message sent by Zoiko Test UK Ltd.
 ```
