@@ -5,6 +5,7 @@ import { Button, Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { canApproveTaxRegistry, canReadTaxRegistry } from "./access";
 import { decideFixture, getPackFixtures, getRuleComments, addRuleComment, signAllFixtures } from "./rulePackReviewService";
 import { ActionBar, DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, TaxStatusBadge, formatShortDateTime } from "./shared";
+import { plainError } from "./guide";
 
 import { platformRolesOf } from "../../config/roles";
 /* Review of a draft rule pack inside the app: comment threads per rule (tax_reviewer and tax_publisher), and per fixture the
@@ -133,7 +134,7 @@ function CommentThread({ rule, comments, canComment, onAdd }) {
         <form onSubmit={send} className="mt-2 space-y-2">
           <InlineError message={error} />
           <Field label={replyTo ? `Reply on ${rule.id}` : `Add a comment on ${rule.id}`} htmlFor={`${id}-t`}>
-            <textarea id={`${id}-t`} className={FORM_CONTROL_CLASS} rows={2} value={text} maxLength={4000}
+            <textarea autoComplete="off" id={`${id}-t`} className={FORM_CONTROL_CLASS} rows={2} value={text} maxLength={4000}
                       onChange={(e) => setText(e.target.value)} />
           </Field>
           <div className="flex gap-2">
@@ -164,15 +165,24 @@ const taxText = (v) => (v?.tax == null ? "no tax worked out" : `tax ${v.tax}`);
 
 const EXPECTED_TITLE = { signed: "Expected (signed)", rejected: "Expected (rejected)" };
 
-/** Who decided, and when: "Signed" as a chip, then "Name (email) · 28 Dec 2026, 10:48". */
+/** Who decided, and when, on one line (item 168): "Signed by Name (email) · 28 Dec 2026, 10:48", with the reason on request. */
 function DecisionNote({ decision }) {
+  const [shown, setShown] = useState(false);
+  const signed = decision.decision === "signed";
+  // Why a fixture was rejected is what the maker needs, so it is never folded.
+  const open = shown || !signed;
   return (
-    <p className="my-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-      <TaxStatusBadge status={decision.decision === "signed" ? "SIGNED" : "REJECTED"} />
-      <span className={`text-xs ${MUTED}`}>
-        {decision.actor_label || "An unknown account"} · {formatShortDateTime(decision.at)}{decision.reason ? ` · ${decision.reason}` : ""}
-      </span>
-    </p>
+    <div className="my-1" data-testid={`decision-${decision.fixture_id}`}>
+      <p className={`text-xs ${MUTED}`}>
+        <span className={`font-semibold ${signed ? "text-emerald-800 dark:text-emerald-200" : "text-red-800 dark:text-red-200"}`}>{signed ? "Signed" : "Rejected"}</span>
+        {" "}by {decision.actor_label || "an unknown account"} · {formatShortDateTime(decision.at)}
+        {signed && decision.reason && (
+          <button type="button" onClick={() => setShown((v) => !v)} aria-expanded={shown} aria-label={`${shown ? "Hide" : "Show"} the reason for ${decision.fixture_id}`}
+            className="ml-2 font-semibold text-brand-700 underline dark:text-brand-300">{shown ? "Hide reason" : "Show reason"}</button>
+        )}
+      </p>
+      {open && decision.reason && <p className={`mt-0.5 break-words text-xs ${STRONG}`}>Reason: {decision.reason}</p>}
+    </div>
   );
 }
 
@@ -216,7 +226,7 @@ function FixtureRow({ fixture, decision, blocked, onDecide, busyKey }) {
 const EMPTY = { comments: [], rules: [], commentable: false, fixtures: [], decisions: [] };
 
 /** The review of one version: its data, and the calls that change it. `version` goes up after each change. */
-export function useRulePackReview(pack, user, stepUp) {
+export function useRulePackReview(pack, user, stepUp, onDecided) {
   const [data, setData] = useState(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(null);
@@ -234,7 +244,7 @@ export function useRulePackReview(pack, user, stepUp) {
                 fixtures: f.fixtures || [], decisions: f.decisions || [] });
       setError(null);
     } catch (err) {
-      setError(err?.message || "Couldn't load the review.");
+      setError(plainError(err, "Couldn't load the review."));
     } finally { setLoaded(true); }
   }, [pack.id]);
   // The status too: once the version is decided the server closes the comments.
@@ -249,10 +259,11 @@ export function useRulePackReview(pack, user, stepUp) {
         const made = (done.items || [done]).filter((d) => d?.fixture_id);
         setData((d) => ({ ...d, decisions: [...d.decisions, ...made] }));
         setVersion((n) => n + 1);
+        onDecided?.(made.length, key);
         load();
       }
     } catch (err) {
-      setError(err?.message || "The decision was not recorded.");
+      setError(plainError(err, "The decision was not recorded."));
     } finally { setBusy(null); }
   };
   return {

@@ -63,23 +63,23 @@ function ScopeRow({ item, onDone }) {
         <InlineError message={error} />
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Organization ID" htmlFor={`${id}-org`}>
-            <input id={`${id}-org`} className={FORM_CONTROL_CLASS} inputMode="numeric" value={organization}
+            <input autoComplete="off" id={`${id}-org`} className={FORM_CONTROL_CLASS} inputMode="numeric" value={organization}
                    onChange={(e) => setOrganization(e.target.value)} />
           </Field>
           {needsSeller && (
             <Field label="Seller legal entity ID" htmlFor={`${id}-seller`}>
-              <input id={`${id}-seller`} className={FORM_CONTROL_CLASS} inputMode="numeric" value={seller}
+              <input autoComplete="off" id={`${id}-seller`} className={FORM_CONTROL_CLASS} inputMode="numeric" value={seller}
                      onChange={(e) => setSeller(e.target.value)} />
             </Field>
           )}
           {needsRegistration && (
             <Field label="Tax registration ID" htmlFor={`${id}-registration`}>
-              <input id={`${id}-registration`} className={FORM_CONTROL_CLASS} inputMode="numeric" value={registration}
+              <input autoComplete="off" id={`${id}-registration`} className={FORM_CONTROL_CLASS} inputMode="numeric" value={registration}
                      onChange={(e) => setRegistration(e.target.value)} />
             </Field>
           )}
           <Field label="Reason (at least 10 characters, recorded in the audit log)" htmlFor={`${id}-reason`}>
-            <input id={`${id}-reason`} className={FORM_CONTROL_CLASS} value={reason} maxLength={2000}
+            <input autoComplete="off" id={`${id}-reason`} className={FORM_CONTROL_CLASS} value={reason} maxLength={2000}
                    onChange={(e) => setReason(e.target.value)} />
           </Field>
         </div>

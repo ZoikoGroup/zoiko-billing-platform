@@ -155,7 +155,7 @@ def test_the_inbox_view_is_redacted_and_the_dashboard_counts_it(db_session, clie
     item = next(i for i in body.json()["items"] if i["kind"] == "einvoice_obligation")
     assert set(item) == {"kind", "id", "status", "organization_name", "seller_entity", "effective_from",
                          "effective_to", "document_types", "evidence_attached", "proposed_by", "proposed_at",
-                         "decision_reason", "decided_at", "can_decide", "reason_if_not", "proposed_by_label", "who_can_decide",
+                         "decision_reason", "decided_at", "can_decide", "reason_if_not", "not_you", "proposed_by_label", "who_can_decide",
                          "market_people", "market_gate_details"}
     assert item["evidence_attached"] is True and item["proposed_by"] == w["maker"].id
     data = c.get(f"{SA}/tax-compliance/dashboard").json()

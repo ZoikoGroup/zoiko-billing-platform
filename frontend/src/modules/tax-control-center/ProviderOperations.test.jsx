@@ -218,7 +218,7 @@ describe("P5 tax codes", () => {
     const { container } = renderAt("/super-admin/tax/tax-codes");
     expect(await screen.findByText("ZB-TC v2")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "approvals inbox" })).toHaveAttribute("href", "/super-admin/tax/inbox");
-    expect(screen.queryByRole("button", { name: /draft|approve|publish/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^draft( a| new|$)|^approve$|^publish$/i })).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(screen.getByRole("button", { name: "Open ZB-TC v2" }));
     expect(await screen.findByRole("cell", { name: "SVC" })).toBeInTheDocument();

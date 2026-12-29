@@ -48,15 +48,15 @@ function ChooseModal({ open, onClose, onDone }) {
                       .map((p) => ({ value: p.id, label: `${p.code} v${p.version} (${humanize(p.status)})` }))} />
           </Field>
           <Field label="Exit: at least this many invoices" htmlFor={`${base}-n`} required>
-            <input id={`${base}-n`} type="number" min="1" className={FORM_CONTROL_CLASS} value={form.exit_min_invoices}
+            <input autoComplete="off" id={`${base}-n`} type="number" min="1" className={FORM_CONTROL_CLASS} value={form.exit_min_invoices}
                    onChange={set("exit_min_invoices")} required />
           </Field>
           <Field label="Exit: over at least this many days" htmlFor={`${base}-d`} required>
-            <input id={`${base}-d`} type="number" min="1" className={FORM_CONTROL_CLASS} value={form.exit_min_days}
+            <input autoComplete="off" id={`${base}-d`} type="number" min="1" className={FORM_CONTROL_CLASS} value={form.exit_min_days}
                    onChange={set("exit_min_days")} required />
           </Field>
           <Field label="Reason" htmlFor={`${base}-r`} required>
-            <input id={`${base}-r`} className={FORM_CONTROL_CLASS} value={form.reason ?? ""} onChange={set("reason")} required />
+            <input autoComplete="off" id={`${base}-r`} className={FORM_CONTROL_CLASS} value={form.reason ?? ""} onChange={set("reason")} required />
           </Field>
         </FormGrid>
       </FormModal>

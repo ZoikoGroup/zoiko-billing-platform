@@ -121,13 +121,13 @@ describe("rates (items 16 and 17)", () => {
     expect(activeRateText({ id: 2 })).toBe("This is the active rate — version #2, published");
   });
 
-  it("truncates a long source title to one line with the full title as a tooltip", async () => {
+  it("wraps a long source title to two lines at most, with the full title as a tooltip", async () => {
     svc.listStagedRates.mockImplementation(() => page([published]));
     renderAt("/super-admin/tax/rates");
     const table = await screen.findByRole("table", { name: "Staged rates" });
     const full = `UK-01 · ${published.source.title}`;
     const cell = within(table).getByTitle(full);
-    expect(cell.className).toMatch(/truncate/);
+    expect(cell.className).toMatch(/line-clamp-2.*break-words/);
     expect(cell).toHaveTextContent(full);
   });
 });

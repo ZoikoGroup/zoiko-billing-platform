@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useId, useState } from "react";
 
-import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
+import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
+import { ACTION_HELP, ButtonHelp, FIELD_HELP, GuidedField, REJECT_START, plainError, useActions, useCountryChoice, useListTools } from "./guide";
 import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
   checkSourceNow, closeSourceReview, createSourceMonitor, decideMonitorChange, listReviewDues, listSourceMonitors,
   listSourceReviews, markDueReviewed, proposeMonitorChange, raiseMonitorTier,
 } from "./taxRegistryService";
-import { InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatShortDateTime, humanize, usePeopleNames, errorNode} from "./shared";
+import {
+  InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatShortDateTime, humanize, usePeopleNames, useSuccessToast, errorNode,
+} from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 5: official source monitoring. Detection only: a change opens a
@@ -23,6 +26,11 @@ const WEAKEN = [
   { value: "LOWER_TIER", label: "Check less often" }, { value: "TO_MANUAL", label: "Switch to manual checks" },
   { value: "CHANGE_URL", label: "Change the URL" }, { value: "DISABLE", label: "Disable" }, { value: "DELETE", label: "Delete (history kept)" },
 ];
+const DONE = {
+  check: (r) => `Check: ${humanize(r.outcome).toLowerCase()}.${r.outcome === "CHANGED" ? " Next: look at the review below." : ""}`,
+  raise: () => "Checked more often now.", approve: () => "Change approved. It is in effect now.", reject: () => "Change rejected. The source is checked as before.",
+  close: () => "Review closed.", due: () => "Recorded. The next date is set.",
+};
 const RANK = { HIGH_VOLATILITY: 0, NATIONAL_VAT_GST: 1, RESEARCH_ONLY: 2 };
 /** "National VAT/GST", not "National vat gst". */
 export const TIER_LABEL = { HIGH_VOLATILITY: "High volatility", NATIONAL_VAT_GST: "National VAT/GST", RESEARCH_ONLY: "Research only" };
@@ -39,23 +47,23 @@ function AddMonitor({ onDone }) {
     setBusy(true);
     setError(null);
     try { await createSourceMonitor({ ...form, handoff_ref: form.handoff_ref || undefined }); setOpen(false); onDone(); }
-    catch (err) { setError(err?.message || "Couldn't add the monitor."); }
+    catch (err) { setError(plainError(err, "Couldn't add the monitor.")); }
     finally { setBusy(false); }
   };
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>Monitor a source</Button>
+      <Button size="sm" className="max-sm:min-h-11" title={ACTION_HELP.monitor.add} onClick={() => setOpen(true)}>Monitor a source</Button>
       <FormModal open={open} onClose={() => setOpen(false)} onSubmit={submit} busy={busy} error={errorNode(error)}
                  title="Monitor an official source" submitLabel="Add"
                  description="https only, on an allowlisted official host. Detection only: nothing is published from it.">
         <FormGrid>
-          <Field label="Title" htmlFor={`${id}-t`} required><input id={`${id}-t`} className={FORM_CONTROL_CLASS} required value={form.title} onChange={set("title")} /></Field>
-          <Field label="Source reference (e.g. S11)" htmlFor={`${id}-r`}><input id={`${id}-r`} className={FORM_CONTROL_CLASS} value={form.handoff_ref} onChange={set("handoff_ref")} /></Field>
+          <GuidedField label="Title" htmlFor={`${id}-t`} required><input autoComplete="off" id={`${id}-t`} className={FORM_CONTROL_CLASS} required value={form.title} onChange={set("title")} /></GuidedField>
+          <GuidedField help={FIELD_HELP.handoff} label="Source reference (e.g. S11)" htmlFor={`${id}-r`}><input autoComplete="off" id={`${id}-r`} className={FORM_CONTROL_CLASS} value={form.handoff_ref} onChange={set("handoff_ref")} /></GuidedField>
         </FormGrid>
-        <Field label="Monitoring URL" htmlFor={`${id}-u`} required><input id={`${id}-u`} type="url" className={FORM_CONTROL_CLASS} required value={form.monitoring_url} onChange={set("monitoring_url")} /></Field>
-        <Field label="Risk tier" htmlFor={`${id}-k`} required>
+        <GuidedField help={"The official page to look at. It must start with https:// and be on an official site that we allow."} label="Monitoring URL" htmlFor={`${id}-u`} required><input autoComplete="off" id={`${id}-u`} type="url" className={FORM_CONTROL_CLASS} required value={form.monitoring_url} onChange={set("monitoring_url")} /></GuidedField>
+        <GuidedField help={FIELD_HELP.risk_tier} label="Risk tier" htmlFor={`${id}-k`} required>
           <Select id={`${id}-k`} value={form.risk_tier} onChange={set("risk_tier")} options={TIERS} placeholder="" aria-label="Risk tier" />
-        </Field>
+        </GuidedField>
       </FormModal>
     </>
   );
@@ -72,57 +80,66 @@ function ProposeChange({ monitor, onDone }) {
     setBusy(true);
     setError(null);
     try { await proposeMonitorChange(monitor.id, { action: form.action, reason: form.reason, value: form.value || undefined }); setOpen(false); onDone(); }
-    catch (err) { setError(err?.message || "Couldn't propose the change."); }
+    catch (err) { setError(plainError(err, "Couldn't propose the change.")); }
     finally { setBusy(false); }
   };
   const needsValue = form.action === "LOWER_TIER" || form.action === "CHANGE_URL";
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>Propose change</Button>
+      <Button size="sm" title={ACTION_HELP.monitor.propose} onClick={() => setOpen(true)}>Propose change</Button>
       <FormModal open={open} onClose={() => setOpen(false)} onSubmit={submit} busy={busy} error={errorNode(error)}
                  title={`Propose a change to ${monitor.title}`} submitLabel="Propose"
                  description="These changes can weaken detection: a different reviewer or publisher decides.">
-        <Field label="Change" htmlFor={`${id}-a`} required>
+        <GuidedField help={"What you want to change about the checking of this source."} label="Change" htmlFor={`${id}-a`} required>
           <Select id={`${id}-a`} value={form.action} onChange={set("action")} options={WEAKEN} placeholder="" aria-label="Change" />
-        </Field>
+        </GuidedField>
         {needsValue && form.action === "LOWER_TIER" && (
-          <Field label="New tier" htmlFor={`${id}-v`} required>
+          <GuidedField help={FIELD_HELP.risk_tier} label="New tier" htmlFor={`${id}-v`} required>
             <Select id={`${id}-v`} value={form.value} onChange={set("value")} aria-label="New tier"
                     options={TIERS.filter((t) => RANK[t.value] > RANK[monitor.risk_tier])} placeholder="Choose" />
-          </Field>
+          </GuidedField>
         )}
         {needsValue && form.action === "CHANGE_URL" && (
-          <Field label="New URL" htmlFor={`${id}-v`} required><input id={`${id}-v`} type="url" className={FORM_CONTROL_CLASS} required value={form.value} onChange={set("value")} /></Field>
+          <GuidedField label="New URL" htmlFor={`${id}-v`} required><input autoComplete="off" id={`${id}-v`} type="url" className={FORM_CONTROL_CLASS} required value={form.value} onChange={set("value")} /></GuidedField>
         )}
-        <Field label="Reason" htmlFor={`${id}-why`} required>
-          <textarea id={`${id}-why`} className={FORM_CONTROL_CLASS} rows={3} required minLength={3} value={form.reason} onChange={set("reason")} />
-        </Field>
+        <GuidedField label="Reason" htmlFor={`${id}-why`} required>
+          <textarea autoComplete="off" id={`${id}-why`} className={FORM_CONTROL_CLASS} rows={3} required minLength={3} value={form.reason} onChange={set("reason")} />
+        </GuidedField>
       </FormModal>
     </>
   );
 }
 
+/** The country a source reference starts with ("AU-10" → AU, "UK-01" → GB). A monitor has no country of its own. */
+const refCountry = (m) => { const c = /^([A-Z]{2})-/.exec(String(m.handoff_ref || "").toUpperCase())?.[1]; return c === "UK" ? "GB" : c || null; };
+const monitorStatus = (m) => (!m.enabled ? "SUSPENDED" : m.pending_change ? "IN_APPROVAL" : m.flapping ? "REVIEW_REQUIRED" : "ACTIVE");
+const MONITOR_WORDS = { SUSPENDED: "Stopped", IN_APPROVAL: "Change proposed", REVIEW_REQUIRED: "Needs review", ACTIVE: "Checking" };
+
 function Monitors({ user, monitors, dueCount = 0, reload }) {
   const nameOf = usePeopleNames();
-  const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
+  const toast = useSuccessToast();
+  const actions = useActions({ onDone: reload, toast, done: (key, r) => DONE[key.split("-")[0]](r) });
+  const { act } = actions;
+  const [country, setCountry] = useCountryChoice();
   const reviewer = canWriteTaxRegistry(platformRolesOf(user));
   const decider = reviewer || canApproveTaxRegistry(platformRolesOf(user));
-  const run = async (fn, done) => {
-    setError(null);
-    setNotice(null);
-    try { const r = await fn(); if (done) setNotice(done(r)); reload(); } catch (err) { setError(err?.message || "The action failed."); }
-  };
+  const canDecide = (m) => Boolean(m.pending_change) && decider && user?.id !== m.pending_change.proposed_by;
+  const tools = useListTools({
+    items: monitors, noun: "monitored sources", country, setCountry, countryOf: refCountry, statusOf: monitorStatus, statusLabel: (s) => MONITOR_WORDS[s], needsMe: canDecide,
+    searchText: (m) => `#${m.id} ${m.title} ${m.handoff_ref || ""} ${m.host || ""} ${tierLabel(m.risk_tier)}`,
+  });
+  const rejecting = actions.asking && monitors.find((m) => `reject-${m.pending_change?.id}` === actions.asking);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className={`text-sm font-bold ${STRONG}`}>Monitored sources</h3>
         {reviewer && <AddMonitor onDone={reload} />}
       </div>
-      <InlineError message={error} />
-      {notice && <p role="status" className={`text-sm ${STRONG}`}>{notice}</p>}
+      <InlineError message={actions.error} />
+      {monitors.length > 0 && tools.toolbar}
+      {monitors.length > 0 && !tools.rows.length && <p className={`py-4 text-center text-sm ${MUTED}`}>No monitored source matches these filters.</p>}
       <ul className="space-y-2">
-        {monitors.map((m) => (
+        {tools.rows.map((m) => (
           <li key={m.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={`text-sm font-semibold ${STRONG}`}>{m.title}{m.handoff_ref ? ` (${m.handoff_ref})` : ""}</span>
@@ -141,20 +158,23 @@ function Monitors({ user, monitors, dueCount = 0, reload }) {
             )}
             {m.pending_change && (
               <div className="mt-1 text-xs">
-                <p className={STRONG}>Proposed by {nameOf(m.pending_change.proposed_by)}: {humanize(m.pending_change.action)}{m.pending_change.value ? ` → ${m.pending_change.value}` : ""} ({m.pending_change.reason})</p>
-                {decider && user?.id !== m.pending_change.proposed_by && (
-                  <div className="mt-1 flex gap-2">
-                    <Button size="sm" variant="primary" onClick={() => run(() => decideMonitorChange(m.pending_change.id, true), () => "Change approved.")}>Approve change</Button>
-                    <Button size="sm" onClick={() => run(() => decideMonitorChange(m.pending_change.id, false, { reason: "Keep detection as it is" }), () => "Change rejected.")}>Reject change</Button>
+                <p className={`break-words ${STRONG}`}>Proposed by {nameOf(m.pending_change.proposed_by)}: {humanize(m.pending_change.action)}{m.pending_change.value ? ` → ${m.pending_change.value}` : ""} ({m.pending_change.reason})</p>
+                {canDecide(m) ? (
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    <Button size="sm" title={ACTION_HELP.monitor.reject} onClick={() => actions.ask(`reject-${m.pending_change.id}`, { text: "Keep detection as it is" })}>Reject change</Button>
+                    <Button size="sm" variant="primary" loading={actions.busy === `approve-${m.pending_change.id}`} title={ACTION_HELP.monitor.approve}
+                            onClick={() => act(`approve-${m.pending_change.id}`, () => decideMonitorChange(m.pending_change.id, true))}>Approve change</Button>
                   </div>
+                ) : (
+                  <p className={MUTED}>{user?.id === m.pending_change.proposed_by ? "You proposed it, so a different Tax Reviewer or Tax Publisher decides." : "A different Tax Reviewer or Tax Publisher decides."}</p>
                 )}
               </div>
             )}
             {reviewer && m.enabled && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => run(() => checkSourceNow(m.id), (r) => `Check: ${humanize(r.outcome).toLowerCase()}.`)}>Check now</Button>
+                <Button size="sm" loading={actions.busy === `check-${m.id}`} title={ACTION_HELP.monitor.check} onClick={() => act(`check-${m.id}`, () => checkSourceNow(m.id))}>Check now</Button>
                 {RANK[m.risk_tier] > 0 && (
-                  <Button size="sm" onClick={() => run(() => raiseMonitorTier(m.id, TIERS[RANK[m.risk_tier] - 1].value), () => "Checked more often now.")}>
+                  <Button size="sm" loading={actions.busy === `raise-${m.id}`} title={ACTION_HELP.monitor.raise} onClick={() => act(`raise-${m.id}`, () => raiseMonitorTier(m.id, TIERS[RANK[m.risk_tier] - 1].value))}>
                     Check more often
                   </Button>
                 )}
@@ -171,28 +191,30 @@ function Monitors({ user, monitors, dueCount = 0, reload }) {
           date (listed under Revalidation due); none is checked for changes automatically.
         </p>
       ) : <p className={`text-sm ${MUTED}`}>No source is monitored yet.</p>)}
+      {monitors.length > 0 && (
+        <ButtonHelp items={[reviewer && ["Check now", ACTION_HELP.monitor.check], reviewer && ["Check more often", ACTION_HELP.monitor.raise], reviewer && ["Propose change", ACTION_HELP.monitor.propose],
+          decider && ["Approve change", ACTION_HELP.monitor.approve], decider && ["Reject change", ACTION_HELP.monitor.reject]].filter(Boolean)} />
+      )}
+      <ReasonModal {...actions.dialog} busy={false} minLength={3} title={rejecting ? `Reject the change to ${rejecting.title}` : "Reject the change"} submitLabel="Reject change"
+                   description={ACTION_HELP.monitor.reject} onCancel={actions.stopAsking}
+                   onSubmit={(reason) => { const key = actions.asking; actions.stopAsking(); act(key, () => decideMonitorChange(Number(key.split("-")[1]), false, { reason }), reason); }} />
+      {toast.element}
     </div>
   );
 }
 
 function Reviews({ user, reviews, reload }) {
-  const [asking, setAsking] = useState(null);                  // {id, outcome} for the reason dialog
+  const toast = useSuccessToast();
+  const actions = useActions({ onDone: reload, toast, done: () => DONE.close() });
+  const asking = actions.asking && { id: Number(actions.asking.split("-")[1]), outcome: actions.asking.split("-")[0] };
   const [revisions, setRevisions] = useState({});             // review id -> typed source revision #
-  const [error, setError] = useState(null);
   const reviewer = canWriteTaxRegistry(platformRolesOf(user));
-  const close = async (review, outcome, reason) => {
-    setError(null);
-    try {
-      await closeSourceReview(review.id, { outcome, reason,
-        ...(outcome === "EVIDENCE_CAPTURED" ? { source_revision_id: Number(revisions[review.id]) } : {}) });
-      setAsking(null);
-      reload();
-    } catch (err) { setError(err?.message || "Couldn't close the review."); }
-  };
+  const close = (id, outcome, reason) => actions.act(`${outcome}-${id}`, async () => (await closeSourceReview(id, { outcome, reason,
+    ...(outcome === "EVIDENCE_CAPTURED" ? { source_revision_id: Number(revisions[id]) } : {}) })) || {}, reason);
   return (
     <div className="space-y-2">
       <h3 className={`text-sm font-bold ${STRONG}`}>Open reviews and reminders</h3>
-      <InlineError message={error} />
+      <InlineError message={actions.error} />
       <ul className="space-y-2">
         {reviews.map((r) => (
           <li key={r.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
@@ -208,14 +230,14 @@ function Reviews({ user, reviews, reload }) {
                   <>
                     <label className="text-xs">
                       <span className={`block ${MUTED}`}>New source revision #</span>
-                      <input className={FORM_CONTROL_CLASS} inputMode="numeric" aria-label={`Source revision for review ${r.id}`} value={revisions[r.id] || ""}
+                      <input autoComplete="off" className={FORM_CONTROL_CLASS} inputMode="numeric" aria-label={`Source revision for review ${r.id}`} value={revisions[r.id] || ""}
                              onChange={(e) => setRevisions((v) => ({ ...v, [r.id]: e.target.value }))} />
                     </label>
-                    <Button size="sm" variant="primary" disabled={!revisions[r.id]} onClick={() => close(r, "EVIDENCE_CAPTURED")}>Evidence captured</Button>
-                    <Button size="sm" onClick={() => setAsking({ id: r.id, outcome: "DISMISSED" })}>Dismiss</Button>
+                    <Button size="sm" title={ACTION_HELP.monitor.dismiss} onClick={() => actions.ask(`DISMISSED-${r.id}`)}>Dismiss</Button>
+                    <Button size="sm" variant="primary" title={ACTION_HELP.monitor.captured} disabled={!revisions[r.id]} onClick={() => close(r.id, "EVIDENCE_CAPTURED")}>Evidence captured</Button>
                   </>
                 ) : (
-                  <Button size="sm" variant="primary" onClick={() => setAsking({ id: r.id, outcome: "CHECKED" })}>Record check</Button>
+                  <Button size="sm" variant="primary" title={ACTION_HELP.monitor.checked} onClick={() => actions.ask(`CHECKED-${r.id}`)}>Record check</Button>
                 )}
               </div>
             )}
@@ -223,38 +245,44 @@ function Reviews({ user, reviews, reload }) {
         ))}
       </ul>
       {!reviews.length && <p className={`text-sm ${MUTED}`}>Nothing to review.</p>}
-      <ReasonModal open={Boolean(asking)} busy={false} error={null} minLength={3}
+      {reviewer && reviews.length > 0 && (
+        <ButtonHelp items={[["Evidence captured", `Type the number of the new source revision first. ${ACTION_HELP.monitor.captured}`], ["Dismiss", ACTION_HELP.monitor.dismiss], ["Record check", ACTION_HELP.monitor.checked]]} />
+      )}
+      {toast.element}
+      <ReasonModal {...actions.dialog} busy={false} minLength={3}
                    title={asking?.outcome === "DISMISSED" ? "Dismiss this change" : "Record the check"}
                    description={asking?.outcome === "DISMISSED" ? "Say why it isn't a legal change; dismissals are counted per source." : "Note what you checked."}
-                   submitLabel={asking?.outcome === "DISMISSED" ? "Dismiss" : "Record"} onCancel={() => setAsking(null)}
-                   onSubmit={(reason) => close(reviews.find((x) => x.id === asking.id), asking.outcome, reason)} />
+                   submitLabel={asking?.outcome === "DISMISSED" ? "Dismiss" : "Record"} onCancel={actions.stopAsking}
+                   onSubmit={(reason) => { const { id, outcome } = asking; actions.stopAsking(); close(id, outcome, reason); }} />
     </div>
   );
 }
 
 function Dues({ user, dues, reload }) {
-  const [marking, setMarking] = useState(null);
-  const [error, setError] = useState(null);
+  const toast = useSuccessToast();
+  const actions = useActions({ onDone: reload, toast, done: () => DONE.due() });
   const reviewer = canWriteTaxRegistry(platformRolesOf(user));
   return (
     <div className="space-y-2">
       <h3 className={`text-sm font-bold ${STRONG}`}>Revalidation due</h3>
-      <InlineError message={error} />
+      <InlineError message={actions.error} />
       <ul className="space-y-1">
         {dues.map((d) => (
           <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className={STRONG}>{d.label} <span className={MUTED}>({tierLabel(d.tier)}; due {formatShortDateTime(d.next_review_due)})</span></span>
             <span className="flex items-center gap-2">
               {d.overdue && <TaxStatusBadge status="REVIEW_REQUIRED" />}
-              {reviewer && <Button size="sm" onClick={() => setMarking(d)}>Mark reviewed</Button>}
+              {reviewer && <Button size="sm" title={ACTION_HELP.monitor.reviewed} onClick={() => actions.ask(`due-${d.id}`)}>Mark reviewed</Button>}
             </span>
           </li>
         ))}
       </ul>
-      <ReasonModal open={Boolean(marking)} busy={false} error={null} minLength={3} title="Record the revalidation"
-                   description="What did you check?" submitLabel="Mark reviewed" onCancel={() => setMarking(null)}
-                   onSubmit={async (note) => { const d = marking; setMarking(null); setError(null);
-                     try { await markDueReviewed(d.id, note); reload(); } catch (err) { setError(err?.message || "Couldn't record it."); } }} />
+      {!dues.length && <p className={`text-sm ${MUTED}`}>No source has to be read again yet.</p>}
+      <ReasonModal {...actions.dialog} busy={false} minLength={3} title="Record the revalidation"
+                   description={`What did you check? ${ACTION_HELP.monitor.reviewed}`} submitLabel="Mark reviewed" onCancel={actions.stopAsking}
+                   onSubmit={(note) => { const key = actions.asking; actions.stopAsking();
+                     actions.act(key, async () => (await markDueReviewed(Number(key.split("-")[1]), note)) || {}, note); }} />
+      {toast.element}
     </div>
   );
 }
@@ -265,7 +293,7 @@ export default function SourceMonitoringScreen({ user }) {
   const load = useCallback(() => {
     Promise.all([listSourceMonitors(), listSourceReviews({ status: "OPEN" }), listReviewDues()])
       .then(([m, r, d]) => setData({ monitors: m?.items || [], reviews: r?.items || [], dues: d?.items || [] }))
-      .catch((err) => setError(err?.message || "Couldn't load source monitoring."));
+      .catch((err) => setError(plainError(err, "Couldn't load source monitoring.")));
   }, []);
   useEffect(() => { load(); }, [load]);
   return (

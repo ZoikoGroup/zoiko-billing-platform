@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { RateLookup } from "./RateLookup";
 import {
-  InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList, COUNTRY_COLUMN, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
+  InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, TaxTable, countryName, formatShortDateTime, humanize, useCursorList, CountryCell, countryOfJurisdiction } from "./shared";
+import { plainError, useCountryChoice, useListTools } from "./guide";
 import {
   fetchAllPages, getProviderHealth, getReadiness, listApprovalsInbox, listCoverage,
   listJurisdictions, lookupReferenceRates,
@@ -31,7 +32,7 @@ export function OverviewScreen() {
     let cancelled = false;
     Promise.all([getReadiness(), fetchAllPages(listApprovalsInbox), fetchAllPages(listCoverage), getProviderHealth()])
       .then(([readiness, inbox, coverage, health]) => { if (!cancelled) setData({ readiness, inbox, coverage, health }); })
-      .catch((err) => { if (!cancelled) setError(err?.message || "Couldn't load the overview."); });
+      .catch((err) => { if (!cancelled) setError(plainError(err, "Couldn't load the overview.")); });
     return () => { cancelled = true; };
   }, []);
   const byState = (data?.coverage || []).reduce((acc, c) => ({ ...acc, [c.state]: (acc[c.state] || 0) + 1 }), {});
@@ -65,6 +66,11 @@ export function OverviewScreen() {
           </Card>
           <Card title="Waiting for approval" to="/super-admin/tax/inbox">
             {data.inbox.length} item(s)
+            {data.inbox.length > 0 && (
+              <p className="font-semibold" data-testid="mine-to-decide">
+                {data.inbox.some((i) => i.can_approve) ? `${data.inbox.filter((i) => i.can_approve).length} you can decide now` : "None is for you to decide: another Tax Publisher decides them."}
+              </p>
+            )}
             {data.inbox.length ? (
               <p className={`text-xs ${MUTED}`}>
                 {Object.entries(data.inbox.reduce((a, i) => ({ ...a, [i.kind]: (a[i.kind] || 0) + 1 }), {}))
@@ -89,11 +95,24 @@ export function OverviewScreen() {
 // ── P4 jurisdictions and rates explorer ─────────────────────────────────
 
 export function ExplorerScreen() {
-  const list = useCursorList(({ cursor }) => listJurisdictions({ cursor }), []);
-  const [country, setCountry] = useState("");
-  const countryId = useId();
+  const list = useCursorList(({ cursor }) => listJurisdictions({ cursor }), [], { all: true });
+  const [country, setCountry] = useCountryChoice();
   const countryOf = (j) => (j.country_code || countryOfJurisdiction(j.code) || "").toUpperCase() || null;
-  const rows = useMemo(() => list.items.filter((j) => !country || countryOf(j) === country), [list.items, country]);
+  const tools = useListTools({
+    items: list.items, noun: "jurisdictions", country, setCountry, countryOf, statusOf: (j) => j.reference_status,
+    searchText: (j) => `${j.code} ${j.name} ${countryName(countryOf(j)) || ""} ${humanize(j.level)} ${humanize(j.reference_status)}`,
+  });
+  const columns = [
+    { key: "country", label: "Country", sort: "text", sortValue: (j) => countryName(countryOf(j)), render: (j) => <CountryCell code={countryOf(j)} /> },
+    { key: "code", label: "Code", nowrap: true, heading: true, sort: "text", render: (j) => <span className="font-semibold">{j.code}</span> },
+    { key: "name", label: "Name", heading: true, sort: "text" },
+    { key: "level", label: "Level", sort: "text", render: (j) => humanize(j.level) },
+    { key: "reference_status", label: "Reference status", sort: "text", render: (j) => (
+      <>{humanize(j.reference_status)}{j.billing_clearance && <span className={`block text-xs ${MUTED}`}>{j.billing_clearance}</span>}</>
+    ) },
+    { key: "published_rate_versions", label: "Published rate versions", sort: "number" },
+    { key: "last_published_at", label: "Last published", nowrap: true, sort: "date", render: (j) => (j.last_published_at ? formatShortDateTime(j.last_published_at) : <span className={MUTED}>Not published</span>) },
+  ];
   return (
     <section className={`${PANEL} space-y-5`} aria-labelledby="p4-title">
       <div>
@@ -102,34 +121,11 @@ export function ExplorerScreen() {
       </div>
       <RateLookup listJurisdictions={listJurisdictions} lookupRates={lookupReferenceRates} idPrefix="p4" />
       <InlineError message={list.error} />
-      <CountryFilter id={countryId} value={country} onChange={setCountry} codes={list.items.map(countryOf)} />
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
-          <caption className={`mb-2 text-left text-sm font-bold ${STRONG}`}>Jurisdictions</caption>
-          <thead>
-            <tr className={`border-b border-slate-200 text-xs uppercase dark:border-slate-700 ${MUTED}`}>
-              {["Country", "Code", "Name", "Level", "Reference status", "Published rate versions", "Last published"].map((h) => (
-                <th key={h} scope="col" className={`px-2 py-2 font-semibold ${h === "Country" ? COUNTRY_COLUMN : ""}`}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((j) => (
-              <tr key={j.id} className="border-b border-slate-100 dark:border-slate-800">
-                <td className={`px-2 py-2 ${STRONG}`}><CountryCell code={countryOf(j)} /></td>
-                <td className={`px-2 py-2 font-semibold ${STRONG}`}>{j.code}</td>
-                <td className={`px-2 py-2 ${STRONG}`}>{j.name}</td>
-                <td className={`px-2 py-2 ${STRONG}`}>{humanize(j.level)}</td>
-                <td className={`px-2 py-2 ${STRONG}`}>
-                  {humanize(j.reference_status)}
-                  {j.billing_clearance && <span className={`block text-xs ${MUTED}`}>{j.billing_clearance}</span>}
-                </td>
-                <td className={`px-2 py-2 ${STRONG}`}>{j.published_rate_versions}</td>
-                <td className={`px-2 py-2 ${MUTED}`}>{formatDateTime(j.last_published_at)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div>
+        <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Jurisdictions</h3>
+        {tools.toolbar}
+        <TaxTable caption="Jurisdictions" sortName="jurisdictions" columns={columns} rows={tools.rows} cards
+                  empty={list.loading ? "Loading…" : tools.active ? "No jurisdictions match these filters." : "No jurisdictions."} />
       </div>
       <LoadMore list={list} noun="jurisdictions" />
     </section>
