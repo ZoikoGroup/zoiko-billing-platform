@@ -29,7 +29,7 @@ describe("Release evidence", () => {
   it("is closed to the tax publisher and never calls the API", () => {
     current.user = { platform_role: "tax_publisher" };
     wrap();
-    expect(screen.getByText(/release signatories and the Auditor/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No access to Release evidence");
     expect(getGateEvidence).not.toHaveBeenCalled();
   });
 });

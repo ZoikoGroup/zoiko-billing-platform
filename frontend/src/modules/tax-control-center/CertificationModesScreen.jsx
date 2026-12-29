@@ -1,12 +1,12 @@
 import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { Lock } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
 import { Field, FORM_CONTROL_CLASS, PageHeader } from "../../components/billing-ui";
 import { InlineError, MUTED, PANEL, STRONG, humanize, useStepUp } from "./shared";
-import { canChangeCertificationModes } from "./access";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
+import { CERTIFICATION_MODE_CHANGERS, canChangeCertificationModes } from "./access";
 import { UnmatchedScopesPanel } from "./UnmatchedScopesPanel";
 import { getEnforcementModes, setEnforcementMode } from "./taxComplianceService";
 
@@ -119,13 +119,7 @@ export function CertificationModesPage() {
   const user = getStoredUser();
   if (!user) return <Navigate to="/login" replace />;
   if (!canChangeCertificationModes(platformRolesOf(user))) {
-    return (
-      <div className={`${PANEL} mx-auto max-w-xl text-center`} role="alert">
-        <Lock className="mx-auto mb-3 h-8 w-8 text-slate-500" aria-hidden="true" />
-        <h1 className={`text-lg font-bold ${STRONG}`}>No access to Certification modes</h1>
-        <p className={`mt-2 text-sm ${MUTED}`}>This page is for platform administrators.</p>
-      </div>
-    );
+    return <RoleAccessNotice title="Certification modes" roles={CERTIFICATION_MODE_CHANGERS} />;
   }
   return (
     <div className="space-y-5">

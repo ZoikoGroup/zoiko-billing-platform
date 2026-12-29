@@ -32,7 +32,7 @@ describe("Would have blocked", () => {
   it("is closed to roles that may not read certification and never calls the API", () => {
     current.user = { platform_role: "finance_readonly" };
     wrap();
-    expect(screen.getByText(/release signatories, the Tax Publisher and the Auditor/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No access to Would have blocked");
     expect(getWouldHaveBlocked).not.toHaveBeenCalled();
   });
 });

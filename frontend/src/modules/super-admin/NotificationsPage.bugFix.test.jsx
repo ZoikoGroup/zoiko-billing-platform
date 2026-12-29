@@ -123,6 +123,7 @@ describe("Super Admin NotificationsPage unread count", () => {
   it("explains a missing triage.read capability", async () => {
     svc.getPlatformNotifications.mockRejectedValue(Object.assign(new Error("Forbidden"), { status: 403 }));
     renderPage();
-    expect(await screen.findByText(/does not include the triage.read capability/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No access to Notifications" })).toBeInTheDocument();
+    expect(screen.getByText("Reliability Operator", { selector: "dt" })).toBeInTheDocument();
   });
 });

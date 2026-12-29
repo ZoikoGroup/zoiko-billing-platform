@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Activity, CheckCircle2, XCircle, Clock3, RefreshCw, HelpCircle, Briefcase } from "lucide-react";
+import { Activity, CheckCircle2, XCircle, Clock3, RefreshCw, Briefcase } from "lucide-react";
 import { getTenantHealthOverview, getJobTelemetry } from "../../service/privilegedAccessService";
+import RoleAccessNotice from "../../components/RoleAccessNotice";
 import { PageHeader, DataTable, Button, HubTabs, SearchInput, Select } from "../../components/billing-ui";
 import { ErrorState, EmptyState, StatusBadge } from "../../components/billing-shared";
 import { formatDateTime, LIFECYCLE_STATE_BADGES, LifecycleStateBadge } from "./constants";
 import { useAuth } from "../../context/AuthContext";
-import { canReadReliabilityTelemetry, platformRolesOf } from "../../config/roles";
+import { OPERATIONS_READERS, canReadReliabilityTelemetry, platformRolesOf } from "../../config/roles";
 
 /**
  * Domain C (Tenant Telemetry) — ZB-SA-P3 Phase 3D.
@@ -337,13 +338,7 @@ export default function TenantHealthPage() {
       <HubTabs tabs={TABS} active={activeTab} onChange={setActiveTab} label="Tenant Health sections" />
 
       {!canReadTelemetry ? (
-        <div className="mt-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm">
-          <HelpCircle size={18} className="mt-0.5 shrink-0 text-amber-500" />
-          <p className="text-amber-800">
-            Not available — your platform role does not include the reliability.read capability. Ask a Platform
-            Administrator for access.
-          </p>
-        </div>
+        <RoleAccessNotice title="Tenant Health" roles={OPERATIONS_READERS} heading="h2" className="mt-6" />
       ) : isJobHealth ? (
         <div className="mt-6">{jobHealthSection}</div>
       ) : error && !overview ? (

@@ -50,7 +50,7 @@ describe("Market capabilities", () => {
   it("is refused for roles that cannot read the register and never calls the API", () => {
     current.user = { platform_role: "support_operator" };
     wrap();
-    expect(screen.getByText(/release signatories, the Tax Publisher and the Auditor/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No access to Market capabilities");
     expect(getMarketCapabilities).not.toHaveBeenCalled();
   });
 });

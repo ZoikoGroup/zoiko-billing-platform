@@ -32,7 +32,7 @@ describe("Pilot readiness", () => {
   it("is closed to other roles and never calls the API", () => {
     current.user = { platform_role: "finance_readonly" };
     wrap();
-    expect(screen.getByText(/release signatories, the Tax Publisher and the Auditor/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No access to Pilot readiness");
     expect(getReadiness).not.toHaveBeenCalled();
   });
   it("UK Part D: shows the country launch list, each row with status, owner and link, and approves nothing", async () => {

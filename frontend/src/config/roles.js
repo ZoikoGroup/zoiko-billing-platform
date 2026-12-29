@@ -92,6 +92,8 @@ export const PLATFORM_ROLE_LABELS = {
 };
 
 const RELIABILITY_READ_ROLES = ["reliability_operator", "security_operator", "auditor", "support_operator"];
+// For the "no access" notice: every role that opens a page guarded by reliability.read or triage.read (the same people).
+export const OPERATIONS_READERS = [...NULL_LIKE, ...RELIABILITY_READ_ROLES];
 
 export function canReadReliabilityTelemetry(platformRole) {
   return hasAnyPlatformRole(platformRole, NULL_LIKE) || hasAnyPlatformRole(platformRole, RELIABILITY_READ_ROLES);
@@ -151,6 +153,8 @@ export function canWriteEvaluationProgram(platformRole) {
 // Mirrors backend app/core/capabilities.py.
 // tenant_support.approve: platform_administrator, security_operator
 // tenant_support.request / activate / exit: support_operator (+ platform_administrator implicitly)
+// Every role that opens at least one Support Access tab (request, live sessions, break-glass, reviews), for its "no access" notice.
+export const TENANT_SUPPORT_ROLES = ["platform_administrator", "support_operator", "security_operator", "auditor"];
 export function canRequestTenantSupport(platformRole) {
   return hasAnyPlatformRole(platformRole, ["platform_administrator", "support_operator"]);
 }
@@ -219,6 +223,7 @@ export const RELEASE_GATES = [
 
 // platform_role.manage has an empty role set on the backend: only an explicit
 // platform_administrator holds it (convenience gate; the backend decides).
+export const PLATFORM_ROLE_MANAGERS = ["platform_administrator"];
 export function canManagePlatformRoles(platformRole) {
-  return hasAnyPlatformRole(platformRole, ["platform_administrator"]);
+  return hasAnyPlatformRole(platformRole, PLATFORM_ROLE_MANAGERS);
 }

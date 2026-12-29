@@ -8,6 +8,10 @@ const base = (userId) => `/api/super-admin/users/${userId}/platform-role`;
 export const listPlatformUsers = () =>
   api.get("/api/super-admin/users", { params: { role: "super_admin", limit: 200 } });
 
+// Who holds each role a closed page needs: [{ role, holders: ["Name (email)"] }]. Any Zoiko staff member may ask.
+export const listRoleHolders = (roles) =>
+  api.get("/api/super-admin/platform-role-holders", { params: { roles: roles.join(",") } });
+
 export const getPlatformRole = (userId) => api.get(base(userId));
 
 // `body` may carry gates, reason and an MFA factor ({ code } or { recovery_code }).
