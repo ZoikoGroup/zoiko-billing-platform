@@ -108,6 +108,53 @@ def test_pending_block_has_no_irn_and_no_qr_and_a_non_irn_document_has_no_block(
     assert len(block) == 2 and not [c for row in block[1]._cellvalues for c in row if hasattr(c, "contents")]
 
 
+def _pages(pdf_bytes):
+    return [" ".join(p.extract_text().split()) for p in PdfReader(io.BytesIO(pdf_bytes)).pages]
+
+
+@pytest.mark.parametrize("settings", ["older document settings", "status watermark", "typed watermark"])
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_draft_waiting_for_its_e_invoice_says_draft_on_every_page(india, client_for, fake, settings, asked):
+    """Tax Lead, 29 Dec 2026: DRAFT and not a tax invoice on every page, no IRN, no QR and no placeholder for either,
+    whatever the company's watermark settings are, before and after the registration was asked for."""
+    from app.modules.billing.models import InvoiceItem
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+
+    db, org = india["db"], india["org"]
+    inv = _ready(india)
+    if asked:
+        fake.mode = "timeout_before"
+        with pytest.raises(Exception):
+            finalize(india, inv)
+        db.expire_all()
+        assert statutory.einvoice_facts(db, org.id, "invoice", inv.id)["state"] == "PENDING"
+    cfg = BillingConfigurationService(db).get_configuration(org.id)
+    cfg.document_prefs_applied = settings != "older document settings"
+    cfg.invoice_watermark = "COPY" if settings == "typed watermark" else None
+    for n in range(2, 60):                                                       # several pages
+        db.add(InvoiceItem(organization_id=org.id, invoice_id=inv.id, line_number=n, description=f"Line {n}", quantity=1,
+                           unit_price=0, tax_percentage=0, tax_amount=0, total=0))
+    db.commit()
+    r = client_for(india["maker"]).get(f"{TAX}/invoices/{inv.id}/pdf")
+    assert r.status_code == 200 and "draft-invoice-" in r.headers["content-disposition"]
+    pages = _pages(r.content)
+    assert len(pages) > 1
+    for text in pages:
+        assert "DRAFT - NOT A TAX INVOICE" in text and text.count("DRAFT") == 2 and "COPY" not in text
+        assert "IRN" not in text and "QR" not in text and "Ack" not in text
+
+
+def test_the_draft_mark_is_gone_once_registered_and_other_drafts_are_unchanged(india, client_for, fake):
+    get = lambda i: client_for(india["maker"]).get(f"{TAX}/invoices/{i.id}/pdf")      # noqa: E731
+    inv = finalize(india, _ready(india))
+    r = get(inv)
+    assert "DRAFT" not in _text(r.content) and "IRN" in _text(r.content) and "draft-" not in r.headers["content-disposition"]
+    from tests.test_tax_phase3a_governed import buyer, draft
+
+    other = draft(india, [(india["svc_product"], 100, 1, False)], customer=buyer(india, verified=False, code="NOGST"))
+    assert "NOT A TAX INVOICE" not in _text(get(other).content)                  # no GSTIN: no e-invoice needed
+
+
 def test_igst_shows_as_one_line(india, fake):
     inv = _ready(india)
     t = TaxQuoteComponent.__table__

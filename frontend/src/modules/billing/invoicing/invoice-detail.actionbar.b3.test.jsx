@@ -116,7 +116,7 @@ describe("Draft invoice action bar", () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
     await renderDraft();
     fireEvent.click(screen.getByRole("button", { name: "Preview or download invoice as PDF" }));
-    await waitFor(() => expect(governedTaxApi.downloadInvoicePdf).toHaveBeenCalledWith(7, "invoice-INV-0007.pdf"));
+    await waitFor(() => expect(governedTaxApi.downloadInvoicePdf).toHaveBeenCalledWith(7, "draft-invoice-INV-0007.pdf"));
     expect(print).not.toHaveBeenCalled();
     print.mockRestore();
   });

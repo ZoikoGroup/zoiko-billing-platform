@@ -207,5 +207,8 @@ Open question 2 of PR #242.
 | 3. Incomplete address | Block, only for invoices that need an e-invoice. The message says which field is missing and where to fix it (company or customer) |
 | 4. Encryption of the stored form | Yes, as its own PR, done first. It applies whether the flag is on or off. One Alembic head, existing rows encrypted in the migration, a tested way back, no keys in code, logs or docs |
 | 5. SEZ sales | Stay refused until GSTN's SEZ advisory is published |
+| 6. Signed QR code cannot be read | The PDF is held with a clear message and logged, and the document is not emailed |
+| 7. Preview of a draft waiting for registration | Allowed. Every page says it is a draft and not a tax invoice, with no IRN, no QR code and no placeholder for either. It cannot be emailed, and its file name starts with "draft-" |
+| 8. Changing the encryption key | One change only for now, with the previous key kept. The re-encryption job (IN-GAP-12, P1) is planned after the pilot |
 
 **Order:** the encryption PR, then the version 1.2 change. Neither blocks the India pilot.

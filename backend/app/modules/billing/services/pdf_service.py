@@ -262,8 +262,7 @@ def _irp_flowables(einvoice: Optional[dict], width: float) -> list:
         if einvoice.get("irn"):
             lines.append(Paragraph(f'<b>IRN</b>: {einvoice["irn"]}', text))
     else:
-        lines.append(Paragraph("Registration with the invoice registration portal is pending. "
-                               "The IRN and signed QR code are added once it is registered.", text))
+        lines.append(Paragraph("Waiting for e-invoice registration.", text))      # no placeholder for the IRN or QR
     cells = [lines]
     widths = [width]
     if state == "REGISTERED" and einvoice.get("signed_qr"):
@@ -646,6 +645,9 @@ def invoice_watermark_text(prefs, status) -> Optional[str]:
     return {"draft": "DRAFT", "paid": "PAID", "cancelled": "VOID", "void": "VOID"}.get(st)
 
 
+EINVOICE_DRAFT_TEXT = "DRAFT - NOT A TAX INVOICE"
+
+
 def _draw_watermark(canvas, doc, text: str):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -661,12 +663,32 @@ def _draw_watermark(canvas, doc, text: str):
     canvas.restoreState()
 
 
-def _draw_page(canvas, doc, trial: bool = False, watermark: Optional[str] = None):
+def _draw_einvoice_draft_strip(canvas, trial: bool):
+    """On every page of a draft that needs an Indian e-invoice. At the bottom when the trial banner has the top."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+
+    width, height = A4
+    strip = 8 * mm
+    y = 0 if trial else height - strip
+    canvas.saveState()
+    canvas.setFillColor(colors.HexColor("#B91C1C"))
+    canvas.rect(0, y, width, strip, stroke=0, fill=1)
+    canvas.setFillColor(colors.white)
+    canvas.setFont("Helvetica-Bold", 9)
+    canvas.drawCentredString(width / 2, y + 2.6 * mm, EINVOICE_DRAFT_TEXT)
+    canvas.restoreState()
+
+
+def _draw_page(canvas, doc, trial: bool = False, watermark: Optional[str] = None, einvoice_draft: bool = False):
     _draw_page_background(canvas, doc)
     if watermark:
         _draw_watermark(canvas, doc, watermark)
     if trial:
         _draw_trial_banner(canvas, doc)
+    if einvoice_draft:
+        _draw_einvoice_draft_strip(canvas, trial)
 
 
 
@@ -836,6 +858,7 @@ def _build_invoice_document(
     trial: bool = False,
     shipping: Any = None,
     watermark: Optional[str] = None,
+    einvoice_draft: bool = False,
     tax_split: Optional[list] = None,
     einvoice: Optional[dict] = None,
     uk: Any = None,
@@ -1208,8 +1231,8 @@ def _build_invoice_document(
     # the constructor (as this previously did) is silently a no-op.
     doc.build(
         elements,
-        onFirstPage=lambda c, d: _draw_page(c, d, trial, watermark),
-        onLaterPages=lambda c, d: _draw_page(c, d, trial, watermark),
+        onFirstPage=lambda c, d: _draw_page(c, d, trial, watermark, einvoice_draft),
+        onLaterPages=lambda c, d: _draw_page(c, d, trial, watermark, einvoice_draft),
     )
     return buffer.getvalue()
 
@@ -1750,13 +1773,14 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
 
     # R2-12: India GST split from the governed snapshot and the IRP facts of this invoice (none for a legacy or
     # non-IRN invoice: the PDF is then exactly what it was).
-    tax_split, einvoice = [], None
+    tax_split, einvoice, einvoice_draft = [], None, False
     organization_id = getattr(invoice, "organization_id", None)
     if db is not None and organization_id:
         from app.modules.tax import document_statutory as statutory
 
         tax_split = statutory.invoice_tax_split(db, organization_id, getattr(invoice, "tax_quote_id", None))
         einvoice = statutory.einvoice_facts(db, organization_id, "invoice", invoice.id)
+        einvoice_draft = statutory.is_einvoice_draft(db, organization_id, invoice, einvoice, status)
 
     from app.modules.billing.utils.money_display import money_display
 
@@ -1792,7 +1816,10 @@ def _build_invoice_pdf_with_prefs(v: dict) -> bytes:
         org_footer_lines=v["org_footer_lines"],
         trial=_org_on_trial(db, getattr(invoice, "organization_id", None)),
         shipping=getattr(invoice, "shipping_amount", None),
-        watermark=invoice_watermark_text(prefs_from_config(org_config), v["status"] or getattr(invoice, "status", None)),
+        # a draft that needs an e-invoice always says DRAFT, whatever the company's watermark settings are
+        watermark="DRAFT" if v["einvoice_draft"] else invoice_watermark_text(
+            prefs_from_config(org_config), v["status"] or getattr(invoice, "status", None)),
+        einvoice_draft=v["einvoice_draft"],
         tax_split=v["tax_split"],
         einvoice=v["einvoice"],
         **_uk_invoice_kwargs(v["uk"], invoice),

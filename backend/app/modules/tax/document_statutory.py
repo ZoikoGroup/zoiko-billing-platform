@@ -64,6 +64,18 @@ class EInvoiceQrUnreadable(ConflictException):
         super().__init__("The e-invoice QR code couldn't be read; contact support", "EINVOICE_QR_UNREADABLE")
 
 
+def is_einvoice_draft(db: Session, organization_id: int, invoice, einvoice: Optional[dict], status=None) -> bool:
+    """A draft that has, or will need, an Indian e-invoice. `status` is what the document will be when it is read."""
+    from app.modules.tax.einvoice_service import EInvoiceService
+
+    status = status or getattr(invoice, "status", None)
+    if str(getattr(status, "value", status) or "").lower() != "draft":
+        return False
+    if einvoice is not None:
+        return True
+    return bool(invoice.issue_date) and EInvoiceService(db).needs_irn(organization_id, invoice)
+
+
 def einvoice_facts(db: Session, organization_id: int, document_type: str, document_id: int) -> Optional[dict]:
     """The IRP record to print on the document (seller GSTIN last 4 only), or None. Raises EInvoiceQrUnreadable when the
     document is registered but its signed QR is empty or cannot be decrypted."""
