@@ -87,7 +87,18 @@ These are the Tax Lead's answers to this file. The rows above keep the wording t
 
 **Found since.** The two gaps in row 8 are closed. AU-20 p.1: "external territories - that is, all territories except the ACT, the NT and Jervis Bay Territory"; the page lists Ashmore and Cartier Islands, the Australian Antarctic Territory, Christmas Island, the Cocos (Keeling) Islands, the Coral Sea Islands, Heard Island and McDonald Islands, and Norfolk Island. AU-18 p.1 of each page: "2899 NORFOLK ISLAND, NSW", "6798 CHRISTMAS ISLAND, WA", "6799 HOME ISLAND COCOS (KEELING) ISLANDS, WA".
 
-**Still not read:** LCR 2016/1, GSTR 2013/1 and GSTR 2013/2 (the ATO site refuses automated downloads).
+## Added 29 December 2026: LCR 2016/1, GSTR 2013/1 and GSTR 2013/2
+
+Downloaded by hand and read. Status DRAFT, pending Tax Lead approval. Page numbers are PDF pages (the printed page plus 1). Footnote numbers inside a sentence are left out of the quotes.
+
+| Question | Answer | Source | Page | Exact quote |
+|---|---|---|---|---|
+| 3: what is the "approved form" of a tax invoice? | **Any document that contains the information s 29-70(1) requires.** There is no set form or layout. Foreign-currency invoices have extra requirements (AU-07 paras 41-43), and so do GST groups and branches. | AU-22 (para 7) | p.4 | "A document is in the approved form for a tax invoice if it includes the information required by subsection 29-70(1) and otherwise meets the requirements of that subsection." |
+| | | AU-22 (para 34) | p.9 | "As long as a document meets the requirements of subsections 29-70(1), 48-57(1) and 54-50(1), it will be a tax invoice regardless of how it is structured." |
+| 3: what is the "approved form" of an adjustment note? | **Any document that contains the information s 29-75(1) and the Commissioner's determination require** (AU-19). | AU-23 (para 20) | p.8 | "A document is in the approved form for an adjustment note if it includes the information required by subsection 29-75(1), including the additional information requirements which the Commissioner has determined in the legislative instrument, and if applicable section 54-50 (which is about GST branches)." |
+| 8: which territories are outside the zone? | It names six, and agrees with the Tax Lead's decision. It does not name the Australian Antarctic Territory or the Coral Sea Islands, which AU-20 lists. s 195-1(a) excludes "the external Territories" without naming any, so nothing changes. | AU-21 (para 27) | p.6 | "The external Territories that are not in the 'indirect tax zone' are: Christmas Island Cocos (Keeling) Islands Territory of Ashmore and Cartier Islands Norfolk Island Heard Island, and McDonald Islands." (a bulleted list in the ruling) |
+
+How our documents compare: `docs/tax-implementation/AU_TAX_INVOICE_CHECK.md`, "The approved form".
 
 ## Files used
 
@@ -105,3 +116,6 @@ These are the Tax Lead's answers to this file. The rows above keep the wording t
 | AU-18 | AU-18a, AU-18b, AU-18c (Australia Post postcode pages) | Postcodes 2899, 6798, 6799 |
 | AU-19 | AU-19_F2022L01272-Adjustment-Note-Determination | What an adjustment note must contain |
 | AU-20 | AU-20_FRL-Territories | List of the external territories |
+| AU-21 | AU-21_LCR-2016-1-GST-and-carrying-on-an-enterprise-in-Australia_2026-12-29.pdf | LCR 2016/1: the indirect tax zone |
+| AU-22 | AU-22_GSTR-2013-1-tax-invoices_2026-12-29.pdf | GSTR 2013/1: approved form of a tax invoice |
+| AU-23 | AU-23_GSTR-2013-2-adjustment-notes_2026-12-29.pdf | GSTR 2013/2: approved form of an adjustment note |

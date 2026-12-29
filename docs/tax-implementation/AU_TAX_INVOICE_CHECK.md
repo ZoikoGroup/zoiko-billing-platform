@@ -8,6 +8,7 @@ every other gap is listed under "For tax adviser" and left as it is.
   - **AU-10**: A New Tax System (Goods and Services Tax) Act 1999, Compilation No. 96, Vol 1, pp.116-118.
   - **AU-03**: ATO "Tax invoices" topic, "Last updated 15 December 2026", pp.2-4.
   - **AU-17**: GST Regulations 2019, p.11. **AU-09**: "Format of the ABN", p.1.
+  - **AU-22**: GSTR 2013/1, tax invoices. **AU-23**: GSTR 2013/2, adjustment notes. Both consolidated to 3 April 2019.
 - **When it applies.** The seller's country is AU, it has a valid ABN, and it is a GST seller: on governed tax, with an
   active Australian GST registration, with a GST number in the billing settings, or charging tax on the document
   (`backend/app/modules/billing/services/au_gst_document.py`). An Australian business that does none of these keeps the
@@ -59,6 +60,48 @@ Not applicable to the pilot: recipient created tax invoices (s 29-70(1)(c)(vii),
 
 A debit note that adds GST shows the same items as "GST added" and "Total added".
 
+## The approved form (AU-22 GSTR 2013/1, AU-23 GSTR 2013/2)
+
+**Answer (DRAFT, for the Tax Lead to confirm): there is no set form. A document that contains the required information is in the
+approved form.** On that reading our Tax Invoice and Adjustment Note meet it for the pilot (Australian seller and customer, AUD,
+automatic GST, no GST branches). Nothing is missing.
+
+- **Tax invoice**, AU-22 p.4 para 7: "A document is in the approved form for a tax invoice if it includes the information required by subsection 29-70(1) and otherwise meets the requirements of that subsection."
+- **Adjustment note**, AU-23 p.8 para 20: "A document is in the approved form for an adjustment note if it includes the information required by subsection 29-75(1), including the additional information requirements which the Commissioner has determined in the legislative instrument, and if applicable section 54-50 (which is about GST branches)."
+- **Layout**, AU-22 p.9 para 34: "As long as a document meets the requirements of subsections 29-70(1), 48-57(1) and 54-50(1), it will be a tax invoice regardless of how it is structured."
+- **PDF and email**, AU-22 p.5 para 12 and AU-23 p.8 para 23: electronic documents that meet the requirements are in the
+  approved form.
+
+| Item | What the rulings say (quoted) | Our Tax Invoice | Our Adjustment Note |
+|---|---|---|---|
+| Title | "This requirement may be satisfied by including the words 'Tax Invoice'" (AU-22 p.6 para 18). "This requirement may be satisfied by including the words 'Adjustment Note'" (AU-23 p.10 para 31) | Meets: "Tax Invoice" | Meets: "Adjustment Note" |
+| Seller | "Information sufficient to identify the supplier or recipient includes, but is not limited to, the legal name of the entity or the registered business name." (AU-22 p.6 para 21). AU-23 p.10 para 34 says the same | Meets: legal name | Meets: legal name |
+| ABN | "if it contains a transposition error in the ABN then the ABN is missing information as the document does not contain the correct ABN." (AU-22 p.12 para 43) | Meets when the ABN is right | Same |
+| Date | Item in AU-22 p.19 para 72 and AU-23 p.6 para 12 | Meets: issue date | Meets: issue date |
+| Description and quantity | "A tax invoice must contain sufficient information to identify the thing or things supplied, including the quantity supplied." (AU-22 p.8 para 28) | Meets. See finding 2 | Not an item for adjustment notes |
+| GST amount, or "total price includes GST" | One way is "showing the amount of GST payable for each taxable supply" (AU-22 p.9 para 36) | Meets: GST per line and in total, so the statement isn't needed | Meets: "GST credited" or "GST added" |
+| Buyer, from $1,000 | "the identity or ABN of the recipient if the total price of the supply or supplies is at least $1,000" (AU-22 p.19 para 72) | Meets: blocked on automatic GST when missing | Meets: always printed |
+| Effect of the adjustment | "making it clear if the adjustment to the price is a debit or credit amount for the supplier or the recipient, or a positive or negative amount for the supplier or the recipient." (AU-23 p.10 para 33) | – | Meets: "credited" or "added" |
+| Difference in price | "the adjustment note may show the difference in the price by the inclusion of any two of the following three amounts as follows." (AU-23 p.11 para 41): GST-exclusive, GST-inclusive, GST | – | Meets: the GST and the total including GST |
+
+**Findings for the Tax Lead.** None needs a change to the AU rule pack, and none blocks the pilot.
+
+1. **GST branches and groups: MISSING, outside the pilot.** A GST branch must also show its branch registration number (AU-22
+   p.19 para 72; AU-23 para 20). We have no field for it. Please confirm that the pilot company has no GST branches and is not in
+   a GST group.
+2. **Unclear descriptions.** "A part number or code may not be sufficient to identify what has been supplied and a document that purports to identify what is supplied in that way is not a tax invoice." (AU-22 p.12 para 45). We block an
+   empty description but can't tell whether the words are clear. Suggest checking the pilot's product names by eye.
+3. **A wrong ABN counts as a missing one** (AU-22 para 43, above). This supports the decision of 29 December 2026 to block an ABN that is not
+   the registered one.
+4. **28 days also applies to adjustment notes**, from the customer's request or from when the seller becomes aware of the
+   adjustment (AU-23 p.4 para 8). We don't track it: a process point, like item 6 below.
+5. **Older determination.** AU-23 refers to the 2012 determination (p.8 footnote 19). We follow the 2022 one (AU-19). Please confirm
+   that is right.
+6. **Foreign currency** has extra approved form requirements (AU-22 p.4 para 8; AU-23 p.8 para 21). Automatic GST holds these
+   invoices; for manual tax see item 5 below.
+7. **Invoices with no GST.** A "tax invoice" heading is allowed if the document shows that no GST is included (AU-22 p.6 para 20).
+   Our "Invoice" heading is the more cautious choice. No change suggested.
+
 ## For tax adviser
 
 1. **Adjustment notes.** s 29-75(1)(b)-(d), AU-10 p.118: an adjustment note "must set out the *ABN of the entity that issues
@@ -70,8 +113,8 @@ A debit note that adds GST shows the same items as "GST added" and "Total added"
    On automatic GST a credit note cannot be approved or issued without it, nor a debit note issued; on manual tax with a
    valid ABN it is a warning (C6). A debit note that adds GST is titled "Adjustment Note" with "Debit note DN-…" under it
    (C7).
-2. **Approved form.** s 29-70(1)(b) says a tax invoice "is in the *approved form". What that form is: **NOT FOUND IN SOURCES**
-   (GSTR 2013/1 and GSTR 2013/2 could not be downloaded; AU-22, AU-23).
+2. **Approved form.** Answered from AU-22 and AU-23 on 29 December 2026: any document with the required information. See "The
+   approved form" above. **Tax Lead to confirm.**
 3. **$1,000 threshold.** Compared with the invoice total including GST. **Confirmed by the Tax Lead**, 28 Dec 2026.
 4. **Invoices without GST** (all lines GST-free or input-taxed) are headed "Invoice". **Confirmed by the Tax Lead**, 28 Dec 2026.
 5. **Foreign currency.** AU-07 para 41 asks for the GST in Australian currency, or the means to convert it. A governed
@@ -83,7 +126,7 @@ A debit note that adds GST shows the same items as "GST added" and "Total added"
    stays switched off).
 8. **External territories.** AU-05 names Norfolk Island, Christmas Island and the Cocos (Keeling) Islands. The full list is
    AU-20: those three, plus Ashmore and Cartier Islands, the Australian Antarctic Territory, the Coral Sea Islands, and Heard
-   Island and McDonald Islands. **Decided by the Tax Lead**, 28 Dec 2026: hold all of them and detect the first three, by town
+   Island and McDonald Islands. AU-21 p.6 para 27 names six of them, without the Antarctic Territory and the Coral Sea Islands. **Decided by the Tax Lead**, 28 Dec 2026: hold all of them and detect the first three, by town
    name, by postcode 2899, 6798 or 6799 (confirmed on Australia Post, AU-18), or by country code NF, CX or CC. Jervis Bay
    (2540), the ACT and the NT are inside Australia and are taxed.
 

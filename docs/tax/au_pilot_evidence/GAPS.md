@@ -17,7 +17,7 @@ The levels are engineering's proposal. The Tax Lead decides.
 | P0-3 | The list of pilot products and their tax codes is not here | Export 10 in CONFIG.md, checked line by line. Courses, finance fees and bundles need an explicit answer | Nikhil, Tax Lead |
 | P0-4 | No go / no-go signatures | Sign after reading this folder | The people who approve the pilot |
 | P0-5 | **An invoice can be credited twice.** Two identical full-credit requests that arrive together can both succeed. One after the other, the second is refused | **Being fixed on tax/p0-gaps** (item 103). The Australian test is in place, marked as an expected failure. Until then the Finance Approver must check the invoice for an existing credit note before approving | Engineering (tax/p0-gaps) |
-| P0-6 | **"Approved form" is not answered.** The Act says a tax invoice and an adjustment note must be in the approved form (s 29-70(1)(b), s 29-75(1)). What it is has not been read | Download LCR 2016/1, GSTR 2013/1 and GSTR 2013/2 by hand (the ATO site refuses automated downloads); register them as AU-21 to AU-23 and answer the question | Rugvedh, then the Tax Lead |
+| P0-6 | **Answered 29 Dec 2026, to be confirmed.** The "approved form" is any document with the required information (AU-22 para 7, AU-23 para 20). Our tax invoice and adjustment note have it | Confirm the answer and the seven findings in `docs/tax-implementation/AU_TAX_INVOICE_CHECK.md`, "The approved form" | Tax Lead |
 
 ## P1: before a wider release
 

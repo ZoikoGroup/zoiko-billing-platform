@@ -3,7 +3,7 @@
 Prepared by engineering. It is not tax advice and nobody has signed it.
 
 - **Law:** GST Act s 29-70(1) (AU-10) and the Adjustment Note determination, F2022L01272 s 4(1) (AU-19).
-- **ATO guidance:** "What your tax invoice needs to include" (AU-03, pp.3-4).
+- **ATO guidance:** "What your tax invoice needs to include" (AU-03, pp.3-4), GSTR 2013/1 (AU-22) and GSTR 2013/2 (AU-23).
 - The quotes, page numbers and longer check are in `docs/tax-implementation/AU_TAX_INVOICE_CHECK.md`.
 - **Checked against:** the documents in [SAMPLES.md](SAMPLES.md). Test names are explained in [TEST_MATRIX.md](TEST_MATRIX.md).
 
@@ -13,7 +13,7 @@ Prepared by engineering. It is not tax advice and nobody has signed it.
 
 | Requirement | Source | Where on the PDF | Result | Test |
 |---|---|---|---|---|
-| In the approved form | s 29-70(1)(b) | – | **Not answered**: AU-21 to AU-23 have not been read. GAPS P0-6 | none |
+| In the approved form | s 29-70(1)(b); AU-22 p.4 para 7 | The whole document: there is no set layout | Pass, if the items below pass. Tax Lead to confirm (GAPS P0-6) | the tests below |
 | Intended to be a tax invoice | s 29-70(1)(d) | Title "Tax Invoice" when GST is charged, "Invoice" when not | Pass | EV T02-T05 |
 | Seller's identity | s 29-70(1)(c)(i) | Top block: legal name | Pass. A company can't lose its legal name | EV T08 |
 | Seller's ABN | s 29-70(1)(c)(i) | Top block, "ABN 80 000 000 001" | Pass when it is right. A missing or invalid ABN is blocked; **another company's valid ABN is not** (GAPS P1-2) | EV T08 |
@@ -29,7 +29,7 @@ Prepared by engineering. It is not tax advice and nobody has signed it.
 
 | Requirement | AU-19 | Where on the PDF | Result |
 |---|---|---|---|
-| In the approved form | s 29-75(1) of the Act | – | **Not answered**: GAPS P0-6 |
+| In the approved form | s 29-75(1) of the Act; AU-23 p.8 para 20 | The whole document: there is no set layout | Pass, if items (a) to (g) pass. Tax Lead to confirm (GAPS P0-6) |
 | Intended to be an adjustment note, and its effect | (a) | Title "Adjustment Note"; "GST credited" or "GST added" | Pass |
 | Supplier's identity and ABN | (b) | Top block | Pass |
 | Recipient's identity or ABN | (c) | "Bill To" | Pass |

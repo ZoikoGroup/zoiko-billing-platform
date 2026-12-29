@@ -82,7 +82,8 @@ For each one:
 | AU-19 Adjustment Note determination | `AU-LEG` | Primary legal instrument | Ready to register: `AU-19_F2022L01272-Adjustment-Note-Determination_2026-12-28.pdf` |
 | AU-20 Australia's territories | `AU-LEG` | Official guidance | Ready to register: `AU-20_FRL-Territories_2026-12-28.pdf` |
 | AU-18 Australia Post postcodes | – | – | Kept in the repository's source register only (Tax Lead). Don't register it |
-| AU-21 LCR 2016/1, AU-22 GSTR 2013/1, AU-23 GSTR 2013/2 | `AU-ATO` | Official guidance | **Not captured yet**: the ATO site refuses automated downloads. Register them once the PDFs have been read |
+| AU-21 LCR 2016/1, AU-23 GSTR 2013/2 | `AU-ATO` | Official guidance | Ready to register: `AU-21_LCR-2016-1-GST-and-carrying-on-an-enterprise-in-Australia_2026-12-29.pdf`, `AU-23_GSTR-2013-2-adjustment-notes_2026-12-29.pdf` |
+| AU-22 GSTR 2013/1 | `AU-ATO` | Official guidance | Read, but the PDF has no copyright notice: keep the link and hash only (repository register). Don't upload it |
 
 ## 2. Rate: 10%
 
