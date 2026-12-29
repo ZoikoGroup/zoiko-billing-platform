@@ -1,0 +1,159 @@
+pdf_page,field_no,technical_name,cardinality,mandatory_optional,description
+2,1.,Basic Details,1..1,Mandatory,
+2,1.0,Version,1..1,Mandatory,Version Number
+2,1.1,IRN,1..1,Mandatory,Invoice Reference Number
+2,1.2,Supply_Type_Code,1..1,Mandatory,Code for Supply Type
+2,1.3,Document_Type_Code,1..1,Mandatory,Code for Document Type
+3,1.4,Document_Num,1..1,Mandatory,Document Number
+3,1.5,Document_Date,1..1,Mandatory,Document Date
+3,1.6,Additional_Currency_Code,0..1,Optional,Additional Currency Code
+3,1.7,Reverse_Charge,0..1,Optional,Reverse Charge
+3,1.8,IGST_Applicability_despite_Supplier_and_Recipient_located_in_same_State/UT,0..1,Optional,IGST Applicability despite Supplier and Recipient located in same State/UT
+3,2.,Document_Period,0..1,Optional,
+3,2.1,Document_Period_Start_Date,1..1,Mandatory,Document Period Start Date
+3,2.2,Document_Period_End_Date,1..1,Mandatory,Document Period End Date
+4,3.,Preceding Document / Contract Reference,0..1,Optional,
+4,3.1,PrecedingDocumentReference,0..n,Optional,
+4,3.1.1,Preceding_Document_Number,1..1,Mandatory,Preceding Document Number
+4,3.1.2,Preceding_Document_Date,1..1,Mandatory,Date of Preceding Document
+4,3.1.3,Other_Reference,0..1,Optional,Other Reference
+4,3.2,Receipt / Contract References,0..n,Optional,
+4,3.2.1,Receipt_Advice_Reference,0..1,Optional,Receipt Advice Reference
+4,3.2.2,Receipt_Advice_Date,0..1,Optional,Date of Receipt Advice
+4,3.2.3,Tender_or_Lot_Reference,0..1,Optional,Tender or Lot Reference
+4,3.2.4,Contract_Reference,0..1,Optional,Contract Reference
+4,3.2.5,External_Reference,0..1,Optional,External Reference
+4,3.2.6,Project_Reference,0..1,Optional,Project Reference
+5,3.2.7,PO_Ref_Num,0..1,Optional,PO Reference Number
+5,3.2.8,PO_Ref_Date,0..1,Optional,PO Reference Date
+5,4.,Supplier Information,1..1,Mandatory,
+5,4.1,Supplier_Legal_Name,1..1,Mandatory,Supplier Legal Name
+5,4.2,Supplier_Trade_Name,0..1,Optional,Trade Name of Supplier
+5,4.3,Supplier_GSTIN,1..1,Mandatory,GSTIN of Supplier
+5,4.4,Supplier_Address1,1..1,Mandatory,Supplier Address 1
+5,4.5,Supplier_Address2,0..1,Optional,Supplier Address 2
+5,4.6,Supplier_Place,1..1,Mandatory,Supplier Place
+5,4.7,Supplier_State_Code,1..1,Mandatory,Supplier State Code
+5,4.8,Supplier_Pincode,1..1,Mandatory,Supplier PIN Code
+5,4.9,Supplier_Phone,0..1,Optional,Supplier Phone
+5,4.10,Supplier_Email,0..1,Optional,Supplier e-mail
+6,5.,Recipient Information,1..1,Mandatory,
+6,5.1,Recipient_Legal_Name,1..1,Mandatory,Recipient Legal Name
+6,5.2,Recipient_Trade_Name,0..1,Optional,Recipient Trade Name
+6,5.3,Recipient_GSTIN,1..1,Mandatory,GSTIN of Recipient
+6,5.4,Place_Of_Supply_State_Code,1..1,Mandatory,Place of Supply (State Code)
+6,5.5,Recipient_Address1,1..1,Mandatory,Recipient Address 1
+6,5.6,Recipient_Address2,0..1,Optional,Recipient Address 2
+6,5.7,Recipient_Place,1..1,Mandatory,Recipient Place
+6,5.8,Recipient_State_Code,1..1,Mandatory,Recipient State Code
+7,5.9,Recipient_Pincode,0..1,Optional,Recipient PIN Code
+7,5.10,Country_Code_of_Export,0..1,Optional,Country Code of Export
+7,5.11,Recipient_Phone,0..1,Optional,Recipient Phone
+7,5.12,Recipient_email_ID,0..1,Optional,Recipient e-mail ID
+7,6.,Payee Information,0..1,Optional,
+7,6.1,Payee_Name,0..1,Optional,Payee Name
+7,6.2,Payee_Bank_Account_Number,0..1,Optional,Payee Bank Account Number
+7,6.3,Mode_of_Payment,0..1,Optional,Mode of Payment
+7,6.4,Bank_Branch_Code,0..1,Optional,Bank Branch Code
+7,6.5,Payment_Terms,0..1,Optional,Payment Terms
+7,6.6,Payment_Instruction,0..1,Optional,Payment Instruction
+7,6.7,Credit_Transfer_Terms,0..1,Optional,Credit Transfer Terms
+7,6.8,Direct_Debit_Terms,0..1,Optional,Direct Debit Terms
+8,6.9,Credit_Days,0..1,Optional,Credit Days
+8,7.,Delivery_Information,0..1,Optional,
+8,7.1,Ship_To_Details,0..1,Optional,Ship To Details
+8,7.2,Dispatch_From_Details,0..1,Optional,Dispatch From Details
+8,8.,Invoice Item Details,1..n,Mandatory,
+8,8.1,Item_List,1..n,Mandatory,Item List
+8,9.,Document Total,1..1,Mandatory,
+8,9.1,Document_Total_Details,1..1,Mandatory,Document Total Details
+8,10.,Extra Information,0..1,Optional,
+8,10.1,Tax_Scheme,1..1,Mandatory,Tax Scheme
+8,10.2,Remarks,0..1,Optional,Remarks
+8,10.3,Port_Code,0..1,Optional,Port Code
+9,10.4,Shipping_Bill_Number,0..1,Optional,Shipping Bill Number
+9,10.5,Shipping_Bill_Date,0..1,Optional,Shipping Bill Date
+9,10.6,Export_Duty_Amount,0..1,Optional,Export Duty Amount
+9,10.7,Supplier_Can_Opt_Refund,0..1,Optional,Supplier Can Opt Refund
+9,10.8,ECOM_GSTIN,0..1,Optional,e-Commerce Operator’s GSTIN
+9,11.,Additional_Supporting_Documents,0..n,Optional,
+9,11.1,Additional_Supporting_Documents_URL,0..1,Optional,Additional Supporting Documents URL
+9,11.2,Additional_Supporting_Documents_base64,0..1,Optional,AdditionalSupporting Document in base64
+9,11.3,Additional_Information,0..1,Optional,Additional Information
+9,12.,E-way Bill Details,0..1,Optional,
+10,12.1,Transporter_ID,0..1,Optional,Transporter ID
+10,12.2,Trans_Mode,0..1,Optional,Mode of Transportation
+10,12.3,Trans_Distance,1..1,Mandatory,Distance of Transportation
+10,12.4,Transporter_Name,0..1,Optional,Transporter Name
+10,12.5,Trans_Doc_No.,0..1,Optional,Transport Document Number
+10,12.6,Trans_Doc_Date,0..1,Optional,Transport Document Date
+10,12.7,Vehicle_No.,0..1,Optional,Vehicle Number
+10,12.8,Vehicle_Type,0..1,Optional,Vehicle Type
+11,A.1.0,Ship To Details,0..1,Optional,
+11,A.1.0.1,ShipTo_Legal_Name,1..1,Mandatory,Ship To Legal Name
+11,A.1.0.2,ShipTo_Trade_Name,0..1,Optional,Ship To Trade Name
+11,A.1.0.3,ShipTo_GSTIN,0..1,Optional,Ship To GSTIN
+11,A.1.0.4,ShipTo_Address1,1..1,Mandatory,Ship To Address1
+11,A.1.0.5,ShipTo_Address2,0..1,Optional,Ship To Address2
+11,A.1.0.6,ShipTo_Place,1..1,Mandatory,Ship To Place
+11,A.1.0.7,ShipTo_Pincode,1..1,Mandatory,Ship To Pincode
+11,A.1.0.8,Ship_To_State_Code,1..1,Mandatory,Ship To State Code
+12,A.1.1,Dispatch From Details,0..1,Optional,
+12,A.1.1.1,DispatchFrom_Name,1..1,Mandatory,Dispatch From Name
+12,A.1.1.2,DispatchFrom_Address1,1..1,Mandatory,Dispatch From Address1
+12,A.1.1.3,DispatchFrom_Address2,0..1,Optional,Dispatch From Address2
+12,A.1.1.4,DispatchFrom_Place,1..1,Mandatory,Dispatch From Place
+12,A.1.1.5,DispatchFrom_State_Code,1..1,Mandatory,Dispatch From State Code
+12,A.1.1.6,DispatchFrom_Pincode,1..1,Mandatory,Dispatch From Pincode
+13,A.1.2,Item Details,1..n,Mandatory,
+13,A.1.2.1,Sl_No.,1..1,Mandatory,Serial Number
+13,A.1.2.2,Item_Description,0..1,Optional,Item Description
+13,A.1.2.3,Is_Service,1..1,Mandatory,Service
+13,A.1.2.4,HSN_Code,1..1,Mandatory,HSN Code
+13,A.1.2.5,BatchDetails,0..1,Optional,
+13,A.1.2.6,Barcode,0..1,Optional,Barcode
+13,A.1.2.7,Quantity,0..1,Optional,Quantity
+13,A.1.2.8,Free_Qty,0..1,Optional,Free Quantity
+13,A.1.2.9,Unit_Of_Measurement,0..1,Optional,Unit of Measurement
+13,A.1.2.10,Item_Price,1..1,Mandatory,Item Price
+13,A.1.2.11,Gross_Amount,1..1,Mandatory,Gross Amount
+13,A.1.2.12,Item_Discount_Amount,0..1,Optional,Item Discount Amount
+13,A.1.2.13,Pre_Tax_Value,0..1,Optional,Pre-Tax Value
+14,A.1.2.14,Item_Taxable_Value,1..1,Mandatory,Item Taxable Value
+14,A.1.2.15,GST_Rate,1..1,Mandatory,GST Rate
+14,A.1.2.16,IGST_Amt,0..1,Optional,IGST Amount
+14,A.1.2.17,CGST_Amt,0..1,Optional,CGST Amount
+14,A.1.2.18,SGST_UTGSTAmt,0..1,Optional,SGST/UTGST Amount
+14,A.1.2.19,Comp_Cess_Rate_Ad_valorem,0..1,Optional,"Compensation Cess Rate, Ad_Valorem"
+14,A.1.2.20,Comp_Cess_Amt_Ad_Valorem,0..1,Optional,"Compensation Cess Amount, Ad Valorem"
+15,A.1.2.21,Comp_Cess_Amt_Non_Ad_Valorem,0..1,Optional,"Compensation Cess Amount, Non ad valorem"
+15,A.1.2.22,State_Cess_Rate_ad_valorem,0..1,Optional,"State Cess Rate, Ad Valorem"
+15,A.1.2.23,State_Cess_Amt_Ad_Valorem,0..1,Optional,"State Cess Amount, ad valorem"
+15,A.1.2.24,State_Cess_Amt_Non_Ad_Valorem,0..1,Optional,"State Cess Amount, non ad valorem"
+15,A.1.2.25,Other_Charges_Item_Level,0..1,Optional,Other Charges (item level)
+15,A.1.2.26,Purchase_Order_Line_Reference,0..1,Optional,Purchase Order Line Reference
+15,A.1.2.27,Item_Total_Amt,1..1,Mandatory,Item Total Amount
+15,A.1.2.28,Origin_Country_Code,0..1,Optional,Code of Country of Origin
+15,A.1.2.29,Unique_Serial_Number,0..1,Optional,Unique Serial Number
+15,A.1.2.30,Product_Attribute_Details,0..n,Optional,Product Attribute Details (refer A.1.5)
+16,A.1.3,Document Total Details,1..1,Mandatory,
+16,A.1.3.1,Taxable_Value_Total,1..1,Mandatory,Total Taxable Value
+16,A.1.3.2,IGST_Amt_Total,0..1,Optional,Total IGST Amount
+16,A.1.3.3,CGST_Am_Total,0..1,Optional,Total CGST Amount
+16,A.1.3.4,SGST_UTGST_Amt_Total,0..1,Optional,Total SGST/UTGST Amount
+16,A.1.3.5,Comp_Cess_Amt_Total,0..1,Optional,Total Compensation Cess Amount
+17,A.1.3.6,State_Cess_Amt_Total,0..1,Optional,Total State Cess Amount
+17,A.1.3.7,Discount_Amt_Invoice_Level,0..1,Optional,Invoice Level Discount Amount
+17,A.1.3.8,Other_Charges_Invoice_Level,0..1,Optional,Other Charges (Invoice Level)
+17,A.1.3.9,Round_Off_Amount,0..1,Optional,Round Off Amount
+17,A.1.3.10,Total_Invoice_Value_INR,1..1,Mandatory,Total Invoice Value in INR
+17,A.1.3.11,Total_Invoice_Value_FCNR,0..1,Optional,Total Invoice Value in FCNR
+17,A.1.3.12,Paid_Amount,0..1,Optional,Paid Amount
+17,A.1.3.13,Amount_Due_,0..1,Optional,Amount Due
+17,A.1.4,Batch Details,0..1,Optional,
+17,A.1.4.1,Batch_Number,1..1,Mandatory,Batch Number
+17,A.1.4.2,Batch_Expiry_Date,0..1,Optional,Batch Expiry Date
+17,A.1.4.3,Warranty_Date,0..1,Optional,Warranty Date
+18,A.1.5,Attribute Details of Item,0..n,Optional,
+18,A.1.5.1,Attribute_Name,0..1,Optional,Attribute Name
+18,A.1.5.2,Attribute_Value,0..1,Optional,Attribute Value

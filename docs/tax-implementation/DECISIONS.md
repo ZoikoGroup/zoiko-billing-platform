@@ -116,3 +116,65 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 **Adviser question on case 001, answered:** for a UK-established seller supplying a UK consumer, the GB billing address is sufficient location evidence for this domestic case.
 
 **Signed fixtures:** `backend/tests/fixtures/golden_signed/GB_UKB5-001.json` to `GB_UKB5-008.json`. This entry is their `signature_ref`. It does not publish a rule pack or pass a market gate: those are still done in the app by two people.
+
+## DEC-2026-12-29-AU-GOLDEN: the 9 Australian golden cases are approved (29 Dec 2026)
+
+**Decided by:** the acting Tax Lead (role: Tax Lead / Tax Reviewer). Recorded by engineering from the instruction of the same day.
+
+**Decision:** the expected results of all 9 draft cases in `backend/tests/fixtures/golden_draft/au_b5_draft_v3.json` are approved exactly as written, for rule pack `AU-GST-DOMESTIC-SERVICES` version 3.
+
+| Case | What it is | Approved result |
+| --- | --- | --- |
+| DRAFT-AUB5-001 | Service to an Australian consumer | A$10.00 GST at 10% (STANDARD) on A$100.00 |
+| DRAFT-AUB5-002 | Service to a GST-registered Australian business | A$100.00 GST at 10% (STANDARD) on A$1,000.00 |
+| DRAFT-AUB5-003 | SaaS (digital) to an Australian consumer | A$4.90 GST at 10% (STANDARD) on A$49.00 |
+| DRAFT-AUB5-004 | SaaS (digital) to a GST-registered Australian business | A$10.00 GST at 10% (STANDARD) on A$100.00 |
+| DRAFT-AUB5-005 | Three lines of A$33.33 | Document A$10.00; each line A$3.33. GST is added before it is rounded (s 9-90) |
+| DRAFT-AUB5-006 | Half a cent | A$1.01 GST at 10% (STANDARD) on A$10.05: half a cent rounds up |
+| DRAFT-AUB5-007 | Buyer in New Zealand | NOT_DETERMINED, held |
+| DRAFT-AUB5-008 | Norfolk Island address (postcode 2899) entered with country AU | NOT_DETERMINED, held |
+| DRAFT-AUB5-009 | Australia to Australia, priced in USD | NOT_DETERMINED, held |
+
+**Scope:** the Australian domestic pilot only: AUD, taxable services and digital services, an Australian seller and an Australian buyer. It covers no other country, version, rate or currency.
+
+**Note on case 003, answered:** domestic SaaS is a taxable supply under the general rule (s 9-5), at 10%.
+
+**Note on case 008, answered:** the external territories recognised for the pilot are Norfolk Island, Christmas Island and the Cocos (Keeling) Islands (Tax Lead, 28 Dec 2026; GAPS P1-10 of the Australian evidence pack).
+
+**What this does not change:** it signs the expected results only. Every entry that is DRAFT in the source register stays DRAFT.
+
+**Signed fixtures:** `backend/tests/fixtures/golden_signed/AU_AUB5-001.json` to `AU_AUB5-009.json`. This entry is their `signature_ref`. It does not publish a rule pack or pass a market gate: those are still done in the app by two people.
+
+## DEC-2026-12-29-IN-PARTB: India e-invoice scope and SAC digits (29 Dec 2026)
+
+**Decided by:** the acting Tax Lead (role: Tax Lead / Tax Reviewer). Recorded by engineering from the instruction of the same day. Answers the seven questions in `INDIA_D1_D3_PLAN.md` section 6. Sources stay DRAFT.
+
+| Question | Decision |
+| --- | --- |
+| 1. What "4 digits" means | The first four digits of the service code, which is the Heading: `99` plus two digits, for example 9983 (IN-04 Explanation (ii)). Accept 4-digit codes only in the form `99dd` |
+| 2. Turnover band | Stored per seller entity and entered by the tenant: aggregate turnover in the preceding financial year (IN-11). An unknown band keeps the 6-digit rule |
+| 3. E-invoices | Keep 6 digits on every e-invoice. The 4-digit relief is for tax invoices only. The SAC may be left out only on a tax invoice to an unregistered person, by a seller up to Rs 5 crore |
+| 4. Export fields | The form's fields are sourced, but exports stay refused (`EXPORT_FIELD_NEEDS_SOURCE`) until the place-of-supply code and the EXPWOP tax-field rules are sourced |
+| 5. Export flag | `india_einvoice_exports` stays OFF for every tenant until question 4 is sourced |
+| 6. 1 January 2027 | A dated, read-only notice only. The platform issues sales documents and does not create purchase-side self-invoices |
+| 7. Export rules | A separate, sourced decision must come before any export support: EXPWP or EXPWOP under LUT, intermediary services, and the 2023 and 2026 IGST amendments. Not in this round |
+
+**What does not change:** all three India flags stay OFF by default. The India rule pack and `retention.json` are not edited. The SAC code change waits for the Tax Lead's review of the sources, this record and the gap list.
+
+**Evidence found after the decision (not part of it):** see "Update" in `sources/IN_OPEN_QUESTIONS_ANSWERS.md`. It affects the reasons given for questions 3 and 4. No decision was changed; the Tax Lead decides whether to revisit them.
+
+**Follow-up decisions of the Tax Lead, same day, after reading that evidence:**
+
+- **Question 3 stays.** E-invoices keep 6 digits as Zoiko's own choice, not as a legal requirement: a seller in the 4-digit band can still have to e-invoice. The refusal message must not say the law requires 6 digits. It will say "Zoiko sends 6-digit SAC codes on e-invoices". This wording ships with the SAC change.
+- **Question 4 stays.** Exports are refused until the rate to send for EXPWOP is sourced.
+- **Finance Act 2026 s 157:** recorded as DRAFT, from 30.03.2026. The Act's own commencement clause is the main evidence and CBIC's page is support.
+- **The SAC change stays small.** Form version 1.2 (P0 before live e-invoicing) and the rule 46(s) declaration (P1, decision pending) are separate items: IN-GAP-09 and IN-GAP-10 in `GAP_MAP.md`.
+- Web pages of the e-invoice system and CBIC are supporting evidence, not notifications.
+
+**Rule 46(s), decided by the Tax Lead (29 Dec 2026):**
+
+- **Reading (DRAFT):** the literal one. The declaration goes on every invoice issued outside rule 48(4) by a registered person above the threshold. A seller above Rs 5 crore that is not exempt from e-invoicing therefore needs it on invoices to unregistered customers too. This corrects an earlier note of the same day that limited it to exempt sellers.
+- **Before any Indian company above Rs 5 crore is onboarded,** a tax adviser must confirm this reading.
+- **App:** no change. Sellers are not asked about it in the app, and the declaration is not printed.
+- **Pilot:** two pre-checks in `docs/tax/IN_PRODUCTION_SETUP.md`. A company stays out if it is exempt from e-invoicing, or if its turnover has been above Rs 5 crore in any financial year since 2017-18. The pilot then has only companies that need neither e-invoicing nor the declaration.
+- **Building it** stays P1, for after the pilot. Sources are in the register as DRAFT: IN-GAP-10 in `GAP_MAP.md`.
