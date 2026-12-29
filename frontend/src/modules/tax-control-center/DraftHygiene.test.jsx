@@ -173,7 +173,7 @@ describe("withdraw a draft (item 47)", () => {
       svc.getRulePackCatalogue.mockResolvedValue({ items: [] });
       show(section);
       await waitFor(() => expect(svc[list]).toHaveBeenLastCalledWith(expect.objectContaining({ includeWithdrawn: false })));
-      fireEvent.click(await screen.findByLabelText("Show withdrawn"));
+      fireEvent.click(await screen.findByLabelText(section === "availability" ? "Hide closed" : "Show withdrawn"));      // item 183
       await waitFor(() => expect(svc[list]).toHaveBeenLastCalledWith(expect.objectContaining({ includeWithdrawn: true })));
       cleanup();
     }
@@ -192,12 +192,12 @@ async function openForm() {
 }
 
 describe("plain transaction classes (item 48)", () => {
-  it("shows the tenant wizard's names with the code beside them in the list and the panel", async () => {
+  it("shows short names in the list, the full name on hover, and the wizard's name with its code in the panel (item 196)", async () => {
     svc.listMarketAvailability.mockImplementation(() => page([market(), market({ id: 2, transaction_class: "B2C_SERVICES" })]));
     show("availability");
     const table = await screen.findByRole("table", { name: "Market availability versions" });
-    expect(within(table).getByRole("cell", { name: "Digital services (such as software or SaaS) to consumers B2C_DIGITAL" })).toBeInTheDocument();
-    expect(within(table).getByRole("cell", { name: "Services to consumers B2C_SERVICES" })).toBeInTheDocument();
+    expect(within(table).getByText("Digital · B2C")).toHaveAttribute("title", "Digital services (such as software or SaaS) to consumers (B2C_DIGITAL)");
+    expect(within(table).getByRole("cell", { name: "Services · B2C" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open #3" }));
     const panel = await screen.findByRole("dialog", { name: "GB VAT · Digital services to consumers (#3)" });
     expect(within(panel).getByText("B2C_DIGITAL").parentElement).toHaveTextContent("Digital services (such as software or SaaS) to consumers");
@@ -278,7 +278,7 @@ describe("the inbox reviews first (item 50)", () => {
     svc.listApprovalsInbox.mockImplementation(() => page([item(), MARKET]));
     const { container } = show("inbox", PUBLISHER);
     const rows = await screen.findAllByTestId("inbox-row-title");
-    expect(rows.map((r) => r.textContent)).toEqual([item().summary, MARKET.summary]);
+    expect(rows.map((r) => r.textContent)).toEqual(["#2 · ZB-TC v2", "#3 · GB VAT · Digital services to consumers"]);
     expect(screen.getByTestId("removed-warning")).toHaveTextContent("Removes DIG-STD.");
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
@@ -316,7 +316,7 @@ describe("the inbox reviews first (item 50)", () => {
     const buttons = await screen.findAllByRole("button", { name: /^Review and approve/ });
     fireEvent.click(buttons[0]);
     const review = await screen.findByRole("dialog", { name: "Review: Market availability #3" });
-    expect(await within(review).findByText("Evidence: GB-LEG: VATA 1994 s.2")).toBeInTheDocument();
+    expect(await within(review).findByText("GB-LEG: VATA 1994 s.2")).toHaveTextContent("Evidence: GB-LEG: VATA 1994 s.2");
     expect(within(review).getByText("B2C_DIGITAL")).toBeInTheDocument();
     click(within(review), "Cancel");
     fireEvent.click(buttons[1]);

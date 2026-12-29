@@ -5,8 +5,9 @@ import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../component
 import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { GuidedField, plainError } from "./guide";
 import { cancelScheduledActivation, decideActivationCancellation } from "./taxRegistryService";
+import { versionItem } from "./itemLabels";
 import {
-  DECISION_REASON_MIN, InlineError, MUTED, OptionalReasonInput, ReasonModal, STRONG, errorNode, formatDateTime, optionalReasonBody,
+  DECISION_REASON_MIN, DialogItem, InlineError, MUTED, OptionalReasonInput, ReasonModal, STRONG, errorNode, formatDateTime, optionalReasonBody,
   usePeopleNames,
 } from "./shared";
 
@@ -41,7 +42,7 @@ export function previewUtc(local, timeZone) {
 }
 
 /** `initial`: what was typed before the server refused it; onSubmit(body, form) gives it back (item 155). */
-export function PublishModal({ open, version, noun, busy, error, initial, onCancel, onSubmit, children }) {
+export function PublishModal({ item, open, version, noun, busy, error, initial, onCancel, onSubmit, children }) {
   const base = useId();
   const [mode, setMode] = useState("now");
   const [local, setLocal] = useState("");
@@ -67,6 +68,7 @@ export function PublishModal({ open, version, noun, busy, error, initial, onCanc
     <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={short || errorNode(error)} title={`Publish this ${noun}`}
                submitLabel={mode === "now" ? "Publish now" : "Schedule"}
                description="Publishing needs MFA. A scheduled version activates at that local time, after its checks run again.">
+      <DialogItem item={item} />
       {children}
       <fieldset className="space-y-2">
         <legend className={`text-sm font-semibold ${STRONG}`}>When</legend>
@@ -189,7 +191,7 @@ export function CancelSchedule({ version, kind, user, stepUp, onChanged }) {
       ) : (publisher || submitter) && (
         <Button size="sm" loading={busy} title="Asks a second person to stop the activation. It stays scheduled until they approve." onClick={() => setAsking("propose")}>Cancel scheduled activation</Button>
       )}
-      <ReasonModal open={Boolean(asking)} busy={false} error={null} minLength={asking === "reject" ? DECISION_REASON_MIN : 3}
+      <ReasonModal item={versionItem(kind, version)} open={Boolean(asking)} busy={false} error={null} minLength={asking === "reject" ? DECISION_REASON_MIN : 3}
                    title={asking === "reject" ? "Reject the cancellation" : "Propose cancelling this activation"}
                    description={asking === "reject" ? "The activation stays scheduled."
                      : "A different Tax Publisher must approve, with MFA. The version then returns to Approved."}

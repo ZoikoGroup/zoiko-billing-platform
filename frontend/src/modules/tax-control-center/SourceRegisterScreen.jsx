@@ -237,7 +237,7 @@ function SourceDetail({ source, sources, user, onChanged }) {
       )}
       <EvidenceExport noun="source" filename={`tax-evidence-source-${source.id}`}
                       fetchBundle={(format) => getEvidenceBundle("source_revision", source.id, format)} />
-      <ReasonModal {...actions.dialog} busy={false} minLength={DECISION_REASON_MIN} title="Retire this source" submitLabel="Retire"
+      <ReasonModal {...actions.dialog} busy={false} minLength={DECISION_REASON_MIN} item={`#${source.id} · ${[source.handoff_ref, source.title].filter(Boolean).join(" · ")}`} title="Retire this source" submitLabel="Retire"
                    description={ACTION_HELP.source.retire} onCancel={actions.stopAsking}
                    onSubmit={(reason) => { actions.stopAsking(); actions.act("retire", () => retireSource(source.id, reason), reason); }} />
       {toast.element}
@@ -295,12 +295,12 @@ export default function SourceRegisterScreen({ user }) {
       );
     } },
     { key: "country", label: "Country", sort: "text", sortValue: (r) => countryName(r.country_code), render: (r) => <CountryCell code={r.country_code} /> },
-    { key: "authority", label: "Authority", sort: "text" },
+    { key: "authority", label: "Authority", low: true, sort: "text" },
     { key: "handoff_ref", label: "Ref", nowrap: true, sort: "text", render: (r) => r.handoff_ref || <span className={MUTED}>Not set</span> },
-    { key: "source_tier", label: "Tier", sort: "text", sortValue: (r) => humanize(r.source_tier), render: (r) => humanize(r.source_tier) },
+    { key: "source_tier", label: "Tier", low: true, sort: "text", sortValue: (r) => humanize(r.source_tier), render: (r) => humanize(r.source_tier) },
     { key: "evidence_status", label: "Evidence", sort: "status", sortValue: statusOf, render: (r) => <TaxStatusBadge status={statusOf(r)} /> },
     { key: "retrieved_at", label: "Captured", nowrap: true, sort: "date", render: (r) => (r.retrieved_at ? formatShortDate(r.retrieved_at) : <span className={MUTED}>Not yet</span>) },
-    { key: "created_at", label: "Registered", nowrap: true, sort: "date", render: (r) => formatShortDate(r.created_at) },
+    { key: "created_at", label: "Registered", low: true, nowrap: true, sort: "date", render: (r) => formatShortDate(r.created_at) },
   ];
 
   return (

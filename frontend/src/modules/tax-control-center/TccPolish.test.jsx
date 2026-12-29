@@ -9,7 +9,7 @@ const { svc, current } = vi.hoisted(() => ({
   svc: Object.fromEntries([
     "listApprovalsInbox", "listApprovalsHistory", "approveInboxItem", "listSourceRevisions", "listStagedRates",
     "getStagedRateComparison", "listRateVersionsForKey", "listJurisdictions", "listComponents", "listTaxPeople",
-    "getRegression", "getRetroPreview", "getReadiness", "listCoverage", "getProviderHealth", "listSourceMonitors",
+    "getRegression", "getRetroPreview", "getReadiness", "listCoverage", "listMarketAvailability", "getProviderHealth", "listSourceMonitors",
     "listSourceReviews", "listReviewDues", "listRulePacks", "getRulePackCatalogue", "registerRulePack",
   ].map((k) => [k, vi.fn()])),
 }));
@@ -58,6 +58,7 @@ beforeEach(() => {
   svc.getRegression.mockResolvedValue({ report: null, current_problem: null });
   svc.getRetroPreview.mockResolvedValue({ retroactive: false, preview: null, current_problem: null });
   svc.listCoverage.mockImplementation(() => page([]));
+  svc.listMarketAvailability.mockImplementation(() => page([]));
   svc.getProviderHealth.mockResolvedValue({ providers: [] });
   svc.listSourceMonitors.mockResolvedValue({ items: [] });
   svc.listSourceReviews.mockResolvedValue({ items: [] });

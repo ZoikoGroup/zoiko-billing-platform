@@ -28,6 +28,7 @@ from app.modules.tax.pagination import encode_cursor
 from app.modules.tax.policy_models import TaxRulePackVersion
 from app.modules.tax.policy_service import MarketAvailabilityService, TaxCodeSetService
 from app.modules.tax.registry_models import TaxChangeApproval, TaxRateStaging
+from tests.market_gates import draft_market
 from tests.privacy.conftest import make_super_admin
 from tests.test_tax_phase3a_governed import GATES, build_world, draft
 
@@ -44,7 +45,7 @@ def world(db_session):
     maker = w["reviewer"]
 
     avail = MarketAvailabilityService(db)
-    row = avail.draft(actor_id=maker.id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
+    row = draft_market(avail, actor_id=maker.id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
                       transaction_class=TransactionClass.B2C_GOODS, mode=TaxOperatingMode.REFERENCE_ONLY, gates=GATES)
     avail.validate(actor_id=maker.id, version_id=row.id)
     avail.submit(actor_id=maker.id, version_id=row.id, reason="inbox")
@@ -91,8 +92,9 @@ def test_inbox_reflects_maker_checker_per_item(db_session, client_for, world):
     assert set(items) == {"staged_rate", "tax_code_set", "rule_pack", "market_availability"}
     assert body["next_cursor"] is None
     for i in body["items"]:                                              # 28 Dec 2026, item 50: what is inside, and why
-        assert set(i) - {"changes", "fixtures", "can_sign"} == ITEM_FIELDS | {"summary", "reason", "sentence", "country_code"}
+        assert set(i) - {"changes", "fixtures", "can_sign", "gate_warnings", "gate_07"} == ITEM_FIELDS | {"summary", "reason", "sentence", "country_code"}
         assert ("changes" in i) is (i["kind"] == "tax_code_set")
+        assert ("gate_warnings" in i) is ("gate_07" in i) is (i["kind"] == "market_availability")      # item 182
         assert ("fixtures" in i) is ("can_sign" in i) is (i["kind"] == "rule_pack")
     for kind in ("tax_code_set", "market_availability"):
         assert items[kind]["can_approve"] is True and items[kind]["reason_if_not"] is None

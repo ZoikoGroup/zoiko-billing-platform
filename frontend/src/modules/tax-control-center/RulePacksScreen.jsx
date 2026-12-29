@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ShieldCheck } from "lucide-react";
+import { AlertTriangle, ShieldCheck } from "lucide-react";
 
 import { canWriteTaxRegistry } from "./access";
 import { getRulePackCatalogue, listRulePacks, registerRulePack } from "./taxRegistryService";
 import {
-  CountryCell, DetailModal, InlineError, LoadMore, MUTED, PANEL, STRONG, ShowWithdrawn, TaxStatusBadge, TaxTable, countryName, humanize, useCursorList, useSuccessToast,
+  CountryCell, DetailModal, InlineError, LoadMore, MUTED, PANEL, STRONG, ShowWithdrawn, TaxTable, countryName, humanize, statusText, useCursorList, useSuccessToast,
 } from "./shared";
 import { LAST_CHANGE, needsMyAction, plainError, useCountryChoice, useListTools, useOpenFromLink, BY } from "./guide";
 import { CodeHash, PackDetail, PackStatus, PackTitle, RunsCode, packLabel } from "./RulePackDetail";
@@ -40,14 +40,18 @@ const COLUMNS = [
           <ShieldCheck size={13} aria-hidden="true" />Code matches
         </span>
       )}
-      {r.integrity && r.integrity !== "MATCH" && <span className="block"><TaxStatusBadge status={`INTEGRITY_${r.integrity}`} /></span>}
+      {r.integrity && r.integrity !== "MATCH" && (
+        <span className="flex max-w-[8.5rem] items-start gap-1 whitespace-normal text-xs font-semibold text-red-700 dark:text-red-300">
+          <AlertTriangle size={13} className="mt-px shrink-0" aria-hidden="true" />{statusText(`INTEGRITY_${r.integrity}`)}
+        </span>
+      )}
     </>
   ) },
-  { key: "runs", label: "Runs code", sort: "text", sortValue: (r) => r.runs?.class_name, render: (r) => (r.runs
+  { key: "runs", label: "Runs code", low: true, sort: "text", sortValue: (r) => r.runs?.class_name, render: (r) => (r.runs
     ? <><span className="block max-w-[8.5rem] [overflow-wrap:anywhere]"><RunsCode pack={r} compact /></span>{r.newer_code_versions?.length
         ? <span className="block text-xs font-semibold text-amber-800 dark:text-amber-200">Newer code: v{r.newer_code_versions[r.newer_code_versions.length - 1]}</span> : null}</>
     : "—") },
-  { ...LAST_CHANGE, nowrap: false },
+  { ...LAST_CHANGE, nowrap: false, low: true },
 ];
 
 export default function RulePacksScreen({ user }) {

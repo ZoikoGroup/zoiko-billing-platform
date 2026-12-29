@@ -7,3 +7,6 @@ export const getPilotTenants = () => api.get(`${B}/pilot/tenants`);
 export const getPilotReconciliations = () => api.get(`${B}/pilot/reconciliations`);
 export const getFilingPreview = (scopeId, start, end) =>
   api.get(`${B}/scopes/${encodeURIComponent(scopeId)}/filing-preview?period_start=${encodeURIComponent(start)}&period_end=${encodeURIComponent(end)}`);
+/** Item 192: one step of the tenant test, as a note in the audit log. Returns the whole tenant test. */
+export const tickTenantTest = (country, step, done, note) =>
+  api.post(`${B}/pilot/${encodeURIComponent(country)}/tenant-test/${encodeURIComponent(step)}`, { done, ...(note ? { note } : {}) });

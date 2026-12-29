@@ -15,6 +15,7 @@ from app.modules.tax.policy_models import TaxCodeSetVersion, TaxMarketAvailabili
 from app.modules.tax.policy_service import MarketAvailabilityService, RulePackService, TaxCodeSetService
 from app.modules.tax.registry_models import TaxComponent, TaxRateStaging
 from app.modules.tax.registry_service import RegistryImmutabilityError, RegistryStateError, TaxRegistryPipeline
+from tests.market_gates import draft_market
 from tests.test_tax_phase3b_packs import GATES, w  # noqa: F401 (fixture)
 
 BASE = "/api/v1/super-admin/tax-registry"
@@ -52,7 +53,7 @@ def _to(staff, sid, *actions, path="tax-code-sets"):
 def _market(w, cls=TransactionClass.B2C_GOODS, mode=TaxOperatingMode.REFERENCE_ONLY, gates=None):  # noqa: F811
     market = w["db"].query(TaxMarketAvailabilityVersion).filter(
         TaxMarketAvailabilityVersion.status == PlatformVersionStatus.ACTIVE).first()
-    row = MarketAvailabilityService(w["db"]).draft(actor_id=w["reviewer"].id, jurisdiction_id=market.jurisdiction_id,
+    row = draft_market(MarketAvailabilityService(w["db"]), actor_id=w["reviewer"].id, jurisdiction_id=market.jurisdiction_id,
                                                    tax_type_id=market.tax_type_id, transaction_class=cls, mode=mode, gates=gates)
     w["db"].commit()
     return row
@@ -255,7 +256,7 @@ def test_validate_refuses_a_gate_name_as_evidence_and_an_older_submitted_version
     w["db"].commit()
     assert c.post(f"{BASE}/market-availability/{row.id}/submit", json={"reason": WHY}).status_code == 409
     # Submitted before this rule existed (production #1 and #3): its content is frozen, so approve and publish still work.
-    good = {**GATES}
+    good = {**GATES, "AVAILABILITY_REGISTRY_UPDATED": {"status": "PASSED", "evidence_ref": f"Market availability #{row.id}"}}
     c.patch(f"{BASE}/market-availability/{row.id}", json={"gates": good})
     _to(staff, row.id, "validate", "submit", path="market-availability")
     from sqlalchemy.orm.attributes import set_committed_value

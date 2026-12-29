@@ -14,6 +14,9 @@ const STATE_TEXT = {
   SUSPENDED: "Every sale type was suspended separately. Open them one by one below.",
   NOT_OPEN: "Not open yet.",
 };
+/** What the request covers: the waiting versions once there are any, else every open sale type (item 180). */
+const itemOf = (state, waiting) => [waiting?.versions?.length ? waiting.versions.map((id) => `#${id}`).join(", ") : null, state.name,
+  (state.sale_types || []).map((t) => shortClassLabel(t.transaction_class)).join(", ")].filter(Boolean).join(" · ");
 const BADGE = { OPEN: "ACTIVE", PAUSED: "PAUSED", PARTLY_PAUSED: "PAUSED", SUSPENDED: "SUSPENDED" };
 const DONE = {
   pause: "Sent. Next: a Tax Publisher who didn't ask for it approves the pause. Nothing has stopped yet.",
@@ -122,7 +125,7 @@ function CountryPause({ initial, user, onChanged }) {
         </div>
       </div>
       <InlineError message={actions.error} />
-      <ReasonModal {...actions.dialog} busy={false} minLength={DECISION_REASON_MIN} title={modal[0]} description={modal[1]}
+      <ReasonModal {...actions.dialog} item={itemOf(state, waiting)} busy={false} minLength={DECISION_REASON_MIN} title={modal[0]} description={modal[1]}
                    submitLabel={{ approve: "Approve", reject: "Reject" }[asking] || "Send for approval"}
                    onCancel={actions.stopAsking} onSubmit={submit} />
       {stepUp.modal}

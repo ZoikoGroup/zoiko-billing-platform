@@ -9,6 +9,7 @@ import {
   getEvidenceBundle, amendStagedRate, getStagedRateComparison, listComponents, listJurisdictions, listRateVersionsForKey,
   listSourceRevisions, listStagedRates, runRegression, runRetroPreview, stageRate, stagedRateAction,
 } from "./taxRegistryService";
+import { rateItem } from "./itemLabels";
 import {
   CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
   ReasonModal, STRONG, ShowWithdrawn, WithdrawnNote, useWithdraw, TaxStatusBadge, TaxTable, ValidationList, apiEnum, countryName, countryOfJurisdiction,
@@ -374,7 +375,7 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill, highlight 
   const step = currentStep(staged, regression.current, retro.ready);
   const stale = changedSinceValidation(staged);
   const next = nextStepText(staged) || NEXT[step];
-  const withdraw = useWithdraw({ version: staged, editable: EDITABLE, canWrite, user, noun: "staged rate", actions,
+  const withdraw = useWithdraw({ version: staged, item: rateItem(staged), editable: EDITABLE, canWrite, user, noun: "staged rate", actions,
     onWithdraw: (reason) => act("withdraw", () => stagedRateAction(staged.id, "withdraw", { reason }), reason) });
   const primary = (k) => (["edit", "validate", "regression", "preview", "submit", "approve", "publish"][step] === k ? "primary" : "secondary");
   const by = (id) => (id == null ? null : nameOf(id));
@@ -476,7 +477,7 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill, highlight 
         ["Reviewer notes", staged.reviewer_notes || "None"],
       ]} />
       <ReasonModal
-        {...actions.dialog} busy={false}
+        {...actions.dialog} item={rateItem(staged)} busy={false}
         minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
         title={REASON_TITLES[reasonFor] || "Submit for approval"}
         description={STEP_UP_ACTIONS.includes(reasonFor)
@@ -553,7 +554,7 @@ export default function RatesScreen({ user }) {
       <CountryCell code={r.country_code} name={r.country_name}
                    sub={r.jurisdiction_code && r.jurisdiction_code !== r.country_code ? `${r.jurisdiction_name} (${r.jurisdiction_code})` : null} />
     ) },
-    { key: "component", label: "Component", sort: "text", sortValue: (r) => r.component_code || `#${r.component_id}`, render: (r) => (
+    { key: "component", label: "Component", low: true, sort: "text", sortValue: (r) => r.component_code || `#${r.component_id}`, render: (r) => (
       <span className="block max-w-[9rem] break-words"><span className="whitespace-nowrap">{r.component_code || `#${r.component_id}`}</span>{r.component_name && <span className={`block text-xs ${MUTED}`}>{r.component_name}</span>}</span>
     ) },
     { key: "tax_code", label: "Tax code", heading: true, sort: "text", render: (r) => (
@@ -567,13 +568,13 @@ export default function RatesScreen({ user }) {
     { key: "source", label: "Source", sort: "text", sortValue: (r) => sourceText(r.source, { rev: false }), render: (r) => (r.source
       ? <span className="line-clamp-2 max-w-[16rem] break-words" title={sourceText(r.source, { rev: false })}>{sourceText(r.source, { rev: false })}</span>
       : <span className={MUTED}>Not set</span>) },
-    { key: "origin", label: "Origin", sort: "text", render: (r) => humanize(r.origin) },
+    { key: "origin", label: "Origin", low: true, sort: "text", render: (r) => humanize(r.origin) },
     { key: "status", label: "Status", sort: "status", render: (r) => <TaxStatusBadge status={r.status} /> },
     // Item 17: who on one line (cut with a tooltip), when on the next ("24 Dec 2026, 10:00"): two lines at most.
     { key: "last_change", label: "Last change", sort: "date", sortValue: (r) => r.last_change?.at, render: (r) => {
       const who = r.last_change?.by || (r.origin === "SEED" ? "Seed (system)" : r.last_change ? "System" : "—");
       return (
-        <span className="block max-w-[14rem] text-xs" title={lastChange(r)}>
+        <span className="block max-w-[10.5rem] text-xs" title={lastChange(r)}>
           <span className="block truncate">{who}</span>
           {r.last_change?.at && <span className={`block whitespace-nowrap ${MUTED}`}>{formatShortDateTime(r.last_change.at)}</span>}
         </span>

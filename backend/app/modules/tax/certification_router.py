@@ -378,6 +378,20 @@ def pilot_readiness(country: str, db: Session = Depends(get_db), _u=Depends(requ
     return pilot_service.readiness(db, country)
 
 
+class TenantTestTick(_Strict):
+    done: bool
+    note: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/pilot/{country}/tenant-test/{step}", summary="Tick or untick one step of the tenant test (item 192). Information "
+             "only: an audit entry with the person and the time; it changes nothing that is required")
+def tick_tenant_test(country: str, step: str, data: TenantTestTick, db: Session = Depends(get_db),
+                     user=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import readiness_view
+
+    return readiness_view.tick_tenant_test(db, user, country, step, data.done, data.note)
+
+
 @router.get("/pilot/tenants", summary="Pilot tenant allow-list")
 def pilot_tenants(scope_id: Optional[int] = None, include_revoked: bool = False, db: Session = Depends(get_db),
                   _u=Depends(require_capability("tax_certification.read"))):

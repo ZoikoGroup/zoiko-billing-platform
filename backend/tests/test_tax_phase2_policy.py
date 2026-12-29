@@ -61,6 +61,7 @@ from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
 from app.modules.tax.registry_service import MakerCheckerError, RegistryImmutabilityError, RegistryStateError
 from app.modules.tax.review_service import TaxReviewService
 from app.modules.tax.tenant_tax_service import TENANT_CONFIG_LABEL, TenantTaxService, view_activation
+from tests.market_gates import draft_market
 from tests.conftest import make_customer, make_invoice, make_invoice_item, make_organization, make_quotation, make_quotation_item
 
 GATES_PASSED = {g.name: {"status": "PASSED", "evidence_ref": f"EV-{g.name}"} for g in MarketGate}
@@ -105,7 +106,7 @@ def w(db_session):
 
 def publish_availability(w, mode=NATIVE, cls=B2B, permitted=False, gates=GATES_PASSED):
     svc = MarketAvailabilityService(w["db"])
-    row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
+    row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
                     transaction_class=cls, mode=mode, tenant_config_permitted=permitted, gates=gates)
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     assert row.status == PlatformVersionStatus.VALIDATED, row.validation_errors
@@ -189,7 +190,7 @@ def test_reference_only_availability_needs_no_gates(w):
 
 def test_availability_maker_cannot_approve_or_publish(w):
     svc = MarketAvailabilityService(w["db"])
-    row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
+    row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
                     transaction_class=B2B, mode=NATIVE, gates=GATES_PASSED)
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="r")
@@ -217,7 +218,7 @@ def test_tenant_config_permission_defaults_off_and_never_on_a_suspended_market(w
     row = publish_availability(w, mode=TaxOperatingMode.REFERENCE_ONLY, gates={})
     assert row.tenant_config_permitted is False
     svc = MarketAvailabilityService(w["db"])
-    bad = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
+    bad = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
                     transaction_class=B2B, mode=TaxOperatingMode.SUSPENDED, tenant_config_permitted=True,
                     gates=GATES_PASSED)
     svc.validate(actor_id=w["reviewer"].id, version_id=bad.id)

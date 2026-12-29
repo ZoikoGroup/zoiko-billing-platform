@@ -295,7 +295,7 @@ describe("activations (T4)", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "4" } });
     fireEvent.change(within(dialog).getByLabelText(/^Transaction class/), { target: { value: "B2B_SERVICES" } });
     const mode = within(dialog).getByLabelText(/^Mode/);
-    expect(within(mode).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose…", "Native rulepack approved (offered by the platform)"]);
+    expect(within(mode).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose…", "Native rule pack approved (offered by the platform)"]);
     fireEvent.change(mode, { target: { value: "NATIVE_RULEPACK_APPROVED" } });
     fireEvent.change(within(dialog).getByLabelText(/^Effective from/), { target: { value: "2026-01-01" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration/), { target: { value: "30" } });

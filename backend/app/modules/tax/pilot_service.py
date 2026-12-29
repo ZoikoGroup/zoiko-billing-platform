@@ -264,12 +264,16 @@ def readiness(db: Session, country: str) -> dict:
         items.append({"scope_id": s.id, "title": s.title, "state": s.state.name, "preconditions": pre,
                       "met": sum(1 for p in pre if p["status"] == MET), "total": len(pre),
                       "ready": all(p["status"] == MET for p in pre)})
+    launch = _country_launch(db, country)
+    from app.modules.tax.readiness_view import explain, no_scope_help
+
     return {"country": country, "items": items,
+            "no_scope_help": None if items or launch is None else no_scope_help(launch["name"]),
             "notice": "Information only. Readiness approves nothing; activation still needs the release gates and "
                       "the two pilot signatures.",
             "no_scope": None if items else f"No {country} scope is registered yet.",
             # UK Part D, D5: the country launch checklist (read-only; approves nothing)
-            "launch": _country_launch(db, country)}
+            "launch": explain(db, launch)}
 
 
 def _country_launch(db: Session, country: str):

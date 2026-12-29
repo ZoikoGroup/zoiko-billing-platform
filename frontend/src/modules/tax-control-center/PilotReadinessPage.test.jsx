@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const current = { user: null };
 vi.mock("../../api/client", () => ({ getStoredUser: () => current.user }));
-vi.mock("./pilotService", () => ({ getReadiness: vi.fn(), getPilotTenants: vi.fn(), getPilotReconciliations: vi.fn(), getFilingPreview: vi.fn() }));
+vi.mock("./pilotService", () => ({ getReadiness: vi.fn(), getPilotTenants: vi.fn(), getPilotReconciliations: vi.fn(), getFilingPreview: vi.fn(), tickTenantTest: vi.fn() }));
 
 import { getPilotReconciliations, getPilotTenants, getReadiness } from "./pilotService";
 import PilotReadinessPage from "./PilotReadinessPage";
@@ -36,7 +36,7 @@ describe("Pilot readiness", () => {
     expect(getReadiness).not.toHaveBeenCalled();
   });
   it("UK Part D: shows the country launch list, each row with status, owner and link, and approves nothing", async () => {
-    current.user = { platform_role: "auditor" };
+    current.user = { platform_role: "tax_publisher" };
     getReadiness.mockResolvedValue({ items: [], launch: { country: "GB", name: "United Kingdom", notice: "Information only. This list approves nothing and switches nothing on.",
       rows: [
         { key: "rule_pack", label: "Rule pack GB-VAT-DOMESTIC-SERVICES version 3 active", done: false, owner: "Tax Publisher", link: "/super-admin/tax/rule-packs" },
@@ -46,8 +46,8 @@ describe("Pilot readiness", () => {
     wrap();
     const box = await screen.findByTestId("country-launch");
     expect(box).toHaveTextContent("Country launch: United Kingdom");
-    expect(box).toHaveTextContent("1 of 2 done");
-    expect(screen.getByRole("link", { name: /version 3 active/ })).toHaveAttribute("href", "/super-admin/tax/rule-packs");
+    expect(box).toHaveTextContent("Country tax setup: 1 of 2");
+    expect(screen.getByRole("link", { name: "Open the screen" })).toHaveAttribute("href", "/super-admin/tax/rule-packs");
     expect(screen.getByText("Not done")).toBeInTheDocument();
     expect(screen.getByText(/approves nothing and switches nothing on/)).toBeInTheDocument();
     expect(screen.getByText(/Pilot Org: ACTIVE, 1 UK company, 0 on governed tax, 2 sale type/)).toBeInTheDocument();

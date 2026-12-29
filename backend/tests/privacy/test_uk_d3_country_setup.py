@@ -13,6 +13,7 @@ from app.modules.tax.enums import TenantApprovalStatus, TransactionClass
 from app.modules.tax.models import CustomerTaxAddress, EntityTaxActivation, EntityTaxRegistration, ProductTaxClassification
 from app.modules.tax.policy_service import MarketAvailabilityService
 from app.modules.tax.tenant_tax_service import TenantTaxService
+from tests.market_gates import draft_market
 from tests.conftest import make_customer, make_organization
 from tests.test_tax_phase3b_packs import GATES, NATIVE, UkVatDomesticServices, _user, build_world, publish_pack
 
@@ -23,7 +24,7 @@ DIGITAL = (TransactionClass.B2B_DIGITAL, TransactionClass.B2C_DIGITAL)
 def open_market(w, classes):
     svc = MarketAvailabilityService(w["db"])
     for cls in classes:
-        row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
+        row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
                         tax_type_id=w["gb"]["tax_type"].id, transaction_class=cls, mode=NATIVE, gates=GATES)
         svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
         svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="fixture")

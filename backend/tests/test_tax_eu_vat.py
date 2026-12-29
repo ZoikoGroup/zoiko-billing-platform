@@ -15,6 +15,7 @@ from app.modules.tax.registry_models import TaxRateVersion
 from app.modules.tax.rule_packs import EuB2bReverseCharge, EuOssB2cDigitalServices
 from app.modules.tax.tenant_tax_service import TenantTaxService
 from app.modules.tax.verification_runner import verify_tax_id
+from tests.market_gates import draft_market
 from tests.conftest import make_customer
 from tests.test_tax_phase3b_packs import GATES, NATIVE, _market, build_world, draft, govern, publish_pack, quote
 
@@ -98,7 +99,7 @@ def w(db_session):
     w["fr"] = _market(w, "FR", "Europe/Paris", "VAT", "FR-DGFIP", "FR-VAT", "S9", "20", date(2011, 1, 4))
     svc = MarketAvailabilityService(db)
     for cls in (TransactionClass.B2B_DIGITAL, TransactionClass.B2C_DIGITAL):
-        row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["fr"]["jurisdiction"].id,
+        row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["fr"]["jurisdiction"].id,
                         tax_type_id=w["fr"]["tax_type"].id, transaction_class=cls, mode=NATIVE, gates=GATES)
         svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
         svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="fixture")

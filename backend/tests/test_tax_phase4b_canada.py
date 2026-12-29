@@ -44,6 +44,7 @@ from app.modules.tax.provider_issuance import beat_for_tests
 from app.modules.tax.provider_models import TaxProviderOutbox
 from app.modules.tax.registry_models import TaxAuthority, TaxComponent, TaxJurisdiction, TaxTypeDefinition
 from app.modules.tax.tenant_tax_service import TenantTaxService
+from tests.market_gates import draft_market
 from tests.conftest import make_customer, make_organization
 from tests.fixtures.tax_fake_provider import register_fake_provider
 from tests.test_tax_phase3a_governed import GATES, TAX_DATE, _user, draft, product
@@ -116,7 +117,7 @@ def build_canada(db, code="P4BCA"):
     avail = MarketAvailabilityService(db)
     for jcode, t in markets:
         for cls in SERVICES:
-            row = avail.draft(actor_id=w["reviewer"].id, jurisdiction_id=jurisdictions[jcode].id,
+            row = draft_market(avail, actor_id=w["reviewer"].id, jurisdiction_id=jurisdictions[jcode].id,
                               tax_type_id=tax_types[t].id, transaction_class=cls,
                               mode=TaxOperatingMode.PROVIDER_APPROVED, gates=GATES)
             avail.validate(actor_id=w["reviewer"].id, version_id=row.id)

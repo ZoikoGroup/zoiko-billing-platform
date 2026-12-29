@@ -79,6 +79,7 @@ from app.modules.tax.registry_models import (
 from app.modules.tax.registry_service import legal_date_at
 from app.modules.tax.report_service import TaxFindingsReportService
 from app.modules.tax.tenant_tax_service import TenantTaxService
+from tests.market_gates import draft_market
 from tests.conftest import (
     make_contract,
     make_customer,
@@ -145,7 +146,7 @@ def registry_rate(db, component, rate, valid_from, valid_to=None, scope="GENERAL
 
 def _availability(w, cls, mode, permitted=False, gates=GATES):
     svc = MarketAvailabilityService(w["db"])
-    row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
+    row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
                     transaction_class=cls, mode=mode, tenant_config_permitted=permitted, gates=gates)
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     assert row.validation_errors is None, row.validation_errors

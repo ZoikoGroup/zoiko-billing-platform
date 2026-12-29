@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { AlertTriangle, ArrowRight } from "lucide-react";
 
-import { Button, FormModal, Select } from "../../components/billing-ui";
+import { Button, Modal, Select } from "../../components/billing-ui";
 import {
   approveInboxItem, fetchAllPages, getStagedRate, getStagedRateComparison, listApprovalsHistory, listApprovalsInbox, listMarketAvailability,
   listRulePacks, listTaxCodeSets, rejectInboxItem,
 } from "./taxRegistryService";
 import {
-  CountryCell, DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, PANEL, ReasonModal, ResultSummary, STRONG,
+  CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, DialogItem, InlineError, LoadMore, MUTED, PANEL, ReasonModal, ResultSummary, STRONG,
   TaxStatusBadge, TaxTable, ValidationList, countryName, formatShortDate, formatShortDateTime, humanize, statusText, useCursorList,
   usePeopleNames, useStepUp, useSuccessToast,
 } from "./shared";
@@ -17,6 +17,8 @@ import { MarketPartWarning } from "./separation";
 import { goldenSummary, plainProblems } from "./plainText";
 import { CodesTable, RemovedWarning, SetComparison } from "./TaxCodesScreen";
 import { AvailabilityFacts, GateList } from "./MarketAvailabilityScreen";
+import { GATES } from "./gates";
+import { inboxItem } from "./itemLabels";
 import { CodeHash } from "./RulePackDetail";
 import { MarketList, inForceText } from "./rulePackLabels";
 import { RegressionPanel } from "./RegressionPanel";
@@ -145,28 +147,59 @@ export function InboxReview({ item, user }) {
 export const toSign = (item) => (item.kind === "rule_pack" && item.can_sign && item.fixtures?.pending > 0 ? item.fixtures.pending : 0);
 const itemName = (item) => (item.summary ? item.summary.split(" · ")[0] : item.title);
 /** What is being decided, in one sentence (item 154). */
+/** Item 202: a row has the person's name; the address is on hover. "Mara Maker (m@example.com)" → "Mara Maker". */
+const nameOnly = (label) => String(label || "").replace(/ \([^()]*@[^()]*\)$/, "");
+const shorten = (text, max = 90) => (text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/, "")}…` : text);
 const itemText = (item) => item.sentence || item.summary || item.title;
 /** What the approve dialog opens with. The checker edits it; the two emergency kinds need no reason, so they get none. */
 export const suggestedReason = (item) => (REVIEWED_KINDS.includes(item.kind) ? `Checked: ${itemText(item)}.` : "");
 
+/** Item 182: what is wrong with a market's gates and what gate 07 says, so a wrong reference shows without opening the gates.
+ *  `line` cuts gate 07 to one line, for the list. */
+export function MarketChecks({ item, line = false }) {
+  if (item.kind !== "market_availability" || !item.gate_07) return null;
+  const seven = item.gate_07.evidence_ref || `nothing written (${statusText(item.gate_07.status).toLowerCase()})`;
+  return (
+    <div className="space-y-1 text-xs" data-testid="market-checks">
+      {(item.gate_warnings || []).map((w) => (
+        <p key={w.gate + w.message} data-testid="market-warning" className="flex items-start gap-1.5 font-medium text-amber-900 dark:text-amber-200">
+          <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">Gate {GATES.find((g) => g.key === w.gate)?.no || w.gate} {w.message}.</span>
+        </p>
+      ))}
+      <p data-testid="gate-07-line" title={line ? seven : undefined} className={`${line ? "line-clamp-1" : ""} break-words ${STRONG}`}><span className="font-semibold">Gate 07:</span> {seven}</p>
+    </div>
+  );
+}
+
 /** The review, then the approval: the reason and the Approve button appear only after the content was shown. */
 /** `again`: { text, error } when the server refused the approval, to try again with what was typed. */
-function ReviewAndApprove({ item, user, again, onCancel, onApprove }) {
+function ReviewAndApprove({ item, user, again, onCancel, onApprove, onReject }) {
   const [confirming, setConfirming] = useState(Boolean(again));
   const what = itemText(item);
   const optional = !REVIEWED_KINDS.includes(item.kind);
   if (!confirming) {
     return (
-      <FormModal open onClose={onCancel} onSubmit={() => setConfirming(true)} title={`Review: ${itemName(item)}`} submitLabel="Continue to approve"
-                 submitIcon={ArrowRight} size="lg"
-                 description="Check what this changes. The next step asks for your reason; nothing is approved yet.">
-        <p className={`text-sm font-semibold ${STRONG}`}>{what}</p>
-        <InboxReview item={item} user={user} />
-      </FormModal>
+      <Modal open onClose={onCancel} title={`Review: ${itemName(item)}`} ariaLabel={`Review: ${itemName(item)}`} size="lg"
+             description="Check what this changes. The next step asks for your reason; nothing is approved or rejected yet."
+             footer={(
+               <>
+                 <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+                 <Button variant="danger" title={ACTION_HELP.rate.reject} onClick={onReject}>Reject</Button>
+                 <Button variant="primary" icon={ArrowRight} onClick={() => setConfirming(true)}>Continue to approve</Button>
+               </>
+             )}>
+        <div className="relative space-y-4">
+          <DialogItem item={inboxItem(item)} />
+          <p className={`text-sm font-semibold ${STRONG}`}>{what}</p>
+          <MarketChecks item={item} />
+          <InboxReview item={item} user={user} />
+        </div>
+      </Modal>
     );
   }
   return (
-    <ReasonModal open busy={false} error={again?.error || null} initial={again ? again.text : suggestedReason(item)} minLength={DECISION_REASON_MIN} optional={optional} title={`Approve: ${itemName(item)}`}
+    <ReasonModal open item={inboxItem(item)} busy={false} error={again?.error || null} initial={again ? again.text : suggestedReason(item)} minLength={DECISION_REASON_MIN} optional={optional} title={`Approve: ${itemName(item)}`}
                  submitLabel="Approve"
                  description={item.kind === "rollback" ? "Approving applies the rollback at once. It needs MFA."
                    : "Approving needs MFA. A second step on its own page publishes it."}
@@ -174,6 +207,7 @@ function ReviewAndApprove({ item, user, again, onCancel, onApprove }) {
                  onCancel={onCancel} onSubmit={onApprove}>
       <p className={`text-sm font-semibold ${STRONG}`}>{what}</p>
       <RemovedWarning codes={item.changes?.removed} />
+      <MarketChecks item={item} />
       {item.kind === "market_availability" && <MarketPartWarning versionId={item.id} />}
       <button type="button" className="text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300"
               onClick={() => setConfirming(false)}>
@@ -262,9 +296,9 @@ export default function ApprovalsInboxScreen({ user }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);                 // [text, link]: stays until the next decision
-  const [deciding, setDeciding] = useState(null);             // { item, how: "approve" | "reject", again }
+  const [deciding, setDeciding] = useState(null);             // { item, how: "approve" | "reject", again, reviewed }
 
-  const decide = async (item, how, reason) => {
+  const decide = async (item, how, reason, reviewed = false) => {
     const approved = how === "approve";
     setDeciding(null);
     setBusy(`${item.kind}-${item.id}`);
@@ -280,7 +314,7 @@ export default function ApprovalsInboxScreen({ user }) {
         list.reload();
       }
     } catch (err) {
-      setDeciding({ item, how, again: { text: reason || "", error: plainError(err, approved ? "Approval failed." : "The rejection failed.") } });
+      setDeciding({ item, how, reviewed, again: { text: reason || "", error: plainError(err, approved ? "Approval failed." : "The rejection failed.") } });
     } finally {
       setBusy(null);
     }
@@ -300,25 +334,29 @@ export default function ApprovalsInboxScreen({ user }) {
     if (found.can_approve) setDeciding({ item: { ...found, key: wanted }, how: "approve" });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found]);
+  const askedBy = (i) => `${nameOnly(nameOf(i.submitted_by))}, ${formatShortDateTime(i.submitted_at)}`;
   const columns = [
-    { key: "what", label: "What is being approved", heading: true, sort: "text", sortValue: itemText, render: (item) => (
+    { key: "what", label: "What is being approved", heading: true, sort: "text", sortValue: itemText, render: (item, tight) => (
       <div className="min-w-0 space-y-1 xl:min-w-[15rem]">
-        <p className={`break-words font-semibold ${STRONG}`} data-testid="inbox-row-title">{itemText(item)}</p>
+        <p className={`flex items-start gap-2 font-semibold ${STRONG}`} data-testid="inbox-row-title" title={itemText(item)}>
+          {item.country_code && <span className="mt-[3px] shrink-0"><CountryFlag code={item.country_code} /></span>}
+          <span className="min-w-0 break-words">{inboxItem(item)}</span>
+        </p>
+        <p className={`break-words text-xs ${STRONG}`} data-testid="inbox-row-reason" title={item.reason || undefined}>{item.reason ? `Reason: ${shorten(item.reason)}` : "No reason given."}</p>
+        {tight && <p className={`text-xs ${MUTED}`}>{askedBy(item)}</p>}
         <RemovedWarning codes={item.changes?.removed} />
-        <p className={`text-xs ${STRONG}`}>{item.reason ? `Reason: ${item.reason}` : "No reason given."}</p>
+        <MarketChecks item={item} line />
         {!item.can_approve && (
           <p id={`why-${item.key}`} className={`text-xs ${MUTED}`}><strong>{toSign(item) ? "First:" : "Approve unavailable:"}</strong> {item.reason_if_not}</p>
         )}
       </div>
     ) },
-    { key: "kind", label: "Kind", sort: "text", sortValue: (i) => kindLabel(i.kind), render: (i) => `${kindLabel(i.kind)} #${i.id}` },
-    { key: "country", label: "Country", sort: "text", sortValue: (i) => countryName(i.country_code), render: (i) => (i.country_code ? <CountryCell code={i.country_code} /> : <span className={MUTED}>Not one country</span>) },
-    { key: "submitted_by", label: "Asked by", sort: "text", sortValue: (i) => nameOf(i.submitted_by), render: (i) => <span className="block max-w-[11rem] break-words">{nameOf(i.submitted_by)}</span> },
-    { key: "submitted_at", label: "Asked", sort: "date", render: (i) => formatShortDateTime(i.submitted_at) },
-    { key: "decide", label: "Decision", render: (item) => {
+    { key: "kind", label: "Kind", sort: "text", sortValue: (i) => kindLabel(i.kind), render: (i) => kindLabel(i.kind) },
+    { key: "submitted_at", label: "Asked", low: true, sort: "date", render: (i) => <span className="xl:whitespace-nowrap" title={nameOf(i.submitted_by) || undefined}>{askedBy(i)}</span> },
+    { key: "decide", label: "Decision", right: true, render: (item) => {
       const meta = KINDS.find((k) => k.value === item.kind);
       return (
-        <div className="flex flex-wrap items-center gap-2 max-sm:[&>*]:min-h-11 lg:w-[15.5rem]">
+        <div className="flex flex-wrap items-center gap-2 max-sm:[&>*]:min-h-11 xl:flex-nowrap xl:justify-end xl:[&>*]:whitespace-nowrap">
           {meta?.section && (
             <Link to={`/super-admin/tax/${meta.section}?open=${item.id}`} className="inline-flex items-center rounded-lg py-1.5 pr-2 text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300">
               Open page<span className="sr-only"> of {itemName(item)}</span>
@@ -395,13 +433,21 @@ export default function ApprovalsInboxScreen({ user }) {
       )}
       {deciding?.how === "approve" && (
         <ReviewAndApprove key={`${deciding.item.key}-${Boolean(deciding.again)}`} item={deciding.item} again={deciding.again} user={user} onCancel={() => setDeciding(null)}
+                          onReject={() => setDeciding({ item: deciding.item, how: "reject", reviewed: true })}
                           onApprove={(reason) => decide(deciding.item, "approve", reason)} />
       )}
       {deciding?.how === "reject" && (
-        <ReasonModal open busy={false} error={deciding.again?.error || null} initial={deciding.again ? deciding.again.text : REJECT_START} mustAdd={!deciding.again}
+        <ReasonModal open item={inboxItem(deciding.item)} busy={false} error={deciding.again?.error || null} initial={deciding.again ? deciding.again.text : REJECT_START} mustAdd={!deciding.again}
                      minLength={DECISION_REASON_MIN} title={`Reject: ${itemName(deciding.item)}`} submitLabel="Reject" description={ACTION_HELP.rate.reject}
-                     onCancel={() => setDeciding(null)} onSubmit={(reason) => decide(deciding.item, "reject", reason)}>
+                     onCancel={() => setDeciding(null)} onSubmit={(reason) => decide(deciding.item, "reject", reason, deciding.reviewed)}>
           <p className={`break-words text-sm font-semibold ${STRONG}`}>{itemText(deciding.item)}</p>
+          <MarketChecks item={deciding.item} />
+          {deciding.reviewed && (
+            <button type="button" className="text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300"
+                    onClick={() => setDeciding({ item: deciding.item, how: "approve" })}>
+              Back to the review
+            </button>
+          )}
         </ReasonModal>
       )}
       {stepUp.modal}

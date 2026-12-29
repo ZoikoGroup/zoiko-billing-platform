@@ -8,6 +8,7 @@ import { platformRolesOf } from "../../config/roles";
 import { approveBlockedReason, canApproveTaxRegistry, canReadTaxRegistry, canWriteTaxRegistry } from "./access";
 import { amendRulePack, getEvidenceBundle, rulePackAction, runRegression } from "./taxRegistryService";
 import { getRulePackChecklist } from "./rulePackReviewService";
+import { packItem } from "./itemLabels";
 import {
   CountryCell, countryName, CountryFlag, DECISION_REASON_MIN, DefinitionList, EvidenceExport, InlineError, MUTED, ReasonModal, ResultSummary,
   STRONG, TaxStatusBadge, ValidationList, VersionTimeline, errorNode, formatShortDateTime, humanize,
@@ -94,9 +95,11 @@ function IntegrityBanner({ pack }) {
 }
 
 export const shortHash = (h) => (h ? `${h.slice(0, 8)}…` : "none");
+const bothEnds = (h) => (h.length > 17 ? `${h.slice(0, 8)}…${h.slice(-8)}` : h);
 
-/** The first 8 characters (the whole hash on hover) and a copy button; `full` shows it whole, on one line, from lg. */
-export function CodeHash({ hash, label = "code hash", empty = "Not recorded", full = false }) {
+/** The first 8 characters (the whole hash on hover) and a copy button; `full` shows it whole, on one line, from lg;
+ *  `ends` shows the first and the last 8 (item 194). */
+export function CodeHash({ hash, label = "code hash", empty = "Not recorded", full = false, ends = false }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return undefined;
@@ -108,7 +111,7 @@ export function CodeHash({ hash, label = "code hash", empty = "Not recorded", fu
   return (
     <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
       {full && <code className="text-[11px] max-lg:hidden">{hash}</code>}
-      <code title={hash} className={`text-xs ${full ? "lg:hidden" : ""}`}>{shortHash(hash)}</code>
+      <code title={hash} className={`text-xs ${full ? "lg:hidden" : ""}`}>{ends ? bothEnds(hash) : shortHash(hash)}</code>
       <button type="button" onClick={copy} aria-label={`Copy the ${label}`}
         className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 dark:hover:bg-white/10">
         {copied ? <Check size={14} className="text-emerald-700" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
@@ -428,7 +431,7 @@ export function PackDetail({ pack, user, onChanged, startAt }) {
 
   const regression = () => act("regression", async () => (await runRegression("rule_pack", pack.id)) || {});
 
-  const withdraw = useWithdraw({ version: pack, editable: EDITABLE, canWrite, user, noun: "rule pack version", actions,
+  const withdraw = useWithdraw({ version: pack, item: packItem(pack), editable: EDITABLE, canWrite, user, noun: "rule pack version", actions,
     onWithdraw: (reason) => act("withdraw", () => rulePackAction(pack.id, "withdraw", { reason }), reason) });
   const closed = CLOSED.includes(s);
   // The decisions on screen count at once; the checklist's own counts arrive a moment later.
@@ -557,16 +560,16 @@ export function PackDetail({ pack, user, onChanged, startAt }) {
         {OPEN.includes(s) && <RetroPreviewPanel kind="rule_pack" id={pack.id} user={user} regression={regressionReport} />}
       </div>
 
-      <SignAllModal open={signingAll} fixtures={pending} onCancel={() => setSigningAll(false)}
+      <SignAllModal item={packItem(pack)} open={signingAll} fixtures={pending} onCancel={() => setSigningAll(false)}
                     onSubmit={(reason, ids) => { setSigningAll(false); review.signAll(ids, reason); }} />
-      <PublishModal open={Boolean(publishing)} initial={publishing?.form} version={pack} noun="rule pack" busy={false} error={publishing?.error}
+      <PublishModal item={packItem(pack)} open={Boolean(publishing)} initial={publishing?.form} version={pack} noun="rule pack" busy={false} error={publishing?.error}
                     onCancel={() => setPublishing(null)}
                     onSubmit={(when, form) => { setPublishing(null);
                       act("publish", () => stepUp.run((body) => rulePackAction(pack.id, "publish", { ...when, ...body }))
                         .catch((err) => { setPublishing({ form, error: plainError(err) }); return null; })); }} />
       <StartDateModal open={dating} pack={pack} onClose={() => setDating(false)}
                       onDone={(updated) => { setDating(false); onChanged(updated); toast.show(DONE_TEXT.start()); }} />
-      <ReasonModal {...actions.dialog} busy={false}
+      <ReasonModal {...actions.dialog} item={packItem(pack)} busy={false}
                    minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
                    title={{ reject: "Reject this rule pack", approve: "Approve this rule pack" }[reasonFor] || "Submit for approval"}
                    description={reasonFor === "approve" ? `Check the details, the regression run and the retroactive preview on this page first. Approving needs MFA. ${ACTION_HELP.pack.approve}` : ACTION_HELP.pack[reasonFor]}

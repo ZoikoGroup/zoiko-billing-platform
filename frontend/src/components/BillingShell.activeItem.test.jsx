@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -279,5 +279,26 @@ describe("Tax sidebar: every item highlights on its own page (aria-current)", ()
     ["/billing/tax/settings", "Settings"],
   ])("%s highlights only %s", (path, label) => {
     expect(labelOfCurrent(path)).toEqual([label]);
+  });
+});
+
+// Item 201 (29 Dec 2026): the Super Admin menu scrolls on its own, with headings that can be read and found by a screen reader.
+describe("the Super Admin sidebar", () => {
+  it("scrolls by itself, has section headings, and brings the current page into view", () => {
+    auth.user = { id: 1, email: "a@x.test", platform_role: undefined };
+    const seen = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) { seen.push([this.getAttribute("href"), options.block]); };
+    try {
+      render(<MemoryRouter initialEntries={["/super-admin/email-templates"]}><SuperAdminSidebarContent onNavigate={() => {}} cockpit={{ openIncidents: 0, killSwitchEnabled: false }} collapsed={false} onToggleCollapsed={() => {}} /></MemoryRouter>);
+    } finally { Element.prototype.scrollIntoView = before; }
+    const nav = screen.getByRole("navigation", { name: "Super Admin navigation" });
+    expect(nav.className).toMatch(/overflow-y-auto/);
+    expect(nav.className).toMatch(/min-h-0/);
+    const headings = [...nav.querySelectorAll("h2")];
+    expect(headings.length).toBeGreaterThan(3);
+    headings.forEach((h) => expect(h.className).toContain("text-[#CBD5E1]"));
+    expect(seen).toEqual([["/super-admin/email-templates", "nearest"]]);
+    cleanup();
   });
 });
