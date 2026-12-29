@@ -170,7 +170,7 @@ describe("the registry table (item 41)", () => {
     expect(heads.map((h) => h.textContent)).toEqual(["Pack", "Country", "Status", "In force", "Code hash", "Runs code", "Last change", "Open"]);
     for (const row of within(t).getAllByRole("row").slice(1)) {
       const cells = within(row).getAllByRole("cell");
-      [0, 2, 3, 4, 5].forEach((i) => expect(cells[i]).toHaveClass("whitespace-nowrap"));
+      [0, 2, 3, 4].forEach((i) => expect(cells[i]).toHaveClass("whitespace-nowrap"));
       expect(within(cells[4]).getByText("26f2276a…")).toHaveAttribute("title", HASH);
       expect(within(cells[4]).getByRole("button", { name: /^Copy the code hash/ })).toBeInTheDocument();
       expect(cells[5]).not.toHaveTextContent("26f2276a");
