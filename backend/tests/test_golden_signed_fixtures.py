@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.modules.tax.regression import runner
-from app.modules.tax.engines import registered_rule_packs
+from app.modules.tax.engines import registered_rule_packs, rule_pack_class
 from tests.test_tax_phase1_registry import _publish, people, registry  # noqa: F401 (fixtures)
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "fixtures" / "golden_signed"
@@ -55,11 +55,15 @@ def check_fixture(db, reg, people_, fx: dict) -> dict:
     r = fx["registry"]
     _publish(reg, people_, rate=str(r["rate_percent"]), valid_from=date.fromisoformat(r["valid_from"]))
     db.commit()
-    packs = registered_rule_packs()
     case = fx["case"]
-    assert case["pack"] in packs, f"unknown pack {case['pack']}"
-    got = runner.run_case(db, case, packs[case["pack"]])
+    version = case.get("pack_version")          # the exact version that was signed; the catalogue default without one
+    pack = rule_pack_class(case["pack"], version) if version else registered_rule_packs().get(case["pack"])
+    assert pack is not None, f"unknown pack {case['pack']} version {version}"
+    got = runner.run_case(db, case, pack)
     exp = fx["expected"]
+    if "lines" not in exp:                       # a held case: every line NOT_DETERMINED, no rate, no tax (never 0%)
+        assert exp == {"tax": None, "outcome": "NOT_DETERMINED"}, "only a held case may leave out its lines"
+        exp = {"tax": None, "lines": [{"outcome": "NOT_DETERMINED", "rate": None, "tax": None}] * len(case["lines"])}
     diffs = {}
     if got.get("tax") != exp["tax"]:
         diffs["tax"] = (exp["tax"], got.get("tax"))
@@ -97,6 +101,23 @@ def test_the_harness_fails_on_a_wrong_expectation(db_session, registry, people):
     assert diffs["tax"] == ("21.00", "20.00") and diffs["line1.rate"] == ("21", "20")
 
 
+def test_a_held_expectation_passes_only_when_nothing_is_charged(db_session, registry, people):  # noqa: F811
+    fx = synthetic_gb_fixture()
+    fx["expected"] = {"tax": None, "outcome": "NOT_DETERMINED"}
+    diffs = check_fixture(db_session, registry, people, fx)              # the pack charges 20%: not held
+    assert diffs["tax"] == (None, "20.00") and diffs["line1.outcome"] == ("NOT_DETERMINED", "STANDARD")
+
+
+@pytest.mark.parametrize("version,held", [("1", True), ("3", False)])
+def test_the_signed_pack_version_is_the_one_that_runs(db_session, registry, people, version, held):  # noqa: F811
+    """Version 1 holds digital services and version 3 charges them, so the two cannot be mistaken for each other."""
+    fx = synthetic_gb_fixture()
+    fx["case"].update(pack_version=version, transaction_class="B2B_DIGITAL")
+    if held:
+        fx["expected"] = {"tax": None, "outcome": "NOT_DETERMINED"}
+    assert check_fixture(db_session, registry, people, fx) == {}
+
+
 def test_a_synthetic_or_unsigned_fixture_is_refused_as_evidence():
     fx = synthetic_gb_fixture()
     assert validate_fixture(fx, allow_synthetic=True) == []
@@ -110,6 +131,19 @@ def test_a_synthetic_or_unsigned_fixture_is_refused_as_evidence():
 def test_the_template_ships_and_the_loader_skips_it():
     assert (GOLDEN_DIR / "_TEMPLATE.json").exists() and (GOLDEN_DIR / "README.md").exists()
     assert all(not name.startswith("_") for name, _ in load_signed_fixtures())
+
+
+def test_the_uk_pilot_cases_are_signed_exactly_as_they_were_reviewed():
+    """Case and expected values are the reviewed draft's, unchanged, and each points at the recorded decision."""
+    draft = json.loads((GOLDEN_DIR.parent / "golden_draft" / "uk_b5_draft_v3.json").read_text(encoding="utf-8"))
+    drafts = {f["id"].removeprefix("DRAFT-"): f for f in draft["fixtures"]}
+    signed = {fx["id"]: fx for _, fx in load_signed_fixtures() if fx["id"].startswith("UKB5-")}
+    assert set(signed) == set(drafts) == {f"UKB5-00{n}" for n in range(1, 9)}
+    decisions = (Path(__file__).resolve().parents[2] / "docs" / "tax-implementation" / "DECISIONS.md").read_text(encoding="utf-8")
+    for i, fx in signed.items():
+        assert (fx["case"], fx["expected"]) == (drafts[i]["case"], drafts[i]["expected"]), i
+        assert [fx["registry"][k] for k in ("rate_percent", "valid_from")] == [drafts[i]["rates"][0][k] for k in ("rate_percent", "valid_from")]
+        assert fx["signed"]["signature_ref"] in decisions, i
 
 
 # ── the slot: runs what a person drops in; skipped while empty ─────────────────────────────────

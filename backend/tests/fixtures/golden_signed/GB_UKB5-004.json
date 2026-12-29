@@ -1,0 +1,45 @@
+{
+  "id": "UKB5-004",
+  "scope": "GB",
+  "title": "Northern Ireland buyer (BT postcode), services: treated like the rest of the UK",
+  "signed": {
+    "role": "Tax Lead",
+    "signature_ref": "DEC-2026-12-29-UK-GOLDEN",
+    "signed_on": "2026-12-29",
+    "status": "SIGNED"
+  },
+  "registry": {
+    "component_code": "GB-VAT",
+    "tax_code": "standard",
+    "rate_percent": "20",
+    "valid_from": "2011-01-04"
+  },
+  "case": {
+    "id": "DRAFT-UKB5-004",
+    "pack": "GB-VAT-DOMESTIC-SERVICES",
+    "pack_version": "3",
+    "seller_country": "GB",
+    "buyer_country": "GB",
+    "buyer_postcode": "BT1 5GS",
+    "business": false,
+    "currency": "GBP",
+    "tax_date": "2026-06-01",
+    "transaction_class": "B2C_SERVICES",
+    "lines": [
+      {
+        "net": "100.00",
+        "scope": "GENERAL"
+      }
+    ]
+  },
+  "expected": {
+    "tax": "20.00",
+    "lines": [
+      {
+        "outcome": "STANDARD",
+        "rate": "20",
+        "tax": "20.00"
+      }
+    ]
+  }
+}

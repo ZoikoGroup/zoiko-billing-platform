@@ -93,3 +93,26 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 **Sign-in.** The Customer | Zoiko staff switch and the staff-domain hint are gone. `/api/auth/login` finds the staff and the customer account for the email itself: one account matching the password signs in; when the same password opens both it returns no session but a single-use choice token (stored hashed in `login_choice_tokens`, valid 5 minutes) and the page asks which to continue as (`POST /api/auth/login/choose`); no match answers "Invalid email or password." exactly as for an unknown email. A failed attempt counts against every account for that email (5 attempts, 15 minutes, unchanged); a locked account never matches and answers like a wrong password. Forgot password sends a link to each account (each bound to its account id) with the same reply whether or not the email exists. `/api/auth/staff/login` and `/api/auth/staff/forgot-password` are kept (staff only). Accounts, lockout, no-enumeration and token `account_type` stay separate as in PR #203. The public `GET /api/auth/login-options` is no longer used by the page (kept for compatibility).
 
 **MFA.** `TENANT_MFA_ENABLED` and `SUPER_ADMIN_MFA_REQUIRED` now default to `false`; `true` behaves exactly as commit a5b028a1's on mode. The audit rows, the Super Admin banner and the go-live check SEC-MFA-00 (fails while off) are unchanged. The test suite starts each test with both on (conftest), and a test names the off or default mode explicitly.
+
+## DEC-2026-12-29-UK-GOLDEN: the 8 UK golden cases are approved (29 Dec 2026)
+
+**Decided by:** the acting Tax Lead (role: Tax Lead / Tax Reviewer). Recorded by engineering from the instruction of the same day.
+
+**Decision:** the expected results of all 8 draft cases in `backend/tests/fixtures/golden_draft/uk_b5_draft_v3.json` are approved exactly as written, for rule pack `GB-VAT-DOMESTIC-SERVICES` version 3.
+
+| Case | What it is | Approved result |
+| --- | --- | --- |
+| DRAFT-UKB5-001 | Digital service to a UK consumer | £20.00 VAT at 20% (STANDARD) on £100.00 |
+| DRAFT-UKB5-002 | Digital service to a UK VAT-registered business | £20.00 VAT at 20% (STANDARD) on £100.00 |
+| DRAFT-UKB5-003 | Reduced-rate digital item | NOT_DETERMINED, held |
+| DRAFT-UKB5-004 | Services to a Northern Ireland buyer | £20.00 VAT at 20% (STANDARD) on £100.00 |
+| DRAFT-UKB5-005 | Goods to a Northern Ireland buyer | NOT_DETERMINED, held |
+| DRAFT-UKB5-006 | Jersey address entered with country GB | NOT_DETERMINED, held |
+| DRAFT-UKB5-007 | Digital service to a French consumer | NOT_DETERMINED, held |
+| DRAFT-UKB5-008 | UK to UK, priced in EUR | NOT_DETERMINED, held |
+
+**Scope:** the UK domestic pilot only: GBP, standard-rated services and digital services. It covers no other country, version, rate or currency.
+
+**Adviser question on case 001, answered:** for a UK-established seller supplying a UK consumer, the GB billing address is sufficient location evidence for this domestic case.
+
+**Signed fixtures:** `backend/tests/fixtures/golden_signed/GB_UKB5-001.json` to `GB_UKB5-008.json`. This entry is their `signature_ref`. It does not publish a rule pack or pass a market gate: those are still done in the app by two people.
