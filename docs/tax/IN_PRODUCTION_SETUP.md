@@ -6,9 +6,14 @@
 
 - [ ] **The pilot company is not exempt from e-invoicing.** Ask the company: "Is the company exempt from e-invoicing under a notified category?" Write down the answer, who confirmed it and when:
       answer ____________ name ____________ date ____________.
-      If yes, stop: it stays out of the pilot until the rule 46(s) declaration is built (Tax Lead, 29 Dec 2026).
+      If yes, stop: it stays out of the pilot (Tax Lead, 29 Dec 2026).
+- [ ] **The pilot company has never been above Rs 5 crore.** Ask the company: "Has turnover been above Rs 5 crore in any financial year since 2017-18?" Write down the answer, who confirmed it and when:
+      answer ____________ name ____________ date ____________.
+      If yes, stop: it stays out of the pilot (Tax Lead, 29 Dec 2026).
 
-The notified categories, for reference (DRAFT, not yet reviewed):
+**Why these two checks:** a company above Rs 5 crore may have to e-invoice, and must print the rule 46(s) declaration on invoices that are not e-invoiced. The app does neither live yet. That reading of rule 46(s) is DRAFT: a tax adviser must confirm it before any Indian company above Rs 5 crore is onboarded. Details: IN-GAP-10 in [GAP_MAP.md](../tax-implementation/GAP_MAP.md).
+
+The categories exempt from e-invoicing, for the first check (DRAFT, not yet reviewed):
 
 | Category | Source |
 |---|---|

@@ -143,10 +143,10 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 - **The SAC change stays small.** Form version 1.2 (P0 before live e-invoicing) and the rule 46(s) declaration (P1, decision pending) are separate items: IN-GAP-09 and IN-GAP-10 in `GAP_MAP.md`.
 - Web pages of the e-invoice system and CBIC are supporting evidence, not notifications.
 
-**Rule 46(s), decided by the Tax Lead for now (29 Dec 2026):**
+**Rule 46(s), decided by the Tax Lead (29 Dec 2026):**
 
-- Sellers are not asked the turnover question, and the declaration is not printed.
-- Understanding behind it: the declaration is only for sellers that are exempt from e-invoicing and above the threshold.
-- For the Indian pilot, a company that is exempt from e-invoicing under a notified category stays out. The check is in `docs/tax/IN_PRODUCTION_SETUP.md`.
-- The rule and the exempt categories are in the source register as DRAFT. The Tax Lead decides on a field and the printed text after reviewing them. The item stays P1 and separate from Parts 1 to 3.
-- Engineering raised one point on the wording of clause (s) for that review: see IN-GAP-10 in `GAP_MAP.md`.
+- **Reading (DRAFT):** the literal one. The declaration goes on every invoice issued outside rule 48(4) by a registered person above the threshold. A seller above Rs 5 crore that is not exempt from e-invoicing therefore needs it on invoices to unregistered customers too. This corrects an earlier note of the same day that limited it to exempt sellers.
+- **Before any Indian company above Rs 5 crore is onboarded,** a tax adviser must confirm this reading.
+- **App:** no change. Sellers are not asked about it in the app, and the declaration is not printed.
+- **Pilot:** two pre-checks in `docs/tax/IN_PRODUCTION_SETUP.md`. A company stays out if it is exempt from e-invoicing, or if its turnover has been above Rs 5 crore in any financial year since 2017-18. The pilot then has only companies that need neither e-invoicing nor the declaration.
+- **Building it** stays P1, for after the pilot. Sources are in the register as DRAFT: IN-GAP-10 in `GAP_MAP.md`.

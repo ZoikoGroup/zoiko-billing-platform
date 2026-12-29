@@ -171,7 +171,7 @@ Owner of every row: Rugvedh. SOURCE FOUND means the document is in `SOURCE_REGIS
 | IN-GAP-07 | E-invoice master codes and validation rules | SOURCE FOUND as web pages (IN-W04, IN-W05, IN-W06). NEEDS SOURCE: which IGST rate to send for EXPWOP |
 | IN-GAP-08 | E-invoice threshold changes between 70/2020-CT and 10/2023-CT | SOURCE FOUND: IN-31 and IN-33 to IN-36. Every amendment to 13/2020-CT up to 04/2026-CT is now held |
 | IN-GAP-09 | E-invoice form version 1.2. IN-28 p.98: "In the principal rules, in FORM GST INV-01 with effect from 1st day of January, 2027"; for the words, brackets and figure “Schema (Version 1.1)”, the words, brackets and figure “Schema (Version 1.2)” | OPEN, **P0 before live e-invoicing is ever switched on**. Code: `einvoice_service.SCHEMA_VERSION` is 1.1. Separate from the SAC change |
-| IN-GAP-10 | Rule 46(s) declaration. Exact text, start date and exempt categories are below | P1. Decided for now: nothing is asked in the app or printed; exempt companies stay out of the pilot (pre-check in `docs/tax/IN_PRODUCTION_SETUP.md`). Sources wait for the Tax Lead's review |
+| IN-GAP-10 | Rule 46(s) declaration. Exact text, start date, reading and exempt categories are below | P1, after the pilot. No app change now: two pre-checks in `docs/tax/IN_PRODUCTION_SETUP.md` keep out companies that would need it. A tax adviser must confirm the reading before any Indian company above Rs 5 crore is onboarded |
 
 **Rule 46(s): what it requires and from when (IN-GAP-10)**
 
@@ -183,7 +183,7 @@ Owner of every row: Rugvedh. SOURCE FOUND means the document is in `SOURCE_REGIS
 - **Who is exempt from e-invoicing:** 13/2020-CT excludes "other than those referred to in sub-rules (2), (3), (4) and (4A) of rule 54 of the said rules" (IN-05a p.1), SEZ units (IN-31 p.1), and government departments and local authorities (IN-32 p.1). Rule 54 (IN-21 p.49) covers insurers, banks, financial institutions and NBFCs; goods transport agencies; passenger transport; and multiplex cinemas.
 - **How far the exemption reaches:** the whole entity, whatever it supplies (IN-37 p.3).
 - **In the app:** the declaration text was not found. The stored turnover band covers only the preceding year, so it cannot decide who needs the declaration.
-- **Open question for the Tax Lead (not decided):** clause (s) says "in all cases where an invoice is issued" outside e-invoicing. It does not mention exempt sellers. E-invoicing covers supplies to registered persons and exports (IN-05a), so a seller above the threshold that is not exempt also issues invoices to unregistered customers without e-invoicing. Read literally, those invoices need the declaration too.
+- **Reading (Tax Lead, DRAFT, to be confirmed by a tax adviser):** the literal one. Clause (s) says "in all cases where an invoice is issued" outside e-invoicing and does not mention exempt sellers. E-invoicing covers supplies to registered persons and exports (IN-05a). So a seller above the threshold that is not exempt also needs the declaration on its invoices to unregistered customers.
 
 ## Statutory FX and authority verification
 
