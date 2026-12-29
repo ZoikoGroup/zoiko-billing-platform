@@ -144,3 +144,37 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 **What this does not change:** it signs the expected results only. Every entry that is DRAFT in the source register stays DRAFT.
 
 **Signed fixtures:** `backend/tests/fixtures/golden_signed/AU_AUB5-001.json` to `AU_AUB5-009.json`. This entry is their `signature_ref`. It does not publish a rule pack or pass a market gate: those are still done in the app by two people.
+
+## DEC-2026-12-29-IN-PARTB: India e-invoice scope and SAC digits (29 Dec 2026)
+
+**Decided by:** the acting Tax Lead (role: Tax Lead / Tax Reviewer). Recorded by engineering from the instruction of the same day. Answers the seven questions in `INDIA_D1_D3_PLAN.md` section 6. Sources stay DRAFT.
+
+| Question | Decision |
+| --- | --- |
+| 1. What "4 digits" means | The first four digits of the service code, which is the Heading: `99` plus two digits, for example 9983 (IN-04 Explanation (ii)). Accept 4-digit codes only in the form `99dd` |
+| 2. Turnover band | Stored per seller entity and entered by the tenant: aggregate turnover in the preceding financial year (IN-11). An unknown band keeps the 6-digit rule |
+| 3. E-invoices | Keep 6 digits on every e-invoice. The 4-digit relief is for tax invoices only. The SAC may be left out only on a tax invoice to an unregistered person, by a seller up to Rs 5 crore |
+| 4. Export fields | The form's fields are sourced, but exports stay refused (`EXPORT_FIELD_NEEDS_SOURCE`) until the place-of-supply code and the EXPWOP tax-field rules are sourced |
+| 5. Export flag | `india_einvoice_exports` stays OFF for every tenant until question 4 is sourced |
+| 6. 1 January 2027 | A dated, read-only notice only. The platform issues sales documents and does not create purchase-side self-invoices |
+| 7. Export rules | A separate, sourced decision must come before any export support: EXPWP or EXPWOP under LUT, intermediary services, and the 2023 and 2026 IGST amendments. Not in this round |
+
+**What does not change:** all three India flags stay OFF by default. The India rule pack and `retention.json` are not edited. The SAC code change waits for the Tax Lead's review of the sources, this record and the gap list.
+
+**Evidence found after the decision (not part of it):** see "Update" in `sources/IN_OPEN_QUESTIONS_ANSWERS.md`. It affects the reasons given for questions 3 and 4. No decision was changed; the Tax Lead decides whether to revisit them.
+
+**Follow-up decisions of the Tax Lead, same day, after reading that evidence:**
+
+- **Question 3 stays.** E-invoices keep 6 digits as Zoiko's own choice, not as a legal requirement: a seller in the 4-digit band can still have to e-invoice. The refusal message must not say the law requires 6 digits. It will say "Zoiko sends 6-digit SAC codes on e-invoices". This wording ships with the SAC change.
+- **Question 4 stays.** Exports are refused until the rate to send for EXPWOP is sourced.
+- **Finance Act 2026 s 157:** recorded as DRAFT, from 30.03.2026. The Act's own commencement clause is the main evidence and CBIC's page is support.
+- **The SAC change stays small.** Form version 1.2 (P0 before live e-invoicing) and the rule 46(s) declaration (P1, decision pending) are separate items: IN-GAP-09 and IN-GAP-10 in `GAP_MAP.md`.
+- Web pages of the e-invoice system and CBIC are supporting evidence, not notifications.
+
+**Rule 46(s), decided by the Tax Lead (29 Dec 2026):**
+
+- **Reading (DRAFT):** the literal one. The declaration goes on every invoice issued outside rule 48(4) by a registered person above the threshold. A seller above Rs 5 crore that is not exempt from e-invoicing therefore needs it on invoices to unregistered customers too. This corrects an earlier note of the same day that limited it to exempt sellers.
+- **Before any Indian company above Rs 5 crore is onboarded,** a tax adviser must confirm this reading.
+- **App:** no change. Sellers are not asked about it in the app, and the declaration is not printed.
+- **Pilot:** two pre-checks in `docs/tax/IN_PRODUCTION_SETUP.md`. A company stays out if it is exempt from e-invoicing, or if its turnover has been above Rs 5 crore in any financial year since 2017-18. The pilot then has only companies that need neither e-invoicing nor the declaration.
+- **Building it** stays P1, for after the pilot. Sources are in the register as DRAFT: IN-GAP-10 in `GAP_MAP.md`.

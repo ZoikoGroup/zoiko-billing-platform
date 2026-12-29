@@ -76,3 +76,14 @@ Items (iii) reverse-charge supplies **received** from an unregistered person and
 5. D1: is it acceptable that turning the flag ON holds export invoices (instead of issuing them without an IRN) until the schema is approved? Should the flag be allowed ON for a tenant at all before then?
 6. D2: confirm the platform does not issue purchase-side self-invoices (reverse charge from unregistered suppliers, import of services) and that a notice is the right scope for 1 Jan 2027.
 7. D1/D2: the exports rules in the India pack are not approved (`INDIA_EXPORT_RULES_NOT_APPROVED`). Is a separate export rules decision pending that must come first?
+
+## 7. Answers (29 Dec 2026)
+
+All seven questions are answered in `DECISIONS.md`, `DEC-2026-12-29-IN-PARTB`.
+
+**Correction to section 3.** It says an entity that must e-invoice is always above the 4-digit band. The two turnover tests use different years, so that is not always true:
+
+- E-invoice: turnover in "any preceding financial year from 2017-18 onwards" (IN-05a, 70/2020-CT p.1).
+- SAC digits: turnover in "the preceding Financial Year" (IN-11 p.1).
+
+A seller that once passed Rs 5 crore and later fell below it can be in the 4-digit band and still have to e-invoice. The refusal of 4-digit SACs on e-invoices stays, because the decision keeps 6 digits on all of them. The refusal message in `einvoice_service.build_payload` gives the old reason and should be reworded with the SAC change.

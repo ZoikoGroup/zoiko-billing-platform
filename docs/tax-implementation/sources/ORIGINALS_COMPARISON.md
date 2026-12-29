@@ -125,8 +125,8 @@ India rows depend on the caveat in section 2 (consolidated texts still needed be
 | UK-11 | VAT Act 1994: Sch 1 para 1, Sch 6 para 11 (s 2, s 7A, s 8, s 19 and F(No.2)A 2010 s 3 collected 26 Dec 2026 as UK-11a to UK-11f) | legislation.gov.uk had not generated these PDFs yet (HTTP 202); retry |
 | UK-12 | VAT Regulations 1995 regs 13A, 15 (regs 13 and 14 collected 26 Dec 2026 as UK-12a, UK-12c) | same (HTTP 202); retry |
 | UK-09 (page) | Trade Tariff exchange-rate web page | 403; the official CSV files were captured instead |
-| IN-01, IN-02, IN-08 | Current CGST, IGST and UTGST Acts (consolidated) | indiacode.nic.in 403; CBIC's Act files require login (401); public PDFs are 2020/2022 as-enacted versions |
-| IN-03 | Current CGST Rules (rules 34, 46, 48, 53, 96A) | same |
+| IN-01, IN-02, IN-08 | Current CGST, IGST and UTGST Acts (consolidated). Partly collected 29 Dec 2026: CGST to 2022, IGST to 2020 and the amending Acts (register row IN-01) | indiacode.nic.in 403; CBIC's Act files require login (401); public PDFs are 2020/2022 as-enacted versions |
+| IN-03 | Current CGST Rules (rules 34, 46, 48, 53, 96A). Partly collected 29 Dec 2026: Rules to 26 Dec 2022 and later changes to rule 46 (IN-21, IN-25 to IN-27) | same |
 | IN-04, IN-09, IN-10 (consolidated) | "As amended" texts of 11/2017-CTR, 08/2017-ITR, 11/2017-UTR (see section 2 caveat) | only original + 2025/2026 amendments were collected |
 | IN-12 | SGST Act and state rate notification for each seller state | seller states not yet named |
 | IN-13 | GSTN advisory on the 30-day IRP reporting limit | GSTN news page, not a PDF; save from a browser |
