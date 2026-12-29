@@ -8,14 +8,14 @@ Retrieval: ORIGINAL_PDF = official original saved under `docs/tax-implementation
 
 India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W02 and IN-W03 on 23 Dec 2026, as the India checklist asked, so that IN-02 onwards follow the checklist numbering.
 
-India rows IN-21 to IN-29 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 and IN-23 are question rows (D1 and D3) that point at files of other rows. IN-W rows are official web pages, not notifications. Licence: no copyright terms were found for these Indian sources, so only links, hashes and short quotes are kept.
+India rows IN-21 to IN-30 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 and IN-23 are question rows (D1 and D3) that point at files of other rows. IN-W rows are official web pages, not notifications. Licence: no copyright terms were found for these Indian sources, so only links, hashes and short quotes are kept.
 
 | Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
 |---|---|---|---|---|
 | GB | 25 | 0 | 0 | 4 |
 | AU | 17 | 0 | 0 | 0 |
 | EU | 0 | 4 | 1 | 0 |
-| IN | 26 | 7 | 1 | 0 |
+| IN | 27 | 7 | 1 | 0 |
 | CA | 0 | 3 | 1 | 0 |
 | US | 0 | 2 | 0 | 0 |
 
@@ -631,7 +631,7 @@ India rows IN-21 to IN-29 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Governs: place of supply of cross-border services (web page; secondary copy)
 - Effective date: EMPTY
 - Retrieved: 2026-12-29 (VERIFIED)
-- Facts / what to fetch: (footnote 3) "Omitted by section 157 of The Finance Act, 2026 (No. 4) of 2026 with effect from 30.03.2026."
+- Facts / what to fetch: (footnote 3) "Omitted by section 157 of The Finance Act, 2026 (No. 4) of 2026 with effect from 30.03.2026." || Supporting evidence only. Main evidence: IN-01f p.1, the Act's own commencement clause.
 - Status: DRAFT; reviewer: (empty)
 
 ### IN-04 Notification 11/2017-Central Tax (Rate), with amendments 05/2025, 15/2025, 06/2026
@@ -882,6 +882,16 @@ India rows IN-21 to IN-29 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Effective date: EMPTY
 - Retrieved: 2026-12-29 (ORIGINAL_PDF)
 - Facts / what to fetch: IN-29 p.1 (title): "Annexure: Scheme of Classification of Services" || IN-29 p.9 (serial 296): "296 Heading 9983 Other professional, technical and business services" || Checked by script: every Heading in the Annexure (31 different ones) is 99 plus two digits. As first issued; later changes to the Annexure were not checked.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-30 Notification 14/2022-Central Tax (rule 46(s) declaration)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://gstcouncil.gov.in/sites/default/files/2024-05/14_2022_ct_eng_1.pdf
+- Section: rule 4 of the amending rules
+- Governs: declaration on invoices that are not e-invoiced
+- Effective date: p.1: "Save as otherwise provided in these rules, they shall come into force on the date of their publication in the Official Gazette."
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1 (dated 5 July 2022): "in rule 46, after clause (r), the following clause shall be inserted" || Full text of clause (s): IN-21 p.43. This copy is "to be published", so it does not show the Gazette date.
 - Status: DRAFT; reviewer: (empty)
 
 ## Licences: Australian sources

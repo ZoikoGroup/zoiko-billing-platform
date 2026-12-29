@@ -134,3 +134,11 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 **What does not change:** all three India flags stay OFF by default. The India rule pack and `retention.json` are not edited. The SAC code change waits for the Tax Lead's review of the sources, this record and the gap list.
 
 **Evidence found after the decision (not part of it):** see "Update" in `sources/IN_OPEN_QUESTIONS_ANSWERS.md`. It affects the reasons given for questions 3 and 4. No decision was changed; the Tax Lead decides whether to revisit them.
+
+**Follow-up decisions of the Tax Lead, same day, after reading that evidence:**
+
+- **Question 3 stays.** E-invoices keep 6 digits as Zoiko's own choice, not as a legal requirement: a seller in the 4-digit band can still have to e-invoice. The refusal message must not say the law requires 6 digits. It will say "Zoiko sends 6-digit SAC codes on e-invoices". This wording ships with the SAC change.
+- **Question 4 stays.** Exports are refused until the rate to send for EXPWOP is sourced.
+- **Finance Act 2026 s 157:** recorded as DRAFT, from 30.03.2026. The Act's own commencement clause is the main evidence and CBIC's page is support.
+- **The SAC change stays small.** Form version 1.2 (P0 before live e-invoicing) and the rule 46(s) declaration (P1, decision pending) are separate items: IN-GAP-09 and IN-GAP-10 in `GAP_MAP.md`.
+- Web pages of the e-invoice system and CBIC are supporting evidence, not notifications.

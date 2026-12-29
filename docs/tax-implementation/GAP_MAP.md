@@ -164,14 +164,23 @@ Owner of every row: Rugvedh. SOURCE FOUND means the document is in `SOURCE_REGIS
 | --- | --- | --- |
 | IN-GAP-01 | Start date of Finance Act 2023 ss 160-162 | SOURCE FOUND: 1 October 2023 (IN-24 p.2) |
 | IN-GAP-02 | Start date of the IGST (Amendment) Act 2023 | SOURCE FOUND: 1 October 2023 (IN-25 p.14) |
-| IN-GAP-03 | Start date of Finance Act 2026 s 157, which omits IGST s 13(8)(b), intermediary services | SOURCE FOUND, one point open. The Act makes only ss 153-155 wait for a notification (IN-01f p.1), so none is expected for s 157. CBIC's page says 30.03.2026 (IN-W08). NEEDS SOURCE: the general rule that an Act with no stated date starts on assent |
+| IN-GAP-03 | Start date of Finance Act 2026 s 157, which omits IGST s 13(8)(b), intermediary services | Recorded as DRAFT: from 30.03.2026. Main evidence: the Act received assent on 30 March 2026 and makes only ss 153-155 wait for a notification (IN-01f p.1). Support: CBIC's page (IN-W08) |
 | IN-GAP-04 | Changes to CGST rule 46 after 26 December 2022 | SOURCE FOUND: 38/2023-CT, 51/2023-CT, 20/2024-CT (IN-26, IN-25, IN-27); current text on CBIC's page (IN-W07) |
 | IN-GAP-05 | Current consolidated CGST and IGST Acts as one document | NEEDS SOURCE. CBIC shows current text section by section; its PDFs stop at 2022 and 2020 |
 | IN-GAP-06 | Annexure to 11/2017-CTR | SOURCE FOUND (IN-29), as first issued. NEEDS SOURCE: any later change to the Annexure |
 | IN-GAP-07 | E-invoice master codes and validation rules | SOURCE FOUND as web pages (IN-W04, IN-W05, IN-W06). NEEDS SOURCE: which IGST rate to send for EXPWOP |
 | IN-GAP-08 | E-invoice threshold changes between 70/2020-CT and 10/2023-CT (from one hundred to ten crore) | NEEDS SOURCE. Not needed for today's threshold |
-| IN-GAP-09 | E-invoice form version 1.2 from 1 January 2027 (IN-28 p.98) | OPEN, code. `einvoice_service.SCHEMA_VERSION` is 1.1. No effect today because live e-invoicing is off; needed before it is switched on |
-| IN-GAP-10 | Rule 46(s) declaration on invoices by a seller above the e-invoice threshold that are not e-invoiced (IN-21 p.43) | OPEN, code. The declaration text was not found in the app. Needs a Tax Lead decision before an Indian pilot |
+| IN-GAP-09 | E-invoice form version 1.2. IN-28 p.98: "In the principal rules, in FORM GST INV-01 with effect from 1st day of January, 2027"; for the words, brackets and figure “Schema (Version 1.1)”, the words, brackets and figure “Schema (Version 1.2)” | OPEN, **P0 before live e-invoicing is ever switched on**. Code: `einvoice_service.SCHEMA_VERSION` is 1.1. Separate from the SAC change |
+| IN-GAP-10 | Rule 46(s) declaration. Exact text and start date are below | OPEN, P1. Waiting for the Tax Lead's decision; no code change yet |
+
+**Rule 46(s): what it requires and from when (IN-GAP-10)**
+
+- **Requirement** (IN-21 p.43): "a declaration as below, that invoice is not required to be issued in the manner specified under sub-rule (4) of rule 48 , in all cases where an invoice is issued, other than in the manner so specified under the said sub-rule (4) of rule 48 , by the taxpayer having aggregate turnover in any preceding financial year from 2017-18 onwards more than the aggregate turnover as notified under the said sub-rule (4) of rule 48"
+- **Words to print** (IN-21 p.43): "I/We hereby declare that though our aggregate turnover in any preceding financial year from 2017-18 onwards is more than the aggregate turnover notified under sub-rule (4) of rule 48 , we are not required to prepare an invoice in terms of the provisions of the said sub-rule."
+- **Start:** added by 14/2022-CT, dated 5 July 2022. IN-30 p.1: "Save as otherwise provided in these rules, they shall come into force on the date of their publication in the Official Gazette." Our copy does not show the Gazette date. NEEDS SOURCE: the Gazette copy.
+- **Still in force:** CBIC's current rule 46 page has the same clause (IN-W07, support only).
+- **Threshold today:** five crore rupees (IN-05b p.1), in any preceding financial year from 2017-18.
+- **In the app:** the declaration text was not found. The stored turnover band covers only the preceding year, so it cannot decide who needs the declaration.
 
 ## Statutory FX and authority verification
 
