@@ -16,7 +16,7 @@ Prepared by engineering. It is not tax advice and nobody has signed it.
 | In the approved form | s 29-70(1)(b); AU-22 p.4 para 7 | The whole document: there is no set layout | Pass, if the items below pass. Tax Lead to confirm (GAPS P0-6) | the tests below |
 | Intended to be a tax invoice | s 29-70(1)(d) | Title "Tax Invoice" when GST is charged, "Invoice" when not | Pass | EV T02-T05 |
 | Seller's identity | s 29-70(1)(c)(i) | Top block: legal name | Pass. A company can't lose its legal name | EV T08 |
-| Seller's ABN | s 29-70(1)(c)(i) | Top block, "ABN 80 000 000 001" | Pass when it is right. A missing or invalid ABN is blocked; **another company's valid ABN is not** (GAPS P1-2) | EV T08 |
+| Seller's ABN | s 29-70(1)(c)(i) | Top block, "ABN 80 000 000 001" | Pass. Blocked when it is missing, invalid, or not the one in the company's GST registration on the tax date | EV T08 |
 | Date of issue | s 29-70(1)(c)(v) | "Issue Date" | Pass | INV |
 | What is supplied, quantity and price | s 29-70(1)(c)(iii) | "Description", "Qty", "Unit price", "Net amount" | Pass. A line without a description is blocked; nobody checks that the words are clear | INV |
 | Extent to which each supply is taxable | s 29-70(1)(c)(iv) | "GST rate" on each line | Pass | EV T02-T05 |
@@ -38,5 +38,5 @@ Prepared by engineering. It is not tax advice and nobody has signed it.
 | Amount of the GST adjustment | (f) | "GST credited" or "GST added" | Pass |
 | Difference in price | (g) | "Total credited" or "Total added" | Pass |
 | *Ours:* original invoice number and date | – | "Against invoice …" or "Original invoice" | Pass |
-| *Ours:* quantity per line | – | Empty on credits, filled on debits | **Fail**: GAPS P1-8. Not an item of AU-19 |
-| *Ours:* type of credit | – | Says "Partial Credit" on a full credit | **Fail**: GAPS P1-9. Not an item of AU-19 |
+| *Ours:* quantity per line | – | "Qty": the quantity, or "50% of 1" on a part credit | Pass |
+| *Ours:* type of credit | – | "Full credit" or "Partial credit", from the amounts | Pass |

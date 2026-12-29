@@ -27,8 +27,8 @@ following 7 details"*.
 | Required (quoted) | Source | Where we show it, or MISSING |
 |---|---|---|
 | "Document is intended to be a tax invoice." / "the document was intended to be a tax invoice" | AU-03 p.3 item 1; s 29-70(1)(d) p.117 | Heading **Tax Invoice** when GST is charged. With no GST, or while GST is not worked out, the heading is "Invoice". |
-| "Seller's identity." / "the supplier's identity" | AU-03 p.3 item 2; s 29-70(1)(c)(i) p.116 | Seller block: the issuing company's legal name and address. **Blocked at issue** if there is no name. |
-| "Seller's Australian business number (ABN)." / "the supplier's *ABN" | AU-03 p.3 item 3; s 29-70(1)(c)(i) p.116 | Seller block, "ABN 51 824 753 556" style. **Blocked at issue** if missing or if its check digits fail (AU-09 p.1). Never taken from another company of the same organization. |
+| "Seller's identity." / "the supplier's identity" | AU-03 p.3 item 2; s 29-70(1)(c)(i) p.116 | Seller block: the issuing company's legal name and address. **Blocked at issue** if there is no name. A missing address is a warning only: the items ask for the identity, not the address (Tax Lead, 29 Dec 2026). |
+| "Seller's Australian business number (ABN)." / "the supplier's *ABN" | AU-03 p.3 item 3; s 29-70(1)(c)(i) p.116 | Seller block, "ABN 51 824 753 556" style. **Blocked at issue** if missing, if its check digits fail (AU-09 p.1), or if it is not the ABN of the company's active GST registration on the tax date (Tax Lead, 29 Dec 2026). Never taken from another company of the same organization. |
 | "Date the invoice was issued." / "the date the document is issued" | AU-03 p.3 item 4; s 29-70(1)(c)(v) p.117 | Issue date. |
 | "Brief description of the items sold, including the quantity (if applicable) and the price." | AU-03 p.4 item 5; s 29-70(1)(c)(iii) p.116 | Line table: description, quantity, unit price, net, total. **Blocked at issue** if a line has no description. |
 | "GST amount (if any) payable – this can be shown separately or …" | AU-03 p.4 item 6; s 29-70(1)(c)(vi) p.117 | "GST" column per line and a "GST" total. Always shown separately, whatever the display settings say. |

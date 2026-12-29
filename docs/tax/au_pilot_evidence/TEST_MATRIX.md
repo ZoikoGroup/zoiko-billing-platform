@@ -26,7 +26,7 @@ PostgreSQL, with every publishing gate on.
 | T05 | Australian consumer, services | EV `test_t02_t05_…[Setup fee-individual]`; `DRAFT-AUB5-001` | Covered |
 | T06 | Seller not registered, or not registered on the tax date | EV `test_t06_a_company_without_an_abn_…`, `test_t06_no_gst_when_the_company_is_not_registered_…` (before it starts, after it ends): no GST is worked out and the invoice **can't be issued** | Covered on automatic GST. A company on manual tax can still type 10%: GAPS P1-1 |
 | T07 | Wrong seller company | EV `test_t07_another_organizations_company_…`; ADJ `test_a_debit_adjustment_note_is_headed_by_…`; J `test_the_issuing_company_is_on_every_document_…` | Covered |
-| T08 | Seller name, address or ABN missing | EV `test_t08_an_automatic_gst_company_without_a_valid_abn_…` (none, empty, wrong check digits, too short, a UK VAT number), `test_t08_a_company_cannot_lose_its_legal_name`; INV `test_automatic_gst_is_not_invoiced_…` | **Partly.** No ABN, or an invalid one, is blocked. A valid ABN that is **not the registered one** is not (test marked as an expected failure), and a missing address is not: GAPS P1-2, P1-3 |
+| T08 | Seller name, address or ABN missing | EV `test_t08_an_automatic_gst_company_without_a_valid_abn_…` (none, empty, wrong check digits, too short, a UK VAT number), `test_t08_an_abn_that_is_not_the_registered_one_…`, `test_t08_a_company_cannot_lose_its_legal_name`, `test_t08_without_an_address_…`; INV `test_automatic_gst_is_not_invoiced_…` (2) | Covered. A missing, invalid or unregistered ABN is blocked. A missing address is a warning, as decided (GAPS P1-3) |
 | T09 | Buyer's identity from A$1,000 | EV `test_t09_from_1000_dollars_…` (A$1,000.00 blocked, A$999.99 issued); INV `test_a_buyer_must_be_named_or_have_an_abn_…` | Covered |
 | T10 | Sale to an overseas business; external territories | EV `test_t10_t11_…` (New Zealand, India; SaaS and setup fee), `test_t10_an_external_territory_address_is_held` (9: by town, by postcode, by NF, CX and CC); `DRAFT-AUB5-007`, `-008` | Blocked |
 | T11 | Sale to an overseas consumer | EV `test_t10_t11_…` (United Kingdom) | Blocked |
@@ -34,14 +34,14 @@ PostgreSQL, with every publishing gate on.
 | T13 | Reverse-charge wording | None: such a sale is refused before a document exists (T10, T12) | Out of scope |
 | T14 | GST-free or input-taxed | EV `test_t14_t16_t17_…`, `test_t14_a_line_typed_by_hand_is_held`; B5 `test_gst_free_and_input_taxed_need_a_published_row` | Blocked |
 | T15 | Digital and services on one invoice | EV `test_t01_t29_…`, `test_t21_the_pdf_…` | Covered |
-| T16 | Training or education | EV `test_t14_t16_t17_…` ("GST-free course") | Blocked until a person approves a code. Nothing warns that person: GAPS P1-4 |
+| T16 | Training or education | EV `test_t14_t16_t17_…` ("GST-free course") | Blocked until a person approves a code. That person is warned when the product reads like a course: GAPS P1-4 |
 | T17 | Unclear bundle | EV `test_t14_t16_t17_…` | Blocked, same limit as T16 |
 | T18 | Prices with and without GST | EV `test_t18_110_dollars_including_gst_is_100_plus_10`, `test_t18_inclusive_and_exclusive_prices_on_one_invoice_are_held` | Covered |
 | T19 | Tax date across a rate change | EV `test_t19_t30_…` (a test-only 12% from tomorrow) | Covered |
-| T20 | Same request or number twice | EV `test_t20_two_identical_issue_requests_…` (finalize, email), `test_t20_two_identical_full_credit_requests_…` | **Partly.** Invoices proven. Two full credits at once can both be accepted: **being fixed on tax/p0-gaps** (item 103), GAPS P0-5. Many invoices at once is tested on the UK only; the numbering code is shared |
+| T20 | Same request or number twice | EV `test_t20_two_identical_issue_requests_…` (finalize, email), `test_t20_two_identical_full_credit_requests_…` | Covered for invoices and full credits (GAPS P0-5, closed). Many invoices at once is tested on the UK only; the numbering code is shared |
 | T21 | PDF, public page, email and API say the same | EV `test_t21_the_pdf_…`, `test_t21_t22_an_adjustment_notes_pdf_…` | Covered |
-| T22 | Full and partial credit | EV `test_t22_…`; B5 `test_a_partial_credit_note_is_rounded_once_…`; INV `test_a_credit_note_that_adjusts_gst_…`; ADJ (reason rule, debit notes) | Partly. One request at a time is proven. Two at once: GAPS P0-5 |
-| T23 | Payment entered twice | EV `test_t23_a_replayed_payment_settles_once` | Partly. Proven with a bank reference. Stripe events are tested on the UK only: GAPS P1-6 |
+| T22 | Full and partial credit | EV `test_t22_…`; B5 `test_a_partial_credit_note_is_rounded_once_…`; INV `test_a_credit_note_that_adjusts_gst_…`; ADJ (reason rule, debit notes) | Covered, including two full credits at once. Ledger postings are out of scope |
+| T23 | Payment entered twice | EV `test_t23_a_replayed_payment_settles_once` | Partly. Proven with a bank reference. Retries without one, and Stripe events, are tested on the UK only; the code is shared |
 | T24 | Other organizations | EV `test_t24_…` (another organization's admin, billing admin and finance approver, Zoiko staff, withdrawn and guessed links); J `test_the_abn_needs_…` | Covered. Expired tokens are tested on the UK only; the login code is shared |
 | T25 | GST changed after issue | EV `test_t25_nobody_can_change_the_gst_…` (5 people, 10 ways each; an adjustment note works) | Covered |
 | T26 | Accessibility and local formats | Frontend `*.a11y.test.jsx` (screens, not specific to Australia) | Partly. PDFs and emails have no accessibility test: GAPS P1-7 |

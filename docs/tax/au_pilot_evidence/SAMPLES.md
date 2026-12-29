@@ -4,8 +4,8 @@ Made by `backend/tests/privacy/test_au_pilot_samples.py` through the real endpoi
 sales are made up. The seller's ABN is made up; the buyer's is the worked example on the ABR's own page (AU-09).
 The PDFs are not in the repository; they are written to `docs/tax/au_pilot_evidence/samples/`, which is git-ignored.
 
-- Made: 2026-12-29 05:00 UTC
-- Build (last commit when made): `2007e62c383b2d1cf27ac150d83c7ab2f0fde80a`
+- Made: 2026-12-29 06:14 UTC
+- Build (last commit when made): `687833e388679fdd37aadea210f7e119f24914f3`
 - Environment: local, PostgreSQL, Python 3.14.6, Windows
 - Test data: the `au` fixture of `backend/tests/privacy/test_au_pilot_evidence.py`
 - Rule pack code hash on every invoice below: `6268210730fa945de22c2f67ab77f5deb49c113ac538f26561bb22d13cecace8`
@@ -15,14 +15,14 @@ one file only: use it to check that a file somebody sends you is the one describ
 
 | File | What it is | Invoice | Tax calculation | SHA-256 |
 |---|---|---|---|---|
-| 01_au_b2b_saas_tax_invoice.pdf | Business customer with an ABN, SaaS (DIG-STD) | INV/2026/00001 | 1 | `e389156c95cf541271fd4f2623e87da0e2aa7f2142cdf341577bb04f22ef2017` |
-| 02_au_b2c_saas_tax_invoice.pdf | Private person, SaaS (DIG-STD) | INV/2026/00002 | 2 | `b243fdc99395e37cb15b007ed57b88b82984e075fe2d591fae2013385259ba8b` |
-| 03_au_services_tax_invoice.pdf | Business customer, setup fee (SVC-STD) | INV/2026/00003 | 3 | `f43301696342a38bf21ed289024ce042eea9a762d8a9809e8490553961415518` |
-| 04_au_mixed_tax_invoice.pdf | SaaS and setup fee on one invoice | INV/2026/00004 | 4 | `fff24cb371c1d9849fc0d97cdb0f9fb701ff08a3697d0a1c43619e9edd53faaf` |
-| 05_full_adjustment_note_credit.pdf | Full credit of sample 02 | INV/2026/00002 | 2 | `67d90a345c34bb96e5e61ea9364a7a029c3a09db6dd73f2dae3e7295bfefc580` |
-| 06_partial_adjustment_note_credit.pdf | Half of sample 04 credited | INV/2026/00004 | 4 | `55f6364e533498bde81b386115ec6694ac78cab8bffb84304797174bd3c13dc2` |
-| 07_adjustment_note_debit.pdf | A$20.00 more on sample 03 | INV/2026/00003 | 3 | `64cd846309bdbee3c8ab776b537ee481a3c0e9693ca2c01b3cdff6fcf8c70cea` |
-| 08_paid_tax_invoice.pdf | Sample 01 after payment in full | INV/2026/00001 | 1 | `53a1a82fd50891749d678a61e4c639a85eafb6b38e334d03219e584f3958bd50` |
+| 01_au_b2b_saas_tax_invoice.pdf | Business customer with an ABN, SaaS (DIG-STD) | INV/2026/00001 | 1 | `77b882a5d7c58b5dbab2156a9b34ff854b6cc37aa0bb2ef7d10b816dae66f12c` |
+| 02_au_b2c_saas_tax_invoice.pdf | Private person, SaaS (DIG-STD) | INV/2026/00002 | 2 | `ed96a4a00dabdf8bda8aba8a7123b91b5528eaee2cbc37c4dec1c5cd2ced3238` |
+| 03_au_services_tax_invoice.pdf | Business customer, setup fee (SVC-STD) | INV/2026/00003 | 3 | `b744d2bd43fa6042a185c95460667f3a9ac0a1d742c331d41a314531710bc159` |
+| 04_au_mixed_tax_invoice.pdf | SaaS and setup fee on one invoice | INV/2026/00004 | 4 | `e0f0c8fd789dcd6b87910581804a43986fa494d6dfe5e4615c9f85cf5188283d` |
+| 05_full_adjustment_note_credit.pdf | Full credit of sample 02 | INV/2026/00002 | 2 | `30b160a7981601e8aed8a0267f38749ba4a6293a6cd515762dae31b5bbefdc76` |
+| 06_partial_adjustment_note_credit.pdf | Half of sample 04 credited | INV/2026/00004 | 4 | `19d176701d21407a6d0fe5ce0661462cd721bcb64cc9f692ac42582d21d9def9` |
+| 07_adjustment_note_debit.pdf | A$20.00 more on sample 03 | INV/2026/00003 | 3 | `6d223c8ff5a911289cd7506ddd03a6aae486330f3b9c94e4c9ffaefc8b779dc5` |
+| 08_paid_tax_invoice.pdf | Sample 01 after payment in full | INV/2026/00001 | 1 | `4667621921dc4c1dafee8f263fb89bcf754b04d75872759565ef3b00c6dcdc6c` |
 
 ## Text of each document
 
@@ -79,7 +79,7 @@ SAAS
  AUD 10.00
  AUD 110.00
 Amount in words
-AUD One Hundred Ten Only
+One hundred and ten Australian dollars only
  Subtotal
  AUD 100.00
  Total excluding GST
@@ -149,7 +149,7 @@ SAAS
  AUD 10.00
  AUD 110.00
 Amount in words
-AUD One Hundred Ten Only
+One hundred and ten Australian dollars only
  Subtotal
  AUD 100.00
  Total excluding GST
@@ -220,7 +220,7 @@ SETUP-FEE
  AUD 5.00
  AUD 55.00
 Amount in words
-AUD Fifty Five Only
+Fifty-five Australian dollars only
  Subtotal
  AUD 50.00
  Total excluding GST
@@ -299,7 +299,7 @@ SETUP-FEE
  AUD 5.00
  AUD 55.00
 Amount in words
-AUD One Hundred Sixty Five Only
+One hundred and sixty-five Australian dollars only
  Subtotal
  AUD 150.00
  Total excluding GST
@@ -339,7 +339,7 @@ sam.sample@example.com
 Issue Date
 December 29, 2026
 Type
-Partial Credit
+Full credit
 Status
 Issued
 Against invoice
@@ -351,6 +351,7 @@ Net amount
 GST
 Total
 SaaS
+1
 10%
 AUD 100.00
 AUD 10.00
@@ -389,7 +390,7 @@ ABN 51 824 753 556
 Issue Date
 December 29, 2026
 Type
-Partial Credit
+Partial credit
 Status
 Issued
 Against invoice
@@ -401,11 +402,13 @@ Net amount
 GST
 Total
 SaaS
+50% of 1
 10%
 AUD 50.00
 AUD 5.00
 AUD 55.00
 Setup fee
+50% of 1
 10%
 AUD 25.00
 AUD 2.50
@@ -526,7 +529,7 @@ SAAS
  AUD 10.00
  AUD 110.00
 Amount in words
-AUD One Hundred Ten Only
+One hundred and ten Australian dollars only
  Subtotal
  AUD 100.00
  Total excluding GST

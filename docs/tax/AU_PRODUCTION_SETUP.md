@@ -25,10 +25,9 @@ All pages in steps 1 to 5 are under **Super Admin → Tax & Compliance → Tax C
 
 ## Before you start
 
-- [ ] Pull request #230 (reason on adjustment notes, debit notes) is merged and deployed. The deploy also loads the authority
+- [ ] Pull requests #230 (adjustment notes), #236 (double-credit fix) and #238 (ABN check) are merged and deployed. The deploy also loads the authority
       `AU-LEG`, which step 1 needs.
-- [ ] The P0 gaps in [au_pilot_evidence/GAPS.md](au_pilot_evidence/GAPS.md) have been read. While P0-5 is open (an invoice can be
-      credited twice), the Finance Approver checks the invoice for an existing credit note before approving one.
+- [ ] The P0 gaps in [au_pilot_evidence/GAPS.md](au_pilot_evidence/GAPS.md) have been read.
 - [ ] The maker has the original PDFs. They are not in git. File names and SHA-256 values are in
       [MANIFEST_AU.csv](../tax-implementation/sources/MANIFEST_AU.csv).
 - [ ] The Tax Lead has reviewed the quotes in [SOURCE_REGISTER.md](../tax-implementation/sources/SOURCE_REGISTER.md) and the
@@ -203,8 +202,8 @@ belong to a real business: never use it outside the test organization.
 |---|---|---|
 | Legal name | Can't be saved without one | Can't be saved without one |
 | ABN / VAT number | **Blocked** at issue; also when the check digits are wrong | **Blocked** at issue |
-| ABN / VAT number is not the registered one | **Not blocked**: check it by eye (GAPS P1-2) | **Blocked** at issue |
-| Address | **Not blocked**: the invoice prints without it (GAPS P1-3) | **Blocked** at issue |
+| ABN / VAT number is not the registered one | **Blocked** at issue | **Blocked** at issue |
+| Address | A warning on the invoice page; it can still be issued | **Blocked** at issue |
 | Contact email or phone | Not blocked, marked "(optional)". The PDF prints without them | The same: not blocked |
 
 - [ ] **Org Admin**, ABN: enter the test ABN and a "Registered from" date. **Finance Approver:** approve it in **Approvals**.

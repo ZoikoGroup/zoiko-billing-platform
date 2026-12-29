@@ -27,9 +27,7 @@ python -m pytest tests/privacy/test_au_full_journey.py tests/test_au_production_
 ```
 
 The first needs PostgreSQL and is **skipped** without it. Look for "skipped" in the last line before you trust a green run.
-"xfailed" is a known gap: `test_t08_an_abn_that_is_not_the_registered_one_cannot_issue` (GAPS P1-2) and
-`test_t20_two_identical_full_credit_requests_at_once_…` (GAPS P0-5). The second depends on timing, so it sometimes says "xpassed".
-That does not mean it is fixed.
+No test in these files is an expected failure any more: the double-credit gap (GAPS P0-5) is closed.
 
 ## 3. Sample documents
 
