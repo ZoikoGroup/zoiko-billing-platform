@@ -19,7 +19,7 @@ PostgreSQL, with every publishing gate on.
 
 | ID | What is asked | Australian tests | Status |
 |---|---|---|---|
-| T01 | Rule pack and code integrity | B5 `test_version_three_is_the_only_au_version_in_retention_with_its_exact_hash`; EV `test_t01_t29_…` (the hash on an issued invoice equals the retained one); SET `test_the_steps_in_order_…` | Covered. Golden cases are unsigned: GAPS P0-1 |
+| T01 | Rule pack and code integrity | B5 `test_version_three_is_the_only_au_version_in_retention_with_its_exact_hash`; EV `test_t01_t29_…` (the hash on an issued invoice equals the retained one); SET `test_the_steps_in_order_…` | Covered. The 9 Australian golden cases are signed (`DEC-2026-12-29-AU-GOLDEN`) and run against version 3 by `test_golden_signed_fixtures.py` |
 | T02 | Australian business, digital | EV `test_t02_t05_…[SaaS-business]`; `DRAFT-AUB5-004` | Covered |
 | T03 | Australian consumer, digital | EV `test_t02_t05_…[SaaS-individual]`, `test_t03_jervis_bay_the_act_and_the_nt_…`; `DRAFT-AUB5-003` | Covered |
 | T04 | Australian business, services | EV `test_t02_t05_…[Setup fee-business]`; `DRAFT-AUB5-002` | Covered |
@@ -59,15 +59,17 @@ Also tested, outside T01 to T30: an invoice in US dollars is held (EV; `DRAFT-AU
 | C1 | A missing item blocks on automatic GST only; manual tax gets a warning | B5 `test_an_approved_activation_alone_…`; INV `test_a_company_that_types_its_tax_is_warned_…` | Covered |
 | C2 | What changed for manual-tax companies | `test_au_manual_documents.py` | Covered |
 | C3 | UK documents unchanged | `test_uk_vat_documents.py`, `privacy/test_uk_d8_full_journey.py` | Covered |
-| C4 | Golden suite in CI | B5 | Covered |
+| C4 | Golden suite in CI | B5; `test_golden_signed_fixtures.py` (the 9 signed cases) | Covered |
 | C5 | "Adjustment Note" when a credit adjusts GST | INV `test_a_credit_note_that_adjusts_gst_…`, `…_adjusts_no_gst_…`, `test_a_seller_without_an_abn_…` | Covered |
 | C6 | A reason of at least two words | ADJ (5 tests on credit notes) | Covered |
 | C7 | Debit notes that add GST | ADJ (6 tests on debit notes) | Covered |
 
-## The draft golden cases
+## The golden cases
 
-They test the **rule pack and the calculation**, not the PDF, emails, permissions or payments. The expected values are **draft and
-unsigned**. Each runs in B5 as `test_aub5_fixture_runs_on_version_three`.
+They test the **rule pack and the calculation**, not the PDF, emails, permissions or payments. The Tax Lead
+approved the expected values on 29 Dec 2026 (`DEC-2026-12-29-AU-GOLDEN`). The signed copies `AUB5-001` to `AUB5-009` are in
+`fixtures/golden_signed/` and run in `test_golden_signed_fixtures.py`. The drafts below are what was reviewed; each still runs in B5
+as `test_aub5_fixture_runs_on_version_three`.
 
 | Case | What it proves |
 |---|---|

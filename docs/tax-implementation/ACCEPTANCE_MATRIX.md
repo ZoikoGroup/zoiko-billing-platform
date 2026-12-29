@@ -158,8 +158,8 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 | C04-T01 | UK standard inclusive/exclusive | D03-T01 (test_tax_treatments.py) | **PROVEN** | inclusive-price UK case not asserted |
 | C04-T02 | UK cross-border B2B | test_tax_phase3b_packs.py::test_uk_outside_coverage_is_not_determined (fails closed) | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead signs the UK cross-border B2B reverse-charge rule; today NOT_DETERMINED, never zero |
 | C04-T03 | UK B2C digital, location evidence | test_golden_signed_fixtures.py with signed fixtures UKB5-001 (charged) and UKB5-006, UKB5-007 (held); ARCH-T01 (unresolved address blocks) | **PROVEN** (UK domestic) | DEC-2026-12-29-UK-GOLDEN: for a UK-established seller and a UK consumer the GB billing address is sufficient. Digital sales outside the UK have no signed rule and are held |
-| C04-T04 | Australia consumer taxable | test_tax_phase3b_packs.py::test_au_gst_ten_percent_rounded_per_document | **PROVEN** | values are fixtures until the Tax Lead signs them (slot: tests/fixtures/golden_signed/) |
-| C04-T05 | AU GST-registered business evidence; nonresident regime | D03-T02 (UNAVAILABLE hold), test_tax_verification_services.py (ABN) | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead decides the AU non-resident / simplified regime and its evidence |
+| C04-T04 | Australia consumer taxable | test_golden_signed_fixtures.py with signed fixtures AUB5-001, AUB5-003, AUB5-005 and AUB5-006; test_tax_phase3b_packs.py::test_au_gst_ten_percent_rounded_per_document | **PROVEN** | values signed: DEC-2026-12-29-AU-GOLDEN (Australian domestic pilot, version 3) |
+| C04-T05 | AU GST-registered business evidence; nonresident regime | D03-T02 (UNAVAILABLE hold), test_tax_verification_services.py (ABN) | **NEEDS PEOPLE** | Signed (DEC-2026-12-29-AU-GOLDEN): a GST-registered Australian business is charged 10% like anybody else (AUB5-002, AUB5-004), and a buyer outside Australia is held (AUB5-007). Still NEEDS PEOPLE: Tax Lead decides the AU non-resident / simplified regime and its evidence |
 | C04-T06 | US SaaS taxable vs not taxable | D03-T04 | **NEEDS VENDOR** | needs a live provider |
 | C04-T07 | US multi-district address | ARCH-T07 | **NEEDS VENDOR** | fake resolver only |
 | C04-T08 | US physical/economic nexus changes | none | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead decides the US nexus rule and thresholds (stored as registration data) |
@@ -188,7 +188,7 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 
 ### Fixture slots for Tax-Lead-signed golden data
 
-`backend/tests/fixtures/golden_signed/` is the slot and `backend/tests/test_golden_signed_fixtures.py` the harness (proven with a synthetic fixture built inside the test; synthetic or unsigned files are refused as evidence). Since 29 Dec 2026 it holds 8 signed UK cases, UKB5-001 to UKB5-008 (`GB-VAT-DOMESTIC-SERVICES` version 3, domestic pilot only, decision DEC-2026-12-29-UK-GOLDEN). They move C04-T03. No other country or scope is signed. Rows that need it: D03-T01, T02, T04, T05, T11, T13, T16 and C04-T01, T04, T05, T15, T18, T19.
+`backend/tests/fixtures/golden_signed/` is the slot and `backend/tests/test_golden_signed_fixtures.py` the harness (proven with a synthetic fixture built inside the test; synthetic or unsigned files are refused as evidence). Since 29 Dec 2026 it holds 8 signed UK cases, UKB5-001 to UKB5-008 (`GB-VAT-DOMESTIC-SERVICES` version 3, domestic pilot only, decision DEC-2026-12-29-UK-GOLDEN). They move C04-T03. It also holds 9 signed Australian cases, AUB5-001 to AUB5-009 (`AU-GST-DOMESTIC-SERVICES` version 3, domestic pilot only, decision DEC-2026-12-29-AU-GOLDEN); they sign the values of C04-T04. No other country or scope is signed. Rows that need it: D03-T01, T02, T04, T05, T11, T13, T16 and C04-T01, T04, T05, T15, T18, T19.
 
 ## Totals by status
 
@@ -278,3 +278,8 @@ No base-matrix row changed status (PROVEN 50, PARTIAL 0, NEEDS VENDOR 7, NEEDS P
 ## 29 Dec 2026 addendum (UK golden cases signed)
 
 C04-T03 moved from NEEDS PEOPLE to PROVEN for UK domestic sales. The base 62 rows are unchanged. C04-T02 (UK cross-border business sales) stays NEEDS PEOPLE: no reverse-charge rule was signed, and UKB5-007 confirms only that a digital sale to a French consumer is held. Decision: DEC-2026-12-29-UK-GOLDEN in DECISIONS.md.
+
+
+## 29 Dec 2026 addendum (Australian golden cases signed)
+
+No row changed status, so the totals are unchanged. C04-T04 was already PROVEN; its values are now signed. C04-T05 stays NEEDS PEOPLE: the signed cases cover its GST-registered business half, but nobody has decided the non-resident / simplified regime. D03-T02 is unchanged: GST-free and input-taxed supplies are outside the signed scope. Decision: DEC-2026-12-29-AU-GOLDEN in DECISIONS.md.

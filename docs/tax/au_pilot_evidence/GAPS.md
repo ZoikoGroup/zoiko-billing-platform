@@ -12,7 +12,7 @@ The levels are engineering's proposal. The Tax Lead decides.
 
 | # | Gap | What closes it | Who |
 |---|---|---|---|
-| P0-1 | The nine expected GST results ("golden cases") are draft and unsigned | Review them. Record the decision and add signed copies to `tests/fixtures/golden_signed/`, as for the UK (`DEC-2026-12-29-UK-GOLDEN`), then sign them in the app (step 3 of the setup page) | Tax Lead |
+| P0-1 | **Closed 29 Dec 2026.** The Tax Lead approved the 9 Australian cases for rule pack version 3, as written (decision `DEC-2026-12-29-AU-GOLDEN`). They are in `tests/fixtures/golden_signed/` and run in CI | In the live app, the fixtures still have to be signed (step 3 of the setup page) and the "golden tests signed off" gate needs its evidence (part of P0-2) | Done |
 | P0-2 | Australia is not set up in production. The tests show the steps work, not that anybody has done them | [AU_PRODUCTION_SETUP.md](../AU_PRODUCTION_SETUP.md), then the exports in [CONFIG.md](CONFIG.md) | Nikhil and the approvers |
 | P0-3 | The list of pilot products and their tax codes is not here | Export 10 in CONFIG.md, checked line by line. Courses, finance fees and bundles need an explicit answer | Nikhil, Tax Lead |
 | P0-4 | No go / no-go signatures | Sign after reading this folder | The people who approve the pilot |
