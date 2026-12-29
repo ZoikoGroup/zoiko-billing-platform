@@ -178,3 +178,17 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 - **App:** no change. Sellers are not asked about it in the app, and the declaration is not printed.
 - **Pilot:** two pre-checks in `docs/tax/IN_PRODUCTION_SETUP.md`. A company stays out if it is exempt from e-invoicing, or if its turnover has been above Rs 5 crore in any financial year since 2017-18. The pilot then has only companies that need neither e-invoicing nor the declaration.
 - **Building it** stays P1, for after the pilot. Sources are in the register as DRAFT: IN-GAP-10 in `GAP_MAP.md`.
+
+## DEC-2026-12-29-IN-EINV-V12: India e-invoice form version 1.2 (29 Dec 2026)
+
+**Status: DRAFT.** Decided by the Tax Lead after reading `INDIA_EINVOICE_V12_PLAN.md`.
+
+| Question | Decision |
+| --- | --- |
+| 1. Version | A setting. Live e-invoicing stays off until NIC or GSTN confirms in writing which version the portal accepts. Invoice date or sending date: open question in IN-GAP-09 |
+| 2. Complete FORM GST INV-01 | Yes, in the same change: the 13 missing mandatory fields and the GST rate in the right shape, all behind `india_einvoice_inv01_v12`, OFF by default. With it OFF, today's payload is unchanged |
+| 3. Incomplete address | Block, only for invoices that need an e-invoice. The message says which field is missing and where to fix it (company or customer) |
+| 4. Encryption of the stored form | Yes, as its own PR, done first. It applies whether the flag is on or off. One Alembic head, existing rows encrypted in the migration, a tested way back, no keys in code, logs or docs |
+| 5. SEZ sales | Stay refused until GSTN's SEZ advisory is published |
+
+**Order:** the encryption PR, then the version 1.2 change. Neither blocks the India pilot.
