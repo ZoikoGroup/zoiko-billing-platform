@@ -25,8 +25,10 @@ All pages in steps 1 to 5 are under **Super Admin → Tax & Compliance → Tax C
 
 ## Before you start
 
-- [ ] The pull request with C6 and C7 (reason on adjustment notes, debit notes) is merged and deployed. The deploy also loads
-      the authority `AU-LEG`, which step 1 needs.
+- [ ] Pull request #230 (reason on adjustment notes, debit notes) is merged and deployed. The deploy also loads the authority
+      `AU-LEG`, which step 1 needs.
+- [ ] The P0 gaps in [au_pilot_evidence/GAPS.md](au_pilot_evidence/GAPS.md) have been read. While P0-5 is open (an invoice can be
+      credited twice), the Finance Approver checks the invoice for an existing credit note before approving one.
 - [ ] The maker has the original PDFs. They are not in git. File names and SHA-256 values are in
       [MANIFEST_AU.csv](../tax-implementation/sources/MANIFEST_AU.csv).
 - [ ] The Tax Lead has reviewed the quotes in [SOURCE_REGISTER.md](../tax-implementation/sources/SOURCE_REGISTER.md) and the
@@ -191,8 +193,19 @@ belong to a real business: never use it outside the test organization.
 - [ ] **Zoiko:** the switch **"Tenant move from legacy to governed tax"** is on for the test organization
       (Super Admin → **Rollout controls**). Without it, step 7 of the setup page can't be sent.
 - [ ] **Org Admin:** **Tax overview → Set up a country → Australia**.
-- [ ] **Org Admin**, Company: **Add a company in Australia**, for example "Test AU Pty Ltd", 1 George Street, Sydney 2000,
-      **New South Wales**.
+- [ ] **Org Admin**, Company: click **Add a company in Australia**. Use, for example, "Test AU Pty Ltd", short code `AU1`,
+      1 George Street, Sydney 2000, **New South Wales**, then **Add company**.
+- [ ] **Fill in the AU company's legal name, address, ABN, contact email and phone before the first invoice.** The ABN is the
+      next step. This is what the app does if something is missing:
+
+| Missing | Automatic Australian GST | Automatic UK VAT |
+|---|---|---|
+| Legal name | Can't be saved without one | Can't be saved without one |
+| ABN / VAT number | **Blocked** at issue; also when the check digits are wrong | **Blocked** at issue |
+| ABN / VAT number is not the registered one | **Not blocked**: check it by eye (GAPS P1-2) | **Blocked** at issue |
+| Address | **Not blocked**: the invoice prints without it (GAPS P1-3) | **Blocked** at issue |
+| Contact email or phone | Not blocked, marked "(optional)". The PDF prints without them | The same: not blocked |
+
 - [ ] **Org Admin**, ABN: enter the test ABN and a "Registered from" date. **Finance Approver:** approve it in **Approvals**.
 - [ ] **Org Admin**, What you sell: tick **all four** sale types, set the start date to today or earlier, and click
       **Send for approval**.
@@ -209,12 +222,12 @@ belong to a real business: never use it outside the test organization.
 
 ### 6b. Invoice
 
-- [ ] **Billing Admin:** create an invoice from the Australian company, in **AUD**, for one "SaaS plan". Save it. Don't type
-      any tax.
+- [ ] **Billing Admin:** create an invoice from the Australian company, in **AUD**, for one "SaaS plan". Don't type any tax.
+      Before saving, the wizard shows the GST as an "estimate, confirmed when you save". Save it.
 - [ ] The screen shows **A$100.00 + A$10.00 GST = A$110.00**.
 - [ ] Click **Finalize** and download the PDF. Check:
   - [ ] The title is **Tax Invoice**, with no "DRAFT" watermark
-  - [ ] The Australian company's name and address, not the organization's name
+  - [ ] The Australian company's name, address, contact email and phone, not the organization's
   - [ ] **ABN 80 000 000 001**
   - [ ] Invoice number and issue date
   - [ ] The customer's name
@@ -224,7 +237,7 @@ belong to a real business: never use it outside the test organization.
 
 ### 6c. Adjustment note
 
-- [ ] **Billing Admin:** open the invoice. Click **Credit note**, choose the full
+- [ ] **Billing Admin:** open the invoice and click **Credit Note**. In the "Create credit note" window, choose the full
       credit and type the reason "Order cancelled". Click **Preview credit** (100.00 net, 10.00 tax, 110.00 gross), then
       **Confirm credit note**.
 - [ ] **Finance Approver:** approve the credit note, with a reason of at least 10 characters. **Billing Admin:** click
@@ -246,6 +259,10 @@ belong to a real business: never use it outside the test organization.
 ## 7. Before a real company goes live
 
 - [ ] Everything in step 6 passed, and the Tax Lead has seen both PDFs.
+- [ ] The real company's legal name, address, ABN, contact email and phone are filled in and match its ABN record. The app
+      doesn't stop an invoice for every one of these (table in step 6a).
+- [ ] **Late fees:** a flat late fee is added only to invoices in the currency it was set in. An organization whose base currency
+      isn't AUD charges Australian invoices only the percentage. Agree what the pilot company wants first.
 - [ ] **A different person approves.** The account that published the Australian markets can't approve any company's Australian
       requests. A different Tenant Tax Approver must. Keep at least two.
 - [ ] The real company's ABN has been checked by a person on the public ABN Lookup site. The app checks only the digits.
