@@ -751,6 +751,29 @@ def test_11b_an_estimate_that_cannot_be_worked_out_says_why_and_is_never_zero(x)
     assert (manual["action"], manual["totals"], manual["tax_word"]) == ("not_governed", None, None)
 
 
+def test_11d_an_estimate_never_waits_for_the_audit_log_and_writes_nothing_to_it(uk):
+    """Item 131: the certification check wrote a "would have blocked" row, which takes the platform-wide audit lock. While
+    another transaction held it, the wizard said "Working it out…" until its 30 second timeout."""
+    from app.modules.super_admin.models import PlatformAuditLog
+
+    cust = customer(uk)
+    rows = uk.db.query(PlatformAuditLog).count()
+    uk.db.commit()
+    other = create_engine(uk.db.get_bind().url, poolclass=NullPool)
+    try:
+        with other.connect() as holder:
+            holder.execute(text("SELECT pg_advisory_xact_lock(849302751)"))      # audit_service.py: the audit chain's lock
+            uk.db.execute(text("SET lock_timeout = '3s'"))
+            uk.db.commit()
+            e = estimate(uk, cust, [("SaaS", "100.00", "1")])
+            holder.rollback()
+    finally:
+        other.dispose()
+    assert (e["action"], D(e["totals"]["tax_amount"]), D(e["totals"]["total_amount"])) == ("estimated", D("20"), D("120"))
+    uk.db.expire_all()
+    assert uk.db.query(PlatformAuditLog).count() == rows
+
+
 def test_11c_an_estimate_needs_the_same_permission_as_a_quote_and_stays_inside_the_organization(uk):
     cust = customer(uk)
     other = make_organization(uk.db, code="OTHER", name="Other Org")
