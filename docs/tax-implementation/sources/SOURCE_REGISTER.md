@@ -11,7 +11,7 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 | Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
 |---|---|---|---|---|
 | GB | 25 | 0 | 0 | 4 |
-| AU | 11 | 0 | 0 | 0 |
+| AU | 14 | 0 | 3 | 0 |
 | EU | 0 | 4 | 1 | 0 |
 | IN | 16 | 2 | 2 | 0 |
 | CA | 0 | 3 | 1 | 0 |
@@ -742,6 +742,23 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 - Facts / what to fetch: 08/2026-CTR (p.1): "against serial number 15, in column (3), for the figure '6', the figure '9' shall be substituted."
 - Status: DRAFT; reviewer: (empty)
 
+
+## Licences: Australian sources
+
+Read 28 December 2026. "In the app" is the Redistribution permission to choose when the evidence is captured, as the Tax Lead
+decided (28 Dec 2026): each publisher's own terms decide; where ATO terms are not clear, Denied, keeping only the link and hash.
+
+| Sources | Publisher | Licence text (quoted) | Where | In the app |
+|---|---|---|---|---|
+| AU-10, AU-17, AU-19, AU-20 | Federal Register of Legislation | "With the exception of the Commonwealth Coat of Arms, and where otherwise noted, all content on the Federal Register of Legislation (the Legislation Register) is provided under Creative Commons Attribution 4.0 International (the CC BY 4.0 licence)." | https://www.legislation.gov.au/terms-of-use, "Copyright" | **Permitted**, with the attribution below |
+| S16 (AU-01, AU-04), AU-02, AU-03 (AU-06), AU-05 | Australian Taxation Office | "You are free to copy, adapt, modify, transmit and distribute this material as you wish (but not in any way that suggests the ATO or the Commonwealth endorses you or any of your services or products)." | "Copyright notice" on the last page of each PDF: S16 p.98, AU-02 p.54, AU-02b p.65, AU-03 p.11, AU-05 p.22 | **Permitted** |
+| AU-07 (GSTR 2001/2) | Australian Taxation Office | NOT FOUND IN SOURCES: no copyright notice in the PDF's text, and the ATO's copyright page refuses automated reading (HTTP 403) | – | **Denied** if ever registered: link and hash only |
+| AU-21 to AU-23 | Australian Taxation Office | Not captured yet | – | Decide when they are read |
+| AU-08, AU-09, AU-18 | Australian Business Register; Australia Post | Not checked | – | Not registered in the app |
+
+Attribution the Legislation Register asks for, unchanged content: "Sourced from the Federal Register of Legislation at [full date
+of download]. For the latest information on Australian Government law please go to https://www.legislation.gov.au." It also asks
+for a link to the relevant pages and to the licence (https://creativecommons.org/licenses/by/4.0/).
 
 ## Canada
 

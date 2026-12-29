@@ -128,6 +128,66 @@ def test_the_whole_australian_journey(j, client_for, live, monkeypatch):
     assert "Adjustment Note" in t and f"Credit note {cn.credit_note_number}" in t and "GST credited" in t
 
 
+def test_the_issuing_company_is_on_every_document_and_a_sent_one_never_says_draft(j, client_for, live, monkeypatch):
+    """#228 on Australia: the company that bills, not the organization, on the tax invoice and both adjustment notes."""
+    from app.modules.billing.models import CreditNote, CreditNoteStatus
+    from app.modules.billing.services.pdf_service import generate_credit_note_pdf, generate_debit_note_pdf
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    db, maker, cfg = j["db"], client_for(j["maker"]), _cfg(j)
+    cfg.company_name, cfg.address_line1, cfg.document_prefs_applied = "Parent Group NA", "9 Other Street", True
+    db.commit()
+    inv_id = new_invoice(j, maker, live["eid"], live["buyer"], live["saas"], currency="AUD")
+    save(maker, inv_id)
+    ok(maker.post(f"{INV}/{inv_id}/finalize"))
+    db.expire_all()
+    inv = db.get(Invoice, inv_id)
+    lines = [{"invoice_item_id": i.id, "fraction": "0.5"} for i in inv.items]
+    ok(maker.post(f"{T}/invoices/{inv_id}/credit-notes", json={"lines": lines, "reason": "Price corrected"}), 201)
+    cn = db.query(CreditNote).filter(CreditNote.invoice_id == inv_id).one()
+    cn.status = CreditNoteStatus.ISSUED
+    db.commit()
+    dn = GovernedDebitService(db).create(j["org"].id, j["maker"].id, inv_id, reason="Extra usage billed",
+                                         lines=[{"invoice_item_id": inv.items[0].id, "net_amount": "20.00"}])
+    cfg = _cfg(j)
+    for title, pdf in (("Tax Invoice", generate_invoice_pdf(inv, live["buyer"], inv.items, cfg, db)),
+                       ("Adjustment Note", generate_credit_note_pdf(cn, live["buyer"], cfg, db=db)),
+                       ("Adjustment Note", generate_debit_note_pdf(dn, live["buyer"], cfg, db=db))):
+        t = " ".join(_text(pdf).split())
+        for item in (title, "Wattle Journey Pty Ltd", "1 George Street", "Sydney", "2000", PRINTED):
+            assert item in t, (title, item)
+        assert "Parent Group NA" not in t and "9 Other Street" not in t and "DRAFT" not in t, title
+
+
+def test_an_australian_activation_needs_a_reason_the_finance_check_and_a_free_approver(j, client_for):
+    """#227 on Australia: 10-character reasons, the Finance Approver first, and who can decide."""
+    from tests.privacy.conftest import make_super_admin
+    from app.modules.auth.models import PlatformRole
+
+    publish_au(j)
+    as_ = lambda who: client_for(j[who])           # noqa: E731
+    eid = ok(as_("admin").post(f"{T}/legal-entities", json={
+        "entity_code": "AUK", "legal_name": "Banksia Pty Ltd", "country_code": "AU", "subdivision_code": "NSW",
+        "address_line1": "2 George Street", "city": "Sydney", "postal_code": "2000"}), 201)["id"]
+    reg = ok(as_("admin").post(f"{CS}/AU/registration", json={"seller_entity_id": eid, "valid_from": "2026-01-01",
+                                                               "registration_number": ABN}))
+    ok(as_("checker").post(f"{T}/registrations/{reg['registration_id']}/check/approve", json={"reason": "checked and agreed"}))
+    item = ok(as_("admin").post(f"{CS}/AU/activations", json={"seller_entity_id": eid, "sale_types": SALE_TYPES[:1],
+                                                              "effective_from": "2026-01-01"}))["items"][0]
+    act = f"{T}/activations/{item['activation_id']}"
+    assert as_("tta").post(f"{act}/approve", json={"reason": "checked and agreed"}).status_code in (400, 403, 409)
+    for who, path in (("checker", "check/approve"), ("tta", "approve")):
+        short = as_(who).post(f"{act}/{path}", json={"reason": "seen"})
+        assert short.status_code == 400 and "at least 10 characters" in short.json()["message"], short.text
+        if who == "checker":
+            ok(as_(who).post(f"{act}/{path}", json={"reason": "checked and agreed"}))
+            other = make_super_admin(j["db"], "tta2@au.example", PlatformRole.TENANT_TAX_APPROVER)
+            pending = ok(as_("tta").get("/api/v1/super-admin/tenant-tax-approvals"))["items"]
+            row = next(i for i in pending if i["id"] == item["activation_id"] and i["kind"] == "activation")
+            assert row["can_decide"] is True and set(row["who_can_decide"]["emails"]) == {j["tta"].email, other.email}
+    assert ok(as_("tta").post(f"{act}/approve", json={"reason": "checked and agreed"}))["status"].upper() == "APPROVED"
+
+
 def test_a_held_invoice_and_quotation_say_gst_and_never_zero_percent(j, client_for, live):
     db, maker = j["db"], client_for(j["maker"])
     raw = _product(j, "RAWAU", "Unclassified add-on")

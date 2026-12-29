@@ -3100,6 +3100,7 @@ class CreditNoteResponse(BaseModel):
     governed_tax: bool = False                   # tax reversed from the invoice's approved result, never typed
     voided_at: Optional[datetime]
     voided_reason: Optional[str]
+    adjustment_note_warning: Optional[str] = None  # Australia: the reason is missing; set only when one is opened
     is_active: bool
     created_by: Optional[int]
     updated_by: Optional[int]
