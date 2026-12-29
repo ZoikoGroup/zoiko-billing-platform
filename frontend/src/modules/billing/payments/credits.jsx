@@ -271,15 +271,15 @@ export default function CreditsPage() {
             data={credits}
             rowKey={(c) => c.id}
             columns={[
-              { key: "credit_note", label: "Credit Note", render: (c) => <span className="font-medium text-slate-900">{c.credit_note_number || `#${c.id}`}</span> },
-              { key: "customer", label: "Customer", render: (c) => <span className="text-slate-600">{c.customer_name || `Customer #${c.customer_id}`}</span> },
-              { key: "type", label: "Type", render: (c) => <><span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
+              { key: "credit_note", label: "Credit Note", render: (c) => <span className="font-medium text-slate-900">{c.credit_note_number || `#${c.id}`}<span className="hidden text-xs font-normal text-slate-600 md:block xl:hidden">{c.customer_name}</span></span> },
+              { key: "customer", label: "Customer", hideBelow: "xl", render: (c) => <span className="text-slate-600">{c.customer_name || `Customer #${c.customer_id}`}</span> },
+              { key: "type", label: "Type", hideBelow: "xl", render: (c) => <><span className="inline-flex items-center px-2 py-0.5 rounded-full whitespace-nowrap text-xs font-medium bg-slate-100 text-slate-600">
                         {c.credit_note_type ? c.credit_note_type.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()) : "—"}
                       </span></> },
               { key: "total", label: "Total", align: "right", render: (c) => <span className="font-medium text-slate-900">{formatDisplayCurrency(c.total_amount, c.currency)}</span> },
               { key: "remaining", label: "Remaining", align: "right", render: (c) => <span className="font-medium text-slate-900">{formatDisplayCurrency(c.remaining_amount || 0, c.currency)}</span> },
               { key: "status", label: "Status", render: (c) => <CreditStatusBadge note={c} /> },
-              { key: "date", label: "Date", render: (c) => <span className="text-slate-500 whitespace-nowrap">{formatDisplayDate(c.issue_date || c.created_at)}</span> },
+              { key: "date", label: "Date", hideBelow: "xl", render: (c) => <span className="text-slate-500 whitespace-nowrap">{formatDisplayDate(c.issue_date || c.created_at)}</span> },
               { key: "actions", label: "Actions", mobileRole: "actions", render: (c) => <><div className="flex items-center gap-1">
                         <button onClick={() => navigate(`/billing/credit-notes/${c.id}`)}
                           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-brand-600 bg-brand-50 rounded-lg hover:bg-brand-100">

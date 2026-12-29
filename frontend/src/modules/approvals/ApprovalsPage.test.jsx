@@ -299,6 +299,16 @@ describe("review drawer", () => {
     expect(screen.queryByTestId("review-drawer")).toBeNull();
   });
 
+  it("keeps the chosen tab in view and the extra filters closed on a phone (item 123)", async () => {
+    renderPage("/billing/approvals?tab=all");
+    const more = await screen.findByRole("button", { name: "More filters" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByLabelText("Type").closest(".max-sm\\:hidden")).not.toBeNull();
+    await userEvent.click(more);
+    expect(screen.getByLabelText("Type").closest(".max-sm\\:hidden")).toBeNull();
+    expect(screen.getByRole("tab", { name: /^All/ })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("will not reject without a reason", async () => {
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     rejectItem.mockResolvedValue({});

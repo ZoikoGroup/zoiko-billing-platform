@@ -82,3 +82,16 @@ describe("the billing admin's start page (item 129)", () => {
     expect(await screen.findByText("inbox")).toBeInTheDocument();
   });
 });
+
+describe("the help page (item 127)", () => {
+  const open = async () => {
+    const { default: Help } = await import("../modules/billing-admin/WorkspaceHelpPage");
+    render(<MemoryRouter><Help /></MemoryRouter>);
+  };
+  it("is about approving, with no link to settings", async () => {
+    await open();
+    expect(screen.getByText("How do I approve or reject a request?")).toBeInTheDocument();
+    expect(screen.queryByText("Billing Settings")).toBeNull();
+  });
+  it("stays as it was for a billing admin", async () => { as("billing_admin"); await open(); expect(screen.getByText("Billing Settings")).toBeInTheDocument(); });
+});

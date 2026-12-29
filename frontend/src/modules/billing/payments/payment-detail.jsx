@@ -157,7 +157,7 @@ export default function PaymentDetailPage() {
     const amt = parseFloat(allocateForm.amount);
     if (!allocateForm.invoice_id) { setError("Please select an invoice to allocate to"); return; }
     if (!amt || amt <= 0) { setError("Allocation amount must be greater than 0"); return; }
-    if (amt > remaining) { setError(`Allocation amount cannot exceed unallocated balance of ${formatDisplayCurrency(remaining)}`); return; }
+    if (amt > remaining) { setError(`Allocation amount cannot exceed unallocated balance of ${formatDisplayCurrency(remaining, payment.currency)}`); return; }
     setAllocating(true);
     setError(null);
     try {
@@ -247,7 +247,7 @@ export default function PaymentDetailPage() {
 
   const renderOverview = () => (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="kpi-card kpi-edge p-5">
           <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Amount</p>
           <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(payment.amount, payment.currency)}</p>
@@ -281,10 +281,10 @@ export default function PaymentDetailPage() {
           <InfoRow label="Currency" value={payment.currency} />
           <InfoRow label="Reference" value={payment.reference_number} />
           <InfoRow label="Gateway" value={payment.gateway} />
-          <InfoRow label="Gateway Fee" value={payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee) : "—"} />
+          <InfoRow label="Gateway Fee" value={payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee, payment.currency) : "—"} />
           <InfoRow label="Exchange Rate" value={payment.exchange_rate && payment.exchange_rate !== 1 ? payment.exchange_rate : "—"} />
-          <InfoRow label="Allocated" value={formatDisplayCurrency(allocatedTotal)} />
-          {remaining > 0 && <InfoRow label="Unallocated" value={formatDisplayCurrency(remaining)} />}
+          <InfoRow label="Allocated" value={formatDisplayCurrency(allocatedTotal, payment.currency)} />
+          {remaining > 0 && <InfoRow label="Unallocated" value={formatDisplayCurrency(remaining, payment.currency)} />}
           <InfoRow label="Created" value={formatDisplayDate(payment.created_at)} />
           {payment.updated_at && <InfoRow label="Updated" value={formatDisplayDate(payment.updated_at)} />}
         </div>
@@ -471,7 +471,7 @@ export default function PaymentDetailPage() {
               {allocations.map((alloc, i) => (
                 <tr key={alloc.id || i} className="text-sm text-slate-900 hover:bg-slate-50">
                   <td className="py-3 px-4 font-medium">{alloc.invoice_number || alloc.invoice_id || "—"}</td>
-                  <td className="py-3 px-4 text-right font-medium">{formatDisplayCurrency(alloc.amount)}</td>
+                  <td className="py-3 px-4 text-right font-medium">{formatDisplayCurrency(alloc.amount, payment.currency)}</td>
                   <td className="py-3 px-4 whitespace-nowrap">{formatDisplayDate(alloc.created_at)}</td>
                   <td className="py-3 px-4">
                     <div className="flex items-center gap-2">
@@ -498,23 +498,23 @@ export default function PaymentDetailPage() {
       <div className="mt-4 p-4 bg-slate-50 border border-slate-200 rounded-xl">
         <div className="flex justify-between text-sm text-slate-600 mb-1">
           <span>Total Payment</span>
-          <span className="font-medium text-slate-800">{formatDisplayCurrency(payment.amount)}</span>
+          <span className="font-medium text-slate-800">{formatDisplayCurrency(payment.amount, payment.currency)}</span>
         </div>
         <div className="flex justify-between text-sm text-slate-600 mb-1">
           <span>Allocated</span>
-          <span className="font-medium text-slate-800">{formatDisplayCurrency(allocatedTotal)}</span>
+          <span className="font-medium text-slate-800">{formatDisplayCurrency(allocatedTotal, payment.currency)}</span>
         </div>
         <div className="flex justify-between text-sm font-medium border-t border-slate-200 pt-2 mt-1">
           <span>{remaining > 0 ? "Unallocated" : remaining < 0 ? "Over-allocated" : "Balance"}</span>
           <span className={remaining > 0 ? "text-amber-700" : remaining < 0 ? "text-red-600" : "text-emerald-700"}>
-            {formatDisplayCurrency(Math.abs(remaining))}
+            {formatDisplayCurrency(Math.abs(remaining), payment.currency)}
           </span>
         </div>
       </div>
 
       {remaining > 0 && payment.status === "cleared" && (
         <div className="mt-4 p-4 bg-brand-50/50 border border-brand-200 rounded-xl">
-          <h4 className="text-sm font-semibold text-slate-900 mb-3 flex items-center gap-2"><Plus size={15} className="text-brand-600" /> Allocate Unallocated ({formatDisplayCurrency(remaining)})</h4>
+          <h4 className="text-sm font-semibold text-slate-900 mb-3 flex items-center gap-2"><Plus size={15} className="text-brand-600" /> Allocate Unallocated ({formatDisplayCurrency(remaining, payment.currency)})</h4>
           {openInvoices.length === 0 ? (
             <p className="text-xs text-slate-500">No open invoices available for this customer.</p>
           ) : (
@@ -792,12 +792,12 @@ export default function PaymentDetailPage() {
           <div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Quick Summary</h3>
             <div className="space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-slate-500">Amount</span><span className="font-medium">{formatDisplayCurrency(payment.amount, payment.currency)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Allocated</span><span className="font-medium text-emerald-700">{formatDisplayCurrency(allocatedTotal)}</span></div>
-              {remaining > 0 && <div className="flex justify-between"><span className="text-slate-500">Unallocated</span><span className="font-medium text-amber-700">{formatDisplayCurrency(remaining)}</span></div>}
-              <div className="flex justify-between"><span className="text-slate-500">Fee</span><span className="font-medium">{payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee) : "—"}</span></div>
+              <div className="flex justify-between gap-2"><span className="text-slate-500">Amount</span><span className="font-medium">{formatDisplayCurrency(payment.amount, payment.currency)}</span></div>
+              <div className="flex justify-between gap-2"><span className="text-slate-500">Allocated</span><span className="font-medium text-emerald-700">{formatDisplayCurrency(allocatedTotal, payment.currency)}</span></div>
+              {remaining > 0 && <div className="flex justify-between gap-2"><span className="text-slate-500">Unallocated</span><span className="font-medium text-amber-700">{formatDisplayCurrency(remaining, payment.currency)}</span></div>}
+              <div className="flex justify-between gap-2"><span className="text-slate-500">Fee</span><span className="font-medium">{payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee, payment.currency) : "—"}</span></div>
               <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-200 pt-2 mt-2">
-                <span>Net</span><span>{formatDisplayCurrency(parseFloat(payment.amount || 0) - parseFloat(payment.gateway_fee || 0))}</span>
+                <span>Net</span><span>{formatDisplayCurrency(parseFloat(payment.amount || 0) - parseFloat(payment.gateway_fee || 0), payment.currency)}</span>
               </div>
             </div>
           </div>

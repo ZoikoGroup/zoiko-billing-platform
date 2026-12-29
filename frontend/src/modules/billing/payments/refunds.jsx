@@ -1,3 +1,4 @@
+import { getOrgBaseCurrency } from "../utils/CurrencyContext";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -518,8 +519,8 @@ export default function RefundsPage() {
           <>
             <DashboardStatCard title="Total Refunds" value={(stats.total_count || 0).toLocaleString()} icon={Undo2} color={DOMAIN_ACCENTS.refunds.chip} />
             <DashboardStatCard title="Pending Approval" value={(stats.pending_approval_count || 0).toLocaleString()} icon={Clock} color="from-amber-500 to-orange-500" />
-            <DashboardStatCard title="Completed Value" value={Number(stats.completed_value || 0)} icon={CheckCircle} color="from-emerald-500 to-teal-500" />
-            <DashboardStatCard title="Outstanding Value" value={Number(stats.outstanding_value || 0)} icon={Wallet} color="from-sky-500 to-cyan-500" />
+            <DashboardStatCard title="Completed Value" value={Number(stats.completed_value || 0)} currency={getOrgBaseCurrency()} icon={CheckCircle} color="from-emerald-500 to-teal-500" />
+            <DashboardStatCard title="Outstanding Value" value={Number(stats.outstanding_value || 0)} currency={getOrgBaseCurrency()} icon={Wallet} color="from-sky-500 to-cyan-500" />
           </>
         )}
       </div>

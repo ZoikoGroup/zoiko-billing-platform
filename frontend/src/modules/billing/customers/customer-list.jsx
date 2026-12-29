@@ -892,10 +892,10 @@ export default function CustomerListPage() {
           <span aria-hidden="true" className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-brand-300 ring-2 ring-white" />
         </span>
         <p className="text-slate-700 font-semibold">{getLabel("emptyState")}</p>
-        <p className="text-slate-500 text-sm mt-1">{filtered ? "Try adjusting your search or filters" : `Add your first ${getLabel("singularLower")} to get started`}</p>
+        <p className="text-slate-500 text-sm mt-1">{filtered ? "Try adjusting your search or filters" : !canEdit ? "Nothing has been added yet" : `Add your first ${getLabel("singularLower")} to get started`}</p>
         {filtered ? (
           <button type="button" onClick={() => { setSearch(""); clearFilters(); }} className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-all hover:-translate-y-px hover:border-slate-300 hover:shadow-sm"><X size={14} /> Reset search and filters</button>
-        ) : (
+        ) : canEdit && (
           <button type="button" onClick={openCreate} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand to-brand-hover px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-all hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25"><Plus size={15} /> Create a {getLabel("singularLower")}</button>
         )}
       </div>
@@ -941,7 +941,7 @@ export default function CustomerListPage() {
             hint="Billed, all time" to="/billing/customers/reports?tab=top" tooltip="Opens the top customers report" />
           <KpiCard label="Outstanding" value={formatDisplayCurrency(kpi.outstanding_balance || 0, baseCurrency)} icon={Wallet}
             tone={Number(kpi.outstanding_balance) > 0 ? "amber" : "emerald"}
-            hint={`${Number(kpi.customers_with_outstanding_balance) || 0} ${(kpi.customers_with_outstanding_balance === 1 ? singular : plural).toLowerCase()} owe`}
+            hint={`${Number(kpi.customers_with_outstanding_balance) || 0} ${(kpi.customers_with_outstanding_balance === 1 ? singular : plural).toLowerCase()} ${kpi.customers_with_outstanding_balance === 1 ? "owes" : "owe"}`}
             progress={Number(kpi.outstanding_balance) > 0 ? Math.min(100, ((Number(kpi.overdue_amount) || 0) / Number(kpi.outstanding_balance)) * 100) : undefined}
             to="/billing/customers/reports?tab=receivables" tooltip="Bar shows the overdue share. Opens receivables" />
           <KpiCard label="Avg collection" value={`${Math.round(Number(kpi.avg_collection_time_days) || 0)} days`} icon={Clock} tone="cyan"
@@ -1051,7 +1051,7 @@ export default function CustomerListPage() {
                   </div>
                 )}
               </div>
-              <button onClick={openCreate} className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all duration-150 hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>
+              {canEdit && <button onClick={openCreate} className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all duration-150 hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>}
             </div>
           </div>
 

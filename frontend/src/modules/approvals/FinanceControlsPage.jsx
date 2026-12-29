@@ -232,7 +232,7 @@ export default function FinanceControlsPage() {
       <header>
         <h1 className="text-2xl font-bold text-slate-900">Finance controls</h1>
         <p className="mt-1 text-sm text-slate-700">
-          Period close and approval limits. Requests made here are decided by your Finance Approver in <Link to="/billing/approvals" className="font-medium text-blue-800 underline">Approvals</Link>.
+          Period close and approval limits. Requests made here are decided by {can("approvals.decide") ? "you" : "your Finance Approver"} in <Link to="/billing/approvals" className="font-medium text-blue-800 underline">Approvals</Link>.
         </p>
       </header>
       <div role="tablist" aria-label="Finance controls" className="flex gap-2">

@@ -120,7 +120,7 @@ function GovernanceShell({ user }) {
           <HowTaxWorksButton onOpen={() => setHowOpen(true)} />
           {onOverview ? (
             <Link to="/billing/tax/governance/country-setup" data-testid="overview-country-setup" className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-blue-700 px-4 text-sm font-semibold text-blue-800 hover:bg-blue-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 dark:text-blue-300">
-              <Globe2 size={15} aria-hidden="true" /> Set up a country
+              <Globe2 size={15} aria-hidden="true" /> {canPropose(user?.role) ? "Set up a country" : "See country setup"}
             </Link>
           ) : null}
           {onOverview && canPropose(user?.role) ? (

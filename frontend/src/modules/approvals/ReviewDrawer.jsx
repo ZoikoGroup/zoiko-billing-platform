@@ -1,9 +1,13 @@
+import { shortDate } from "../../utils/dateText";
 import { useEffect, useId, useRef } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Clock, X } from "lucide-react";
 import { StatusPill } from "../../components/saas-ui";
 import DocumentLine from "./DocumentLine";
 import { ageText, fullDate, money } from "./approvalsUi";
+
+/** A date reads as a date, not as 2026-01-01. */
+const plainValue = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) && shortDate(v)) || String(v);
 
 export function Diff({ rows }) {
   if (!rows?.length) return null;
@@ -15,8 +19,8 @@ export function Diff({ rows }) {
         {rows.map((r, i) => (
           <tr key={`${r.field}-${i}`} className="border-t border-slate-100 align-top">
             <th scope="row" className="py-1 pr-3 font-medium capitalize text-slate-800">{r.field}</th>
-            <td className="py-1 pr-3 text-slate-600">{r.old == null || r.old === "" ? "—" : String(r.old)}</td>
-            <td className="py-1 font-medium text-slate-900">{r.new == null ? "—" : String(r.new)}</td>
+            <td className="py-1 pr-3 text-slate-600">{r.old == null || r.old === "" ? "—" : plainValue(r.old)}</td>
+            <td className="py-1 font-medium text-slate-900">{r.new == null ? "—" : plainValue(r.new)}</td>
           </tr>
         ))}
       </tbody>

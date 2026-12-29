@@ -343,13 +343,15 @@ export default function CreditNotesPage() {
   const toInvoice = (id, number) => <Link to={`/billing/invoices/${id}`} onClick={(e) => e.stopPropagation()} className={`${link} inline-flex min-h-6 items-center max-md:min-h-11`}>{number}</Link>;
 
   const columns = [
-    { key: "credit_note_number", label: "Number", sortable: true, render: (cn) => <Link to={`/billing/credit-notes/${cn.id}`} onClick={(e) => e.stopPropagation()} className="whitespace-nowrap font-semibold text-slate-900 hover:underline">{cn.credit_note_number || "Credit note"}</Link> },
-    { key: "invoice_number", label: "Invoice", render: (cn) => (cn.invoice_id ? toInvoice(cn.invoice_id, cn.invoice_number) : "—") },
-    { key: "customer_name", label: singular, render: (cn) => <span className="wrap-anywhere">{cn.customer_name || "—"}</span> },
+    { key: "credit_note_number", label: "Number", sortable: true, render: (cn) => <><Link to={`/billing/credit-notes/${cn.id}`} onClick={(e) => e.stopPropagation()} className="whitespace-nowrap font-semibold text-slate-900 hover:underline">{cn.credit_note_number || "Credit note"}</Link>
+      {/* On a tablet the invoice and customer sit under the number, so the status and the next step fit without scrolling. */}
+      <span className="hidden text-xs text-slate-600 md:block xl:hidden">{[cn.invoice_number, cn.customer_name].filter(Boolean).join(" · ")}</span></> },
+    { key: "invoice_number", label: "Invoice", hideBelow: "xl", render: (cn) => (cn.invoice_id ? toInvoice(cn.invoice_id, cn.invoice_number) : "—") },
+    { key: "customer_name", label: singular, hideBelow: "xl", render: (cn) => <span className="wrap-anywhere">{cn.customer_name || "—"}</span> },
     { key: "total_amount", label: "Total", sortable: true, align: "right", mobileRole: "amount", render: (cn) => <span className="whitespace-nowrap font-semibold text-slate-900">{formatDisplayCurrency(cn.total_amount, "—", cn.currency)}</span> },
     { key: "status", label: "Status", sortable: true, render: (cn) => <CreditStatusBadge note={cn} /> },
     { key: "issued_at", label: "Issued date", hideBelow: "xl", render: (cn) => <span className="whitespace-nowrap">{issuedDate(cn)}</span> },
-    { key: "applied_to", label: "Applied to", hideBelow: "lg", render: (cn) => (cn.applied_to?.length
+    { key: "applied_to", label: "Applied to", hideBelow: "xl", render: (cn) => (cn.applied_to?.length
       ? <span className="flex flex-col">{cn.applied_to.map((a, i) => <span key={i}>{toInvoice(a.invoice_id, a.invoice_number)}</span>)}</span>
       : ["issued", "partially_applied"].includes(cn.status) ? <span className="text-amber-800">Not applied yet</span> : "—") },
     { key: "actions", label: "Actions", mobileRole: "actions", align: "right", render: renderActions },

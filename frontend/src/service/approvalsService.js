@@ -13,8 +13,11 @@ export const listApprovals = ({ tab, mine } = {}) =>
 export const listApprovalHistory = ({ tab, mine } = {}) =>
   api.get(`${A}/history`, { params: { ...(tab && tab !== "all" ? { tab } : {}), ...(mine ? { mine: true } : {}) } });
 export const getApprovalCounts = () => api.get(`${A}/counts`);
-export const approveItem = (type, id, body = {}) => api.post(`${A}/${type}/${id}/approve`, body);
-export const rejectItem = (type, id, reason, version) => api.post(`${A}/${type}/${id}/reject`, { reason, version });
+/** After a decision the sidebar number is read again at once, not a minute later (item 124). */
+export const APPROVALS_CHANGED = "zoiko:approvals-changed";
+const announce = (result) => { window.dispatchEvent(new Event(APPROVALS_CHANGED)); return result; };
+export const approveItem = (type, id, body = {}) => api.post(`${A}/${type}/${id}/approve`, body).then(announce);
+export const rejectItem = (type, id, reason, version) => api.post(`${A}/${type}/${id}/reject`, { reason, version }).then(announce);
 
 export const listPeriodCloses = () => api.get(`${F}/period-close`);
 export const previewPeriodClose = (period) => api.get(`${F}/period-close/preview`, { params: { period } });

@@ -1,8 +1,8 @@
 import FullLabelSelect from "../../components/FullLabelSelect";
 import DateInput from "../../components/DateInput";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Info, RotateCw, Search, X, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Info, RotateCw, Search, SlidersHorizontal, X, XCircle } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { getStoredUser } from "../../api/client";
 import { SuccessMessage } from "../../components/billing-shared";
@@ -276,6 +276,8 @@ export default function ApprovalsPage({ onChanged }) {
   const [dialogError, setDialogError] = useState(null);
   const [done, setDone] = useState(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [moreFilters, setMoreFilters] = useState(false);
+  const phoneOnly = moreFilters ? "" : "max-sm:hidden";
   const [mineData, setMineData] = useState(null);   // "Requested by me": filtered on the server
   const [decided, setDecided] = useState(null);     // the history of decided items
   const [decidedMine, setDecidedMine] = useState(false);
@@ -332,8 +334,13 @@ export default function ApprovalsPage({ onChanged }) {
     const found = (data.items || []).find((i) => String(i.id) === wantedId && (kind === "held" ? HELD_TYPES.includes(i.type) : i.type === kind));
     setReview(found || null);
     setGone(!found);
+    setDone(null);
     setParams((prev) => { const n = new URLSearchParams(prev); n.delete("open"); return n; }, { replace: true });
   }, [data, wanted, setParams]);
+
+  // The answer is at the top; someone deciding from the bottom of the list still sees it.
+  const noticeRef = useRef(null);
+  useEffect(() => { if (done || gone) noticeRef.current?.scrollIntoView?.({ block: "center" }); }, [done, gone]);
 
   // "Requested by me" and "Decided" ask the server (its own filter), and again after every decision.
   useEffect(() => {
@@ -384,6 +391,7 @@ export default function ApprovalsPage({ onChanged }) {
         ) : null}
       </header>
 
+      <div ref={noticeRef} />
       <SuccessMessage message={done} onDismiss={() => setDone(null)} />
       {gone ? (
         <p role="status" className="flex flex-wrap items-center gap-x-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800">
@@ -394,7 +402,7 @@ export default function ApprovalsPage({ onChanged }) {
 
       {data ? <SetupCard data={data} isFa={isFa} open={!collapsed} forceOpen={hashOpen} onToggle={() => { const next = !collapsed; setCollapsed(next); writeCollapsed(next); }} /> : null}
 
-      <ScrollRow className="border-b border-slate-200">
+      <ScrollRow className="border-b border-slate-200" activeKey={`${tab}:${Boolean(data)}`}>
         <div role="tablist" aria-label="Approval lists" className="flex min-w-max gap-1">
           {tabs.map(([key, label, n]) => (
             <button key={key} id={`approvals-tab-${key}`} role="tab" type="button" aria-selected={tab === key} aria-controls="approvals-panel" data-testid={`tab-${key}`}
@@ -415,23 +423,28 @@ export default function ApprovalsPage({ onChanged }) {
               className="min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm md:min-h-10" />
           </div>
         </div>
-        <div>
+        {/* On a phone the requests come first: the rest of the filters open on demand (item 123). */}
+        <button type="button" onClick={() => setMoreFilters((v) => !v)} aria-expanded={moreFilters}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 sm:hidden">
+          <SlidersHorizontal size={15} aria-hidden="true" /> {moreFilters ? "Fewer filters" : "More filters"}{!moreFilters && (type || from || to) ? " (on)" : ""}
+        </button>
+        <div className={phoneOnly}>
           <label htmlFor="ap-type" className="block text-xs font-medium text-slate-700">Type</label>
           <FullLabelSelect id="ap-type" value={type} onChange={(e) => setParam("type", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10">
             <option value="">All types</option>
             {TYPE_ORDER.map((k) => <option key={k} value={k}>{TYPE_LABELS[k]}</option>)}
           </FullLabelSelect>
         </div>
-        <div>
+        <div className={phoneOnly}>
           <label htmlFor="ap-from" className="block text-xs font-medium text-slate-700">From</label>
           <DateInput compact placeholder="Any date" id="ap-from" value={from} onChange={(e) => setParam("from", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
         </div>
-        <div>
+        <div className={phoneOnly}>
           <label htmlFor="ap-to" className="block text-xs font-medium text-slate-700">To</label>
           <DateInput compact placeholder="Any date" id="ap-to" value={to} onChange={(e) => setParam("to", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
         </div>
         <button type="button" onClick={clearFilters} disabled={!filtered}
-          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-blue-800 underline disabled:text-slate-500 disabled:no-underline md:min-h-10">
+          className={`${filtered ? "" : phoneOnly} inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-blue-800 underline disabled:text-slate-500 disabled:no-underline md:min-h-10`}>
           <X size={14} aria-hidden="true" /> Clear filters
         </button>
       </div>
