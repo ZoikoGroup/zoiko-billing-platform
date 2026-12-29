@@ -2170,7 +2170,7 @@ def governed_credit_note_pdf(credit_note_id: int, db: Session = Depends(get_db),
             dependencies=[Depends(get_tax_evidence_reader)])
 def governed_invoice_pdf(invoice_id: int, db: Session = Depends(get_db),
                          organization_id: int = Depends(get_organization_id)):
-    from app.modules.billing.models import BillingCustomer, Invoice, InvoiceItem
+    from app.modules.billing.models import BillingCustomer, Invoice, InvoiceItem, InvoiceStatus
     from app.modules.billing.services.pdf_service import generate_invoice_pdf
     from app.modules.billing.services.settings_service import BillingConfigurationService
 
@@ -2183,7 +2183,8 @@ def governed_invoice_pdf(invoice_id: int, db: Session = Depends(get_db),
              .order_by(InvoiceItem.id).all())
     org_config = BillingConfigurationService(db).get_configuration(organization_id)
     pdf = generate_invoice_pdf(invoice, customer, items, org_config, db=db)
-    return _pdf_response(pdf, f"invoice-{(invoice.invoice_number or invoice.id)}".replace("/", "-") + ".pdf")
+    prefix = "draft-" if invoice.status == InvoiceStatus.DRAFT else ""
+    return _pdf_response(pdf, f"{prefix}invoice-{(invoice.invoice_number or invoice.id)}".replace("/", "-") + ".pdf")
 
 
 # ── P1-5 India e-invoice (IRP): obligations, record, cancel ──

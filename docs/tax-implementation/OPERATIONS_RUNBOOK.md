@@ -34,5 +34,26 @@ Built (Task 12, spec 05). `POST /api/super-admin/reconciliation-periods/{org_id}
 ## Kill switch
 Suspending a certification scope stops new quotes and issuing for that scope (refusal `CERT_HELD`). Credit notes, debit notes, voids and refunds on existing documents keep working. Resuming does not renumber or reissue anything. Tests: `tests/privacy/test_scope_suspension_r314.py`, `tests/privacy/test_ops_health_task12.py`.
 
+## Stored India e-invoice data (migration `f4c8e2b6a0d3`)
+
+`einvoice_records.payload_json`, `signed_invoice` and `signed_qr` are encrypted at rest with the tax identifier key.
+
+- **Deploy:** `alembic upgrade head` encrypts existing rows. In production it stops with an error, and changes nothing, if a tax identifier key is missing or if any value would be left unencrypted. The app still reads plain rows during the switch.
+- **Check:** `SELECT count(*) FROM einvoice_records WHERE payload_json NOT LIKE 'enc:v1:%'` returns 0.
+- **Going back:** the previous version of the app cannot read these values. With the same keys in place, stop the backend and the worker, run `alembic downgrade e3b7d1a9f4c6`, then put the old code back and start them. A wrong key stops the downgrade before anything is written.
+- **`EINVOICE_PAYLOAD_UNREADABLE`:** the stored form cannot be decrypted, so nothing is sent. Check that the current or previous key is the one that encrypted it. Do not edit the row.
+- **`EINVOICE_QR_UNREADABLE`:** the signed QR code cannot be read, so the PDF is held and the document is not emailed. The backend log names the record ("PDF held"). Same key check as above.
+
+### Changing the tax identifier encryption key
+
+This key also protects GSTINs, ABNs, VAT numbers and customer tax numbers. Rehearse on staging and take a database backup first.
+
+1. Create the new key on a trusted machine and store it in the vault with a second backup. Keep the old one there too. Never put a key in chat, logs or documents.
+2. Replace the GitHub secret `TAX_IDENTIFIER_ENCRYPTION_KEY` and deploy. The production deploy keeps the old key as `TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS`. New values use the new key; old values are read with the old one.
+3. Run `python -m scripts.find_undecryptable_tax_identifiers --database-url <url>`. It must report no unreadable rows.
+4. **Do not remove the previous key.** Nothing re-encrypts old rows yet, and stored e-invoice forms are never rewritten, so without it they cannot be read. For the same reason a second change is refused by the deploy until a re-encryption job exists (GAP_MAP.md, IN-GAP-12).
+
+The lookup hash key is separate: see "R2-7 / R3-10: identifier key rotation" in FINAL_REPORT.md.
+
 ## Escalation
 No on-call rota, paging tool or named responder exists in the repository. **OPEN: assign.** Until then alerts surface only on the Operations health page and as Attention items.

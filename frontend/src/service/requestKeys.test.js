@@ -66,3 +66,13 @@ describe("the screens' calls", () => {
     expect(tab.close).toHaveBeenCalled();
   });
 });
+
+describe("a PDF the server holds", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const held = "The e-invoice QR code couldn't be read; contact support";
+  it.each([[409, { message: held }, held], [500, { message: "internal detail" }, "The PDF could not be downloaded."],
+    [404, null, "The PDF could not be downloaded."]])("says why on %s, and never shows a server fault", async (status, body, shown) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body ? JSON.stringify(body) : "", { status })));
+    await expect(governedTaxApi.downloadInvoicePdf(1, "a.pdf")).rejects.toThrow(shown);
+  });
+});

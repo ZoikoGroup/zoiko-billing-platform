@@ -20,6 +20,7 @@ in production a missing key raises. Nothing here logs a value or a key.
 import base64
 import hashlib
 import hmac
+import json
 import re
 from typing import Optional
 
@@ -223,6 +224,23 @@ class EncryptedIdentifier(TypeDecorator):
         except IdentifierKeyError:
             _log_undecryptable()
             return None
+
+
+class EncryptedJSON(EncryptedIdentifier):
+    """A JSON document encrypted as a whole, in the same envelope and under the same key (the India e-invoice form:
+    GSTINs today, names and addresses later). The attribute is the parsed document in Python. JSON text stored before
+    the encryption migration still reads. An undecryptable value reads as None, as for EncryptedIdentifier, so the
+    code that sends the document must refuse a None."""
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return None if value is None else encrypt_identifier(json.dumps(value))
+
+    def process_result_value(self, value, dialect):
+        if value is not None and not isinstance(value, str):
+            return value                    # a PostgreSQL JSON column not migrated yet: the driver has parsed it
+        text = super().process_result_value(value, dialect)
+        return None if text is None else json.loads(text)
 
 
 def _log_undecryptable() -> None:

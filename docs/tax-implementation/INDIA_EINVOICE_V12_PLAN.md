@@ -1,6 +1,6 @@
 # India e-invoice form version 1.2: what changes and the plan
 
-**Status: DRAFT for the Tax Lead, 29 December 2026.** Sources and a plan only. No code has changed. Gap: IN-GAP-09, P0 before live e-invoicing.
+**Status: DRAFT for the Tax Lead, 29 December 2026.** The Tax Lead answered section 5 the same day (DEC-2026-12-29-IN-EINV-V12). Encryption of the stored form comes first, in its own PR; the complete form follows in a second one. Gap: IN-GAP-09, P0 before live e-invoicing.
 
 ## Summary
 
@@ -74,14 +74,14 @@ All 158 rows are in [IN28_INV01_V12_COMPARISON.csv](sources/IN28_INV01_V12_COMPA
 
 ## 4. Proposed change
 
-Nothing below is built until the Tax Lead approves it.
+Approved by the Tax Lead on 29 December 2026, in two PRs: item 6 first, then items 1 to 5.
 
 1. **Build the complete form in one new function**, separate from the current one, with NIC's JSON names and formats. The version is an input, not a fixed value.
 2. **Freeze that complete form** before anything is sent, as today. A gateway can then send exactly what we stored and never has to add missing data.
-3. **Refuse with a clear message** when a mandatory value is empty, for example "Add the PIN code of your company in Setup". Never fill a gap with a guess.
+3. **Refuse with a clear message** when a mandatory value is empty, for example "Add the PIN code of your company in Setup". The message says which field is missing and where to fix it (company or customer). Never fill a gap with a guess.
 4. **Supply type is B2B only.** SEZ, export, deemed export, consumer and reverse-charge invoices are never sent under a B2B code.
 5. **Take the gross amount and item price from the taxable value plus the discount,** both without tax, so that gross amount less discount always equals the taxable value.
-6. **Protect the stored form.** `payload_json` is a plain JSON column (`einvoice_models.py`), not encrypted, and it already holds both GSTINs. The complete form adds names and addresses. Encrypt it, and set its retention, before storing them.
+6. **Protect the stored form (first PR).** `payload_json`, `signed_invoice` and `signed_qr` are encrypted at rest with the same model as the GSTIN columns, whether the flag is on or off. Migration `f4c8e2b6a0d3` encrypts existing rows and has a tested downgrade. How long to keep the stored form is not decided.
 
 Not part of this change: exports, SEZ, reverse charge, credit and debit notes, the consumer QR code, e-way bills, and a real portal connection.
 
@@ -112,17 +112,19 @@ No change to the India rule pack or `retention.json`.
 | Stored form | Encrypted in the database; readable only through the app |
 | Another organization | Cannot read or build the form |
 
-## 5. Questions for the Tax Lead
+## 5. Decisions of the Tax Lead (DRAFT, 29 December 2026)
 
-1. **Which version do we send, and from when?** The notification says 1.2 from 1 January 2027; NIC says 1.1 "presently". Recommendation: build it so the version can be set, and don't switch live e-invoicing on until NIC or GSTN confirms in writing which version the portal accepts.
-2. **Complete the form in the same change?** Recommendation: yes. A new version number on an incomplete form has no value.
-3. **Block an e-invoice when the seller's or buyer's address is incomplete?** Recommendation: yes, only for invoices that need an e-invoice. The form makes these fields mandatory.
-4. **Encrypt the stored form in the same change?** Recommendation: yes, because it would hold names and addresses. This needs a database migration.
-5. **Keep SEZ sales refused?** Recommendation: yes. The SEZ rules are not approved, and GSTN's advisory on the new codes is still awaited.
+1. **Version:** a setting. Live e-invoicing stays off until NIC or GSTN confirms in writing which version the portal accepts. Whether the version follows the invoice date or the sending date stays an open question (IN-GAP-09).
+2. **Complete form in the same change:** yes. The 13 missing fields and the GST rate in the right shape, behind `india_einvoice_inv01_v12`, OFF by default. With it OFF, today's payload is unchanged.
+3. **Incomplete address:** block, only for invoices that need an e-invoice. The message says which field is missing and where to fix it (company or customer).
+4. **Encryption:** yes, as its own PR, done first.
+5. **SEZ sales:** stay refused until GSTN's SEZ advisory is published.
+
+None of this blocks the India pilot: its pre-checks keep out companies that need e-invoicing.
 
 ## 6. Before live e-invoicing is switched on
 
-- [ ] The Tax Lead has reviewed the sources and answered section 5.
+- [x] The Tax Lead has reviewed the sources and answered section 5 (29 December 2026).
 - [ ] An official source confirms the version the portal accepts.
 - [ ] The Gazette copy of 05/2026-CT is in the register.
 - [ ] The complete form is built and tested, with the flag OFF by default.

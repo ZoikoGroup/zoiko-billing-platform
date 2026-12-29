@@ -7,7 +7,8 @@ India e-invoice (IRP) tables (P1-5). Tenant data: every row and every query carr
                         (with the PAN-turnover evidence reference). Never inferred from tenant revenue.
   einvoice_records      one per fiscal document that needs an IRN: the frozen statutory payload (digest),
                         the registration state and the authority's answer (IRN, AckNo, AckDt, signed
-                        invoice, signed QR, response digest). The seller GSTIN is encrypted (P0-2).
+                        invoice, signed QR, response digest). The seller GSTIN is encrypted (P0-2), and so are the
+                        payload, the signed invoice and the signed QR, which contain GSTINs too (29 Dec 2026).
 """
 import enum
 
@@ -16,7 +17,7 @@ from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Index, Integer,
 from app.core.db_types import CaseInsensitiveEnum
 from app.database import Base
 from app.modules.tax.enums import TenantApprovalStatus
-from app.modules.tax.identifier_crypto import EncryptedIdentifier
+from app.modules.tax.identifier_crypto import EncryptedIdentifier, EncryptedJSON
 
 
 class EInvoiceState(str, enum.Enum):
@@ -60,13 +61,13 @@ class EInvoiceRecord(Base):
     doc_number          = Column(String(16), nullable=False)
     state               = Column(CaseInsensitiveEnum(EInvoiceState), nullable=False, index=True,
                                  default=EInvoiceState.PENDING)
-    payload_json        = Column(JSON, nullable=False)                  # the frozen statutory payload (never edited)
+    payload_json        = Column(EncryptedJSON, nullable=False)         # the frozen statutory payload (never edited)
     payload_digest      = Column(String(64), nullable=False)
     irn                 = Column(String(64), nullable=True)
     ack_no              = Column(String(40), nullable=True)
     ack_date            = Column(DateTime(timezone=True), nullable=True)
-    signed_invoice      = Column(Text, nullable=True)
-    signed_qr           = Column(Text, nullable=True)
+    signed_invoice      = Column(EncryptedIdentifier, nullable=True)
+    signed_qr           = Column(EncryptedIdentifier, nullable=True)
     response_digest     = Column(String(64), nullable=True)
     attempts            = Column(Integer, nullable=False, default=0)
     last_error_code     = Column(String(60), nullable=True)

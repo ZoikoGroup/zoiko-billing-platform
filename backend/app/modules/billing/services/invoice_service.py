@@ -1421,6 +1421,14 @@ class InvoiceService:
             inv.due_date = effective + (inv.due_date - original)
         tpc.record_redirect(self.db, organization_id, "invoice", inv.id, original, effective, close)
 
+    def _refuse_unregistered_einvoice(self, inv: Invoice) -> None:
+        """Emailing a draft issues it, but only finalize registers an Indian e-invoice. Without this check the customer
+        would receive an invoice with no IRN and no signed QR code."""
+        from app.modules.tax.einvoice_service import EInvoiceService
+
+        if self._is_governed(inv) and EInvoiceService(self.db).needs_irn(inv.organization_id, inv):
+            raise BadRequestException("This invoice needs an e-invoice. Finalize it first, then email it.")
+
     def _ensure_statutory_registration(self, inv: Invoice, quote, operations, actor_id, is_remote: bool) -> None:
         """P1-5: an invoice that needs an Indian IRN is issued only after the authority registered it. The
         operation goes to STATUTORY_PENDING (committed) first; failure leaves it pending or held, never issued."""
@@ -1754,6 +1762,7 @@ class InvoiceService:
             self._lock_for_issue(invoice_id, organization_id)
             self._require_uk_buyer_name_and_address(inv, organization_id)
             self._refuse_missing_seller(inv, organization_id, sent_by)
+            self._refuse_unregistered_einvoice(inv)
             self._enforce_credit_limit(inv)  # emailing a draft issues it
         governed_quote = None
         if inv.status == InvoiceStatus.DRAFT and self._is_governed(inv):
@@ -1816,12 +1825,17 @@ class InvoiceService:
         # attachment". Nothing has been mutated on `inv` yet, so a plain
         # rollback (defensive — covers any DB-level error inside PDF
         # generation, not just Python-level ones) leaves the session clean.
+        from app.modules.tax.document_statutory import EInvoiceQrUnreadable
+
         try:
             from app.modules.billing.services.pdf_service import generate_invoice_pdf
             org_config = self.config_service.get_configuration(organization_id)
             # This email issues the invoice, so its copy is the issued one (never the DRAFT watermark). The stored
             # status still changes only after delivery.
             pdf_bytes = generate_invoice_pdf(inv, customer, items, org_config, db=self.db, status=InvoiceStatus.SENT)
+        except EInvoiceQrUnreadable:
+            self.db.rollback()
+            raise                               # the message says why; never emailed without its QR code
         except Exception as e:
             logger.warning("Failed to generate PDF for invoice %d, invoice was not sent: %s", invoice_id, e)
             self.db.rollback()
