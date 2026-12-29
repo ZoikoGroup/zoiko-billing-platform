@@ -479,6 +479,23 @@ class WriteOffService:
             Invoice.id == write_off.invoice_id, Invoice.organization_id == organization_id).first()
         return (inv[0] if inv else "") or ""
 
+    def _render_pdf(self, write_off, customer, organization_id: int) -> bytes:
+        """The one PDF of this record: the email attachment and the Download button (item 102)."""
+        from app.modules.billing.services.pdf_service import generate_write_off_pdf
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        return generate_write_off_pdf(write_off, customer, org_config, db=self.db)
+
+    @staticmethod
+    def _pdf_filename(write_off) -> str:
+        return f"{write_off.write_off_number or f'write-off-{write_off.id}'}.pdf"
+
+    def get_pdf(self, write_off_id: int, organization_id: int) -> tuple:
+        """(content, filename) for the Download button."""
+        write_off = self.repo.get_by_id(write_off_id, organization_id)
+        customer = self.customer_service.get_customer(write_off.customer_id, organization_id)
+        return self._render_pdf(write_off, customer, organization_id), self._pdf_filename(write_off)
+
     def _send_email_best_effort(
         self, write_off: WriteOff, organization_id: int, actor_id: int, trigger: str,
         raise_on_missing_email: bool = False,
@@ -495,10 +512,7 @@ class WriteOffService:
 
         pdf_bytes = None
         try:
-            from app.modules.billing.services.pdf_service import generate_write_off_pdf
-            from app.modules.billing.services.settings_service import BillingConfigurationService
-            org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
-            pdf_bytes = generate_write_off_pdf(write_off, customer, org_config)
+            pdf_bytes = self._render_pdf(write_off, customer, organization_id)
         except Exception as e:
             logger.warning("Failed to generate PDF for write-off %d, sending without attachment: %s", write_off.id, e)
 
@@ -516,7 +530,7 @@ class WriteOffService:
                 organization_id=organization_id,
                 db=self.db,
                 pdf_bytes=pdf_bytes,
-                pdf_filename=f"{write_off.write_off_number or f'write-off-{write_off.id}'}.pdf",
+                pdf_filename=self._pdf_filename(write_off),
                 # BUG-15: one dedupe key per write_off send. Without it the email engine keyed on
                 # template+recipient, so every write off email after the first to a customer
                 # was dropped as a duplicate. The automatic send is idempotent per record;

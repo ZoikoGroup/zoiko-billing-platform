@@ -28,8 +28,7 @@ export default defineConfig({
           includeDependenciesRecursively: false,
           groups: [
             { name: "vendor-xlsx", test: /node_modules[\/](xlsx|xlsx-js-style)[\/]/, priority: 60 },
-            { name: "vendor-pdf-fonts", test: /node_modules[\/]pdfmake[\/]build[\/]vfs_fonts/, priority: 70 },
-            { name: "vendor-docgen", test: /node_modules[\/](pdfmake|@foliojs-fork|awesome-phonenumber)[\/]/, priority: 50 },
+            { name: "vendor-docgen", test: /node_modules[\/](awesome-phonenumber)[\/]/, priority: 50 },
             { name: "vendor-charts", test: /node_modules[\/]recharts[\/]/, priority: 40 },
             { name: "vendor-icons", test: /node_modules[\/]lucide-react[\/]/, priority: 40 },
             { name: "vendor-router", test: /node_modules[\/](react-router|react-router-dom)[\/]/, priority: 40 },

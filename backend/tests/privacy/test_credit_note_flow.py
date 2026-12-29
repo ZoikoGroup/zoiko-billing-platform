@@ -310,9 +310,149 @@ def test_100_every_governed_document_is_headed_by_the_legal_name_never_by_na(uk,
                     reason="Goodwill")
     uk.db.add(refund)
     uk.db.flush()
-    headed(pdf_text(generate_refund_pdf(refund, uk.db.get(BillingCustomer, cust["id"]), config)))
+    headed(pdf_text(generate_refund_pdf(refund, uk.db.get(BillingCustomer, cust["id"]), config, db=uk.db)))
 
     assert len(uk.mails) >= 4
     for mail in uk.mails[1:]:                                              # credit note, quotation, receipt
         assert mail.sender.startswith("Zoiko Test UK Ltd"), mail.sender
         assert "from NA" not in mail.subject and "by NA" not in mail.subject and "Zoiko Test UK Ltd" in mail.text, mail.text
+
+
+# ── 102: a refund's and a write-off's Download is the PDF its email attaches ─────────────────────────────────────
+
+REF, WO = "/billing/refunds", "/billing/write-offs"
+
+
+def named_na(w):
+    from app.modules.billing.models import BillingConfiguration
+
+    w.uk1.display_name = "NA"
+    w.db.query(BillingConfiguration).filter_by(organization_id=w.org_id).one().company_name = "NA"
+    w.db.commit()
+
+
+def saved_pdf(w, path, who="maker"):
+    from tests.privacy.test_uk_vat_full_check import pdf_text
+
+    r = w.as_(who).get(f"{path}/pdf")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf", r.text
+    assert "attachment" in r.headers["content-disposition"] and r.headers["cache-control"] == "no-store"
+    return pdf_text(r.content)
+
+
+def refunded(w, cust, amount, currency="GBP", **source):
+    """Proposed by the maker, approved by the Finance Approver, paid back; completing it sends the email."""
+    rid = ok(w.as_("maker").post(REF, json={"customer_id": cust["id"], "refund_type": "partial", "amount": amount, "currency": currency,
+                                            "refund_method": "bank_transfer", "reason": "Service cancelled", **source}), 201)["id"]
+    ok(w.as_("maker").post(f"{REF}/{rid}/submit", json={}))
+    before = saved_pdf(w, f"{REF}/{rid}")
+    ok(w.as_("finance").post(f"{REF}/{rid}/approve", json=WHY))
+    ok(w.as_("maker").post(f"{REF}/{rid}/process", json={}))
+    ok(w.as_("maker").post(f"{REF}/{rid}/complete"))
+    w.db.expire_all()
+    return f"{REF}/{rid}", before
+
+
+def written_off(w, cust, inv_id, amount, currency="GBP"):
+    wid = ok(w.as_("maker").post(WO, json={"customer_id": cust["id"], "invoice_id": inv_id, "write_off_type": "bad_debt",
+                                           "amount": amount, "currency": currency, "reason": "Cannot be collected"}), 201)["id"]
+    ok(w.as_("maker").post(f"{WO}/{wid}/submit", json={}))
+    ok(w.as_("finance").post(f"{WO}/{wid}/approve", json=WHY))
+    ok(w.as_("maker").post(f"{WO}/{wid}/execute"))
+    w.db.expire_all()
+    return f"{WO}/{wid}"
+
+
+def is_uk1s(pdf):
+    assert pdf.splitlines()[0].strip() == "Zoiko Test UK Ltd", pdf[:300]
+    seller_is_uk1(pdf)
+    assert "VAT No. GB123456789" in flat(pdf) and "Your Company" not in pdf, pdf
+
+
+@pytest.mark.parametrize("source", ["payment", "invoice", "credit_note"])
+def test_102_a_downloaded_refund_is_the_emailed_one_and_names_the_legal_company(uk, source):
+    from app.modules.billing.models import Payment, PaymentAllocation
+
+    named_na(uk)
+    cust = customer(uk)
+    inv_id = sent(uk, cust, [("SaaS", "100.00", "1")])
+    pay(uk, cust, inv_id, "120.00")
+    payment = uk.db.query(Payment).filter_by(organization_id=uk.org_id).one()
+    if source == "credit_note":
+        cn_id = propose(uk, inv_id)["credit_note_id"]
+        ok(uk.as_("finance").post(f"{CN}/{cn_id}/approve", params=WHY))
+        ok(uk.as_("maker").post(f"{CN}/{cn_id}/issue"))
+        ids = {"credit_note_id": cn_id}
+    else:
+        ids = {"payment_id": payment.id} if source == "payment" else {"invoice_id": inv_id}
+    mails = len(uk.mails)
+    path, before = refunded(uk, cust, "120.00", **ids)
+    if source == "payment":                                 # paid back in full: the payment no longer says which invoice it paid
+        assert uk.db.query(PaymentAllocation).filter_by(payment_id=payment.id).count() == 0
+    assert len(uk.mails) == mails + 1
+    pdf = saved_pdf(uk, path)
+    assert pdf == uk.mails[-1].pdf
+    is_uk1s(pdf)
+    is_uk1s(before)
+    mail_is_uk1(uk.mails[-1])
+
+
+def test_102_a_downloaded_write_off_is_the_emailed_one_and_names_the_legal_company(uk):
+    named_na(uk)
+    cust = customer(uk)
+    inv_id = sent(uk, cust, [("SaaS", "100.00", "1")])
+    path = written_off(uk, cust, inv_id, "120.00")
+    pdf = saved_pdf(uk, path, "finance")
+    assert pdf == uk.mails[-1].pdf
+    is_uk1s(pdf)
+    mail_is_uk1(uk.mails[-1])
+
+
+def test_102_manual_tax_prints_billing_settings_like_its_invoice(uk):
+    from app.modules.billing.models import Payment
+
+    cust = manual_customer(uk)
+    inv_id = manual_invoice(uk, cust)
+    p = ok(uk.as_("maker").post("/billing/payments", json={"customer_id": cust["id"], "amount": "180.00", "currency": "INR",
+                                                          "payment_type": "manual", "payment_date": TODAY.isoformat()}), 201)
+    ok(uk.as_("maker").post(f"/billing/payments/{p['id']}/allocate", json={"invoice_id": inv_id, "amount": "180.00"}), 201)
+    uk.db.expire_all()
+    assert uk.db.query(Payment).count() == 1
+    refund, _ = refunded(uk, cust, "180.00", "INR", payment_id=p["id"])
+    refund_mail = uk.mails[-1].pdf
+    write_off = written_off(uk, cust, manual_invoice(uk, cust), "1180.00", "INR")
+    billed = flat(download(uk, "invoices", inv_id))
+    for path, mail in ((refund, refund_mail), (write_off, uk.mails[-1].pdf)):
+        pdf = saved_pdf(uk, path)
+        assert pdf == mail and pdf.splitlines()[0].strip() == "Zoiko Test India Pvt Ltd"
+        for part in ("12 MG Road", "accounts@india.example.com, +91 80 5550 0100", "https://india.example.com", "GSTIN: 29ABCDE1234F1Z5"):
+            assert part in flat(pdf) and part in billed, (part, pdf, billed)
+
+
+def test_102_between_two_companies_a_refund_follows_billed_by_and_never_guesses(uk):
+    from app.modules.billing.models import Refund
+    from app.modules.billing.services.issuing_company import issuer_branding
+
+    cust = customer(uk)
+    refund = Refund(organization_id=uk.org_id, customer_id=cust["id"], currency="GBP")
+    assert issuer_branding(uk.db, uk.org_id, refund) == {}                  # no invoice at all: the default company, manual tax
+    sent(uk, cust, [("SaaS", "100.00", "1")])
+    assert issuer_branding(uk.db, uk.org_id, refund)["company_name"] == "Zoiko Test UK Ltd"
+    manual_invoice(uk, cust, currency="GBP")
+    assert issuer_branding(uk.db, uk.org_id, refund) == {}
+    ok(uk.as_("maker").put(f"{CUS}/{cust['id']}", json={"billed_by_entity_id": uk.uk1.id}))
+    assert issuer_branding(uk.db, uk.org_id, refund)["company_name"] == "Zoiko Test UK Ltd"
+
+
+def test_102_another_organization_cannot_download_them(uk):
+    from app.modules.auth.models import UserRole
+    from tests.conftest import make_organization
+    from tests.test_tax_phase3b_packs import _user
+
+    cust = customer(uk)
+    path = written_off(uk, cust, sent(uk, cust, [("SaaS", "100.00", "1")]), "120.00")
+    other = make_organization(uk.db, code="OTHER", name="Other Org")
+    _user(uk.db, "outsider@example.com", UserRole.BILLING_ADMIN, other.id)
+    uk.db.commit()
+    assert uk.as_("outsider").get(f"{path}/pdf").status_code == 404
+    assert uk.as_("outsider").get(f"{REF}/999999/pdf").status_code == 404

@@ -2023,13 +2023,35 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
     )
 
 
-def generate_refund_pdf(refund, customer, org_config=None) -> bytes:
+def _money_document_seller(document, org_config, db=None):
+    """Heading, seller block and footer of a refund or write-off (item 102): the company that issues it, with the contact
+    details and the labelled VAT/GST number its invoices print. Returns (name, lines, footer lines or None, config)."""
+    from app.modules.billing.services import uk_vat_document as ukdoc
+    from app.modules.billing.services.document_prefs import prefs_from_config
+
+    org_config = issuing_config(db, document, org_config)        # item 77: the company that issues it
+    seller = ukdoc.seller(db, getattr(document, "organization_id", None), document, org_config)
+    seller_ids = _identifier_lines(db, document, None, org_config)[0]
+    if seller.tax_layout:
+        return (ukdoc.heading_name(seller) or "Zoiko Billing", ukdoc.seller_block_lines(seller, org_config)
+                + ukdoc.without_number(seller_ids, seller.vat_number),
+                ukdoc.footer_lines(seller, org_config), org_config)
+    value = lambda *names: next((v for v in (getattr(org_config, n, None) for n in names) if v), None)  # noqa: E731
+    number = value("gst_number", "vat_number", "business_registration_number")
+    label = prefs_from_config(org_config).registration_line   # Tax tab: "GSTIN: ..."
+    if not label and number:
+        label = ukdoc.seller_label(seller, org_config, number) if seller.local_labels else f"GSTIN: {number}"
+    lines = [value("address_line1"), value("address_line2"),
+             ", ".join(filter(None, [value("city"), value("state"), value("postal_code")])), value("country"),
+             ", ".join(filter(None, [value("billing_email", "email"), value("billing_phone", "phone")])), value("website"), label]
+    return value("company_name") or "Zoiko Billing", [ln for ln in lines if ln] + seller_ids, None, org_config
+
+
+def generate_refund_pdf(refund, customer, org_config=None, db=None) -> bytes:
     """Render a simple, clean refund receipt PDF. Refunds have no line items
     (a single lump-sum amount, like credit notes) so the "items" table gets
     one synthetic row summarizing the refund."""
-    org_config = issuing_config(None, refund, org_config)        # item 77: the company that issues it
-    org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
-    org_address_lines = _org_address_lines(org_config)
+    org_name, org_address_lines, footer_lines, org_config = _money_document_seller(refund, org_config, db)
     org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
 
     customer_address_lines = [
@@ -2084,16 +2106,15 @@ def generate_refund_pdf(refund, customer, org_config=None) -> bytes:
         total_amount=refund.amount,
         notes=getattr(refund, "reason", None),
         footer_text=getattr(org_config, "invoice_footer", None),
+        footer_lines=footer_lines,
     )
 
 
-def generate_write_off_pdf(write_off, customer, org_config=None) -> bytes:
+def generate_write_off_pdf(write_off, customer, org_config=None, db=None) -> bytes:
     """Render a simple, clean write-off notice PDF. Write-offs have no line
     items (a single lump-sum amount, like credit notes/refunds) so the
     "items" table gets one synthetic row summarizing the write-off."""
-    org_config = issuing_config(None, write_off, org_config)        # item 77: the company that issues it
-    org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
-    org_address_lines = _org_address_lines(org_config)
+    org_name, org_address_lines, footer_lines, org_config = _money_document_seller(write_off, org_config, db)
     org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
 
     customer_address_lines = [
@@ -2142,6 +2163,7 @@ def generate_write_off_pdf(write_off, customer, org_config=None) -> bytes:
         total_amount=write_off.amount,
         notes=getattr(write_off, "notes", None) or getattr(write_off, "reason", None),
         footer_text=getattr(org_config, "invoice_footer", None),
+        footer_lines=footer_lines,
     )
 
 

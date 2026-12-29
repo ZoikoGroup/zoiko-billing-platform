@@ -15,6 +15,7 @@ import { AuthProvider } from "../../../context/AuthContext";
 // explicitly optional — those are unchanged.
 
 const mockGet = vi.fn();
+const mockDownloadPdf = vi.fn();
 const mockGetTimeline = vi.fn();
 const mockGetCustomerSummary = vi.fn();
 const mockSubmit = vi.fn();
@@ -29,6 +30,7 @@ const mockGetConfig = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
   refundApi: {
+    downloadPdf: (...args) => mockDownloadPdf(...args),
     get: (...args) => mockGet(...args),
     getTimeline: (...args) => mockGetTimeline(...args),
     getCustomerSummary: (...args) => mockGetCustomerSummary(...args),
@@ -250,5 +252,18 @@ describe("RefundDetailPage — process / fail dialogs", () => {
 
     await waitFor(() => expect(mockFail).toHaveBeenCalledWith(42, "Gateway declined"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("RefundDetailPage — Download", () => {
+  it("saves the server's PDF, the one the email attaches, and says so when it fails", async () => {
+    await loadPage();
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledWith(42, "RF-0042.pdf"));
+
+    mockDownloadPdf.mockRejectedValueOnce(new Error("The PDF could not be downloaded."));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(await screen.findByText("The PDF could not be downloaded.")).toBeInTheDocument();
   });
 });
