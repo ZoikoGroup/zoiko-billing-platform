@@ -178,3 +178,20 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 - **App:** no change. Sellers are not asked about it in the app, and the declaration is not printed.
 - **Pilot:** two pre-checks in `docs/tax/IN_PRODUCTION_SETUP.md`. A company stays out if it is exempt from e-invoicing, or if its turnover has been above Rs 5 crore in any financial year since 2017-18. The pilot then has only companies that need neither e-invoicing nor the declaration.
 - **Building it** stays P1, for after the pilot. Sources are in the register as DRAFT: IN-GAP-10 in `GAP_MAP.md`.
+
+## DEC-2026-12-29-FA-TAX-TOTALS: a Finance Approver does not see the tax totals (29 Dec 2026)
+
+Open question 1 of PR #242.
+
+- **Decision:** the organization's tax totals stay hidden from a Finance Approver. There is no access change in this round.
+- **As built:** the server refuses `/billing/tax-rates/summary` and its trend to this role. The tax pages do not ask for them, and a note says who sees them.
+- **Revisit:** after the UK pilot.
+
+## DEC-2026-12-29-AU-ADJUSTMENT-REASON: what an Australian adjustment note prints as the reason (29 Dec 2026)
+
+Open question 2 of PR #242.
+
+- **Decision:** correct as built. AU-19 (F2022L01272) s 4(1)(e) asks for a brief explanation of the reason for the adjustment. The note to the customer is printed if there is one, otherwise the reason.
+- **On screen, Australian companies only:** under the reason field, "This will be printed on the adjustment note as the explanation." When a note to the customer is typed, the hint says that the note is printed instead.
+- **When:** exactly when the PDF is an adjustment note: an Australian seller with a valid ABN that is registered for GST, and a credit that takes GST back. The server decides this with the PDF's own rule.
+- **United Kingdom:** no change. The reason is internal and is not printed; only the note to the customer is.

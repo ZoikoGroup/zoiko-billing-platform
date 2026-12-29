@@ -66,6 +66,24 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe("the hint under the reason (DEC-2026-12-29-AU-ADJUSTMENT-REASON)", () => {
+  const AU_HINT = /This will be printed on the adjustment note as the explanation\./;
+  it("tells an Australian company that the reason is printed, unless it types a note to the customer", async () => {
+    render(<MemoryRouter><GovernedCreditNoteModal open invoiceId={11} reasonPrinted onClose={() => {}} /></MemoryRouter>);
+    const reason = await screen.findByLabelText("Reason (required)");
+    expect(reason).toHaveAccessibleDescription(AU_HINT);
+    expect(screen.queryByText(/the customer never does/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Note to customer/), { target: { value: "One seat removed" } });
+    expect(reason).toHaveAccessibleDescription(/note to customer is printed on the adjustment note instead/);
+    expect(screen.queryByText(AU_HINT)).toBeNull();
+  });
+  it("keeps the reason internal for a UK company", async () => {
+    const dialog = await openModal();
+    expect(within(dialog).getByLabelText("Reason (internal, required)")).toHaveAccessibleDescription(/the customer never does/);
+    expect(within(dialog).queryByText(AU_HINT)).toBeNull();
+  });
+});
+
 describe("the tax section", () => {
   it.each([["billing_admin"], ["auditor"], ["finance_approver"]])("only explains the tax for %s: notes start from one place, the Quick actions", async (role) => {
     m.user = { id: 9, role };

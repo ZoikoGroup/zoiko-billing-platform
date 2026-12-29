@@ -5,7 +5,7 @@ import { CheckCircle2, FileMinus } from "lucide-react";
 import { Button, FORM_CONTROL_CLASS, Modal, Skeleton } from "../../../components/billing-ui";
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { AlreadyCredited, FactList } from "../invoicing/credit-note-ui";
+import { AlreadyCredited, FactList, noteHint, reasonHint, reasonRows } from "../invoicing/credit-note-ui";
 
 /* Governed credit note (ZB-TAX-ARCH-001 Phase 5d, pilot step 3.4).
  * A credit for a SENT governed invoice is reversed from the invoice's
@@ -67,7 +67,7 @@ function Hint({ id, text, count, max }) {
   );
 }
 
-export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCreated, taxLine }) {
+export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCreated, taxLine, reasonPrinted }) {
   const base = useId();
   const [data, setData] = useState(null);
   const [mode, setMode] = useState("full");
@@ -143,6 +143,7 @@ export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCr
   const left = data?.total_amount != null ? Math.max(0, Number(data.total_amount) - credited) : null;
   const number = data?.invoice_number;
   const words = taxWords(totals?.lines);
+  const printed = Boolean(reasonPrinted) && !(totals && !Number(totals.tax_amount));     // no tax taken back: not an adjustment note
   const plain = totals && (Number(totals.tax_amount)
     ? `${money(totals.tax_amount)} ${words.name} will be taken back from ${number}${words.rates ? ` at ${words.rates}` : ""}, exactly as charged.`
     : `No tax was charged on these lines of ${number}, so none is taken back.`);
@@ -227,14 +228,14 @@ export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCr
             <Totals totals={totals} name={words.name} money={money} error={previewError} waiting={valid && !totals && !previewError} />
 
             <div>
-              <label htmlFor={`${base}-r`} className="block text-sm font-semibold text-slate-900">Reason (internal, required)</label>
+              <label htmlFor={`${base}-r`} className="block text-sm font-semibold text-slate-900">{printed ? "Reason (required)" : "Reason (internal, required)"}</label>
               <textarea id={`${base}-r`} rows={2} maxLength={2000} className={`${FORM_CONTROL_CLASS} mt-1`} value={reason} aria-required="true" aria-describedby={`${base}-rh`} onChange={(e) => setReason(e.target.value)} />
-              <Hint id={`${base}-rh`} text={`At least ${REASON_MIN} characters. Your approver sees it; the customer never does.`} count={reason.trim().length} />
+              <Hint id={`${base}-rh`} text={`At least ${REASON_MIN} characters. ${reasonHint(printed, customerNote)}`} count={reason.trim().length} />
             </div>
             <div>
               <label htmlFor={`${base}-n`} className="block text-sm font-semibold text-slate-900">Note to customer (optional)</label>
               <textarea id={`${base}-n`} rows={2} maxLength={NOTE_MAX} className={`${FORM_CONTROL_CLASS} mt-1`} value={customerNote} aria-describedby={`${base}-nh`} onChange={(e) => setCustomerNote(e.target.value)} />
-              <Hint id={`${base}-nh`} text="Printed on the credit note and in its email. Leave it empty to print nothing." count={customerNote.length} max={NOTE_MAX} />
+              <Hint id={`${base}-nh`} text={noteHint(printed)} count={customerNote.length} max={NOTE_MAX} />
             </div>
           </>
         )}
@@ -247,7 +248,7 @@ export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCr
             <ul className="space-y-1 text-sm text-slate-800" aria-label="Lines credited">
               {totals.lines.map((l) => <li key={l.invoice_item_id} className="flex justify-between gap-4"><span className="min-w-0 wrap-anywhere">{l.description}</span><span className="shrink-0 tabular-nums">{money(l.credited_net)} net</span></li>)}
             </ul>
-            <FactList rows={[["Credit", mode === "full" ? "Full: everything not yet credited" : "Partial"], ["Reason (internal)", reason.trim()], ["Note to customer", customerNote.trim() || "None: nothing is printed"],
+            <FactList rows={[["Credit", mode === "full" ? "Full: everything not yet credited" : "Partial"], ...reasonRows(printed, reason.trim(), customerNote.trim()),
               ["What happens next", "A Finance Approver checks it. Nothing changes on the invoice until it is approved and issued."]]} />
           </section>
         )}
