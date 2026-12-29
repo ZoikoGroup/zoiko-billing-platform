@@ -1,14 +1,15 @@
 import FullLabelSelect from "../../components/FullLabelSelect";
 import DateInput from "../../components/DateInput";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Info, RotateCw, Search, X, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Info, RotateCw, Search, SlidersHorizontal, X, XCircle } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { getStoredUser } from "../../api/client";
 import { SuccessMessage } from "../../components/billing-shared";
 import { EmptyState, Skeleton, StatusPill } from "../../components/billing-ui";
 import { ScrollRow } from "../../components/scroll-row";
 import { approveItem, listApprovalHistory, listApprovals, rejectItem } from "../../service/approvalsService";
+import DecisionDialog, { approveBody } from "./DecisionDialog";
 import DocumentLine from "./DocumentLine";
 import ReviewDrawer from "./ReviewDrawer";
 import { ageText, firstSentence, fullDate, money } from "./approvalsUi";
@@ -22,6 +23,7 @@ export const TYPE_LABELS = {
   credit: "Credit notes, refunds & write-offs", debit: "Debit notes & tax adjustments", tax: "Tax registrations, activations & product tax codes",
   period: "Period close & limits", export: "Accounting export setup & corrections",
 };
+const HELD_TYPES = ["debit_note", "tax_adjustment", "export_setup"];
 const TYPE_ORDER = ["credit", "debit", "tax", "period", "export"];
 const SETUP_KEY = "zoiko_approvals_setup_collapsed";
 const readCollapsed = () => { try { return window.localStorage.getItem(SETUP_KEY) === "1"; } catch { return false; } };
@@ -54,80 +56,6 @@ function useIsNarrow() {
     return () => m.removeEventListener?.("change", on);
   }, []);
   return yes;
-}
-
-function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
-  const titleId = useId();
-  const [reason, setReason] = useState("");
-  const [override, setOverride] = useState("");
-  const [code, setCode] = useState("");
-  const firstRef = useRef(null);
-  const rejecting = mode === "reject";
-  const needsMfa = !rejecting && item.needs_mfa;
-  useEffect(() => {
-    const before = document.activeElement;
-    firstRef.current?.focus();
-    const onKey = (e) => { if (e.key === "Escape" && !busy) onCancel(); };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
-  }, [busy, onCancel]);
-  // Every tax decision says why, both ways (item 75); the server says which ones with `reason_min`.
-  const min = item.reason_min || (rejecting ? 3 : 0);
-  const asksReason = rejecting || min > 0;
-  const valid = reason.trim().length >= min && (!needsMfa || (override.trim().length >= 20 && code.trim().length >= 6));
-  return (
-    <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-lg sm:rounded-xl sm:p-6">
-        <h3 id={titleId} className="text-lg font-semibold text-slate-900">{rejecting ? "Reject" : "Approve"}: {item.title}</h3>
-        <p className="mt-2 text-sm text-slate-700">
-          {rejecting ? "Rejecting turns this request down. The person who asked is told your reason." : item.consequence || "This will be approved."}
-        </p>
-        {!rejecting && item.warning && (
-          <p role="note" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900">{item.warning}</p>
-        )}
-        {!rejecting && item.needs_confirmation && (
-          <p role="note" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900" data-testid="self-approval-question">
-            {item.confirmation_question || "You are the only admin. Approve your own entry?"}
-          </p>
-        )}
-        {asksReason && (
-          <div className="mt-4">
-            <label htmlFor={`${titleId}-reason`} className="block text-sm font-medium text-slate-800">Reason (required{min > 3 ? `, at least ${min} characters` : ""})</label>
-            <textarea id={`${titleId}-reason`} ref={firstRef} rows={3} value={reason} onChange={(e) => setReason(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          </div>
-        )}
-        {needsMfa && (
-          <div className="mt-4 space-y-3">
-            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              Unresolved financial discrepancies block this close. To close over them, record why (at least 20 characters)
-              and confirm with your authenticator code.
-            </p>
-            <div>
-              <label htmlFor={`${titleId}-override`} className="block text-sm font-medium text-slate-800">Documented override reason</label>
-              <textarea id={`${titleId}-override`} ref={firstRef} rows={3} value={override} onChange={(e) => setOverride(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label htmlFor={`${titleId}-code`} className="block text-sm font-medium text-slate-800">Authenticator code</label>
-              <input id={`${titleId}-code`} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)}
-                className="mt-1 w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-          </div>
-        )}
-        {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-          <button type="button" ref={asksReason || needsMfa ? undefined : firstRef} onClick={onCancel} disabled={busy}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50">Cancel</button>
-          <button type="button" disabled={busy || !valid}
-            onClick={() => onSubmit({ reason: reason.trim(), override_reason: override.trim(), code: code.trim() })}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${rejecting ? "bg-red-700 hover:bg-red-800" : "bg-blue-700 hover:bg-blue-800"}`}>
-            {busy ? "Working…" : rejecting ? "Reject" : item.needs_confirmation ? "Yes, approve my own entry" : "Approve"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 // Who decides, by situation (the server says which one applies).
@@ -324,6 +252,13 @@ function WaitingForZoiko({ data, now }) {
   );
 }
 
+// What happens after an approval, for the message on top of the list (item 123).
+const NEXT_STEP = {
+  credit_note: "The billing team can now issue it to the customer.", refund: "The billing team can now process it.",
+  write_off: "The billing team can now carry it out.", debit_note: "It was issued with its number and tax.",
+  activation: "Zoiko decides it next.", approval_threshold: "The new limit is in use from now on.",
+};
+
 const dayOf = (iso) => (iso ? String(iso).slice(0, 10) : "");
 
 export default function ApprovalsPage({ onChanged }) {
@@ -341,6 +276,8 @@ export default function ApprovalsPage({ onChanged }) {
   const [dialogError, setDialogError] = useState(null);
   const [done, setDone] = useState(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [moreFilters, setMoreFilters] = useState(false);
+  const phoneOnly = moreFilters ? "" : "max-sm:hidden";
   const [mineData, setMineData] = useState(null);   // "Requested by me": filtered on the server
   const [decided, setDecided] = useState(null);     // the history of decided items
   const [decidedMine, setDecidedMine] = useState(false);
@@ -366,15 +303,10 @@ export default function ApprovalsPage({ onChanged }) {
     setDialogError(null);
     try {
       if (mode === "reject") await rejectItem(item.type, item.id, reason, item.version);
-      else await approveItem(item.type, item.id, {
-        version: item.version,
-        ...(item.reason_min ? { reason } : {}),
-        ...(item.needs_mfa ? { override_reason, code } : {}),
-        ...(item.needs_confirmation ? { confirm_self_approval: true } : {}),
-      });
+      else await approveItem(item.type, item.id, approveBody(item, { reason, override_reason, code }));
       setDialog(null);
       setReview(null);
-      setDone(<>{item.title} {mode === "reject" ? "rejected" : "approved"}.{item.link ? <> <Link to={item.link} className="font-semibold underline">Open {item.title.charAt(0).toLowerCase() + item.title.slice(1)}</Link></> : null}</>);
+      setDone(<>{item.title} {mode === "reject" ? "rejected. The person who asked is told your reason." : `approved.${NEXT_STEP[item.type] ? ` ${NEXT_STEP[item.type]}` : ""}`}{item.link ? <> <Link to={item.link} className="font-semibold underline">Open {item.title.charAt(0).toLowerCase() + item.title.slice(1)}</Link></> : null}</>);
       await load();
       onChanged?.();
     } catch (err) {
@@ -392,6 +324,23 @@ export default function ApprovalsPage({ onChanged }) {
   // With nothing for this person to decide, open on "All" so a waiting request is never hidden behind an empty tab.
   const tab = ["waiting", "mine", "all", "decided"].includes(requested) ? requested : (data && waiting.length === 0 && all.length > 0 ? "all" : "waiting");
   const mineCount = data?.counts?.mine ?? (myId == null ? 0 : all.filter((i) => i.created_by_id === myId).length);
+
+  // A notice opens its own request (item 127): ?open=credit_note:9. One that is no longer waiting says so, once.
+  const wanted = params.get("open");
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!data || !wanted) return;
+    const [kind, wantedId] = wanted.split(":");
+    const found = (data.items || []).find((i) => String(i.id) === wantedId && (kind === "held" ? HELD_TYPES.includes(i.type) : i.type === kind));
+    setReview(found || null);
+    setGone(!found);
+    setDone(null);
+    setParams((prev) => { const n = new URLSearchParams(prev); n.delete("open"); return n; }, { replace: true });
+  }, [data, wanted, setParams]);
+
+  // The answer is at the top; someone deciding from the bottom of the list still sees it.
+  const noticeRef = useRef(null);
+  useEffect(() => { if (done || gone) noticeRef.current?.scrollIntoView?.({ block: "center" }); }, [done, gone]);
 
   // "Requested by me" and "Decided" ask the server (its own filter), and again after every decision.
   useEffect(() => {
@@ -411,6 +360,7 @@ export default function ApprovalsPage({ onChanged }) {
   const to = params.get("to") || "";
   const setParam = (k, v) => setParams((prev) => { const n = new URLSearchParams(prev); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
   const filtered = !!(type || q || from || to);
+  const clearFilters = () => setParams((p) => { const n = new URLSearchParams(); if (p.get("tab")) n.set("tab", p.get("tab")); return n; }, { replace: true });   // the open tab stays
 
   const isDecided = tab === "decided";
   const base = tab === "waiting" ? waiting : tab === "mine" ? mine : isDecided ? (decided?.items || []) : all;
@@ -441,11 +391,18 @@ export default function ApprovalsPage({ onChanged }) {
         ) : null}
       </header>
 
+      <div ref={noticeRef} />
       <SuccessMessage message={done} onDismiss={() => setDone(null)} />
+      {gone ? (
+        <p role="status" className="flex flex-wrap items-center gap-x-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800">
+          That request is no longer waiting: it was already decided or withdrawn.
+          <Link to="/billing/approvals?tab=decided" onClick={() => setGone(false)} className="font-semibold text-blue-800 underline">See what was decided</Link>
+        </p>
+      ) : null}
 
       {data ? <SetupCard data={data} isFa={isFa} open={!collapsed} forceOpen={hashOpen} onToggle={() => { const next = !collapsed; setCollapsed(next); writeCollapsed(next); }} /> : null}
 
-      <ScrollRow className="border-b border-slate-200">
+      <ScrollRow className="border-b border-slate-200" activeKey={`${tab}:${Boolean(data)}`}>
         <div role="tablist" aria-label="Approval lists" className="flex min-w-max gap-1">
           {tabs.map(([key, label, n]) => (
             <button key={key} id={`approvals-tab-${key}`} role="tab" type="button" aria-selected={tab === key} aria-controls="approvals-panel" data-testid={`tab-${key}`}
@@ -466,23 +423,28 @@ export default function ApprovalsPage({ onChanged }) {
               className="min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm md:min-h-10" />
           </div>
         </div>
-        <div>
+        {/* On a phone the requests come first: the rest of the filters open on demand (item 123). */}
+        <button type="button" onClick={() => setMoreFilters((v) => !v)} aria-expanded={moreFilters}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 sm:hidden">
+          <SlidersHorizontal size={15} aria-hidden="true" /> {moreFilters ? "Fewer filters" : "More filters"}{!moreFilters && (type || from || to) ? " (on)" : ""}
+        </button>
+        <div className={phoneOnly}>
           <label htmlFor="ap-type" className="block text-xs font-medium text-slate-700">Type</label>
           <FullLabelSelect id="ap-type" value={type} onChange={(e) => setParam("type", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10">
             <option value="">All types</option>
             {TYPE_ORDER.map((k) => <option key={k} value={k}>{TYPE_LABELS[k]}</option>)}
           </FullLabelSelect>
         </div>
-        <div>
+        <div className={phoneOnly}>
           <label htmlFor="ap-from" className="block text-xs font-medium text-slate-700">From</label>
           <DateInput compact placeholder="Any date" id="ap-from" value={from} onChange={(e) => setParam("from", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
         </div>
-        <div>
+        <div className={phoneOnly}>
           <label htmlFor="ap-to" className="block text-xs font-medium text-slate-700">To</label>
           <DateInput compact placeholder="Any date" id="ap-to" value={to} onChange={(e) => setParam("to", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
         </div>
-        <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(); if (p.get("tab")) n.set("tab", p.get("tab")); return n; }, { replace: true })} disabled={!filtered}
-          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-blue-800 underline disabled:text-slate-500 disabled:no-underline md:min-h-10">
+        <button type="button" onClick={clearFilters} disabled={!filtered}
+          className={`${filtered ? "" : phoneOnly} inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-blue-800 underline disabled:text-slate-500 disabled:no-underline md:min-h-10`}>
           <X size={14} aria-hidden="true" /> Clear filters
         </button>
       </div>
@@ -511,7 +473,7 @@ export default function ApprovalsPage({ onChanged }) {
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white">
             {filtered ? (
               <EmptyState icon={Search} title="No requests match these filters"
-                action={<button type="button" onClick={() => setParams({}, { replace: true })} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-blue-800 underline">Clear filters</button>}>
+                action={<button type="button" onClick={clearFilters} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-blue-800 underline">Clear filters</button>}>
                 Try a different search or date range.
               </EmptyState>
             ) : tab === "waiting" ? (

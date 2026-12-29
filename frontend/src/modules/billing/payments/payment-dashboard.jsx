@@ -22,6 +22,7 @@ import {
 } from "../../../components/billing-shared";
 import { Button, DataTable, StatGroup } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
+import EditorOnly from "../../../components/EditorOnly";
 
 // A single, wide fetch of recent payments doubles as the source for the
 // status/method/monthly charts below (pie/bar/trend visuals are inherently
@@ -250,7 +251,7 @@ export default function PaymentDashboardPage() {
   }, [kpis.failedCount, kpis.pendingCount, kpis.pendingAmount, kpis.unallocatedCount, kpis.unallocatedAmount, baseCurrency]);
 
   const paymentQuickActions = useMemo(() => [
-    { label: "Record Payment", hint: "Log an incoming payment", href: "/billing/payments", icon: Wallet },
+    { label: "Record Payment", hint: "Log an incoming payment", href: "/billing/payments", icon: Wallet, writes: true },
     { label: "Collections", hint: "Chase overdue balances", href: "/billing/collections/dashboard", icon: Landmark },
     { label: "Refunds", hint: "Issue or review refunds", href: "/billing/refunds", icon: RefreshCw },
     { label: "Write-offs", hint: "Manage uncollectible balances", href: "/billing/write-offs", icon: AlertTriangle },
@@ -349,7 +350,7 @@ export default function PaymentDashboardPage() {
         refreshing={refreshing}
         onExportCSV={() => handleExport("csv")}
         onExportJSON={() => handleExport("json")}
-        primaryAction={<Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/payments")}>Record Payment</Button>}
+        primaryAction={<EditorOnly><Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/payments")}>Record Payment</Button></EditorOnly>}
       />
 
       <BusinessInsights items={insightItems} />
@@ -463,7 +464,7 @@ export default function PaymentDashboardPage() {
           emptyTitle="No payments yet"
           emptyMessage="Recorded payments will show up here."
           emptyIcon={CreditCard}
-          emptyAction={<Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/payments")}>Record Payment</Button>}
+          emptyAction={<EditorOnly><Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/payments")}>Record Payment</Button></EditorOnly>}
         />
       </ChartCard>
     </div>

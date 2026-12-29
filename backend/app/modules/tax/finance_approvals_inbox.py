@@ -36,6 +36,7 @@ TYPE_TAB = {"registration": "tax", "activation": "tax", "credit_note": "credit",
 REASON_TYPES = ("registration", "activation", "product_classification", "credit_note", "refund", "write_off", "debit_note",
                 "tax_adjustment")
 HELD_KINDS = ("debit_note", "tax_adjustment", "export_setup")
+EXPORT_SETUP_LINK = "/organization-admin/accounting-export"             # the screen, not the API path
 
 
 def _names(db: Session, ids) -> dict:
@@ -48,6 +49,11 @@ def _names(db: Session, ids) -> dict:
 
 def _plain(v):
     return v.isoformat() if hasattr(v, "isoformat") else (v.name if hasattr(v, "name") and not isinstance(v, str) else v)
+
+
+def _day(v) -> str:
+    """1 Jan 2026: a date inside a sentence people read (item 126)."""
+    return f"{v.day} {v:%b %Y}" if hasattr(v, "strftime") else str(v or "")
 
 
 def _item(type_: str, id_: int, title: str, summary: str, by: Optional[int], at, link: str, *, amount=None, currency=None,
@@ -154,7 +160,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         v = view_activation(a)
         items.append(_item(
             "activation", a.id, "Tax activation request (step 1 of 2)",
-            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_plain(v['effective_from'])}".strip(),
+            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_day(a.effective_from)}".strip(),
             a.proposed_by, a.created_at, "/billing/tax/governance/activations",
             diff=[{"field": "Mode", "old": None, "new": _enum_plain(v["mode"], _MODE_PLAIN)}, {"field": "Effective from", "old": None,
                                                                         "new": _plain(v["effective_from"])}],
@@ -212,7 +218,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         else:
             diff = [{"field": k.replace("_", " "), "old": None, "new": _plain(v)} for k, v in sorted(p.items())
                     if not isinstance(v, (dict, list))]
-            extra, link = {}, "/billing/accounting-export"
+            extra, link = {}, EXPORT_SETUP_LINK
             cons = "Approving applies the change to the accounting export setup. Rejecting discards it."
         items.append(_item(h.kind, h.id, HELD_LABEL.get(h.kind, h.kind), h.reason or h.subject_ref or "", h.proposed_by,
                            h.created_at, link, diff=diff, consequence=cons, **extra))
@@ -277,6 +283,7 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
         p = h.payload or {}
         out.append(_decided(h.kind, h.id, HELD_LABEL.get(h.kind, h.kind), h.reason or h.subject_ref, h.proposed_by, h.created_at,
                             h.state, h.decided_by, h.decided_at, h.decision_reason,
+                            EXPORT_SETUP_LINK if h.kind == "export_setup" else
                             f"/billing/invoices/{p.get('invoice_id')}" if p.get("invoice_id") else "/billing/debit-notes",
                             customer=_invoice_customer(db, p.get("invoice_id"))))
 
@@ -313,13 +320,13 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
                                 row.reopen_requested_by if reopen else row.requested_by,
                                 row.reopen_requested_at if reopen else row.requested_at,
                                 "rejected" if event.endswith("rejected") else "approved", e.get("by"), e.get("at"), e.get("note"),
-                                "/billing/finance-controls", event_key=str(n)))
+                                "/billing/finance/period-close", event_key=str(n)))
 
     for lim in db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == org, ApprovalLimit.state.in_(("approved", "rejected", "superseded")),
                                               ApprovalLimit.decided_by.isnot(None)):
         status = "rejected" if lim.state == "rejected" else "approved"          # a superseded limit was approved before
         out.append(_decided("approval_threshold", lim.id, f"Approval limit {lim.currency} {lim.amount}", lim.reason, lim.proposed_by,
-                            lim.proposed_at, status, lim.decided_by, lim.decided_at, lim.decision_reason, "/billing/finance-controls",
+                            lim.proposed_at, status, lim.decided_by, lim.decided_at, lim.decision_reason, "/billing/finance/period-close",
                             amount=lim.amount, currency=lim.currency))
 
     if requested_by is not None:
@@ -370,20 +377,20 @@ def waiting_for_zoiko(db: Session, organization_id: int) -> dict:
             continue
         v = view_activation(a)
         add("activation", a, "Tax activation request",
-            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_plain(v['effective_from'])}".strip(),
+            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_day(a.effective_from)}".strip(),
             a.proposed_by, a.created_at, f"{gov}/activations", routing_note(db, a))
     for r in db.query(TaxRegimeChange).filter(TaxRegimeChange.organization_id == org, TaxRegimeChange.status == proposed):
         add("regime_change", r, "Tax regime change", f"From {_words(r.from_regime)} to {_words(r.to_regime)}", r.proposed_by,
             r.created_at, f"{gov}/regime")
     for b in db.query(EntityTaxLegalBasis).filter(EntityTaxLegalBasis.organization_id == org, EntityTaxLegalBasis.status == proposed):
-        add("legal_basis", b, "Legal basis for charging tax without a registration", f"From {_plain(b.valid_from)}", b.recorded_by,
+        add("legal_basis", b, "Legal basis for charging tax without a registration", f"From {_day(b.valid_from)}", b.recorded_by,
             b.created_at, f"{gov}/registrations")
     for o in db.query(EInvoiceObligation).filter(EInvoiceObligation.organization_id == org, EInvoiceObligation.status == proposed):
-        add("einvoice_obligation", o, "E-invoice obligation", f"From {_plain(o.effective_from)}", o.proposed_by, o.created_at,
+        add("einvoice_obligation", o, "E-invoice obligation", f"From {_day(o.effective_from)}", o.proposed_by, o.created_at,
             f"{gov}/overview")
     for m in db.query(TenantRegimeMigration).filter(TenantRegimeMigration.organization_id == org,
                                                     TenantRegimeMigration.status == "APPROVED"):
-        add("regime_migration", m, "Move to governed tax", f"From {_plain(m.effective_date)}", m.requested_by, m.requested_at,
+        add("regime_migration", m, "Move to governed tax", f"From {_day(m.effective_date)}", m.requested_by, m.requested_at,
             f"{gov}/country-setup")
     names = _names(db, [i["created_by_id"] for i in out])
     for i in out:

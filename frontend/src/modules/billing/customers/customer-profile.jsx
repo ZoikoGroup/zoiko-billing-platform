@@ -21,6 +21,7 @@ import { useTerminology } from '../utils/TerminologyContext';
 import { Spinner, ErrorState, EmptyState, StatusBadge as SharedStatusBadge } from '../../../components/billing-shared';
 import { nameFieldError } from "../../../utils/text-validation";
 import { phoneInput, phoneProblem } from "../../../utils/phone-rules";
+import EditorOnly from "../../../components/EditorOnly";
 
 
 
@@ -1025,22 +1026,22 @@ export default function CustomerProfilePage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {customer?.status === 'active' && (
-              <button onClick={() => openConfirm(`Deactivate ${singular}`, `Deactivate this ${singular.toLowerCase()}? You can reactivate them later.`, () => handleAction('deactivate'), 'danger', 'Deactivate')} disabled={actionLoading}
+              <EditorOnly><button onClick={() => openConfirm(`Deactivate ${singular}`, `Deactivate this ${singular.toLowerCase()}? You can reactivate them later.`, () => handleAction('deactivate'), 'danger', 'Deactivate')} disabled={actionLoading}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-50 transition-colors">
                 {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />} Deactivate
-              </button>
+              </button></EditorOnly>
             )}
             {(customer?.status === 'inactive' || customer?.status === 'suspended') && (
-              <button onClick={() => handleAction('activate')} disabled={actionLoading}
+              <EditorOnly><button onClick={() => handleAction('activate')} disabled={actionLoading}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition-colors">
                 {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} {customer?.status === 'suspended' ? 'Reactivate' : 'Activate'}
-              </button>
+              </button></EditorOnly>
             )}
             {customer?.status === 'active' && (
-              <button onClick={() => openConfirm(`Suspend ${singular}`, `Suspend this ${singular.toLowerCase()}? You can reactivate them later.`, () => handleAction('suspend'), 'danger', 'Suspend')} disabled={actionLoading}
+              <EditorOnly><button onClick={() => openConfirm(`Suspend ${singular}`, `Suspend this ${singular.toLowerCase()}? You can reactivate them later.`, () => handleAction('suspend'), 'danger', 'Suspend')} disabled={actionLoading}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-amber-700 bg-amber-100 rounded-lg hover:bg-amber-200 disabled:opacity-50 transition-colors">
                 {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlertCircle className="h-4 w-4" />} Suspend
-              </button>
+              </button></EditorOnly>
             )}
             <button onClick={refreshAll} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors">
               <RefreshCw className="h-4 w-4" /> Refresh
@@ -1050,7 +1051,7 @@ export default function CustomerProfilePage() {
       </div>
 
       {/* Business Dashboard Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
         <div className="kpi-card kpi-edge p-5">
           <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Outstanding</p>
           <p className="text-xl font-bold text-amber-600 mt-1 truncate" title={formatDisplayCurrency(customer?.outstanding_balance || 0, baseCurrency)}>{formatDisplayCurrency(customer?.outstanding_balance || 0, baseCurrency)}</p>
@@ -1077,7 +1078,8 @@ export default function CustomerProfilePage() {
         </div>
       </div>
 
-      {/* Quick Actions Bar */}
+      {/* Quick Actions Bar: only for people who may change billing records (item 120) */}
+      <EditorOnly>
       <div className="bg-gradient-to-r from-brand-50 to-blue-50 rounded-xl border border-brand-200 p-4 mb-6">
         <div className="flex items-center gap-2 mb-3">
           <div className="h-6 w-6 rounded-full bg-brand-100 flex items-center justify-center">
@@ -1113,6 +1115,7 @@ export default function CustomerProfilePage() {
           </button>
         </div>
       </div>
+      </EditorOnly>
 
       <div className="border-b border-slate-200 mb-6">
         <nav role="tablist" aria-label={`${singular} sections`} className="flex gap-0 -mb-px overflow-x-auto">
@@ -1288,7 +1291,7 @@ export default function CustomerProfilePage() {
             {analyticsLoading ? (
               <div className="flex items-center justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-slate-300" /></div>
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
                 <div className="bg-brand-50 rounded-lg p-4">
                   <p className="text-[10px] font-medium text-brand-600 uppercase">Lifetime Value</p>
                   <p className="text-lg font-bold text-brand-700 mt-1 truncate" title={formatDisplayCurrency(analytics?.total_revenue || customer?.lifetime_value || customer?.total_revenue || 0, baseCurrency)}>{formatDisplayCurrency(analytics?.total_revenue || customer?.lifetime_value || customer?.total_revenue || 0, baseCurrency)}</p>
@@ -1323,10 +1326,10 @@ export default function CustomerProfilePage() {
               <h3 className="text-lg font-semibold text-slate-900">{singular} Details</h3>
               <div className="flex items-center gap-2">
                 {!editing && (
-                  <button onClick={() => setEditing(true)}
+                  <EditorOnly><button onClick={() => setEditing(true)}
                     className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-brand-600 bg-brand-50 rounded-lg hover:bg-brand-100 transition-colors">
                     <Pencil className="h-4 w-4" /> Edit
-                  </button>
+                  </button></EditorOnly>
                 )}
               </div>
             </div>
@@ -1641,10 +1644,10 @@ export default function CustomerProfilePage() {
                   placeholder="Search contacts..." className="pl-9 pr-8 py-2 text-sm border border-slate-300 rounded-lg transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 w-full sm:w-52" />
                 {contactSearch && <button onClick={() => setContactSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600" aria-label="Clear search"><X className="h-4 w-4" /></button>}
               </div>
-              <button onClick={() => { setShowContactForm(true); setEditingContactId(null); setContactForm({ first_name: '', last_name: '', email: '', phone: '', job_title: '', department: '', is_primary: false }); }}
+              <EditorOnly><button onClick={() => { setShowContactForm(true); setEditingContactId(null); setContactForm({ first_name: '', last_name: '', email: '', phone: '', job_title: '', department: '', is_primary: false }); }}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 transition-colors">
                 <Plus className="h-4 w-4" /> Add Contact
-              </button>
+              </button></EditorOnly>
             </div>
           </div>
 
@@ -1766,21 +1769,21 @@ export default function CustomerProfilePage() {
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <button onClick={() => handleTogglePrimaryContact(contact)} disabled={contactSaving}
+                    <EditorOnly><button onClick={() => handleTogglePrimaryContact(contact)} disabled={contactSaving}
                       aria-pressed={Boolean(contact.is_primary)}
                       aria-label={contact.is_primary ? `Remove ${contact.first_name || 'contact'} as primary contact` : `Set ${contact.first_name || 'contact'} as primary contact`}
                       title={contact.is_primary ? 'Primary contact — click to remove' : 'Set as primary contact'}
                       className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${contact.is_primary ? 'text-amber-500 hover:bg-amber-50' : 'text-slate-500 hover:text-amber-500 hover:bg-amber-50'}`}>
                       <Star className={`h-4 w-4 ${contact.is_primary ? 'fill-current' : ''}`} />
-                    </button>
-                    <button disabled={contactSaving} onClick={() => { setEditingContactId(contact.id); setContactForm({ first_name: contact.first_name || '', last_name: contact.last_name || '', email: contact.email, phone: contact.phone || '', job_title: contact.job_title || '', department: contact.department || '', is_primary: contact.is_primary || false }); setShowContactForm(true); }}
+                    </button></EditorOnly>
+                    <EditorOnly><button disabled={contactSaving} onClick={() => { setEditingContactId(contact.id); setContactForm({ first_name: contact.first_name || '', last_name: contact.last_name || '', email: contact.email, phone: contact.phone || '', job_title: contact.job_title || '', department: contact.department || '', is_primary: contact.is_primary || false }); setShowContactForm(true); }}
                       className="p-1.5 text-slate-500 hover:text-brand-600 rounded-lg hover:bg-brand-50 transition-colors disabled:opacity-40" aria-label={`Edit ${contact.first_name || 'contact'}`}>
                       <Pencil className="h-4 w-4" />
-                    </button>
-                    <button disabled={contactSaving} onClick={() => openConfirm('Remove Contact', 'Are you sure you want to remove this contact? This action cannot be undone.', () => handleRemoveContact(contact.id))}
+                    </button></EditorOnly>
+                    <EditorOnly><button disabled={contactSaving} onClick={() => openConfirm('Remove Contact', 'Are you sure you want to remove this contact? This action cannot be undone.', () => handleRemoveContact(contact.id))}
                       className="p-1.5 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors disabled:opacity-40" aria-label={`Delete ${contact.first_name || 'contact'}`}>
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </button></EditorOnly>
                   </div>
                 </div>
               ))}
@@ -1795,10 +1798,10 @@ export default function CustomerProfilePage() {
         <div className="bg-white rounded-3xl border border-slate-200 p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-slate-900">Payment Methods</h3>
-            <button onClick={() => { setShowPmForm(true); setEditingPmId(null); setPmForm({ type: 'card', last_four: '', expiry_date: '', cardholder_name: '', is_default: false }); }}
+            <EditorOnly><button onClick={() => { setShowPmForm(true); setEditingPmId(null); setPmForm({ type: 'card', last_four: '', expiry_date: '', cardholder_name: '', is_default: false }); }}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 transition-colors">
               <Plus className="h-4 w-4" /> Add Method
-            </button>
+            </button></EditorOnly>
           </div>
 
           {paymentMethodsError && (
@@ -1883,19 +1886,19 @@ export default function CustomerProfilePage() {
                   </div>
                   <div className="flex items-center gap-1">
                     {!pm.is_default && (
-                      <button onClick={() => handleSetDefaultPm(pm.id)} title="Set default" aria-label="Set as default payment method"
+                      <EditorOnly><button onClick={() => handleSetDefaultPm(pm.id)} title="Set default" aria-label="Set as default payment method"
                         className="p-1.5 text-slate-500 hover:text-amber-500 rounded-lg hover:bg-amber-50 transition-colors">
                         <Star className="h-4 w-4" />
-                      </button>
+                      </button></EditorOnly>
                     )}
-                    <button onClick={() => { setEditingPmId(pm.id); setPmForm({ type: pm.type, last_four: pm.last_four || pm.lastFour || '', expiry_date: pm.expiry_date || '', cardholder_name: pm.cardholder_name || '', is_default: pm.is_default }); setShowPmForm(true); }}
+                    <EditorOnly><button onClick={() => { setEditingPmId(pm.id); setPmForm({ type: pm.type, last_four: pm.last_four || pm.lastFour || '', expiry_date: pm.expiry_date || '', cardholder_name: pm.cardholder_name || '', is_default: pm.is_default }); setShowPmForm(true); }}
                       className="p-1.5 text-slate-500 hover:text-brand-600 rounded-lg hover:bg-brand-50 transition-colors" aria-label="Edit payment method">
                       <Pencil className="h-4 w-4" />
-                    </button>
-                    <button onClick={() => openConfirm('Remove Payment Method', 'Are you sure you want to remove this payment method?', () => handleRemovePm(pm.id))}
+                    </button></EditorOnly>
+                    <EditorOnly><button onClick={() => openConfirm('Remove Payment Method', 'Are you sure you want to remove this payment method?', () => handleRemovePm(pm.id))}
                       className="p-1.5 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors" aria-label="Delete payment method">
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </button></EditorOnly>
                   </div>
                 </div>
               ))}
@@ -2256,10 +2259,10 @@ export default function CustomerProfilePage() {
                   placeholder="Search documents..." className="pl-9 pr-8 py-2 text-sm border border-slate-300 rounded-lg transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 w-52" />
                 {docSearch && <button onClick={() => setDocSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600" aria-label="Clear search"><X className="h-4 w-4" /></button>}
               </div>
-              <button onClick={() => { setShowDocForm(true); setDocForm({ file_name: '', file_path: '', file_size: null, mime_type: '', document_type: '', notes: '' }); }}
+              <EditorOnly><button onClick={() => { setShowDocForm(true); setDocForm({ file_name: '', file_path: '', file_size: null, mime_type: '', document_type: '', notes: '' }); }}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 transition-colors">
                 <Upload className="h-4 w-4" /> Add Document
-              </button>
+              </button></EditorOnly>
             </div>
           </div>
 
@@ -2352,11 +2355,11 @@ export default function CustomerProfilePage() {
                         <Download className="h-4 w-4" />
                       </a>
                     )}
-                    <button onClick={() => openConfirm('Delete Document', 'Are you sure you want to delete this document? This cannot be undone.', () => handleDeleteDoc(doc.id))}
+                    <EditorOnly><button onClick={() => openConfirm('Delete Document', 'Are you sure you want to delete this document? This cannot be undone.', () => handleDeleteDoc(doc.id))}
                       aria-label="Delete document"
                       className="p-1.5 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors">
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </button></EditorOnly>
                   </div>
                 </div>
               ))}
@@ -2382,10 +2385,10 @@ export default function CustomerProfilePage() {
         <div className="bg-white rounded-3xl border border-slate-200 p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-slate-900">Notes</h3>
-            <button onClick={() => { setShowNoteForm(true); setEditingNoteId(null); setNoteForm({ content: '', is_pinned: false, is_internal: false }); }}
+            <EditorOnly><button onClick={() => { setShowNoteForm(true); setEditingNoteId(null); setNoteForm({ content: '', is_pinned: false, is_internal: false }); }}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 transition-colors">
               <Plus className="h-4 w-4" /> Add Note
-            </button>
+            </button></EditorOnly>
           </div>
 
           {notesError && (
@@ -2451,16 +2454,16 @@ export default function CustomerProfilePage() {
                       </p>
                     </div>
                     <div className="flex items-center gap-1 flex-shrink-0">
-                      <button onClick={() => { setEditingNoteId(note.id); setNoteForm({ content: note.content, is_pinned: note.is_pinned || false, is_internal: note.is_internal || false }); setShowNoteForm(true); }}
+                      <EditorOnly><button onClick={() => { setEditingNoteId(note.id); setNoteForm({ content: note.content, is_pinned: note.is_pinned || false, is_internal: note.is_internal || false }); setShowNoteForm(true); }}
                         aria-label="Edit note"
                         className="p-1.5 text-slate-500 hover:text-brand-600 rounded-lg hover:bg-brand-50 transition-colors">
                         <Pencil className="h-4 w-4" />
-                      </button>
-                      <button onClick={() => openConfirm('Delete Note', 'Are you sure you want to delete this note?', () => handleDeleteNote(note.id))}
+                      </button></EditorOnly>
+                      <EditorOnly><button onClick={() => openConfirm('Delete Note', 'Are you sure you want to delete this note?', () => handleDeleteNote(note.id))}
                         aria-label="Delete note"
                         className="p-1.5 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors">
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </button></EditorOnly>
                     </div>
                   </div>
                 </div>

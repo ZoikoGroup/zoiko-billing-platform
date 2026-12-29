@@ -4,6 +4,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Delete",
   const titleId = useId();
   const messageId = useId();
   const cancelRef = useRef(null);
+  const boxRef = useRef(null);
   // Read the latest props through refs so the mount-only effect below never
   // re-runs (and never re-steals / restores focus) on a parent re-render.
   const onCloseRef = useRef(onClose);
@@ -22,7 +23,12 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Delete",
       if (e.key === "Escape" && !busyRef.current) {
         e.stopPropagation();
         onCloseRef.current?.();
+        return;
       }
+      if (e.key !== "Tab" || !boxRef.current) return;                 // Tab stays inside the dialog
+      const els = [...boxRef.current.querySelectorAll("button:not([disabled])")];
+      const at = els.indexOf(document.activeElement);
+      if (els.length && (at < 0 || at === (e.shiftKey ? 0 : els.length - 1))) { e.preventDefault(); els[e.shiftKey ? els.length - 1 : 0].focus(); }
     };
     document.addEventListener("keydown", onKey);
     return () => {
@@ -39,6 +45,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Delete",
     // the original centred card.
     <div className="fixed inset-0 bg-black/40 flex items-end justify-center z-[110] sm:items-center sm:p-4">
       <div
+        ref={boxRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

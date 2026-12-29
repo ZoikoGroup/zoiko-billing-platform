@@ -244,6 +244,8 @@ def _apply_rates(lines: list, decimals: int, rule: RoundingRule, mode: RoundingM
 # ── Service ─────────────────────────────────────────────────────────────
 
 class TaxDeterminationService:
+    records_certification = True         # an estimate asks the same question without writing the answer to the audit log
+
     def __init__(self, db: Session, resolver: Optional[EngineResolver] = None, now=None):
         self.db = db
         self._resolver = resolver
@@ -513,7 +515,7 @@ class TaxDeterminationService:
                                pack_version=cert.pack_version_of(engine.name, engine.version), entries=entries,
                                currency=doc.currency, tax_date=tax_date)
         outcome = cert.evaluate(self.db, cert.flag_for_engine_kind(engine.kind), "tax.determine", parts,
-                                organization_id=organization_id)
+                                organization_id=organization_id, record=self.records_certification)
         if outcome.blocked:
             raise _Refusal(TaxQuoteStatus.UNSUPPORTED, outcome.code or "CERT_NO_SCOPE", outcome.message,
                            warnings=warnings)

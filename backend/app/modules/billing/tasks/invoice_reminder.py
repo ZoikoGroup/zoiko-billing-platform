@@ -8,6 +8,7 @@ Queries open invoices whose due date is exactly N days away
 a pre-due reminder email.
 """
 
+from app.modules.billing.utils.document_dates import document_date
 from app.modules.billing.services.issuing_company import issuer_branding
 from app.core.time_utils import utc_now_naive
 import logging
@@ -108,7 +109,7 @@ def run_invoice_reminder_job() -> Dict[str, Any]:
                     email=recipient_email,
                     customer_name=customer_name,
                     invoice_number=inv.invoice_number,
-                    due_date=inv.due_date.isoformat() if inv.due_date else "",
+                    due_date=document_date(db, inv.organization_id, inv, inv.due_date),
                     days_until_due=(inv.due_date - utc_now_naive().date()).days if inv.due_date else 0,
                     balance_due=format_amount(inv.balance_due, inv.currency).replace(",", ""),
                     currency=inv.currency or "USD",

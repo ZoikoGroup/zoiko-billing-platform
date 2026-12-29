@@ -70,6 +70,8 @@ def list_credit_notes(
     customer_id: Optional[int] = Query(None),
     status: Optional[str] = Query(None),
     credit_note_type: Optional[str] = Query(None),
+    sort_by: str = Query("created_at"),
+    sort_order: str = Query("desc", pattern="^(asc|desc)$"),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -82,6 +84,8 @@ def list_credit_notes(
         customer_id=customer_id,
         status=status,
         credit_note_type=credit_note_type,
+        sort_by=sort_by,
+        sort_order=sort_order,
     )
 
 
@@ -94,7 +98,7 @@ def get_outstanding_credits(
 ):
     svc = CreditNoteService(db)
     total = svc.get_outstanding_credits(organization_id=current_user.organization_id)
-    return {"outstanding_credits": total}
+    return {"outstanding_credits": total, "by_currency": svc.repo.get_outstanding_by_currency(current_user.organization_id)}
 
 
 @router.get("/dashboard-stats", response_model=dict)
@@ -197,7 +201,7 @@ def get_credit_note(
     svc = CreditNoteService(db)
     cn = svc.get_credit_note(cn_id=cn_id, organization_id=current_user.organization_id)
     cn.adjustment_note_warning = svc.adjustment_note_warning(cn)      # plain attribute, not a column: nothing is saved
-    return svc.with_approver(cn)
+    return svc.with_progress(cn)
 
 
 @router.put("/{cn_id}", response_model=CreditNoteResponse)

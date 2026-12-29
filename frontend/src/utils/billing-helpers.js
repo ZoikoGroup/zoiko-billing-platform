@@ -125,14 +125,24 @@ function parseDisplayDate(d) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-// One date format app-wide (decided): "Oct 1, 2026" \u2014 unambiguous for every
-// reader, unlike 10/1 vs 1/10. Fixed en-US, like the currency formatting.
+// One date format per company (29 Dec 2026, item 136): "29 Dec 2026", or "Dec 29, 2026" in the United States. The month is
+// always a word, so nobody can misread it. `country` is the seller company's when the record says it; without one the
+// organization's own currency decides (US dollars or not known yet = the American order). Documents and emails write the
+// month in full with the same rule: backend/app/modules/billing/utils/document_dates.py.
 const DATE_FORMAT = { year: "numeric", month: "short", day: "numeric" };
+const MONTH = new Intl.DateTimeFormat("en-US", { month: "short" });
 
-/** "Oct 1, 2026"; "\u2014" for empty / invalid. Bare YYYY-MM-DD stays on its calendar day. */
-export function formatDisplayDate(d) {
+function monthFirst(country) {
+  if (country) return String(country).toUpperCase() === "US";
+  return ["", "USD"].includes(getOrgBaseCurrency() || "");
+}
+
+/** "29 Dec 2026" / "Dec 29, 2026"; "\u2014" for empty / invalid. Bare YYYY-MM-DD stays on its calendar day. */
+export function formatDisplayDate(d, country) {
   const date = parseDisplayDate(d);
-  return date ? date.toLocaleDateString("en-US", DATE_FORMAT) : "\u2014";
+  if (!date) return "\u2014";
+  return monthFirst(typeof country === "string" ? country : null) ? date.toLocaleDateString("en-US", DATE_FORMAT)
+    : `${date.getDate()} ${MONTH.format(date)} ${date.getFullYear()}`;
 }
 
 // The server stores instants as naive UTC ("2026-12-11T03:38:00", no
@@ -149,9 +159,13 @@ export function parseInstant(d) {
   return parseDisplayDate(d);
 }
 
-/** "Oct 1, 2026, 3:45 PM"; "\u2014" for empty / invalid. */
-export function formatDisplayDateTime(d, { zone = false } = {}) {
+/** "29 Dec 2026 12:55" / "Dec 29, 2026, 12:55 PM"; "\u2014" for empty / invalid. */
+export function formatDisplayDateTime(d, { zone = false, country } = {}) {
   const date = parseInstant(d);
+  if (date && !monthFirst(country)) {
+    const time = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(zone && { timeZoneName: "short" }) });
+    return `${formatDisplayDate(date, country || "GB")} ${time}`;
+  }
   // zone: names the timezone, for a time people compare with one shown elsewhere.
   return date ? date.toLocaleString("en-US", { ...DATE_FORMAT, hour: "numeric", minute: "2-digit", ...(zone && { timeZoneName: "short" }) }) : "\u2014";
 }

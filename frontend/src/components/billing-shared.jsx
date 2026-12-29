@@ -17,6 +17,9 @@ import { accentOf, KpiRing, KpiSparkline, percentOf } from "./kpi-visuals";
 import { CrumbLink, OverflowMenu } from "./billing-ui";
 import useMediaQuery, { BELOW_SM } from "../hooks/useMediaQuery";
 import { parseInstant } from "../utils/billing-helpers";
+import { getStoredUser } from "../api/client";
+import { mayFollowLink } from "../config/roles";
+import { mayEditBilling } from "./EditorOnly";
 
 export function formatLastUpdated(value, options = { hour: "2-digit", minute: "2-digit" }) {
   if (value === null || value === undefined || value === "") return null;
@@ -614,7 +617,7 @@ const PRIORITY_LABELS = { high: "High", medium: "Medium", low: "Low" };
 
 const ActionCenterRow = memo(function ActionCenterRow({ icon: Icon = AlertTriangle, title, description, tone = "neutral", priority, href, actionLabel = "Review", onClick }) {
   const navigate = useNavigate();
-  const handleClick = onClick || (href ? () => navigate(href) : undefined);
+  const handleClick = onClick || (href && mayFollowLink(getStoredUser()?.role, href) ? () => navigate(href) : undefined);
   const toneClasses = ACTION_TONES[tone] || ACTION_TONES.neutral;
   return (
     <div className={`flex items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 transition-colors ${toneClasses.ring} hover:bg-slate-50/70`}>
@@ -709,7 +712,11 @@ const QuickActionTile = memo(function QuickActionTile({ icon: Icon, label, hint,
   );
 });
 
-export function QuickActions({ title = "Quick Actions", actions = [] }) {
+/** `writes: true` marks a shortcut that starts a change: only people who may make it see it. A link the person may not open is
+ *  left out too, so no tile ends in "no access" (item 121). */
+export function QuickActions({ title = "Quick Actions", actions: all = [] }) {
+  const role = getStoredUser()?.role;
+  const actions = all.filter((a) => (!a.writes || mayEditBilling(role)) && mayFollowLink(role, a.href));
   if (!actions.length) return null;
   return (
     <section aria-label={title} className="space-y-3">

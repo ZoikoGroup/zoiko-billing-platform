@@ -1450,7 +1450,7 @@ def create_governed_credit_note(
         lambda: answer(GovernedCreditService(db).create(
             organization_id, user_id, invoice_id,
             lines=[l.model_dump() for l in data.lines], credit_note_type=note_type,
-            reason=data.reason, issue_date=data.issue_date,
+            reason=data.reason, issue_date=data.issue_date, customer_note=data.customer_note,
         )), reload=lambda note_id: answer(CreditNoteService(db).get_credit_note(note_id, organization_id)))
 
 

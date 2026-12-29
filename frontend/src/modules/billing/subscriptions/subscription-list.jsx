@@ -12,6 +12,7 @@ import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import useLatestRequest from "../utils/useLatestRequest";
 import useCapabilities from "../../../hooks/useCapabilities";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -392,12 +393,12 @@ export default function SubscriptionListPage() {
                   <div className="flex flex-col items-center">
                     <Repeat size={40} className="text-slate-300 mb-3" />
                     <p className="text-slate-500 font-medium">No subscriptions found</p>
-                    <p className="text-slate-500 text-sm mt-1">{search || statusFilter ? "Try adjusting your search or filters" : "Create your first subscription to get started"}</p>
+                    <p className="text-slate-500 text-sm mt-1">{search || statusFilter ? "Try adjusting your search or filters" : mayEditBilling() ? "Create your first subscription to get started" : "There is nothing to read yet"}</p>
                     {!search && !statusFilter && (
-                      <button onClick={() => navigate("/billing/subscriptions/create")}
+                      <EditorOnly><button onClick={() => navigate("/billing/subscriptions/create")}
                         className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
                         <Plus size={16} /> Create your first subscription
-                      </button>
+                      </button></EditorOnly>
                     )}
                   </div>
                 </div>
@@ -464,12 +465,12 @@ export default function SubscriptionListPage() {
                       <div className="flex flex-col items-center">
                         <Repeat size={40} className="text-slate-300 mb-3" />
                     <p className="text-slate-500 font-medium">No subscriptions found</p>
-                    <p className="text-slate-500 text-sm mt-1">{search || statusFilter ? "Try adjusting your search or filters" : "Create your first subscription to get started"}</p>
+                    <p className="text-slate-500 text-sm mt-1">{search || statusFilter ? "Try adjusting your search or filters" : mayEditBilling() ? "Create your first subscription to get started" : "There is nothing to read yet"}</p>
                     {!search && !statusFilter && (
-                      <button onClick={() => navigate("/billing/subscriptions/create")}
+                      <EditorOnly><button onClick={() => navigate("/billing/subscriptions/create")}
                         className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
                         <Plus size={16} /> Create your first subscription
-                      </button>
+                      </button></EditorOnly>
                     )}
                       </div>
                     </td>

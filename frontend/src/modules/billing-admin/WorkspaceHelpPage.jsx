@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import WorkspaceHeader from "./WorkspaceHeader";
-import { HelpCircle, BookOpen, FileText, Headphones, ChevronDown, ChevronRight } from "lucide-react";
+import { getStoredUser } from "../../api/client";
+import { mayFollowLink, ROLES } from "../../config/roles";
+import { ClipboardCheck, HelpCircle, BookOpen, FileText, Headphones, ChevronDown, ChevronRight } from "lucide-react";
 
 const QUICK_LINKS = [
   { title: "Billing Dashboard", description: "Overview of your billing metrics and KPIs", icon: FileText, path: "/billing", color: "#D97706" },
@@ -37,6 +39,18 @@ const FAQ_ITEMS = [
   },
 ];
 
+// A Finance Approver decides requests and reads the rest, so their help is about that (item 127).
+const APPROVER_LINKS = [
+  { title: "Approvals", description: "Everything waiting for your decision", icon: ClipboardCheck, path: "/billing/approvals", color: "#0891B2" },
+  { title: "Customers", description: "See customer accounts and balances", icon: Headphones, path: "/billing/customers", color: "#7C3AED" },
+  { title: "Invoices", description: "See invoices, credit notes and payments", icon: FileText, path: "/billing/invoices", color: "#DC2626" },
+];
+const APPROVER_FAQ = [
+  { q: "How do I approve or reject a request?", a: "Open Approvals, press Review next to the request, read what will change, then approve or reject it. Give a reason of at least 10 characters either way. The person who asked is told." },
+  { q: "Why can I not decide a request?", a: "Nobody can decide something they requested themselves; another Finance Approver must do it. If someone else has already decided it, you will find it under Decided." },
+  { q: "Why is there no button to create or edit?", a: "Finance Approvers check other people's work, so they can read billing records but not change them. Ask your billing team for a change." },
+];
+
 function FaqItem({ item, isOpen, onToggle }) {
   return (
     <div className="border border-slate-200 rounded-2xl overflow-hidden">
@@ -59,6 +73,9 @@ function FaqItem({ item, isOpen, onToggle }) {
 export default function WorkspaceHelpPage() {
   const navigate = useNavigate();
   const [openFaq, setOpenFaq] = useState(null);
+  const role = getStoredUser()?.role;
+  const isApprover = role === ROLES.FINANCE_APPROVER;
+  const links = (isApprover ? APPROVER_LINKS : QUICK_LINKS).filter((l) => mayFollowLink(role, l.path));
 
   return (
     <div>
@@ -67,7 +84,7 @@ export default function WorkspaceHelpPage() {
       <div className="mb-8">
         <h2 className="text-lg font-bold text-slate-800 mb-4">Quick Links</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {QUICK_LINKS.map((link) => {
+          {links.map((link) => {
             const Icon = link.icon;
             return (
               <button
@@ -89,7 +106,7 @@ export default function WorkspaceHelpPage() {
       <div className="mb-8">
         <h2 className="text-lg font-bold text-slate-800 mb-4">Frequently Asked Questions</h2>
         <div className="space-y-2">
-          {FAQ_ITEMS.map((item, i) => (
+          {(isApprover ? APPROVER_FAQ : FAQ_ITEMS).map((item, i) => (
             <FaqItem key={i} item={item} isOpen={openFaq === i} onToggle={() => setOpenFaq(openFaq === i ? null : i)} />
           ))}
         </div>

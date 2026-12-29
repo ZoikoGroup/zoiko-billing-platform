@@ -21,7 +21,7 @@ vi.mock("../../../service/billingService", () => ({
 }));
 
 const caps = vi.hoisted(() => ({ write: true }));
-vi.mock("../../../hooks/useCapabilities", () => ({ default: () => ({ can: (n) => (n === "billing_document.write" ? caps.write : true) }) }));
+vi.mock("../../../hooks/useCapabilities", () => ({ defaultCapabilities: () => ({ "billing_document.write": caps.write }), default: () => ({ can: (n) => (n === "billing_document.write" ? caps.write : true) }) }));
 
 import CustomerListPage from "./customer-list";
 import { customerApi } from "../../../service/billingService";

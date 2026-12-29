@@ -2,7 +2,8 @@ import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { Button } from "../../components/billing-ui";
+import { Button, ReasonButton } from "../../components/billing-ui";
+import { formatDisplayDate } from "../../utils/billing-helpers";
 import { DECISION_REASON_MIN, InlineError, MUTED, STRONG, TaxStatusBadge } from "../tax-control-center/shared";
 import {
   cancelMigration, decideMigration, getMigrationReadiness, listMigrations, requestMigration, rollBackMigration, runMigrationDryRun,
@@ -93,15 +94,14 @@ export default function MigrationPanel({ entity, user }) {
             </div>
           )}
           {isAdmin && !open && (
-            <form className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); act(() => requestMigration({ seller_entity_id: entity.id, effective_date: date, reason: reason.trim() }), "Request sent to your Finance Approver."); }}>
+            <form className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr]" onSubmit={(e) => { e.preventDefault(); act(() => requestMigration({ seller_entity_id: entity.id, effective_date: date, reason: reason.trim() }), "Request sent to your Finance Approver."); }}>
               <div><label htmlFor={`${id}-d`} className="block text-xs font-medium">Effective date</label>
                 <DateInput id={`${id}-d`} value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
               <div><label htmlFor={`${id}-r`} className="block text-xs font-medium">Reason</label>
                 <input id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
-              <Button type="submit" size="sm" disabled={busy || !ready.ready || !date || reason.trim().length < 5}>Request the move</Button>
+              <ReasonButton type="submit" size="sm" loading={busy} reason={!ready.ready ? 'Fix the items marked "Fix first" first.' : !date ? "Choose an effective date first." : reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Request the move</ReasonButton>
             </form>
           )}
-          {isAdmin && !ready.ready && <p className={`mt-1 text-xs ${MUTED}`}>Fix the items marked "Fix first" to request the move.</p>}
         </>
       )}
 
@@ -110,7 +110,7 @@ export default function MigrationPanel({ entity, user }) {
           {items.map((m) => (
             <li key={m.id} className="rounded-lg border border-slate-200 p-3 text-sm" data-testid={`migration-${m.id}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={`font-semibold ${STRONG}`}>From {m.effective_date}: {STEP[m.status] || m.status}</span>
+                <span className={`font-semibold ${STRONG}`}>From {formatDisplayDate(m.effective_date, entity.jurisdiction || entity.country_code || entity.country)}: {STEP[m.status] || m.status}</span>
                 <TaxStatusBadge status={m.status} />
               </div>
               <p className={`text-xs ${MUTED}`}>{m.reason}{m.approval_route === "single_user_self" ? " · approved by the only admin" : ""}{m.decision_reason ? ` · ${m.decision_reason}` : ""}</p>
@@ -119,6 +119,7 @@ export default function MigrationPanel({ entity, user }) {
                   <input aria-label="Reason for this decision" value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Reason (at least ${DECISION_REASON_MIN} characters)`} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1 text-xs" />
                   <Button size="sm" disabled={busy || note.trim().length < DECISION_REASON_MIN} onClick={() => act(() => decideMigration(m.id, true, { reason: note.trim() }), "Approved. Zoiko confirms next.")}>Approve</Button>
                   <Button size="sm" variant="secondary" disabled={busy || note.trim().length < DECISION_REASON_MIN} onClick={() => act(() => decideMigration(m.id, false, { reason: note.trim() }), "Rejected.")}>Reject</Button>
+                  {note.trim().length < DECISION_REASON_MIN && <p data-testid="disabled-reason" className="w-full text-xs font-medium text-slate-700">Type a reason of at least {DECISION_REASON_MIN} characters to approve or reject.</p>}
                 </div>
               )}
               {isAdmin && ["REQUESTED", "APPROVED", "CONFIRMED"].includes(m.status) && (

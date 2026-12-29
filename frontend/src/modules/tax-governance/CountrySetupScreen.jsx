@@ -4,7 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useS
 import { useSearchParams } from "react-router-dom";
 import { Check, ChevronDown, Clock, Lock } from "lucide-react";
 
-import { Button, Field, FORM_CONTROL_CLASS, Select } from "../../components/billing-ui";
+import { Button, Field, FORM_CONTROL_CLASS, ReasonButton, Select } from "../../components/billing-ui";
+import { formatDisplayDate } from "../../utils/billing-helpers";
 import { InlineError, MUTED, STRONG } from "../tax-control-center/shared";
 import { canPropose, describeError, isOrgAdmin, SectionTitle } from "./common";
 import {
@@ -357,7 +358,7 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
       summary={rec ? `${rec.number}${rec.waiting_for ? " · waiting for approval" : ""}` : blocked ? "Complete step 2 first" : "Add your registration number"}>
       {blocked ? <p className={MUTED}>Complete step 2 first.</p> : rec ? (
         <div className="space-y-2">
-          <p>Recorded: <span className="font-mono">{rec.number}</span>, from {rec.valid_from}.</p>
+          <p>Recorded: <span className="font-mono">{rec.number}</span>, from {formatDisplayDate(rec.valid_from, country)}.</p>
           {rec.waiting_for && <p className="text-amber-900">Waiting for {rec.waiting_for} to approve it.</p>}
           {!step.checker_on && <p className={MUTED}>Not checked with {cfg.checker}: the number's format was checked, but {cfg.checker} was not asked.</p>}
           {notPrinted && (
@@ -425,10 +426,10 @@ function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
           </ul>
           {editable && open.length > 0 && (
             <div className="flex flex-wrap items-end gap-3">
-              <Field label="Start date" htmlFor={`${id}-afrom`} hint="Tax is worked out for invoices with a tax date on or after this.">
-                <DateInput id={`${id}-afrom`} className={FORM_CONTROL_CLASS} value={from} onChange={(e) => setFrom(e.target.value)} />
+              <Field label="Start date" htmlFor={`${id}-afrom`} hint="Tax is worked out for invoices with a tax date on or after this date.">
+                <DateInput compact id={`${id}-afrom`} className={FORM_CONTROL_CLASS} value={from} onChange={(e) => setFrom(e.target.value)} />
               </Field>
-              <Button variant="primary" onClick={send} loading={busy} disabled={picked.length === 0}>Send for approval</Button>
+              <ReasonButton onClick={send} loading={busy} reason={picked.length === 0 ? "Tick a new sale type to send it for approval." : !from ? "Choose a start date first." : null}>Send for approval</ReasonButton>
             </div>
           )}
           <InlineError message={error} />
@@ -512,7 +513,7 @@ function ProductsStep({ id, step, tax, editable, onDone }) {
         </div>
       )}
       {editable && missing.length > 0 && (
-        <Button variant="primary" onClick={send} loading={busy} disabled={!Object.values(choice).some(Boolean)}>Send tax codes for approval</Button>
+        <ReasonButton onClick={send} loading={busy} reason={Object.values(choice).some(Boolean) ? null : "Choose a tax code for at least one product first."}>Send tax codes for approval</ReasonButton>
       )}
       <InlineError message={error} />
       <Result items={results} label="Product" />
@@ -586,7 +587,7 @@ function CustomersStep({ id, step, tax, country, editable, onDone }) {
         </ul>
       )}
       {editable && step.items.length > 0 && (
-        <Button variant="primary" onClick={send} loading={busy} disabled={ticked.length === 0}>Save confirmed addresses ({ticked.length})</Button>
+        <ReasonButton onClick={send} loading={busy} reason={ticked.length ? null : "Tick Confirm on at least one customer first."}>Save confirmed addresses ({ticked.length})</ReasonButton>
       )}
       <InlineError message={error} />
       <Result items={results} label="Customer" />
@@ -654,7 +655,7 @@ function Numbering({ numbering, entityId, editable, onDone }) {
                 <input id={`${fid}-series`} className={FORM_CONTROL_CLASS} value={series} maxLength={8}
                   onChange={(e) => setSeries(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} />
               </Field>
-              <Button variant="primary" onClick={save} loading={busy} disabled={!series.trim()}>Save series</Button>
+              <ReasonButton onClick={save} loading={busy} reason={series.trim() ? null : "Type a series first."}>Save series</ReasonButton>
             </div>
           )}
         </div>

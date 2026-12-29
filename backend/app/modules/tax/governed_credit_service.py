@@ -227,12 +227,12 @@ class GovernedCreditService:
                                                                  "state": adjust.state.name,
                                                                  "last_error": adjust.last_error}})
         return {"invoice_id": inv.id, "invoice_number": inv.invoice_number, "status": inv.status.name,
-                "currency": inv.currency, "provider_committed": quote.remote_commit_state == RemoteCommitState.COMMITTED,
+                "total_amount": inv.total_amount, "customer_name": inv.customer_name, "currency": inv.currency, "provider_committed": quote.remote_commit_state == RemoteCommitState.COMMITTED,
                 "lines": out_lines, "credit_notes": notes}
 
     def create(self, organization_id: int, actor_id: int, invoice_id: int, *, lines: list,
                credit_note_type: CreditNoteType = CreditNoteType.PARTIAL_CREDIT, reason: Optional[str] = None,
-               issue_date: Optional[date] = None) -> CreditNote:
+               issue_date: Optional[date] = None, customer_note: Optional[str] = None) -> CreditNote:
         from app.modules.billing.services.credit_note_service import CreditNoteService
 
         # Checked first without the lock: a request that cannot pass uses no number.
@@ -267,7 +267,7 @@ class GovernedCreditService:
             organization_id, actor_id, customer_id=inv.customer_id, credit_note_number="auto",
             credit_note_type=credit_note_type, total_amount=total, issue_date=issue_date or _now().date(),
             subtotal=-subtotal, discount_amount=Decimal("0"), tax_amount=-tax, invoice_id=inv.id,
-            reason=reason, currency=inv.currency, _governed_snapshot=Snapshot(),
+            reason=reason, customer_note=(customer_note or "").strip() or None, currency=inv.currency, _governed_snapshot=Snapshot(),
         )
 
 

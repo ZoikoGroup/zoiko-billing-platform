@@ -33,6 +33,7 @@ from app.modules.billing.repositories.write_off import (
     WriteOffRepository,
     WriteOffStatusHistoryRepository,
 )
+from app.modules.billing.utils.document_dates import document_date
 from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import (
@@ -523,7 +524,7 @@ class WriteOffService:
                 email=email,
                 customer_name=customer.display_name or customer.company_name,
                 write_off_number=write_off.write_off_number,
-                write_off_date=str(write_off.executed_at.date()) if write_off.executed_at else "",
+                write_off_date=document_date(self.db, organization_id, write_off, write_off.executed_at),
                 amount=format_amount(write_off.amount or 0, write_off.currency),
                 currency=write_off.currency or "USD",
                 reason=write_off.reason or "",

@@ -34,7 +34,7 @@ const FeedRow = memo(function FeedRow({ n, now, isNew, onOpen, onMark }) {
       </span>
       <button type="button" onClick={() => onOpen(n)} className="min-w-0 flex-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md">
         <span className="flex items-baseline gap-2">
-          <span className={`min-w-0 truncate text-[13.5px] ${n.read ? "font-medium text-slate-700" : "font-semibold text-slate-900"}`}>{n.title}</span>
+          <span className={`min-w-0 break-words text-[13.5px] ${n.read ? "font-medium text-slate-700" : "font-semibold text-slate-900"}`}>{n.title}</span>
           {!n.read && <span className="sr-only">(unread)</span>}
         </span>
         {n.body && <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{n.body}</span>}

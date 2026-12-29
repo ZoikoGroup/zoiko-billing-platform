@@ -16,7 +16,7 @@ vi.mock("../../../service/billingService", () => ({
   currencyPricingApi: { list: vi.fn().mockResolvedValue({ items: [] }) },
   discountApi: { list: vi.fn().mockResolvedValue({ items: [] }) },
 }));
-vi.mock("../utils/CurrencyContext", () => ({
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "",
   useCurrency: () => ({ formatCurrency: (v) => `₹${v}`, baseCurrency: "INR", formatDisplayCurrency: (v) => `₹${v}` }),
 }));
 if (typeof global.ResizeObserver === "undefined") global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };

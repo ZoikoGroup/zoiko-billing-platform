@@ -6,9 +6,9 @@
   <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr><td align="center">
     <table width="600" cellpadding="20" cellspacing="0" role="presentation" style="background: #ffffff; border-radius: 12px;">
       <tr><td style="background: #0891B2; border-radius: 12px 12px 0 0; text-align: center; padding: 20px;">
-        <img src="{{logo_url}}" alt="{{company_name}}" width="160" style="display:block; width:160px; max-width:160px; height:auto; margin:0 auto 10px;" /><br/>
-        <span style="display:block; font-size:12px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:rgba(255,255,255,0.85); margin-bottom:10px;">Zoiko Billing</span>
-        <h1 style="color: #ffffff; margin: 0; font-size: 24px;">Refund Processed</h1>
+        {{#if own_logo_url}}<img src="{{own_logo_url}}" alt="{{company_name}}" width="160" style="display:block; width:160px; max-width:160px; height:auto; margin:0 auto 10px;" />{{/if}}
+        <p style="color:#ffffff; font-size:20px; font-weight:700; line-height:1.3; margin:0 0 6px;">{{company_name}}</p>
+        <h1 style="color: #ffffff; margin: 0; font-size: 16px; font-weight: 600;">Refund Processed</h1>
       </td></tr>
       <tr><td style="font-size: 16px; color: #111827;">
         <p>Dear {{customer_name}},</p>
@@ -41,6 +41,7 @@
         {{#if invoice_footer}}<p style="color: #6b7280; font-size: 16px;">{{invoice_footer}}</p>{{/if}}
         {{#if issuer_line}}<p style="color: #6b7280; font-size: 16px;">{{issuer_line}}</p>{{/if}}
         <p style="color: #6b7280; font-size: 16px;">This is an automated billing message sent by {{company_name}}.{{#if support_email}} Questions? Contact <a href="mailto:{{support_email}}" style="color: #0891B2;">{{support_email}}</a>.{{/if}}</p>
+        <p style="color: #6b7280; font-size: 12px; margin: 16px 0 0;">Sent via Zoiko Billing</p>
       </td></tr>
     </table>
   </td></tr></table>

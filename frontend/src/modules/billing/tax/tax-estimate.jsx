@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { governedTaxApi } from "../../../service/billingService";
 
 /* Items 85 and 86: the tax a governed company's invoice will get, before it is saved. The server works it out with the approved
@@ -6,30 +6,39 @@ import { governedTaxApi } from "../../../service/billingService";
 
 const WAIT_MS = 400;      // typing in a line does not ask once per key
 
-/** { status: "off" | "loading" | "estimated" | "held" | "later", totals, lineAt(index), reason }.
+const SLOW_MS = 5000;     // item 131: after this the screen stops saying "Working it out…" and says what happens instead
+
+/** { status: "off" | "loading" | "estimated" | "held" | "unavailable" | "later", totals, lineAt(index), reason, retry() }.
  *  `request` is the body for POST /tax/invoices/estimate, or null when there is nothing to work out yet; `positions` holds the
- *  form's line index of each line sent. "later" = no estimate (no permission, offline, a provider): it is worked out on save. */
+ *  form's line index of each line sent. "unavailable" = the call failed or is slow (a late answer is still shown when it comes);
+ *  "later" = the server does not estimate this one (a tax provider). Both are worked out on save. */
 export function useTaxEstimate(request, positions = []) {
   const key = request ? JSON.stringify(request) : null;
+  const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState({ key: null, data: null });
+  const [slowKey, setSlowKey] = useState(null);
+  const retry = useCallback(() => { setAnswer({ key: null, data: null }); setSlowKey(null); setAttempt((n) => n + 1); }, []);
   useEffect(() => {
     if (!key) return undefined;
     let alive = true;
+    const slow = setTimeout(() => setSlowKey(key), WAIT_MS + SLOW_MS);
     const timer = setTimeout(() => {
       Promise.resolve()
         .then(() => governedTaxApi.estimateInvoice(JSON.parse(key)))
         .then((data) => { if (alive) setAnswer({ key, data: data || null }); })
-        .catch(() => { if (alive) setAnswer({ key, data: null }); });
+        .catch(() => { if (alive) setAnswer({ key, data: null }); })
+        .finally(() => clearTimeout(slow));
     }, WAIT_MS);
-    return () => { alive = false; clearTimeout(timer); };
-  }, [key]);
+    return () => { alive = false; clearTimeout(timer); clearTimeout(slow); };
+  }, [key, attempt]);
 
-  const none = { totals: null, reason: null, nextSteps: null, lineAt: () => null };
-  if (!key) return { status: "off", ...none };
-  if (answer.key !== key) return { status: "loading", ...none };        // an answer for older figures is never shown
+  const none = { totals: null, reason: null, nextSteps: null, lineAt: () => null, retry };
+  if (!key) return { ...none, status: "off" };
+  if (answer.key !== key) return { ...none, status: slowKey === key ? "unavailable" : "loading" };   // an answer for older figures is never shown
   const { data } = answer;
   if (data?.action === "held") return { ...none, status: "held", reason: data.reason, nextSteps: data.next_steps };
-  if (data?.action !== "estimated" || !data.totals) return { status: "later", ...none };
+  if (data?.action === "provider") return { ...none, status: "later", reason: data.reason };
+  if (data?.action !== "estimated" || !data.totals) return { ...none, status: "unavailable" };
   const byLine = new Map((data.lines || []).map((l) => [positions[l.line_number - 1], l]));
   return { ...none, status: "estimated", totals: data.totals, lineAt: (index) => byLine.get(index) || null };
 }
@@ -67,8 +76,20 @@ export function EstimateTotals({ estimate, taxWord, format, totalClass = "text-b
   );
 }
 
-/** Why the tax can't be worked out, with the next step, before the invoice is saved. */
+/** Why there is no amount yet, with the next step or a Retry, before the invoice is saved. */
 export function EstimateHeld({ estimate, taxWord }) {
+  if (estimate.status === "unavailable") {
+    return (
+      <div role="status" data-testid="estimate-unavailable" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <span>We couldn&apos;t work out the {taxWord} yet. It will be calculated when you save.</span>
+        <button type="button" onClick={estimate.retry}
+          className="inline-flex min-h-11 items-center rounded-lg border border-amber-300 bg-white px-3 font-semibold text-amber-950 hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 md:min-h-8">Retry</button>
+      </div>
+    );
+  }
+  if (estimate.status === "later" && estimate.reason) {
+    return <p role="status" data-testid="estimate-later" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">{estimate.reason}</p>;
+  }
   if (estimate.status !== "held") return null;
   return (
     <p role="status" data-testid="estimate-held" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

@@ -19,6 +19,19 @@ beforeEach(() => {
   render(<MemoryRouter initialEntries={["/billing/invoices"]}><Routes><Route path="/billing/invoices" element={<InvoicingPage />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter>);
 });
 
+describe("the columns (item 138)", () => {
+  it("always shows the key columns and lets the person add the others", async () => {
+    window.localStorage.clear();
+    const heads = async () => within(await screen.findByRole("table")).getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean);
+    expect(await heads()).toEqual(["Invoice", "Customer", "Invoice Date", "Due Date", "Total", "Balance", "Status", "Credit notes"]);
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Last Updated" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Due Date" }));
+    expect(await heads()).toEqual(["Invoice", "Customer", "Invoice Date", "Total", "Balance", "Status", "Credit notes", "Last Updated"]);
+    window.localStorage.clear();
+  });
+});
+
 describe("credit note from the invoice list", () => {
   it("is offered on issued invoices only and opens the one credit note flow", async () => {
     const table = within(await screen.findByRole("table"));
@@ -32,7 +45,7 @@ describe("credit note from the invoice list", () => {
   it("shows Credited, not Paid, for an invoice settled by credit notes", async () => {
     const table = within(await screen.findByRole("table"));
     expect(table.getByText("Credited")).toBeInTheDocument();
-    expect(table.getAllByText("Paid")).toHaveLength(1);          // the column header, not a badge
+    expect(table.queryByText("Paid")).not.toBeInTheDocument();
     expect(table.queryByText(/99\.00/)).not.toBeInTheDocument();       // no money came in
   });
 });

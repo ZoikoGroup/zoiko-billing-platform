@@ -33,6 +33,7 @@ from app.modules.billing.repositories.credit import (
 )
 from app.modules.billing.repositories.invoice import InvoiceRepository
 from app.modules.billing.repositories.payment import PaymentRepository
+from app.modules.billing.utils.document_dates import document_date
 from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.billing.services.audit_service import BillingAuditService
@@ -680,7 +681,7 @@ class RefundService:
                 email=email,
                 customer_name=customer.display_name or customer.company_name,
                 refund_number=refund.refund_number,
-                refund_date=str(refund.completed_at.date()) if refund.completed_at else "",
+                refund_date=document_date(self.db, organization_id, refund, refund.completed_at),
                 amount=format_amount(refund.amount or 0, refund.currency),
                 currency=refund.currency or BillingConfigurationService(self.db).get_default_currency(organization_id),
                 reason=refund.reason or "",

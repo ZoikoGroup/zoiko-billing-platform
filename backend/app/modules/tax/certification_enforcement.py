@@ -163,10 +163,11 @@ def _record(db: Session, outcome: Outcome, point: str, organization_id: Optional
 
 
 def evaluate(db: Session, flag, point: str, parts_list: Iterable[dict], *, organization_id: Optional[int] = None,
-             commit_on_block: bool = False) -> Outcome:
+             commit_on_block: bool = False, record: bool = True) -> Outcome:
     """Check every scope the request touches. Not blocked: mode off, or every scope ALLOWED, or audit mode
     (which logs). Blocked only in enforce mode. commit_on_block persists the audit row when the caller is
-    about to raise and roll back."""
+    about to raise and roll back. record=False gives the same answer without the audit row, for a question that is never
+    acted on (item 131): the row takes the platform-wide audit lock, so asking would wait for everyone else's audit writes."""
     flag = _flag(flag)
     mode = get_mode(db, flag)
     if mode == "off":
@@ -182,7 +183,8 @@ def evaluate(db: Session, flag, point: str, parts_list: Iterable[dict], *, organ
     if worst.allowed:
         return Outcome(flag, mode, worst)
     outcome = Outcome(flag, mode, worst, blocked=(mode == "enforce"))
-    _record(db, outcome, point, organization_id)
+    if record:
+        _record(db, outcome, point, organization_id)
     if outcome.blocked and commit_on_block:
         try:
             db.commit()

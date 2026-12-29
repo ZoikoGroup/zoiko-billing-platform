@@ -1,3 +1,4 @@
+import { useCurrency } from "../utils/CurrencyContext";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -17,6 +18,7 @@ import { REFUND_IN_FLIGHT_STATUSES, REFUND_FAILED_OR_CANCELLED_STATUSES } from "
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 
 import { currencyStep, currencyMin, currencyPlaceholder } from "../../../utils/currency";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -88,6 +90,7 @@ const emptyCreateForm = (currency) => ({
 });
 
 export default function RefundsPage() {
+  const { baseCurrency } = useCurrency();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -478,18 +481,18 @@ export default function RefundsPage() {
             <Eye size={15} />
           </button>
           {r.status === "draft" && (
-            <button type="button" onClick={() => handleSubmitForApproval(r.id)} disabled={actionLoading === `submit-${r.id}`}
+            <EditorOnly><button type="button" onClick={() => handleSubmitForApproval(r.id)} disabled={actionLoading === `submit-${r.id}`}
               aria-label={`Submit refund ${r.refund_number || r.id} for approval`}
               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-40">
               {actionLoading === `submit-${r.id}` ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
-            </button>
+            </button></EditorOnly>
           )}
           {["draft", "pending_approval", "approved", "failed"].includes(r.status) && (
-            <button type="button" onClick={() => setCancelModal({ open: true, id: r.id, reason: "" })} disabled={!!actionLoading}
+            <EditorOnly><button type="button" onClick={() => setCancelModal({ open: true, id: r.id, reason: "" })} disabled={!!actionLoading}
               aria-label={`Cancel refund ${r.refund_number || r.id}`}
               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-40">
               {actionLoading === `cancel-${r.id}` ? <Loader2 size={15} className="animate-spin" /> : <Ban size={15} />}
-            </button>
+            </button></EditorOnly>
           )}
         </div>
       ),
@@ -503,7 +506,7 @@ export default function RefundsPage() {
         subtitle="Manage customer refunds across payments, invoices, and credit notes"
         icon={Undo2}
         iconGradient={DOMAIN_ACCENTS.refunds.chip}
-        crumbs={[{ label: "Billing", href: "/billing" }, { label: "Payments", href: "/billing/payments/dashboard" }, {}]}
+        crumbs={[{ label: "Billing", href: "/billing" }, { label: "Payments", href: "/billing/payments/dashboard" }, { label: "Refunds" }]}
         lastUpdated={lastUpdated}
         onRefresh={() => fetchRefunds()}
         refreshing={refreshing}
@@ -517,8 +520,8 @@ export default function RefundsPage() {
           <>
             <DashboardStatCard title="Total Refunds" value={(stats.total_count || 0).toLocaleString()} icon={Undo2} color={DOMAIN_ACCENTS.refunds.chip} />
             <DashboardStatCard title="Pending Approval" value={(stats.pending_approval_count || 0).toLocaleString()} icon={Clock} color="from-amber-500 to-orange-500" />
-            <DashboardStatCard title="Completed Value" value={Number(stats.completed_value || 0)} icon={CheckCircle} color="from-emerald-500 to-teal-500" />
-            <DashboardStatCard title="Outstanding Value" value={Number(stats.outstanding_value || 0)} icon={Wallet} color="from-sky-500 to-cyan-500" />
+            <DashboardStatCard title="Completed Value" value={formatDisplayCurrency(Number(stats.completed_value || 0), baseCurrency)} icon={CheckCircle} color="from-emerald-500 to-teal-500" />
+            <DashboardStatCard title="Outstanding Value" value={formatDisplayCurrency(Number(stats.outstanding_value || 0), baseCurrency)} icon={Wallet} color="from-sky-500 to-cyan-500" />
           </>
         )}
       </div>
@@ -530,7 +533,7 @@ export default function RefundsPage() {
           searchPlaceholder="Search refunds..."
           filtersOpen={showFilters || !!hasActiveFilters}
           onToggleFilters={() => setShowFilters(!showFilters)}
-          primaryLabel="New Refund"
+          primaryLabel={mayEditBilling() ? "New Refund" : undefined}
           onPrimary={openCreateModal}
         >
           <Button variant="secondary" onClick={() => navigate("/billing/refunds/dashboard")}>Dashboard</Button>
@@ -576,9 +579,9 @@ export default function RefundsPage() {
           emptyTitle={hasActiveFilters ? "No refunds match your filters" : "No refunds yet"}
           emptyMessage={hasActiveFilters
             ? "Try adjusting your search or filters."
-            : "Create your first refund."}
+            : mayEditBilling() ? "Create your first refund." : "There is nothing to read yet."}
           emptyAction={!hasActiveFilters && !loading ? (
-            <Button variant="primary" onClick={openCreateModal}>New Refund</Button>
+            <EditorOnly><Button variant="primary" onClick={openCreateModal}>New Refund</Button></EditorOnly>
           ) : undefined}
           footer={
             <Pagination page={safePage} totalPages={totalPages} onPageChange={setCurrentPage}>

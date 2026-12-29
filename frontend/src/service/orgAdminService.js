@@ -60,3 +60,8 @@ export const getOrganizationDashboardInsights = (params = {}) => {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
   return api.get(`/api/organizations/me/dashboard-insights${qs ? `?${qs}` : ""}`);
 };
+
+/** The organization's basic record (its name), which every member may read. */
+export function getMyOrganization() {
+  return api.get("/api/organizations/me");
+}
