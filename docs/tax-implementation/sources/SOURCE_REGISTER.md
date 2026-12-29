@@ -8,7 +8,7 @@ Retrieval: ORIGINAL_PDF = official original saved under `docs/tax-implementation
 
 India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W02 and IN-W03 on 23 Dec 2026, as the India checklist asked, so that IN-02 onwards follow the checklist numbering.
 
-India rows IN-21 to IN-38 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 and IN-23 are question rows (D1 and D3) that point at files of other rows. IN-W rows are official web pages, not notifications. Licence: no copyright terms were found for these Indian sources, so only links, hashes and short quotes are kept.
+India rows IN-21 to IN-40 and IN-W04 to IN-W09 were added on 29 Dec 2026. IN-22 and IN-23 are question rows (D1 and D3) that point at files of other rows. IN-W rows are official web pages, not notifications. Licence: no copyright terms were found for these Indian sources, so only links, hashes and short quotes are kept.
 
 | Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
 |---|---|---|---|---|
@@ -591,7 +591,7 @@ India rows IN-21 to IN-38 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Governs: what the e-invoice system accepts (web page, not a notification)
 - Effective date: EMPTY
 - Retrieved: 2026-12-29 (VERIFIED)
-- Facts / what to fetch: (exports) "In case of transaction of direct export, recipient GSTIN has to be URP and state code has to be 96, PIN code should be 999999, POS should be 96." || (exports) "In case of export transaction, IGST tax rate and value has to be passed." || (EXPWOP) "In case of EXPWOP and SEZWOP, Passed IGST Value of Item will not be validated even if actual tax rate is passed, if the passed value of IGST for that is ZERO." || (digits) "Each item needs to have valid HSN code with at least 4 digits. HSN Code should be valid as per the GST master." || (reverse charge) "RCM domestic and RCM import transactions are registered only by Recipient."
+- Facts / what to fetch: (exports) "In case of transaction of direct export, recipient GSTIN has to be URP and state code has to be 96, PIN code should be 999999, POS should be 96." || (exports) "In case of export transaction, IGST tax rate and value has to be passed." || (EXPWOP) "In case of EXPWOP and SEZWOP, Passed IGST Value of Item will not be validated even if actual tax rate is passed, if the passed value of IGST for that is ZERO." || (digits) "Each item needs to have valid HSN code with at least 4 digits. HSN Code should be valid as per the GST master." || (reverse charge) "RCM domestic and RCM import transactions are registered only by Recipient." || (version) "‘Version’ attribute in the Schema is mandatory and should be latest as per the latest notification. Presently it should be passed as ‘1.1’." || (GST rate) "In case of intra-state transaction, the sum of SGST and CGST tax rates should be entered as GST Rate." || (document number) "Document number should not be starting with 0, / and -. If so, then request is rejected." || (B2C) "the API interface should not request for IRN for these transactions" || (SEZ) "SEZWP is bifurcated into SEZ with payment authorized(SEZWPA) and SEZ with payment not authorized(SEZWPNA)."
 - Status: DRAFT; reviewer: (empty)
 
 ### IN-W05 e-invoice API release notes
@@ -601,7 +601,7 @@ India rows IN-21 to IN-38 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Governs: digits by turnover on e-invoices; 1 January 2027 changes (web page, not a notification)
 - Effective date: EMPTY
 - Retrieved: 2026-12-29 (VERIFIED)
-- Facts / what to fetch: (24/08/2023) "the tax payers, having Aggregate Annual Turn Over (AATO) above Rs 5 Crore, shall use atleast 6 digit HSN code in the e-Invoices and e-Waybills and other tax payers shall use atleast 4 digit HSN code in E-Invoices and E-Way Bills." || (20/05/2023) "Providing the country code has been made mandatory under category ‘EXPWP and EXPWOP export details" || (16/10/2026) "RCM invoices are registered by recipient only." || (18/11/2026) "is voluntary from 15th December 2026. It is mandatory from 1st January 2027."
+- Facts / what to fetch: (24/08/2023) "the tax payers, having Aggregate Annual Turn Over (AATO) above Rs 5 Crore, shall use atleast 6 digit HSN code in the e-Invoices and e-Waybills and other tax payers shall use atleast 4 digit HSN code in E-Invoices and E-Way Bills." || (20/05/2023) "Providing the country code has been made mandatory under category ‘EXPWP and EXPWOP export details" || (16/10/2026) "RCM invoices are registered by recipient only." || (18/11/2026) "is voluntary from 15th December 2026. It is mandatory from 1st January 2027." || (16/10/2026, SEZ) "The existing supply type code SEZWP is bifurcated into the following two supply type:" || (16/10/2026, SEZ advisory) "Advisory by GSTN : Awaited." || The page does not mention version 1.2.
 - Status: DRAFT; reviewer: (empty)
 
 ### IN-W06 e-invoice master codes: State codes
@@ -632,6 +632,16 @@ India rows IN-21 to IN-38 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Effective date: EMPTY
 - Retrieved: 2026-12-29 (VERIFIED)
 - Facts / what to fetch: (footnote 3) "Omitted by section 157 of The Finance Act, 2026 (No. 4) of 2026 with effect from 30.03.2026." || Supporting evidence only. Main evidence: IN-01f p.1, the Act's own commencement clause.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-W09 Sample JSON files for RCMDOM and RCMIMP
+- Authority: National Informatics Centre (e-invoice system)
+- URL: https://einv-apisandbox.nic.in/downloads/RCMIMP.txt
+- Section: Version; TranDtls
+- Governs: which version NIC's own samples send (sample files, not a notification)
+- Effective date: EMPTY
+- Retrieved: 2026-12-29 (VERIFIED)
+- Facts / what to fetch: (RCMIMP.txt) ""Version": "1.1"" || (RCMDOM.txt) ""Version": "1.1"" || Both new supply types belong to form version 1.2 (IN-28), yet NIC's samples still send 1.1. RCMDOM.txt is at https://einv-apisandbox.nic.in/downloads/RCMDOM.txt.
 - Status: DRAFT; reviewer: (empty)
 
 ### IN-04 Notification 11/2017-Central Tax (Rate), with amendments 05/2025, 15/2025, 06/2026
@@ -871,7 +881,7 @@ India rows IN-21 to IN-38 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Governs: e-invoice form from 1 January 2027
 - Effective date: p.98: "in FORM GST INV-01 with effect from 1st day of January, 2027"
 - Retrieved: 2026-12-29 (ORIGINAL_PDF)
-- Facts / what to fetch: IN-28 p.98 (para 67(i)): "for the words, brackets and figure “Schema (Version 1.1)”, the words, brackets and figure “Schema (Version 1.2)”;" || IN-28 p.98 (para 67(iii)): "SEZWPA: To SEZ with Payment for Authorised Operations SEZWPNA: To SEZ with Payment for Non-Authorised Operations RCMDOM: Domestic supply from unregistered person under RCM RCMIMP: Import of services"
+- Facts / what to fetch: IN-28 p.98 (para 67(i)): "for the words, brackets and figure “Schema (Version 1.1)”, the words, brackets and figure “Schema (Version 1.2)”;" || IN-28 p.98 (para 67(iii)): "SEZWPA: To SEZ with Payment for Authorised Operations SEZWPNA: To SEZ with Payment for Non-Authorised Operations RCMDOM: Domestic supply from unregistered person under RCM RCMIMP: Import of services" || IN-28 p.98 (para 67(ii)): "for the figure “1.1”, the figure “1.2” shall be substituted;" || IN-28 p.98 (para 67(iii)(A), allowed values): "B2B / B2C / SEZWP / SEZWOP / EXPWP / EXPWOP / DEXP / SEZWPA / SEZWPNA / RCMDOM / RCMIMP" || Para 67 changes the heading and rows 1.0 and 1.2 only. Our copy is marked "TO BE PUBLISHED IN THE GAZETTE OF INDIA" and has no G.S.R. number. NEEDS SOURCE: the Gazette copy.
 - Status: DRAFT; reviewer: (empty)
 
 ### IN-29 Annexure to Notification 11/2017-Central Tax (Rate): Scheme of Classification of Services
@@ -972,6 +982,26 @@ India rows IN-21 to IN-38 and IN-W04 to IN-W08 were added on 29 Dec 2026. IN-22 
 - Effective date: EMPTY
 - Retrieved: 2026-12-29 (ORIGINAL_PDF)
 - Facts / what to fetch: p.1: "the following entities/ sectors of taxpayers are exempted from the mandate of e-Invoicing" || Supporting evidence only. The categories come from IN-05a, IN-31, IN-32 and rule 54 (IN-21 p.49).
+- Status: DRAFT; reviewer: (empty)
+
+### IN-39 GSTN advisory of 17 November 2026: e-invoicing for RCMDOM and RCMIMP from 1 January 2027
+- Authority: Goods and Services Tax Network (GST portal)
+- URL: https://einv-apisandbox.nic.in/downloads/RCM%20Advisory%2001012027.pdf
+- Section: introduction; points 1 to 4
+- Governs: start of the new recipient-side supply types; confirms the schema change was notified by 05/2026-CT
+- Effective date: p.1: "mandatory e-Invoicing for these two supply types would take effect from 1 January 2027 only"
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "The corresponding amendments to the CGST Rules and e-Invoice schema have also been notified vide Notification No. 05/2026-Central Tax dated 26 October 2026." || p.1: "the system will accept documents dated 15 December 2026 or later, for IRN generation in the production environment." || NOT FOUND IN SOURCES: this advisory does not name version 1.2, SEZWPA or SEZWPNA. An advisory is guidance, not a notification.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-40 GSTN advisory of 16 October 2026: e-invoicing for recipient-generated self-invoices (RCMDOM, RCMIMP)
+- Authority: Goods and Services Tax Network (GST portal)
+- URL: https://einv-apisandbox.nic.in/downloads/RCM%20Advisory.pdf
+- Section: points 1 and 3
+- Governs: who reports the new supply types
+- Effective date: EMPTY
+- Retrieved: 2026-12-29 (ORIGINAL_PDF)
+- Facts / what to fetch: EMPTY effective date: no date is given here; IN-39 continues this advisory and gives it. || p.1 (RCMIMP): "Recipient generated self-invoices for import of services from suppliers located outside India, where the registered recipient is liable to pay tax under RCM." || p.1 (point 3): "Under the existing B2B e-Invoice framework, invoices are ordinarily reported by registered suppliers." || An advisory is guidance, not a notification.
 - Status: DRAFT; reviewer: (empty)
 
 ## Licences: Australian sources
