@@ -58,7 +58,8 @@ def _run_market(w, *, entity, buyer, currency, pack, code, net_lines, expect_tax
     assert f"{expect_tax:.2f}" in text and f"{expect_total:.2f}" in text, text[:400]
 
     credits = GovernedCreditService(db)
-    note = credits.create(org, w["maker"].id, inv.id, lines=[{"invoice_item_id": i.id, "fraction": D("0.4")} for i in inv.items])
+    note = credits.create(org, w["maker"].id, inv.id, reason="Price corrected",
+                          lines=[{"invoice_item_id": i.id, "fraction": D("0.4")} for i in inv.items])
     db.refresh(inv)
     assert note.tax_amount > 0 and note.tax_amount < inv.tax_amount
     assert note.status.name == "DRAFT"                       # a credit note is not a liability reduction until it is issued

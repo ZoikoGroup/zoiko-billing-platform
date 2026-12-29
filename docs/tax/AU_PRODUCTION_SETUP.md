@@ -1,0 +1,267 @@
+# Australia: setting up GST in the live app
+
+**Status: DRAFT for the Tax Lead.** Follow the steps in order and tick each box only after doing it. This page approves
+nothing: approvals are made in the app by the people named. Steps 1 to 5 were rehearsed on a test database with every approval
+check switched on (`backend/tests/test_au_production_setup.py`). Nobody has run them in production from this page.
+
+## Who does what
+
+| Short name | Role in the app | Does |
+|---|---|---|
+| **Maker** | Tax Reviewer | Registers, types, validates, runs checks, submits |
+| **Checker** | Tax Publisher (Tax Lead) | Signs fixtures, approves, publishes. Never their own work |
+| **Tenant approver** | Tenant Tax Approver | Approves the test company's sale types and its switch to automatic tax |
+| **Org Admin, Billing Admin, Finance Approver** | Roles in the test organization | Set the company up, bill, approve |
+
+- Steps 1 to 5 need two people. One person can't be both Tax Reviewer and Tax Publisher.
+- **Step 6 needs a third Zoiko person.** Whoever drafted, submitted, approved or published an Australian market can't decide a
+  company's request for that market. The app says "You authored or published this market; a different approver must decide tenant
+  proposals for it." So neither the Maker nor the Checker of step 5 can be the Tenant approver.
+- Approve, reject and publish ask for an MFA code when MFA step-up is on. Set MFA up in advance: a new device has a waiting
+  period.
+- Every approve, reject and publish needs a reason of at least 10 characters.
+
+All pages in steps 1 to 5 are under **Super Admin → Tax & Compliance → Tax Control Center**.
+
+## Before you start
+
+- [ ] The pull request with C6 and C7 (reason on adjustment notes, debit notes) is merged and deployed. The deploy also loads
+      the authority `AU-LEG`, which step 1 needs.
+- [ ] The maker has the original PDFs. They are not in git. File names and SHA-256 values are in
+      [MANIFEST_AU.csv](../tax-implementation/sources/MANIFEST_AU.csv).
+- [ ] The Tax Lead has reviewed the quotes in [SOURCE_REGISTER.md](../tax-implementation/sources/SOURCE_REGISTER.md) and the
+      decisions at the end of this page.
+
+## 1. Sources
+
+Page: **Source register**.
+
+**There is no "Approve" button for a source.** Capturing the evidence records the person who uploads it as its reviewer, and the
+app then counts the source as approved. The second person's check happens when the Checker approves the rate and the rule pack
+that cite it. So the Checker should open each source and compare its SHA-256 with the manifest before step 2.
+
+**Needed before the rule pack can be validated: S16, AU-05, AU-06 and AU-10.**
+
+| Handoff ref | Authority | Source tier | Permanent URL | File to upload |
+|---|---|---|---|---|
+| S16 | `AU-ATO` | Official guidance | Already registered by Zoiko's seed. **Don't register it again**; open it | `S16_GST-topic_2026-12-28.pdf` |
+| AU-05 | `AU-ATO` | Official guidance | `https://www.ato.gov.au/businesses-and-organisations/international-tax-for-business/australians-doing-business-overseas/exports-and-gst` | `AU-05_Australians-doing-business-overseas-topic_2026-12-28.pdf` |
+| AU-06 | `AU-ATO` | Official guidance | `https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices/when-and-how-to-issue-tax-invoices` | `AU-03_Tax-invoices-topic_2026-12-28.pdf` (the rounding section is inside this file, p.2-3) |
+| AU-10 | `AU-LEG` | Primary legal instrument | `https://www.legislation.gov.au/C2004A00446/2026-01-01/2026-01-01/text/original/pdf/1` | Volume 1 of the GST Act: `AU-10a_GST-Act-1999-Vol1-C96_2026-12-28.pdf` |
+
+For each one:
+
+- [ ] **Maker:** click **Register source** (not for S16). Choose the authority and tier above. **Acquisition method**: "Manual
+      verified extraction". **Language**: `en`. Copy the title and URL from the source register. **Citation**: the title and the
+      section, for example "GST Act 1999, Compilation No. 96, s 1-2 and s 9-70". Click **Register**.
+      For AU-10, add the attribution to **Internal notes**: "Sourced from the Federal Register of Legislation at 23 December 2026.
+      For the latest information on Australian Government law please go to https://www.legislation.gov.au. Licence: CC BY 4.0,
+      https://creativecommons.org/licenses/by/4.0/"
+- [ ] **Maker:** open the source. Under **Capture evidence**, choose the file and the **Redistribution permission**.
+      - Choose **Permitted** for all four. The publishers' own terms allow it: legislation.gov.au is CC BY 4.0, and each ATO file
+        prints a notice allowing copying and distribution. Both are quoted in the source register, "Licences".
+      - Don't choose "Denied" or "Unknown" here: "Denied" blocks the rule pack, and "Unknown" blocks the rate.
+- [ ] **Maker:** submit. Check the file twice first: evidence can't be changed. A mistake needs a new revision of the source.
+- [ ] **Checker:** open the source and compare "SHA-256 (computed by the server)" with the manifest. AU-06 uses the hash in the
+      manifest's AU-03 row, and AU-10 uses the row "AU-10a (check)". Then fill in the table. **Don't start step 2 until all four
+      rows are signed.**
+
+| Source | SHA-256 matches the manifest (yes / no) | Checker's name | Date |
+|---|---|---|---|
+| S16 | | | |
+| AU-05 | | | |
+| AU-06 | | | |
+| AU-10 | | | |
+
+**For the record only. Going live doesn't depend on these:**
+
+| Handoff ref | Authority | Tier | State |
+|---|---|---|---|
+| AU-19 Adjustment Note determination | `AU-LEG` | Primary legal instrument | Ready to register: `AU-19_F2022L01272-Adjustment-Note-Determination_2026-12-28.pdf` |
+| AU-20 Australia's territories | `AU-LEG` | Official guidance | Ready to register: `AU-20_FRL-Territories_2026-12-28.pdf` |
+| AU-18 Australia Post postcodes | – | – | Kept in the repository's source register only (Tax Lead). Don't register it |
+| AU-21 LCR 2016/1, AU-22 GSTR 2013/1, AU-23 GSTR 2013/2 | `AU-ATO` | Official guidance | **Not captured yet**: the ATO site refuses automated downloads. Register them once the PDFs have been read |
+
+## 2. Rate: 10%
+
+Page: **Rates & change review**. An empty Australian row is already there (AU-GST, tax code STANDARD). **Fill that row in; don't
+click "Stage rate"**.
+
+- [ ] **Maker:** open the AU-GST row and click **Enter the rate**.
+
+| Field | Type or choose |
+|---|---|
+| Component, tax code, product scope, rate kind | Already set: `AU-GST`, `STANDARD`, `GENERAL`, Standard |
+| Rate % | `10` |
+| Legal source | **AU-10** |
+| Valid from | 1 July 2000 |
+| Valid to | Leave empty |
+| Owner | The Tax Lead |
+
+AU-10 states both facts. S16 supports the 10% but doesn't give the date.
+  - Rate, s 9-70 (Vol 1 p.56): "The amount of GST on a *taxable supply is 10% of the *value of the taxable supply."
+  - Date, s 1-2 (Vol 1 p.31): "This Act commences on 1 July 2000."
+
+- [ ] **Maker:** click **Save changes**, then **Validate**.
+- [ ] **Maker:** click **Run regression**.
+- [ ] **Maker:** under "Retroactive analysis preview", click **Run preview**. It is required because the rate covers past dates.
+      Read the result.
+- [ ] **Maker:** click **Submit for approval** and give a reason, for example "Australian GST standard rate, GST Act s 9-70".
+- [ ] **Checker:** check the rate, date, source, regression and preview, then **Approve**, then **Publish**.
+- [ ] **Result:** the row says Published, at 10% from 1 July 2000.
+
+**Finish this step before step 3.** The rule pack's fixtures can't be signed until the rate is published.
+
+## 3. Rule pack: AU-GST-DOMESTIC-SERVICES version 3
+
+Page: **Rule packs**.
+
+- [ ] **Maker:** under "Available in code", find `AU-GST-DOMESTIC-SERVICES` and register **version 3** as a draft. Check that its
+      code hash is `6268210730fa945de22c2f67ab77f5deb49c113ac538f26561bb22d13cecace8`.
+- [ ] **Maker:** attach the golden report:
+
+| Field | Value |
+|---|---|
+| Suite | `tests/test_au_b5_digital_pack.py` |
+| Commit | The commit on `main` that was deployed |
+| Passed | `39` (check it against that CI run) |
+| Failed | `0` |
+| CI run URL | The green CI run for that code |
+| Notes | "Fixtures DRAFT-AUB5-001 to 009, also run on PostgreSQL" |
+
+- [ ] **Leave the start date empty.** Australia has several time zones, and "Publish now" doesn't ask for one, so publishing a
+      version with a start date is refused ("This pack's jurisdiction spans several time zones"). An empty start date is safe:
+      a company is only taxed from the start date of its own approved sale types.
+- [ ] **Maker:** click **Validate**. If it says a source is not approved, go back to step 1.
+- [ ] **Maker:** click **Run regression**, then **Submit for approval** with a reason.
+- [ ] **Checker:** open **Fixtures**. Read all nine and compare each result with its source line. Then click
+      **Sign all pending (9)** and give a reason. If one looks wrong, reject it and stop.
+- [ ] **Checker:** click **Approve**, then **Publish** → **Publish now**.
+- [ ] **Result:** version 3 is Active. Versions 1 and 2 are not needed; don't register them.
+
+## 4. Tax codes: nothing to add
+
+Page: **Tax codes**. Australia needs no new codes. `DIG-STD` (digital services) and `SVC-STD` (services) are shared by all
+countries.
+
+- [ ] **Maker:** check that the published set contains both codes, with supply types "Digital services" and "Services" and the
+      general rate band. If one is missing, stop and tell the Tax Lead. Don't draft a set just for Australia.
+
+## 5. Markets: all four sale types
+
+Page: **Market availability**. Do this four times, once for each transaction class:
+
+- [ ] Services to businesses
+- [ ] Services to consumers
+- [ ] Digital services (such as software or SaaS) to businesses
+- [ ] Digital services (such as software or SaaS) to consumers
+
+For each one:
+
+1. **Maker:** click **Draft availability**. Jurisdiction **AU — Australia**, tax type **GST**, the class above, mode
+   **Native rulepack approved**. Leave "Tenants may configure their own approved rate here" unticked.
+2. **Maker:** fill in the gates with the table below. Replace the parts in `<…>` with the real numbers from the app.
+3. **Maker:** **Save draft**, **Validate**, then **Submit for approval** with a reason.
+4. **Checker:** open each reference, then **Approve**, then **Publish** → **Publish now**.
+
+| Gate | Status | Evidence ref |
+|---|---|---|
+| 01 Legal authority and usage rights (required) | Passed | `AU-LEG: GST Act 1999 s 9-70 (AU-10)` |
+| 02 Source provenance and freshness (required) | Passed | `S16, AU-05, AU-06, AU-10: captured <date>` |
+| 03 Resolution and determination tested | Passed | `Regression run <number>: 0 differences` |
+| 04 Golden tests signed off (required) | Passed | `AU-GST-DOMESTIC-SERVICES v3: 9 fixtures signed` |
+| 05 Provider contract, SLA, failure and recovery | Not applicable | Leave empty. **Notes**: "No tax provider is used: Zoiko's own rule pack works out the tax." |
+| 06 UI explains states; audit evidence exportable | Passed | `Evidence export of rule pack #<number>, <date>` (export it from the rule pack's Evidence section first) |
+| 07 Availability registry updated and visible | Passed | `Market availability #<number>, AU GST` (save the draft first to get its number, then **Amend**) |
+
+Mark a gate Passed only if it is true. If the regression shows differences, stop and ask the Tax Lead.
+
+- [ ] **Result:** open **Pilot readiness** (`/super-admin/pilot-readiness`), Australia. Sources, rates, rule pack, tax codes and
+      market all show as done. The company's page now shows Australia as ready instead of "preparing".
+
+## 6. Test in the test organization
+
+Use the **test organization only**. Send nothing to a real customer.
+
+**Test ABN: `80 000 000 001`.** It is made up and passes the ABN check digits (AU-09). It hasn't been looked up, so it could
+belong to a real business: never use it outside the test organization.
+
+### 6a. Set the company up
+
+- [ ] **Zoiko:** the switch **"Tenant move from legacy to governed tax"** is on for the test organization
+      (Super Admin → **Rollout controls**). Without it, step 7 of the setup page can't be sent.
+- [ ] **Org Admin:** **Tax overview → Set up a country → Australia**.
+- [ ] **Org Admin**, Company: **Add a company in Australia**, for example "Test AU Pty Ltd", 1 George Street, Sydney 2000,
+      **New South Wales**.
+- [ ] **Org Admin**, ABN: enter the test ABN and a "Registered from" date. **Finance Approver:** approve it in **Approvals**.
+- [ ] **Org Admin**, What you sell: tick **all four** sale types, set the start date to today or earlier, and click
+      **Send for approval**.
+- [ ] **Finance Approver:** approve each of the four in **Approvals**. This comes first.
+- [ ] **Tenant approver:** approve each of the four in Super Admin → **Tenant Approvals**.
+- [ ] **Billing Admin**, Products: create a product, for example "SaaS plan" at A$100.00, and give it the tax code **DIG-STD**.
+      **Finance Approver:** approve it.
+- [ ] **Billing Admin**, Customers: create a customer with a Melbourne address (Victoria, 3000) and save the confirmed address.
+- [ ] **Org Admin**, Review and send: check the list, set the effective date to **today** and click **Request the move**.
+      A past date is refused. With today's date the switch happens as soon as the Tenant approver confirms. A future
+      date waits for the app's daily job, so it needs the scheduler (`ENABLE_RECURRING_BILLING_SCHEDULER`) to be on.
+- [ ] **Finance Approver:** approve. **Tenant approver:** **Confirm the move** in Tenant Approvals.
+- [ ] **Result:** the page says "Automatic GST is on".
+
+### 6b. Invoice
+
+- [ ] **Billing Admin:** create an invoice from the Australian company, in **AUD**, for one "SaaS plan". Save it. Don't type
+      any tax.
+- [ ] The screen shows **A$100.00 + A$10.00 GST = A$110.00**.
+- [ ] Click **Finalize** and download the PDF. Check:
+  - [ ] The title is **Tax Invoice**, with no "DRAFT" watermark
+  - [ ] The Australian company's name and address, not the organization's name
+  - [ ] **ABN 80 000 000 001**
+  - [ ] Invoice number and issue date
+  - [ ] The customer's name
+  - [ ] Description, quantity and price; GST rate **10%** on the line
+  - [ ] Total excluding GST 100.00, GST 10.00, total 110.00
+  - [ ] It says GST and never VAT
+
+### 6c. Adjustment note
+
+- [ ] **Billing Admin:** open the invoice. Click **Credit note**, choose the full
+      credit and type the reason "Order cancelled". Click **Preview credit** (100.00 net, 10.00 tax, 110.00 gross), then
+      **Confirm credit note**.
+- [ ] **Finance Approver:** approve the credit note, with a reason of at least 10 characters. **Billing Admin:** click
+      **Issue and apply to INV-…**, then confirm with **Issue and apply**.
+- [ ] Download the PDF. Check:
+  - [ ] The title is **Adjustment Note**, with "Credit note CN-…" under it
+  - [ ] The same company name, address and ABN; the customer; the issue date; the original invoice number
+  - [ ] The reason "Order cancelled"
+  - [ ] GST credited 10.00 and total credited 110.00
+  - [ ] No "DRAFT" watermark once it is issued
+- [ ] Reason check: create a second invoice and credit it with the one-word reason "cancelled". Approving it is **refused**, and
+      the message asks for a short reason of at least two words. **Finance Approver:** reject it, which voids it.
+
+### 6d. Held cases
+
+- [ ] A customer in New Zealand: GST is **not determined**, and the invoice can't be issued. It must not show 0%.
+- [ ] A customer on Norfolk Island (postcode 2899): held in the same way.
+
+## 7. Before a real company goes live
+
+- [ ] Everything in step 6 passed, and the Tax Lead has seen both PDFs.
+- [ ] **A different person approves.** The account that published the Australian markets can't approve any company's Australian
+      requests. A different Tenant Tax Approver must. Keep at least two.
+- [ ] The real company's ABN has been checked by a person on the public ABN Lookup site. The app checks only the digits.
+
+## If something goes wrong
+
+- **Wrong draft, not yet submitted:** the Maker uses **Amend** or **Withdraw draft**.
+- **Wrong and submitted:** the Checker rejects it with a reason, and the Maker starts again.
+- **Wrong and published:** don't edit it. Stop, tell the Tax Lead, and don't issue Australian invoices until it is settled.
+
+## Decided by the Tax Lead, 28 December 2026
+
+1. **Rate source:** AU-10 (GST Act) for 10% from 1 July 2000, with S16 as supporting. That the rate has been 10% without a break
+   since 2000 is **NOT FOUND IN SOURCES**; AU-10 is the 1 January 2026 compilation.
+2. **Redistribution permission:** from each publisher's own terms. They are quoted under "Licences: Australian sources" in
+   [SOURCE_REGISTER.md](../tax-implementation/sources/SOURCE_REGISTER.md).
+3. **AU-18:** kept in the repository's source register only. Not needed to go live.
+4. **Source approval:** for the pilot, the Checker compares the SHA-256 and signs the table in step 1. A proper second-person
+   approval in the app is logged in [GAP_MAP.md](../tax-implementation/GAP_MAP.md).

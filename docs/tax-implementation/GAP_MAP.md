@@ -235,6 +235,10 @@ Plus: approval of the Tenant Tax Approver amendment (see `TAX_ROLES_GUIDE.md`) a
 - [x] Stripe Account Links; payout and fee reconciliation (P1-8).
 - [x] HMRC VAT and ABN Lookup adapters behind flags (P1-9).
 
+### Logged later
+
+- [ ] **Sources need a second-person approval in the app** (Tax Lead, 28 Dec 2026). Today, capturing a source's evidence records the uploader as its reviewer (`registry_service.attach_evidence`) and the source then counts as approved (`policy_service.source_dependency_status`). For the Australian pilot the checker compares the SHA-256 and signs the table in `docs/tax/AU_PRODUCTION_SETUP.md`, step 1.
+
 ### P2 — expansion
 
 - [x] HMRC, ATO, CRA source parsers with licence records (P2-1).

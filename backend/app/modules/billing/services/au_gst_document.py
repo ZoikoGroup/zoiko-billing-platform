@@ -25,6 +25,8 @@ MISSING_ABN = ("Add a valid ABN (11 digits) for the company that issues this inv
                "show the seller's ABN")
 MISSING_SELLER_NAME = "Add the seller's name — required on an Australian tax invoice"
 MISSING_BUYER = ("Add the customer's name or ABN — required on an Australian tax invoice of $1,000 or more")
+MISSING_REASON = ("Give a short reason for the adjustment (at least two words), e.g. 'Price corrected'. "
+                  "Australian adjustment notes must show it.")
 MISSING_DESCRIPTION = "Add a description to every line — required on an Australian tax invoice"
 
 
@@ -129,6 +131,34 @@ def buyer_lines(db: Optional[Session], organization_id: Optional[int], customer)
             label = "GSTIN:" if re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]{3}", key) else "GST No."
         out.append(buyer_number_line(value, label))
     return out
+
+
+def is_brief_reason(reason: Any) -> bool:
+    """"a brief explanation of the reason for the adjustment" (AU-19 s 4(1)(e)): at least two words."""
+    return len([word for word in _clean(reason).split() if any(ch.isalpha() for ch in word)]) >= 2
+
+
+def adjustment_check(db: Session, organization_id: int, note, org_config, *, tax_amount=None, reason=None) -> tuple:
+    """(message, blocks) for a credit or debit note of an Australian seller that adjusts GST without a brief reason;
+    (None, False) otherwise. Tax Lead decision C6/C7 (28 Dec 2026): refused on automatic GST, a warning when the company
+    types its own tax and has a valid ABN. ``note`` may be the invoice when the note does not exist yet."""
+    from app.modules.billing.services import uk_vat_document as docs
+
+    tax = getattr(note, "tax_amount", None) if tax_amount is None else tax_amount
+    if Decimal(str(tax or 0)) == 0 or is_brief_reason(getattr(note, "reason", None) if reason is None else reason):
+        return None, False
+    s = docs.seller(db, organization_id, note, org_config)
+    if not s.is_au:
+        return None, False
+    entity = s.entity
+    if entity is None:                         # a note with no invoice belongs to the organization's default company
+        from app.modules.tax.models import SellerLegalEntity as Entity
+
+        entity = db.query(Entity).filter(Entity.organization_id == organization_id, Entity.is_default.is_(True),
+                                         Entity.country_code == "AU").first()
+    if on_automatic_gst(db, organization_id, entity):
+        return MISSING_REASON, True
+    return (MISSING_REASON, False) if s.vat_number else (None, False)
 
 
 def issue_check(db: Session, organization_id: int, invoice, customer, org_config) -> tuple:

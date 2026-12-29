@@ -189,7 +189,9 @@ def get_credit_note(
     current_user=Depends(get_current_user),
 ):
     svc = CreditNoteService(db)
-    return svc.with_approver(svc.get_credit_note(cn_id=cn_id, organization_id=current_user.organization_id))
+    cn = svc.get_credit_note(cn_id=cn_id, organization_id=current_user.organization_id)
+    cn.adjustment_note_warning = svc.adjustment_note_warning(cn)      # plain attribute, not a column: nothing is saved
+    return svc.with_approver(cn)
 
 
 @router.put("/{cn_id}", response_model=CreditNoteResponse)
