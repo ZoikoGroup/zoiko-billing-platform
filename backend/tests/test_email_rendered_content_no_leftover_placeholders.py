@@ -87,6 +87,10 @@ def _render(wrapper):
     return _render_template(body, context)
 
 
+SELLER_LED = {f"{n}.html" for n in ("invoice_sent", "invoice_voided", "quote_sent", "credit_note_issued", "debit_note_issued",
+                                    "refund_processed", "write_off_executed", "payment_received")}
+
+
 def test_wrappers_were_discovered():
     assert len(WRAPPERS) >= 40, (
         f"expected the full wrapper inventory, discovered {len(WRAPPERS)}"
@@ -110,6 +114,11 @@ def test_no_leftover_placeholders(wrapper):
 def test_every_wrapper_renders_the_logo(wrapper):
     _name, template, _keys = wrapper
     html = _render(wrapper)
+    if template in SELLER_LED:                    # a tenant's customer reads the seller's name, never our logo (item 137)
+        assert "<img" not in html and _BRANDING_DEFAULTS["company_name"] in html and "Sent via Zoiko Billing" in html
+        own = _render_template(_load_template(template), {**_branding(), "own_logo_url": "https://seller.example/logo.png"})
+        assert re.findall(r'<img[^>]*\ssrc="([^"]*)"', own) == ["https://seller.example/logo.png"]
+        return
     expected = _BRANDING_DEFAULTS["logo_url"]
     match = re.search(r'<img[^>]*\ssrc="([^"]*)"[^>]*>', html)
     assert match, f"{wrapper[0]} -> {template} has no logo image"

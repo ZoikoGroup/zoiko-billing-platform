@@ -14,7 +14,7 @@ vi.mock("../../service/platformSelfServiceApi", () => ({
   invalidateZoikoSubscriptionCache: vi.fn(),
 }));
 
-vi.mock("../billing/utils/CurrencyContext", () => ({
+vi.mock("../billing/utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "",
   useCurrency: () => ({ baseCurrency: "INR", loading: false }),
 }));
 

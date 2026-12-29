@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle } from "lucide-react";
 import { stripeConnectApi } from "../../../service/billingService";
+import { mayEditBilling } from "../../../components/EditorOnly";
 
 // Reason codes from GET /stripe/connect/payment-readiness (backend
 // stripe_connect_service.online_payment_readiness).
@@ -39,7 +40,7 @@ export default function OnlinePaymentBanner({ className = "" }) {
       <span className="flex-1 min-w-0">
         <strong>Online payment unavailable.</strong> {text}
       </span>
-      {readiness.reason !== "platform_key_missing" && (
+      {readiness.reason !== "platform_key_missing" && mayEditBilling() && (
         <Link to="/billing/payments/stripe" className="font-medium underline hover:text-amber-900">
           {action}
         </Link>

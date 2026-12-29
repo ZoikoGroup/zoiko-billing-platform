@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
 from typing import Any, List, Optional
 from app.modules.billing.services.issuing_company import issuing_config
+from app.modules.billing.utils.document_dates import styled
 from app.modules.billing.services.document_prefs import prefs_from_config
 
 from app.modules.billing.utils.currency_utils import get_currency_decimal_digits, round_money
@@ -84,9 +85,9 @@ def _fmt_date(value: Any) -> str:
     if not value:
         return ""
     if hasattr(value, "strftime"):
-        from app.modules.billing.utils.money_display import doc_date
+        from app.modules.billing.utils.document_dates import current_date
 
-        return doc_date(value, "%B %d, %Y")
+        return current_date(value)
     return str(value)
 
 
@@ -1572,6 +1573,7 @@ def _build_quote_document(
     return buffer.getvalue()
 
 
+@styled
 def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, status=None) -> bytes:
     """Render an invoice PDF matching the on-screen React preview design.
     `items` is a list of InvoiceItem rows; `db` is optional and only used to
@@ -1734,7 +1736,6 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
         notes = f"Thank you for your business. This is an automatically generated {invoice_label.lower()} from {org_name}."
 
     org_footer_lines = [
-        f"{org_name} via Zoiko Billing",
         _org_legal_entity(org_config, org_name),
         _org_billing_address(org_config),
         getattr(org_config, "billing_phone", None) or getattr(org_config, "phone", None),
@@ -1807,6 +1808,7 @@ def _uk_invoice_kwargs(uk, invoice) -> dict:
             "round_off": getattr(invoice, "round_off", None)}
 
 
+@styled
 def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) -> bytes:
     """Render a simple, clean credit note PDF. Credit notes have no line
     items (a single lump-sum amount, unlike invoices/quotes) so the "items"
@@ -1847,8 +1849,9 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     if against:
         detail_rows.append(("Against Invoice", against))
 
+    note = _customer_note(credit_note)
     item_rows = [
-        (credit_note.reason or "Credit note", "1", credit_note.subtotal, credit_note.tax_amount, credit_note.subtotal + (credit_note.tax_amount or 0) - (credit_note.discount_amount or 0)),
+        ("Credit note", "1", credit_note.subtotal, credit_note.tax_amount, credit_note.subtotal + (credit_note.tax_amount or 0) - (credit_note.discount_amount or 0)),
     ]
 
     return _build_document(
@@ -1867,9 +1870,18 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
         discount_amount=getattr(credit_note, "discount_amount", None),
         tax_amount=credit_note.tax_amount,
         total_amount=credit_note.total_amount,
-        notes=getattr(credit_note, "reason", None),
+        notes=note,
         footer_text=getattr(org_config, "invoice_footer", None),
     )
+
+
+def _customer_note(credit_note, reason_required: bool = False) -> Optional[str]:
+    """Item 135 (Tax Lead, 29 Dec 2026): the reason is internal; a customer reads only the "Note to customer". The exception is
+    an Australian adjustment note: the law asks for a brief explanation of the reason on it (AU-19 s 4(1)(e)), so without a
+    note to the customer the reason is still printed there."""
+    note = (getattr(credit_note, "customer_note", None) or "").strip()
+    text = note or ((getattr(credit_note, "reason", None) or "").strip() if reason_required else "")
+    return _xml(text).replace("\n", "<br/>") or None
 
 
 def _credit_type_label(db, note) -> Optional[str]:
@@ -1985,13 +1997,14 @@ def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, d
         item_rows=[],
         currency=currency,
         subtotal=None, discount_amount=None, tax_amount=None, total_amount=credit_note.total_amount,
-        notes=getattr(credit_note, "reason", None),
+        notes=_customer_note(credit_note, reason_required=adjusts),
         footer_text=getattr(org_config, "invoice_footer", None),
         footer_lines=ukdoc.footer_lines(uk.seller, org_config),
         uk_table=table, uk_totals=totals, uk_statements=statements,
     )
 
 
+@styled
 def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invoice_number: Optional[str] = None) -> bytes:
     """Render a governed debit note PDF (P1-6): one row per debited line, the India GST split when the snapshot
     has it, and the IRN/signed QR when the note has an IRP record. All amounts come from the stored note."""
@@ -2145,6 +2158,7 @@ def _money_document_seller(document, org_config, db=None):
     return value("company_name") or "Zoiko Billing", [ln for ln in lines if ln] + seller_ids, None, org_config
 
 
+@styled
 def generate_refund_pdf(refund, customer, org_config=None, db=None) -> bytes:
     """Render a simple, clean refund receipt PDF. Refunds have no line items
     (a single lump-sum amount, like credit notes) so the "items" table gets
@@ -2205,6 +2219,7 @@ def generate_refund_pdf(refund, customer, org_config=None, db=None) -> bytes:
     )
 
 
+@styled
 def generate_write_off_pdf(write_off, customer, org_config=None, db=None) -> bytes:
     """Render a simple, clean write-off notice PDF. Write-offs have no line
     items (a single lump-sum amount, like credit notes/refunds) so the
@@ -2263,6 +2278,7 @@ def generate_write_off_pdf(write_off, customer, org_config=None, db=None) -> byt
     )
 
 
+@styled
 def generate_quote_pdf(quote, customer, items, org_config=None, db=None, status=None) -> bytes:
     """Render an estimate/quote PDF matching the on-screen invoice preview's
     design language (`_build_quote_document`). `items` is a list of
@@ -2384,7 +2400,6 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None, status=
         notes = f"Thank you for your interest. This is an automatically generated estimate from {org_name}."
 
     org_footer_lines = [
-        f"{org_name} via Zoiko Billing",
         _org_legal_entity(org_config, org_name),
         _org_billing_address(org_config),
         getattr(org_config, "billing_phone", None) or getattr(org_config, "phone", None),

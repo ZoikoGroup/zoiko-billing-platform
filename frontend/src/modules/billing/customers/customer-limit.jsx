@@ -19,6 +19,7 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, Lock } from "lucide-react";
 import { platformSelfServiceApi } from "../../../service/platformSelfServiceApi";
 import { SUBSCRIPTION_PAGE } from "../../../components/useSubscriptionLock";
+import { mayEditBilling } from "../../../components/EditorOnly";
 
 export const CUSTOMER_LIMIT_KEY = "billing.customer.max";
 // Same "near" threshold as WorkspaceZoikoSubscriptionPage's usage bars.
@@ -50,6 +51,7 @@ export function customerLimitFromPlanLimits(payload) {
 export function useCustomerLimit() {
   const [state, setState] = useState(null);
   const refresh = useCallback(() => {
+    if (!mayEditBilling()) return undefined;        // only people who add customers need the cap; the server refuses the rest
     let alive = true;
     Promise.resolve()
       .then(() => platformSelfServiceApi.getPlanLimits())

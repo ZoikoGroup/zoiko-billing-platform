@@ -22,6 +22,7 @@ vi.mock("../context/CommandCenterContext", () => ({
 }));
 vi.mock("../service/orgAdminService", () => ({
   getOrganizationDetails: vi.fn(() => new Promise(() => {})),
+  getMyOrganization: vi.fn(async () => ({ organization_name: "Amazons Ltd" })),
 }));
 const live = vi.hoisted(() => ({ state: { unreadCount: 0, items: [], ready: true, status: "live" } }));
 vi.mock("../service/notificationsLive", () => ({
@@ -110,5 +111,19 @@ describe("TopBar notification icon", () => {
     const button = screen.getByRole("button", { name: /notifications/i });
     expect(button).toBeDisabled();
     expect(screen.queryByRole("link", { name: /notifications/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("a Finance Approver's header (item 119)", () => {
+  it("names the organization and the role, and has a working bell with the unread count", async () => {
+    useAuth.mockReturnValue({ user: { id: 3, role: "finance_approver", email: "fa@example.com" }, role: "finance_approver", logout: vi.fn() });
+    live.state = { ...live.state, unreadCount: 4, ready: true };
+    renderTopBar();
+    expect(await screen.findByText("Amazons Ltd")).toBeInTheDocument();
+    expect(screen.getAllByText("Finance Approver").length).toBeGreaterThan(0);
+    const bell = screen.getByRole("button", { name: /notifications/i });
+    expect(bell).toBeEnabled();
+    expect(bell).toHaveAccessibleName(/4/);
+    live.state = { ...live.state, unreadCount: 0 };
   });
 });

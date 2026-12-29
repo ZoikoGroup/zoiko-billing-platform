@@ -223,7 +223,7 @@ def test_finance_approvers_are_told_when_something_needs_approval_and_the_maker_
     _held(world, "debit_note")
     for fa in (world["approver"], world["fa2"]):
         notes = _notes(world, fa, "approval_requested")
-        assert len(notes) == 1 and "Debit note" in notes[0].title and notes[0].link == "/billing/approvals"
+        assert len(notes) == 1 and "Debit note" in notes[0].title and notes[0].link.startswith("/billing/approvals?open=held:")
     assert _notes(world, world["proposer"]) == [] and _notes(world, world["other_user"]) == []        # maker, other tenant
 
 

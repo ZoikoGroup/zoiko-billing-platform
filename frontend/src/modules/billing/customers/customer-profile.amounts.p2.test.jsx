@@ -20,7 +20,7 @@ vi.mock("../../../service/billingConfigCache", () => ({
   loadGlobalBillingConfig: vi.fn(() => Promise.resolve({})),
   subscribeBillingConfigInvalidation: vi.fn(() => () => {}),
 }));
-vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "USD" }) }));
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: "USD" }) }));
 vi.mock("../utils/TerminologyContext", () => ({ useTerminology: () => ({ singular: "Customer", plural: "Customers" }) }));
 
 import CustomerProfilePage from "./customer-profile";

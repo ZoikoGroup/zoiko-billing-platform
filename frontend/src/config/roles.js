@@ -55,6 +55,10 @@ export function financeApproverMayOpen(pathname) {
   return FINANCE_APPROVER_ALLOWED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 }
 
+/** May this role follow a link? Only a Finance Approver's pages are limited here; the route guard uses the same list. */
+export const mayFollowLink = (role, href) => role !== ROLES.FINANCE_APPROVER || !href || financeApproverMayOpen(href)
+  || /^\/organization-admin\/(accounting-export|payout-reconciliation)(\/|\?|$)/.test(href);
+
 // ── Platform roles (super_admin sub-roles, Phase 3B/4) ──────────────────────
 // Client-side MIRROR of backend app/core/capabilities.py. Used only to avoid
 // firing requests the server will certainly deny (403 noise); the backend

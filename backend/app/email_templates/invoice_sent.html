@@ -71,13 +71,8 @@
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                   <tr>
                     <td align="left" valign="middle" style="padding-right:16px;">
-                      <img src="{{logo_url}}" alt="{{company_name}}" width="160" style="display:block; width:160px; max-width:160px; height:auto;" />
-                      <span style="display:block; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:rgba(255,255,255,0.85); margin-top:8px;">
-                        Zoiko Billing
-                      </span>
-                      <span style="display:block; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; color:rgba(255,255,255,0.75); margin-top:2px;">
-                        {{company_name}}
-                      </span>
+                      {{#if own_logo_url}}<img src="{{own_logo_url}}" alt="{{company_name}}" width="160" style="display:block; width:160px; max-width:160px; height:auto; margin-bottom:8px;" />{{/if}}
+                      <span style="display:block; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:20px; line-height:26px; font-weight:700; color:#FFFFFF;">{{company_name}}</span>
                     </td>
                     <td align="right" valign="middle" class="hide-mobile">
                       <span style="display:inline-block; background-color:rgba(255,255,255,0.18); color:#FFFFFF; font-size:11px; font-weight:700; padding:6px 14px; border-radius:20px; text-transform:uppercase; letter-spacing:0.6px;">
@@ -239,7 +234,7 @@
             <tr>
               <td style="padding:24px 32px 32px 32px;" class="fluid-padding" align="center">
                 <p style="margin:0 0 6px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12.5px; color:#57606a; text-align:center;">
-                  {{company_name}} via Zoiko Billing
+                  {{company_name}}
                   {{#if support_email}}
                   <span style="color:#d0d7de;">&nbsp;&middot;&nbsp;</span>
                   <a href="mailto:{{support_email}}" style="color:#2563EB; text-decoration:none; font-weight:600;">Support</a>
@@ -262,7 +257,7 @@
                   Mandatory transactional message &mdash; not affected by marketing preferences.
                 </p>
                 <p style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:18px; color:#CBD5E1; text-align:center;">
-                  Sent by Zoiko Billing on behalf of {{company_name}}.
+                  Sent via Zoiko Billing
                 </p>
               </td>
             </tr>

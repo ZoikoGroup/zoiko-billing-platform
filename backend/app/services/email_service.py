@@ -141,6 +141,7 @@ def _branding_defaults() -> dict:
         "support_email": "",
         "website": "",
         "logo_url": _default_logo_url(),
+        "own_logo_url": "",                                # the seller's own logo; none = its name is the heading (item 137)
         "invoice_footer": "",
         "legal_entity": "",
         "billing_address": "",
@@ -208,6 +209,7 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
                     "support_email": getattr(config, "support_email", None) or config.billing_email or "",
                     "website": config.website or "",
                     "logo_url": config.logo_url or _default_logo_url(),
+                    "own_logo_url": config.logo_url or "",
                     "invoice_footer": config.invoice_footer or "",
                     "legal_entity": legal_entity,
                     "billing_address": billing_address,
@@ -287,7 +289,7 @@ def _merge_context(branding: dict, context: dict, is_platform: bool) -> dict:
     context (some callers pass an empty support_email)."""
     merged = {**branding, **context}
     if is_platform:
-        for key in ("company_name", "support_email", "logo_url"):
+        for key in ("company_name", "support_email", "logo_url", "own_logo_url"):
             merged[key] = branding.get(key, "")
     return merged
 
@@ -2102,7 +2104,7 @@ def send_credit_note_email(
     issue_date: str,
     total_amount: str,
     currency: str = "USD",
-    reason: str = "",
+    customer_note: str = "",          # item 135: what the customer reads; the internal reason is never passed here
     organization_id=None,
     db=None,
     pdf_bytes: bytes = None,
@@ -2120,7 +2122,7 @@ def send_credit_note_email(
         "issue_date": issue_date,
         "total_amount": total_amount,
         "currency": currency,
-        "reason": reason,
+        "customer_note": _html.escape(customer_note or "").replace("\n", "<br/>"),
         **(details or {}),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="credit_note.issued", event_id=event_id)
 

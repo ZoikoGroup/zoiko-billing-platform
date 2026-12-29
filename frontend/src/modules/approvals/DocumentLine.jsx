@@ -17,6 +17,7 @@ export default function DocumentLine({ item, className = "" }) {
     <div data-testid="approval-document" className={className}>
       <p className="break-words text-xs font-medium text-slate-800">{documentText(item.document)}</p>
       {basis ? <p className="text-xs text-slate-600">{basis}</p> : null}
+      {item.document.customer_note ? <p className="break-words text-xs text-slate-600">Note to customer: {item.document.customer_note}</p> : null}
     </div>
   );
 }

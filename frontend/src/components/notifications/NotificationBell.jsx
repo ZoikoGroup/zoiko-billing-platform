@@ -19,7 +19,7 @@ function NotificationRow({ n, onOpen, compact = false }) {
         <Icon className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[13px] ${n.read ? "font-medium text-slate-700" : "font-semibold text-slate-900"}`}>{n.title}</span>
+        <span className={`line-clamp-2 break-words text-[13px] ${n.read ? "font-medium text-slate-700" : "font-semibold text-slate-900"}`}>{n.title}</span>
         {n.body && <span className={`block text-xs text-slate-500 ${compact ? "truncate" : "line-clamp-2"}`}>{n.body}</span>}
         <span className="mt-0.5 block text-[11px] text-slate-400">{formatRelativeTime(n.created_at)}</span>
       </span>
@@ -86,7 +86,7 @@ export default function NotificationBell({ feedHref }) {
 
       {open && (
         <div role="dialog" aria-label="Notifications"
-          className="absolute right-0 z-50 mt-2 w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+          className="absolute right-0 z-50 mt-2 w-96 max-sm:fixed max-sm:inset-x-3 max-sm:top-16 max-sm:mt-0 max-sm:w-auto overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
             <div className="flex items-center gap-2">
               <p className="text-sm font-bold text-slate-900">Notifications</p>

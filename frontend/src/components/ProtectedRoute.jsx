@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { getAccessToken, getStoredUser } from "../api/client";
+import { AUTH_INVALID_EVENT } from "../service/api";
 import { ROLE_DEFAULT_REDIRECT, financeApproverMayOpen } from "../config/roles";
 
 const ROLE_PATH_RULES = {
@@ -47,10 +48,18 @@ const ROLE_PATH_RULES = {
 
 export default function ProtectedRoute() {
   const location = useLocation();
+  // The session can end while a page is open. Go to sign-in then (and back here after it), instead of leaving the person on a
+  // page that only says "sign in again" (item 129).
+  const [ended, setEnded] = useState(false);
+  useEffect(() => {
+    const onEnd = () => setEnded(true);
+    window.addEventListener(AUTH_INVALID_EVENT, onEnd);
+    return () => window.removeEventListener(AUTH_INVALID_EVENT, onEnd);
+  }, []);
   if (!getAccessToken()) {
     // Zoiko staff pages have their own sign-in (22 Dec 2026).
     const staffArea = location.pathname.startsWith("/super-admin");
-    return <Navigate to={staffArea ? "/super-admin/login" : "/login"} replace state={{ from: location }} />;
+    return <Navigate to={staffArea ? "/super-admin/login" : "/login"} replace state={{ from: location, ...(ended ? { sessionEnded: true } : {}) }} />;
   }
   const user = getStoredUser();
   const role = user?.role;

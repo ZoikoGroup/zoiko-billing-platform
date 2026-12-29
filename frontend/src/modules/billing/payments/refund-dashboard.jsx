@@ -19,6 +19,7 @@ import {
 import { Button, StatGroup } from "../../../components/billing-ui";
 import { REFUND_IN_FLIGHT_STATUSES, REFUND_FAILED_OR_CANCELLED_STATUSES } from "./refund-constants";
 import usePolling from "../../../hooks/usePolling";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 
 const REFUND_CRUMBS = [{ label: "Billing", href: "/billing" }, { label: "Payments", href: "/billing/payments" }, { label: "Refunds" }];
 
@@ -253,7 +254,7 @@ export default function RefundDashboard() {
         refreshing={refreshing}
         onExportCSV={() => handleExport("csv")}
         onExportJSON={() => handleExport("json")}
-        primaryAction={<Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/refunds")}>New Refund</Button>}
+        primaryAction={<EditorOnly><Button variant="primary" icon={PlusCircle} onClick={() => navigate("/billing/refunds")}>New Refund</Button></EditorOnly>}
       />
 
       <BusinessInsights items={insightItems} />
@@ -289,7 +290,7 @@ export default function RefundDashboard() {
                 </PieChart>
               </ResponsiveContainer>
             ) : (
-              <EmptyStateWidget message="No status distribution data" icon={PieChartIcon} ctaText="New Refund" onCtaClick={() => navigate("/billing/refunds")} />
+              <EmptyStateWidget message="No status distribution data" icon={PieChartIcon} ctaText={mayEditBilling() ? "New Refund" : undefined} onCtaClick={() => navigate("/billing/refunds")} />
             )}
           </ChartErrorBoundary>
         </ChartCard>

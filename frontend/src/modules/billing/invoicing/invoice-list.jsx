@@ -15,7 +15,10 @@ import { toIso } from "../utils/DateRangeContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import { PageHeader, Button, DataTable, SearchInput, Select } from "../../../components/billing-ui";
 import { useDropUrlParam } from "../utils/useListUrlFilters";
+import useColumnChoice, { ColumnPicker } from "../utils/useColumnChoice";
+import { InvoiceCreditCell } from "./credit-note-ui";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
+import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
 
 
 const ITEMS_PER_PAGE = 15;
@@ -205,28 +208,26 @@ export default function InvoicingPage() {
     { key: "invoice_number", label: "Invoice", sortable: true, render: (r) => (
       <span className="font-semibold text-slate-800 hover:text-brand-600 transition-colors whitespace-nowrap cursor-pointer">{r.invoice_number || `#${r.id}`}</span>
     )},
-    { key: "customer_name", label: singular, sortable: true, render: (r) => r.customer_name || r.customer?.name || "—" },
-    { key: "issue_date", label: "Invoice Date", sortable: true, render: (r) => <span className="text-xs text-slate-500 whitespace-nowrap">{formatDisplayDate(r.issue_date)}</span> },
-    { key: "due_date", label: "Due Date", sortable: true, render: (r) => <span className="text-xs text-slate-500 whitespace-nowrap">{formatDisplayDate(r.due_date)}</span> },
-    { key: "total_amount", label: "Amount", sortable: true, align: "right", render: (r) => <span className="font-semibold text-slate-800 whitespace-nowrap">{formatDisplayCurrency(r.total || r.total_amount, "—", r.currency)}</span> },
-    { key: "paid_amount", label: "Paid", align: "right", render: (r) => <span className="text-sm text-emerald-700 whitespace-nowrap">{formatDisplayCurrency(r.fully_credited ? 0 : r.paid_amount, "—", r.currency)}</span> },
-    { key: "balance_due", label: "Balance", align: "right", render: (r) => <span className="text-sm text-red-600 whitespace-nowrap">{formatDisplayCurrency(r.balance_due, "—", r.currency)}</span> },
-    { key: "currency", label: "Currency", align: "center", render: (r) => <span className="text-xs font-medium text-slate-500 whitespace-nowrap">{r.currency}</span> },
+    { key: "customer_name", label: singular, sortable: true, mobileRole: "meta", render: (r) => <span className="wrap-anywhere">{r.customer_name || r.customer?.name || "—"}</span> },
+    { key: "issue_date", label: "Invoice Date", sortable: true, optional: true, render: (r) => <span className="text-xs text-slate-500 whitespace-nowrap">{formatDisplayDate(r.issue_date, r.seller_country)}</span> },
+    { key: "due_date", label: "Due Date", sortable: true, optional: true, render: (r) => <span className="text-xs text-slate-500 whitespace-nowrap">{formatDisplayDate(r.due_date, r.seller_country)}</span> },
+    { key: "total_amount", label: "Total", sortable: true, align: "right", mobileRole: "amount", render: (r) => <span className="font-semibold text-slate-800 whitespace-nowrap">{formatDisplayCurrency(r.total || r.total_amount, "—", r.currency)}</span> },
+    { key: "paid_amount", label: "Paid", align: "right", optional: true, render: (r) => <span className="text-sm text-emerald-700 whitespace-nowrap">{formatDisplayCurrency(r.fully_credited ? 0 : r.paid_amount, "—", r.currency)}</span> },
+    { key: "balance_due", label: "Balance", align: "right", render: (r) => <span className={`text-sm whitespace-nowrap ${Number(r.balance_due) > 0 ? "font-semibold text-slate-900" : "text-slate-600"}`}>{formatDisplayCurrency(r.balance_due, "—", r.currency)}</span> },
+    { key: "currency", label: "Currency", align: "center", optional: true, mobileRole: "hidden", render: (r) => <span className="text-xs font-medium text-slate-500 whitespace-nowrap">{r.currency}</span> },
     { key: "status", label: "Status", sortable: true, render: (r) => (
       <span className="inline-flex flex-wrap items-center gap-1">
         <StatusBadge status={r.fully_credited ? "credited" : r.status} />
         {isPastDueUnflagged(r) && (
           <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700" title="Past its due date; included in Overdue">Past due</span>
         )}
-        {["sent", "paid", "overdue", "partially_paid"].includes(String(r.status || "").toLowerCase()) && !r.fully_credited && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); navigate(`/billing/credit-notes?invoice_id=${r.id}`); }}
-            aria-label={`Create credit note for ${r.invoice_number || r.id}`}
-            className="min-h-6 whitespace-nowrap rounded px-1 text-xs font-medium text-brand-700 underline hover:text-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 max-md:min-h-11">Credit note</button>
-        )}
       </span>
     ) },
-    { key: "updated_at", label: "Last Updated", render: (r) => <span className="text-xs text-slate-500">{r.updated_at ? formatDisplayDate(r.updated_at) : "—"}</span> },
+    { key: "credit", label: "Credit notes", mobileRole: "actions", render: (r) => <InvoiceCreditCell invoice={r} onCreate={() => navigate(`/billing/credit-notes?invoice_id=${r.id}`)} /> },
+    { key: "updated_at", label: "Last Updated", optional: true, mobileRole: "hidden", render: (r) => <span className="text-xs text-slate-500">{r.updated_at ? formatDisplayDate(r.updated_at, r.seller_country) : "—"}</span> },
   ];
+
+  const { visible, picker } = useColumnChoice("zoiko_invoice_columns", columns, ["issue_date", "due_date"]);
 
   const toggleSort = (field) => {
     setSortField(field);
@@ -363,9 +364,9 @@ export default function InvoicingPage() {
               <Button variant="secondary" icon={BarChart3} onClick={() => navigate("/billing/invoices/dashboard")}>
                 Dashboard
               </Button>
-              <Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
+              <EditorOnly><Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
                 Create Invoice
-              </Button>
+              </Button></EditorOnly>
             </>
           }
         />
@@ -411,7 +412,7 @@ export default function InvoicingPage() {
                 <RefreshCw size={18} className={refreshing ? "animate-spin" : ""} />
               </button>
             </div>
-            <span className="text-xs font-medium text-slate-500">{total} invoice(s)</span>
+            <div className="flex items-center gap-3"><span className="text-xs font-medium text-slate-600">{countLabel(total)}</span><ColumnPicker {...picker} /></div>
           </div>
 
           {showFilters && (
@@ -467,7 +468,7 @@ export default function InvoicingPage() {
             ))}
           </div>
         </div>
-        <div className="p-6">
+        <div className="p-3 sm:p-6">
           {notice && (
             <div role={notice.tone === "error" ? "alert" : "status"}
               className={`mb-4 flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm ${
@@ -479,7 +480,10 @@ export default function InvoicingPage() {
           )}
           {ConfirmationDialog}
           <DataTable
-            columns={columns}
+            columns={visible}
+            mobile="cards"
+            minWidth={640}
+            caption="Invoices"
             data={invoices}
             rowKey={(row) => row.id}
             onRowClick={(row) => navigate(`/billing/invoices/${row.id}`)}
@@ -494,20 +498,20 @@ export default function InvoicingPage() {
               { label: "Cancel", icon: Ban, onClick: () => runBulkInvoiceAction("cancel") },
               { label: "Export (JSON)", icon: Download, onClick: () => runBulkInvoiceAction("export") },
               { label: "Delete", icon: Trash2, onClick: () => runBulkInvoiceAction("delete") },
-            ]}
+            ].filter((a) => mayEditBilling() || a.label.startsWith("Export"))}
             emptyTitle="No invoices found"
             emptyMessage={search || statusFilter || currencyFilter || dateFrom || dateTo ? "Try adjusting your search or filters" : "No invoices yet"}
             emptyIcon={Receipt}
             emptyAction={!search && !statusFilter && !currencyFilter ? (
-              <Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
+              <EditorOnly><Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
                 Create your first invoice
-              </Button>
+              </Button></EditorOnly>
             ) : undefined}
             striped
           />
         </div>
         <Pagination page={safePage} totalPages={totalPages} onPageChange={setCurrentPage}>
-          {total} total invoice(s)
+          {countLabel(total)}
         </Pagination>
       </div>
       </div>

@@ -1,9 +1,13 @@
+import { shortDate } from "../../utils/dateText";
 import { useEffect, useId, useRef } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Clock, X } from "lucide-react";
 import { StatusPill } from "../../components/saas-ui";
 import DocumentLine from "./DocumentLine";
 import { ageText, fullDate, money } from "./approvalsUi";
+
+/** A date reads as a date, not as 2026-01-01. */
+const plainValue = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) && shortDate(v)) || String(v);
 
 export function Diff({ rows }) {
   if (!rows?.length) return null;
@@ -15,8 +19,8 @@ export function Diff({ rows }) {
         {rows.map((r, i) => (
           <tr key={`${r.field}-${i}`} className="border-t border-slate-100 align-top">
             <th scope="row" className="py-1 pr-3 font-medium capitalize text-slate-800">{r.field}</th>
-            <td className="py-1 pr-3 text-slate-600">{r.old == null || r.old === "" ? "—" : String(r.old)}</td>
-            <td className="py-1 font-medium text-slate-900">{r.new == null ? "—" : String(r.new)}</td>
+            <td className="py-1 pr-3 text-slate-600">{r.old == null || r.old === "" ? "—" : plainValue(r.old)}</td>
+            <td className="py-1 font-medium text-slate-900">{r.new == null ? "—" : plainValue(r.new)}</td>
           </tr>
         ))}
       </tbody>
@@ -85,8 +89,8 @@ export default function ReviewDrawer({ item, suspended, onClose, onDecide }) {
 
           <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-2 text-sm">
             <dt className="text-slate-600">Requested by</dt><dd className="font-medium text-slate-900">{item.created_by || "—"}</dd>
-            <dt className="text-slate-600">Requested</dt><dd className="text-slate-900" title={fullDate(item.created_at)}>{item.created_at ? `${fullDate(item.created_at)} (${ageText(item.created_at)})` : "—"}</dd>
-            {item.tax_impact ? (<><dt className="text-slate-600">Tax impact</dt><dd className="text-slate-900">{item.tax_impact}</dd></>) : null}
+            <dt className="text-slate-600">Requested</dt><dd className="text-slate-900" title={fullDate(item.created_at, item.document?.seller_country)}>{item.created_at ? `${fullDate(item.created_at, item.document?.seller_country)} (${ageText(item.created_at)})` : "—"}</dd>
+            {item.tax_impact && item.document?.tax == null ? (<><dt className="text-slate-600">Tax impact</dt><dd className="text-slate-900">{item.tax_impact}</dd></>) : null}
             {item.consequence ? (<><dt className="text-slate-600">If approved</dt><dd className="text-slate-900">{item.consequence}</dd></>) : null}
           </dl>
 
@@ -95,7 +99,7 @@ export default function ReviewDrawer({ item, suspended, onClose, onDecide }) {
             <ol className="mt-2 space-y-3 border-l border-slate-200 pl-4 text-sm">
               <li className="relative"><span aria-hidden="true" className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-blue-600" />
                 <p className="font-medium text-slate-900">Requested{item.created_by ? ` by ${item.created_by}` : ""}</p>
-                <p className="text-xs text-slate-600">{fullDate(item.created_at)}</p></li>
+                <p className="text-xs text-slate-600">{fullDate(item.created_at, item.document?.seller_country)}</p></li>
               <li className="relative"><span aria-hidden="true" className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-slate-400 bg-white" />
                 <p className="font-medium text-slate-900">Waiting for a decision</p></li>
             </ol>

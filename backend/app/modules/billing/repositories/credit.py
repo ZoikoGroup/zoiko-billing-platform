@@ -134,6 +134,14 @@ class CreditNoteRepository(BaseRepository[CreditNote]):
         ).scalar()
         return float(result)
 
+    def get_outstanding_by_currency(self, organization_id: int) -> List[Dict[str, Any]]:
+        """Credit issued and not applied yet, one figure per currency: pounds and rupees are never added together (item 128)."""
+        rows = self.db.query(CreditNote.currency, func.sum(CreditNote.remaining_amount)).filter(
+            CreditNote.organization_id == organization_id, CreditNote.is_active == True,  # noqa: E712
+            CreditNote.status.in_(["issued", "partially_applied"]), CreditNote.remaining_amount > 0,
+        ).group_by(CreditNote.currency).order_by(CreditNote.currency).all()
+        return [{"currency": currency, "amount": str(amount)} for currency, amount in rows]
+
     def list_paginated(
         self,
         organization_id: int,

@@ -8,6 +8,8 @@ import { ErrorState, Spinner, EmptyState } from "../../components/billing-shared
 import { formatMoney } from "../tax-governance/money";
 import PanelSection from "./PanelSection";
 import { parseInstant } from "../../utils/billing-helpers";
+import { getStoredUser } from "../../api/client";
+import { mayFollowLink } from "../../config/roles";
 
 const CODE_TEXT = {
   AMOUNT_MISMATCH: "Amount differs from the Billing payment",
@@ -74,7 +76,7 @@ export default function PayoutReconciliationPage() {
       <PageHeader title="Payout reconciliation" description="Stripe payouts and fees against your Billing payments. Nothing is changed or moved automatically." icon={Scale} />
       <div role="status" data-testid="reconciliation-headline" className={`rounded-xl border px-4 py-3 text-sm font-medium ${TONE[h.tone]}`}>
         {h.text}{" "}
-        {h.link ? <Link className="font-semibold text-brand-700 underline" to={h.link.to}>{h.link.label}</Link> : null}
+        {h.link && mayFollowLink(getStoredUser()?.role, h.link.to) ? <Link className="font-semibold text-brand-700 underline" to={h.link.to}>{h.link.label}</Link> : null}
         {checkedAt ? <span className="mt-1 block text-xs font-normal text-slate-700" data-testid="last-checked">Last checked {checkedAt}</span> : null}
       </div>
 

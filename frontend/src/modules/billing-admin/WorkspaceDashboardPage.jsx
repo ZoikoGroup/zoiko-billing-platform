@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import {
   dashboardApi, subscriptionApi, productApi, invoiceApi,
@@ -88,7 +88,13 @@ function SkeletonCard() {
   );
 }
 
+/** This page is a billing admin's start page, full of things to create. A Finance Approver starts in Approvals (item 129). */
 export default function WorkspaceDashboardPage() {
+  const { user } = useAuth();
+  return user?.role === "finance_approver" ? <Navigate to="/billing/approvals" replace /> : <WorkspaceDashboard />;
+}
+
+function WorkspaceDashboard() {
   const { user, role } = useAuth();
   const navigate = useNavigate();
   const [kpis, setKpis] = useState(null);

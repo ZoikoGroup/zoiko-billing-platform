@@ -45,7 +45,7 @@ vi.mock("../../../service/billingService", () => {
   };
 });
 
-vi.mock("../utils/CurrencyContext", () => ({
+vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "",
   useCurrency: () => ({ baseCurrency: "USD", currencySymbol: "$", formatCurrency: (v) => `$${v}` }),
 }));
 vi.mock("../utils/DateRangeContext", () => ({

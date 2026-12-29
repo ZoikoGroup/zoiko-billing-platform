@@ -32,6 +32,7 @@ from app.modules.billing.repositories.payment import (
     PaymentMethodRepository,
     PaymentRepository,
 )
+from app.modules.billing.utils.document_dates import document_date
 from app.modules.billing.services.issuing_company import payment_issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import safe_commit, safe_commit_and_refresh, filter_allowed
@@ -255,7 +256,7 @@ class PaymentService:
                     email=customer.email,
                     customer_name=customer.display_name or customer.company_name,
                     payment_number=payment_number,
-                    payment_date=str(payment_date),
+                    payment_date=document_date(self.db, organization_id, payment, payment_date, config),
                     amount=str(amount),
                     currency=data.get("currency") or self.config_service.get_default_currency(organization_id),
                     payment_method=data.get("payment_method_type", ""),
