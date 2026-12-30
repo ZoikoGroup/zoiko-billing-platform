@@ -106,6 +106,10 @@ def markets(db, maker, lead):
         row = svc.draft(actor_id=maker.id, jurisdiction_id=db.query(TaxJurisdiction).filter_by(code="IN").one().id,
                         tax_type_id=db.query(TaxTypeDefinition).filter_by(code="GST").one().id,
                         transaction_class=TransactionClass[name], mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED, gates=gates)
+        svc.validate(actor_id=maker.id, version_id=row.id)               # gate 07 can't be right before Save draft gives a number
+        assert "must name this market's own number" in str(row.validation_errors)
+        svc.amend(actor_id=maker.id, version_id=row.id, changes={"gates": {**gates, "AVAILABILITY_REGISTRY_UPDATED": {
+            "status": "PASSED", "evidence_ref": f"Market availability #{row.id}, IN GST"}}})
         svc.validate(actor_id=maker.id, version_id=row.id)
         assert row.validation_errors is None, row.validation_errors
         svc.submit(actor_id=maker.id, version_id=row.id, reason="India pilot")

@@ -1,0 +1,208 @@
+"""India B5 (30 Dec 2026): step 6 of docs/tax/IN_PRODUCTION_SETUP.md through the real endpoints, as test_au_full_journey.py
+is for Australia. "Set up a country" does not offer India, so the company uses the separate Tax governance pages.
+Sources, rates, rule pack version 2 and the markets are published in this test database only. There is no SGST rate: no
+State notification is in the source register."""
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.config import settings
+from app.modules.auth.models import PlatformRole
+from app.modules.billing.models import CreditNote, Invoice, InvoiceStatus
+from app.modules.billing.services.pdf_service import generate_credit_note_pdf, generate_invoice_pdf
+from app.modules.billing.services.settings_service import BillingConfigurationService
+from app.modules.tax.india_gst import gstin_check_char
+from app.modules.tax.models import EntityTaxRegistration, SellerLegalEntity
+from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+from app.modules.tax.registry_seed import seed_registry
+from tests import test_in_production_setup as setup
+from tests.privacy.conftest import make_super_admin
+from tests.privacy.test_uk_d8_full_journey import (  # noqa: F401
+    INV, SALE_TYPES, T, TODAY, _customer, _held, _no_entitlement_limit, _product, new_invoice, ok, save, switch_on,
+)
+from tests.test_tax_phase3b_packs import build_world
+from tests.test_uk_vat_documents import _text
+
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")        # reporting-currency conversion only
+D = Decimal
+WHY = {"reason": "checked and agreed"}
+
+
+def made_up_gstin(state):
+    """Made up for the test organization: a State code, an invented PAN, and the right check character."""
+    first = f"{state}AAAAA0000A1Z"
+    return first + gstin_check_char(first)
+
+
+@pytest.fixture()
+def j(db_session, monkeypatch):
+    for gate in ("TAX_RETRO_PREVIEW_REQUIRED", "TAX_REGRESSION_REQUIRED"):
+        monkeypatch.setattr(settings, gate, True)
+    monkeypatch.setattr(settings, "TAX_RULE_PACK_RETENTION_REQUIRED", False)      # version 2 is not in retention.json yet
+    monkeypatch.setattr(settings, "TENANT_REGIME_MIGRATION", True)
+    monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)         # MFA step-up: covered elsewhere
+    w = build_world(db_session, org_code="INJ")
+    seed_registry(db_session)
+    db_session.commit()
+    src = setup.sources(db_session, w["reviewer"])
+    for code, percent, ref in setup.RATES:
+        setup.rate(db_session, w["reviewer"], w["publisher"], code, percent, src[ref])
+    svc, row = setup.pack(db_session, w["reviewer"], w["publisher"])
+    svc.publish(actor_id=w["publisher"].id, version_id=row.id, reason=setup.WHY)
+    setup.markets(db_session, w["reviewer"], w["publisher"])
+    w["tta"] = make_super_admin(db_session, "tta@in.example", PlatformRole.TENANT_TAX_APPROVER)
+    db_session.commit()
+    return w
+
+
+def company(j, client_for, *, code="IN1", state="CH", number="04", city="Chandigarh", pin="160017", series=None):
+    as_ = lambda who: client_for(j[who])           # noqa: E731
+    db = j["db"]
+    eid = ok(as_("admin").post(f"{T}/legal-entities", json={
+        "entity_code": code, "legal_name": f"Test India {code} Pvt Ltd", "country_code": "IN", "subdivision_code": state,
+        "address_line1": "1 Sample Road", "city": city, "postal_code": pin,
+        "primary_tax_id": made_up_gstin(number), "primary_tax_id_type": "GSTIN"}), 201)["id"]
+    gst = db.query(TaxTypeDefinition).filter_by(code="GST").one().id
+    reg = ok(as_("admin").post(f"{T}/registrations", json={
+        "seller_entity_id": eid, "country_code": "IN", "tax_type_id": gst,
+        "registration_number": made_up_gstin(number), "valid_from": "2026-04-01"}), 201)
+    # Since #251: the GSTIN waits for the organization's Finance Approver, from this page too.
+    db.expire_all()
+    assert db.get(EntityTaxRegistration, reg["id"]).status.name != "ACTIVE", reg
+    ok(as_("checker").post(f"{T}/registrations/{reg['id']}/check/approve", json=WHY))
+    if series:
+        ok(as_("admin").put(f"{T}/legal-entities/{eid}/numbering", json=series))
+    india = db.query(TaxJurisdiction).filter_by(code="IN").one().id
+    for sale in SALE_TYPES:
+        a = ok(as_("admin").post(f"{T}/activations", json={
+            "seller_entity_id": eid, "jurisdiction_id": india, "tax_type_id": gst, "transaction_class": sale,
+            "mode": "NATIVE_RULEPACK_APPROVED", "effective_from": "2026-04-01", "registration_id": reg["id"]}), 201)
+        ok(as_("tta").post(f"{T}/activations/{a['id']}/approve", json=WHY))       # straight to Zoiko (since #250)
+    return eid
+
+
+def product(j, client_for, code="SAASIN", sac="998314"):
+    p = _product(j, code, "SaaS plan")
+    p.default_price, p.gst_vat_group = 1000, sac                 # the product form's own HSN/SAC box is what the PDF prints
+    j["db"].commit()
+    dig = next(c for c in ok(client_for(j["maker"]).get(f"{T}/country-setup/tax-codes"))["items"] if c["code"] == "DIG")
+    c = ok(client_for(j["maker"]).post(f"{T}/product-classifications", json={
+        "product_id": p.id, "tax_code_id": dig["tax_code_id"], **({"hsn_sac_code": sac} if sac else {})}), 201)
+    ok(client_for(j["checker"]).post(f"{T}/product-classifications/{c['id']}/approve", json=WHY))
+    return p
+
+
+def buyer(j, client_for, name, state=None, pin=None, country="IN"):
+    c = _customer(j, name, country="India" if country == "IN" else "Singapore")
+    if state or country != "IN":
+        ok(client_for(j["maker"]).post(f"{T}/customers/{c.id}/tax-addresses", json={
+            "role": "BILLING", "country_code": country, "subdivision_code": state, "postal_code": pin, "line1": "5 Sample Road"}), 201)
+    return c
+
+
+@pytest.fixture()
+def live(j, client_for):
+    eid = company(j, client_for)
+    saas = product(j, client_for)
+    switch_on(j, client_for, eid)
+    return {"eid": eid, "saas": saas}
+
+
+def _cfg(j):
+    """Settings > Tax, as the page says: the tax label is GST. The default label is VAT."""
+    cfg = BillingConfigurationService(j["db"]).get_configuration(j["org"].id)
+    cfg.tax_label, cfg.document_prefs_applied = "GST", True
+    j["db"].commit()
+    return cfg
+
+
+def issue(j, client_for, live, customer):
+    maker = client_for(j["maker"])
+    inv_id = new_invoice(j, maker, live["eid"], customer, live["saas"], currency="INR", price="1000")
+    assert save(maker, inv_id)["quote"]["status"] == "QUOTED"
+    ok(maker.post(f"{INV}/{inv_id}/finalize"))
+    j["db"].expire_all()
+    return j["db"].get(Invoice, inv_id)
+
+
+def documents(j, client_for, live, name, state, pin):
+    """One issued invoice and its full credit note, with the text of both PDFs."""
+    db = j["db"]
+    customer = buyer(j, client_for, name, state, pin)
+    customer.gst_number = made_up_gstin({"KA": "29", "CH": "04"}[state])
+    db.commit()
+    inv = issue(j, client_for, live, customer)
+    text = lambda pdf: " ".join(_text(pdf).split())                               # noqa: E731
+    invoice = text(generate_invoice_pdf(inv, customer, inv.items, _cfg(j), db))
+    lines = [{"invoice_item_id": i.id, "fraction": "1"} for i in inv.items]
+    ok(client_for(j["maker"]).post(f"{T}/invoices/{inv.id}/credit-notes", json={"lines": lines, "reason": "Order cancelled"}), 201)
+    db.expire_all()
+    cn = db.query(CreditNote).filter(CreditNote.invoice_id == inv.id).one()
+    return inv, invoice, cn, text(generate_credit_note_pdf(cn, customer, _cfg(j), db=db))
+
+
+@pytest.mark.parametrize("name,state,pin,parts", [
+    ("Bengaluru Buyer", "KA", "560001", ["IGST 18% INR 180.00"]),                              # another State
+    ("Chandigarh Buyer", "CH", "160022", ["CGST 9% INR 90.00", "UTGST 9% INR 90.00"]),          # the same Union territory
+])
+def test_an_invoice_and_its_credit_note(j, client_for, live, name, state, pin, parts):
+    inv, invoice, cn, credit = documents(j, client_for, live, name, state, pin)
+    assert inv.status == InvoiceStatus.SENT and (inv.tax_amount, inv.total_amount) == (D("180.00"), D("1180.00"))
+    assert inv.invoice_number.startswith("IV/") and len(inv.invoice_number) <= 16 and len(cn.credit_note_number) <= 16
+    assert cn.tax_amount == D("180.00")
+    for item in ("Test India IN1 Pvt Ltd", made_up_gstin("04"), name, made_up_gstin({"KA": "29", "CH": "04"}[state]),
+                 "998314", "INR 1,180.00", *parts):
+        assert item in invoice, item
+    assert "VAT" not in invoice and "VAT" not in credit
+    assert ("IGST" in invoice) == (state == "KA")
+    assert made_up_gstin("04") in credit and inv.invoice_number in credit and "180.00" in credit
+
+
+@pytest.mark.xfail(strict=True, reason="IN-GAP-19: the PDFs don't print everything rules 46 and 53(1A) ask for yet")
+def test_the_documents_print_the_place_of_supply_and_the_split_credit(j, client_for, live):
+    _, invoice, _, credit = documents(j, client_for, live, "Bengaluru Buyer", "KA", "560001")
+    missing = [what for what, there in {
+        "place of supply (46(n))": "place of supply" in invoice.lower(), "State name (46(n))": "Karnataka" in invoice,
+        "reverse charge (46(p))": "reverse charge" in invoice.lower(),
+        "IGST and its rate on the credit note (53(1A))": "IGST 18%" in credit}.items() if not there]
+    assert not missing, missing
+
+
+def test_the_held_cases(j, client_for, live):
+    def held(customer, product=None, currency="INR"):                              # noqa: ANN001
+        return _held(j, client_for, new_invoice(j, client_for(j["maker"]), live["eid"], customer, product or live["saas"],
+                                                currency=currency, price="1000"))
+
+    assert "SG is not in the tax reference registry" in held(buyer(j, client_for, "Export Buyer", pin="018956", country="SG"))
+    assert "tax address is not confirmed" in held(buyer(j, client_for, "No Address Buyer"))
+    ka = buyer(j, client_for, "Mysuru Buyer", "KA", "570001")
+    assert "HSN_SAC_MISSING" in held(ka, product(j, client_for, "NOSAC", None))
+    assert "priced in USD, not INR" in held(ka, currency="USD")
+    ok(client_for(j["checker"]).put(f"{T}/customers/{ka.id}/india-sez", json={"is_sez": True}))
+    assert "SEZ unit" in held(ka)
+
+
+def test_the_same_state_is_held_until_its_sgst_rate_is_published(j, client_for):
+    eid = company(j, client_for, code="IN2", state="MH", number="27", city="Mumbai", pin="400001")
+    saas = product(j, client_for)
+    switch_on(j, client_for, eid)
+    pune = buyer(j, client_for, "Pune Buyer", "MH", "411001")
+    why = _held(j, client_for, new_invoice(j, client_for(j["maker"]), eid, pune, saas, currency="INR", price="1000"))
+    assert "no single positive published IN-SGST standard rate" in why
+
+
+def test_two_indian_companies_need_their_own_short_series(j, client_for, live):
+    """At most two characters: INV/2026-27/00001 is already 17, and the limit is 16."""
+    from app.modules.tax import tenant_migration as tm
+
+    db = j["db"]
+    eid = company(j, client_for, code="IN2", state="MH", number="27", city="Mumbai", pin="400001")
+    clash = tm.numbering_clash(db, j["org"].id, db.get(SellerLegalEntity, eid))
+    assert clash
+    admin = client_for(j["admin"])
+    r = admin.put(f"{T}/legal-entities/{eid}/numbering", json={"invoice_series_code": "IN2"})
+    assert r.status_code == 400
+    ok(admin.put(f"{T}/legal-entities/{eid}/numbering", json={"invoice_series_code": "I2", "credit_note_series_code": "C2"}))
+    db.expire_all()
+    assert not tm.numbering_clash(db, j["org"].id, db.get(SellerLegalEntity, eid))
