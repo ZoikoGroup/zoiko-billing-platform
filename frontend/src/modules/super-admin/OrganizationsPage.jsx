@@ -763,7 +763,7 @@ export default function OrganizationsPage() {
         onClose={() => setCreating(false)}
         onCreated={(org) => {
           setCreating(false);
-          setNotice(`Organization "${org?.organization_name || "New organization"}" created.`);
+          setNotice(<>Organization &quot;{org?.organization_name || "New organization"}&quot; created. {org?.id ? <button type="button" onClick={() => openOrg(org.id)} className="font-semibold underline">Open it to invite the first Org Admin</button> : null}</>);
           // Changing the page re-runs the load effect; on page 1 reload directly.
           if (page === 1) load(1, search, statusFilter);
           else setPage(1);

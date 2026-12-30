@@ -8,14 +8,14 @@
       <tr><td style="background: #DB2777; border-radius: 12px 12px 0 0; text-align: center; padding: 20px;">
         {{#if own_logo_url}}<img src="{{own_logo_url}}" alt="{{company_name}}" width="160" style="display:block; width:160px; max-width:160px; height:auto; margin:0 auto 10px;" />{{/if}}
         <p style="color:#ffffff; font-size:20px; font-weight:700; line-height:1.3; margin:0 0 6px;">{{company_name}}</p>
-        <h1 style="color: #ffffff; margin: 0; font-size: 16px; font-weight: 600;">Credit Note Issued</h1>
+        <h1 style="color: #ffffff; margin: 0; font-size: 16px; font-weight: 600;">{{document_heading}}</h1>
       </td></tr>
       <tr><td style="font-size: 16px; color: #111827;">
         <p>Dear {{customer_name}},</p>
-        <p>{{company_name}} has sent you credit note {{credit_note_number}} for {{currency}} {{total_amount}}. The details are below.</p>
+        <p>{{company_name}} has sent you {{document_word}} {{credit_note_number}} for {{currency}} {{total_amount}}. The details are below.</p>
         <table width="100%" cellpadding="8" cellspacing="0" role="presentation" style="background: #fdf2f8; border-radius: 8px; margin: 16px 0; font-size: 16px;">
           <tr>
-            <td style="font-size: 16px; color: #6b7280;">Credit Note Number</td>
+            <td style="font-size: 16px; color: #6b7280;">{{document_title}} Number</td>
             <td style="font-size: 16px; font-weight: bold; color: #111827;">{{credit_note_number}}</td>
           </tr>
           <tr>
@@ -49,9 +49,9 @@
           </tr>
           {{/if}}
         </table>
-        <p style="color: #6b7280; font-size: 16px;">{{#if applied_to}}It has been taken off invoice {{applied_to}}.{{/if}}{{#if not_applied}}This credit note amount can be applied against future invoices.{{/if}} If you have any questions, please contact us.</p>
+        <p style="color: #6b7280; font-size: 16px;">{{#if applied_to}}It has been taken off invoice {{applied_to}}.{{/if}}{{#if not_applied}}This {{document_word}} amount can be applied against future invoices.{{/if}} If you have any questions, please contact us.</p>
         <p style="text-align: center; margin: 24px 0;">
-          <a href="{{login_url}}" style="display: inline-block; background: #DB2777; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: bold; line-height: 1; padding: 15px 32px; border-radius: 8px; min-height: 44px; box-sizing: border-box;">View credit note</a>
+          <a href="{{login_url}}" style="display: inline-block; background: #DB2777; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: bold; line-height: 1; padding: 15px 32px; border-radius: 8px; min-height: 44px; box-sizing: border-box;">View {{document_word}}</a>
         </p>
         <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
         {{#if invoice_footer}}<p style="color: #6b7280; font-size: 16px;">{{invoice_footer}}</p>{{/if}}

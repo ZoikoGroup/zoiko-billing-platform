@@ -17,6 +17,7 @@ import {
 import {
   ACTION_HELP, BY, GuideBar, GuidedField, GuideLayout, REJECT_START, STEP_CARDS, inboxLink, plainError, useActions, withHelp,
 } from "./guide";
+import { readGoldenFile } from "./launchService";
 import { goldenSummary, plainProblem, plainProblems } from "./plainText";
 import { RegressionPanel } from "./RegressionPanel";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
@@ -219,6 +220,17 @@ function GoldenReportModal({ open, pack, running, onClose, onDone }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, pack]);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  // Item 239: the JSON the golden tests write in CI fills the form; the person still reads it and presses Attach.
+  const [file, setFile] = useState(null);                     // {name, warnings, on_main}
+  useEffect(() => { if (open) setFile(null); }, [open]);
+  const readFile = async (chosen) => {
+    setBusy(true); setError(null); setFile(null);
+    try {
+      const r = await readGoldenFile(pack.id, chosen);
+      setForm((f) => ({ ...f, suite: r.report.suite, commit: r.report.commit, passed: String(r.report.passed), failed: String(r.report.failed), ci_run_url: r.report.ci_run_url || "" }));
+      setFile({ name: chosen.name, warnings: r.warnings || [], on_main: r.on_main });
+    } catch (err) { setError(plainError(err, "The report could not be read.")); } finally { setBusy(false); }
+  };
   const submit = async () => {
     const filler = [["Suite", form.suite], ["Commit", form.commit], ["CI run URL", form.ci_run_url]].find(([, v]) => isPlaceholder(v));
     if (filler) { setError(`${filler[0]} is only a placeholder ("${String(filler[1]).trim()}"). Copy the real value from the CI run.`); return; }
@@ -255,6 +267,14 @@ function GoldenReportModal({ open, pack, running, onClose, onDone }) {
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} title="Attach the golden-test report"
                submitLabel="Attach" description="From the CI run of the pack's golden tests on the release commit.">
+      <div>
+        <label htmlFor={`${base}-file`} className={`mb-1 block text-sm font-semibold ${STRONG}`}>Report file from CI (JSON)</label>
+        <input id={`${base}-file`} type="file" accept=".json,application/json" disabled={busy} className={FORM_CONTROL_CLASS}
+               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) readFile(f); }} />
+        <p className={`mt-1 text-xs ${MUTED}`}>GitHub → Actions → the green run on main → Artifacts → golden reports. It fills in the fields below; check them, then attach.</p>
+        {file && <p role="status" data-testid="golden-read" className="mt-1 text-xs font-medium text-emerald-900 dark:text-emerald-200">Read from {file.name}.{file.on_main ? " The commit is on main." : ""}</p>}
+        {file?.warnings.map((w) => <Hint key={w} testId="golden-file-warning">{w}</Hint>)}
+      </div>
       <FormGrid>
         {field("suite", "Suite", { required: true, maxLength: 255 })}
         {field("commit", "Commit", { required: true, minLength: 7, maxLength: 64 })}

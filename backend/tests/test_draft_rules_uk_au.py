@@ -69,10 +69,16 @@ def test_the_engine_never_imports_the_draft_rules():
 def test_only_the_review_routes_import_the_review_module():
     importers = {p.name for p in APP.rglob("*.py")
                  if p.name != "rule_pack_review.py" and "rule_pack_review" in p.read_text(encoding="utf-8", errors="ignore")}
-    assert importers == {"registry_router.py", "rule_pack_signoff.py"}, importers
-    # The panel's read-only view (28 Dec 2026) is itself used by the staff routes only.
+    # Items 237 and 243: they only read who signed, for the staff's draft form and go/no-go record ...
+    assert importers == {"registry_router.py", "rule_pack_signoff.py", "gate_fill.py", "go_no_go.py"}, importers
+    # ... and only the staff routes reach them, never a calculation.
+    for helper, routes in {"gate_fill": {"launch_router.py", "registry_router.py"}, "go_no_go": {"certification_router.py"}}.items():
+        users = {p.name for p in APP.rglob("*.py") if p.name != f"{helper}.py"
+                 and re.search(rf"^\s*(from|import)\b.*\b{helper}\b", p.read_text(encoding="utf-8", errors="ignore"), re.M)}
+        assert users == routes, (helper, users)
+    # The panel's read-only view (28 Dec 2026) is itself used by the staff routes only (item 237: also by their draft form).
     assert {p.name for p in APP.rglob("*.py") if p.name != "rule_pack_panel.py"
-            and "rule_pack_panel" in p.read_text(encoding="utf-8", errors="ignore")} == {"registry_router.py"}
+            and "rule_pack_panel" in p.read_text(encoding="utf-8", errors="ignore")} == {"registry_router.py", "gate_fill.py"}
     # The signature gate (item 36) is reached by the approval workflow and its inbox, never by a calculation.
     assert {p.name for p in APP.rglob("*.py") if p.name != "rule_pack_signoff.py"
             and "rule_pack_signoff" in p.read_text(encoding="utf-8", errors="ignore")} == {

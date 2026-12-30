@@ -3,8 +3,9 @@ import { addressNotes } from "../../utils/addressHelp";
 
 /* Warnings and suggestions under an address form (items 205 to 207). Every one is a sentence and, where there is one clear
  * answer, a button. Nothing changes until the button is pressed, and nothing here stops the form from being saved. */
-export default function AddressAssist({ address, towns, onApply, disabled = false, className = "" }) {
-  const notes = addressNotes(address, towns);
+/** `company`: the address of one of the organization's own companies (never offered an external territory). */
+export default function AddressAssist({ address, towns, onApply, disabled = false, className = "", company = false }) {
+  const notes = addressNotes(address, towns, { company });
   return (
     <div aria-live="polite" className={notes.length ? `space-y-1.5 ${className}` : "sr-only"} data-testid="address-assist">
       {notes.map((n) => {

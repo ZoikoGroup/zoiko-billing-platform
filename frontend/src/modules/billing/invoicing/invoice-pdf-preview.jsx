@@ -90,7 +90,7 @@ export default function InvoicePDFPreview({
         <div className="bg-gradient-to-r from-brand to-brand-hover px-8 py-6">
           <div className="flex items-start justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">INVOICE</h1>
+              <h1 className="text-2xl font-bold text-white tracking-tight uppercase" data-testid="preview-heading">{estimate?.documentTitle || "Invoice"}</h1>
               <p className="text-white/80 text-sm mt-1">
                 {invoiceNumber}
               </p>

@@ -16,14 +16,22 @@ export const timezoneOptions = (cc) => (timezonesFor(cc).length ? timezonesFor(c
 /** The first zone tzdata lists for the country; "" when it lists none (the user then picks from the full list). */
 export const defaultTimezone = (cc) => timezonesFor(cc)[0] || "";
 
+const AU_ZONES = { NSW: "Sydney", ACT: "Sydney", VIC: "Melbourne", QLD: "Brisbane", SA: "Adelaide", WA: "Perth", TAS: "Hobart", NT: "Darwin" };
+/** The timezone to suggest for a company (item 254): by state in Australia, the only one of the country elsewhere, else "". */
+export const suggestedTimezone = (cc, state) => {
+  if (cc === "AU") return AU_ZONES[state] ? `Australia/${AU_ZONES[state]}` : "";
+  return timezonesFor(cc).length === 1 ? timezonesFor(cc)[0] : "";
+};
+
 /** Plain-words problems with a location form, keyed by field. Empty object = fine. */
-export function locationProblems({ country_code, subdivision_code, timezone }) {
+/** `extra`: codes accepted besides the list (Australia's external territories on a customer's address). */
+export function locationProblems({ country_code, subdivision_code, timezone }, extra = []) {
   const out = {};
   if (country_code && !ref.countries.some(([c]) => c === country_code)) out.country_code = "Choose a country from the list.";
   if (subdivision_code) {
     if (!country_code) out.subdivision_code = "Choose a country first.";
     else if (hasSubdivisionList(country_code)) {
-      if (!(ref.subdivisions[country_code] || []).some(([c]) => c === subdivision_code)) out.subdivision_code = "Choose a state or province from the list.";
+      if (!(country_code === "AU" && extra.includes(subdivision_code)) && !(ref.subdivisions[country_code] || []).some(([c]) => c === subdivision_code)) out.subdivision_code = "Choose a state or province from the list.";
     } else if (subdivision_code.length > FREE_TEXT_MAX) out.subdivision_code = `Use the short code, at most ${FREE_TEXT_MAX} characters.`;
   }
   if (timezone && !ref.allTimezones.includes(timezone)) out.timezone = "Choose a timezone from the list.";

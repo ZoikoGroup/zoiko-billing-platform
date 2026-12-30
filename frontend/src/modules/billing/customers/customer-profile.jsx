@@ -14,11 +14,16 @@ import { ArrowLeft, Mail, Phone, Building2, User, CreditCard,
   Download, Upload, Pin, Clock, MapPin, BarChart3,
   Tag, Search, X, Hash, UserPlus, DollarSign } from "lucide-react"
 import { formatDisplayCurrency, formatDisplayDate, parseInstant } from '../../../utils/billing-helpers';
-import { getCurrencySelectOptions, getCountrySelectOptions, getCurrencyForCountry, amountInputProps, amountDecimalsError } from '../../../utils/currency';
+import { CountryPicker, CurrencyPicker } from '../../../components/OptionPicker';
+import { changeBillingCountry, countryCodeOf, customerAddress, withAddress } from '../../../utils/addressHelp';
+import BillingAddressFields from './billing-address-fields';
+import { getKnownTowns } from '../../tax-governance/smartHelpService';
+import { getCurrencyForCountry, amountInputProps, amountDecimalsError } from '../../../utils/currency';
 import { getCustomerTaxFields } from '../utils/countryIntelligence';
 import { useCurrency } from '../utils/CurrencyContext';
 import { useTerminology } from '../utils/TerminologyContext';
 import { Spinner, ErrorState, EmptyState, StatusBadge as SharedStatusBadge } from '../../../components/billing-shared';
+import { countryName } from "../../../utils/geo";
 import { nameFieldError } from "../../../utils/text-validation";
 import { phoneInput, phoneProblem } from "../../../utils/phone-rules";
 import EditorOnly from "../../../components/EditorOnly";
@@ -268,6 +273,9 @@ export default function CustomerProfilePage() {
   const loadedId = customer?.id;
   useEffect(() => { if (wantsEmail && loadedId) { setActiveTab('overview'); setEditing(true); } }, [wantsEmail, loadedId]);
   const [orgConfig, setOrgConfig] = useState(null);
+  const [countryNote, setCountryNote] = useState(null);
+  const [towns, setTowns] = useState([]);
+  useEffect(() => { if (editing) getKnownTowns().then(setTowns); }, [editing]);
   const [editForm, setEditForm] = useState({
     display_name: '', company_name: '', legal_name: '',
     first_name: '', last_name: '',
@@ -357,6 +365,7 @@ export default function CustomerProfilePage() {
         employee_count: data.employee_count || '',
         customer_type: data.customer_type || 'business',
         billing_address: data.billing_address || '',
+        custom_fields: data.custom_fields || {},
         shipping_address: data.shipping_address || '',
         billing_country: data.billing_country || '',
         shipping_country: data.shipping_country || '',
@@ -1400,14 +1409,9 @@ export default function CustomerProfilePage() {
                   <>
                     <div>
                       <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Default Currency</label>
-                      <FullLabelSelect value={editForm.currency}
-                        onChange={(v) => setEditForm({ ...editForm, currency: v.target.value })}
-                        className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-                        <option value="">Select currency</option>
-                        {getCurrencySelectOptions().map((c) => (
-                          <option key={c.value} value={c.value}>{c.value} - {c.label}</option>
-                        ))}
-                      </FullLabelSelect>
+                      <CurrencyPicker aria-label="Default currency" value={editForm.currency} base={baseCurrency}
+                        countries={[editForm.billing_country, companies.find((e) => e.id === Number(editForm.billed_by_entity_id))?.country_code].filter(Boolean)}
+                        onChange={(currency) => setEditForm({ ...editForm, currency })} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                     </div>
                     <div>
                       <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Payment Terms</label>
@@ -1473,17 +1477,23 @@ export default function CustomerProfilePage() {
                 <div>
                   {editing ? (
                     <>
-                      <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billing Address</label>
-                      <textarea rows={3} value={editForm.billing_address}
-                        onChange={(v) => setEditForm({ ...editForm, billing_address: v.target.value })}
-                        className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
-                      <div className="mt-3">
+                      <div>
                         <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billing Country</label>
-                        <FullLabelSelect value={editForm.billing_country || ''} onChange={(e) => { const country = e.target.value; const curInfo = getCurrencyForCountry(country); setEditForm((p) => ({ ...p, billing_country: country, shipping_country: p.shipping_same_as_billing ? country : p.shipping_country, currency: p.currency || (curInfo ? curInfo.code : p.currency) })); }}
-                          className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-                          <option value="">Select Country</option>
-                          {getCountrySelectOptions().map((c) => (<option key={c.code} value={c.value}>{c.label}</option>))}
-                        </FullLabelSelect>
+                        <CountryPicker aria-label="Billing country" value={editForm.billing_country || ''} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30"
+                          onChange={(country) => {
+                            const { customer: next, cleared } = changeBillingCountry(editForm, country, getCustomerTaxFields);
+                            const cur = getCurrencyForCountry(country)?.code;
+                            setCountryNote(cleared.length ? `Taken out because ${country ? `the country is now ${country}` : 'the country was removed'}: ${cleared.map(([l, v]) => `${l} (${v})`).join(', ')}.` : null);
+                            setEditForm({ ...next, shipping_country: next.shipping_same_as_billing ? country : next.shipping_country, currency: next.currency || cur || '' });
+                          }} />
+                        {countryNote && <p role="status" className="mt-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">{countryNote}</p>}
+                      </div>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <BillingAddressFields idp="customer-profile" cc={countryCodeOf(editForm.billing_country)} address={customerAddress(editForm)} towns={towns}
+                          onChange={(patch, found) => setEditForm((p) => {
+                            const country = p.billing_country || (found ? countryName(found) : '');
+                            return withAddress({ ...p, billing_country: country }, patch, countryCodeOf(country));
+                          })} />
                       </div>
                     </>
                   ) : (
@@ -1510,11 +1520,8 @@ export default function CustomerProfilePage() {
                             className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                           <div className="mt-3">
                             <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Shipping Country</label>
-                            <FullLabelSelect value={editForm.shipping_country || ''} onChange={(e) => setEditForm((p) => ({ ...p, shipping_country: e.target.value }))}
-                              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-                              <option value="">Select Country</option>
-                              {getCountrySelectOptions().map((c) => (<option key={c.code} value={c.value}>{c.label}</option>))}
-                            </FullLabelSelect>
+                            <CountryPicker aria-label="Shipping country" value={editForm.shipping_country || ''} onChange={(country) => setEditForm((p) => ({ ...p, shipping_country: country }))}
+                              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                           </div>
                         </>
                       )}

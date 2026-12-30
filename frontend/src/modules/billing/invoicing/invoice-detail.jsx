@@ -12,6 +12,7 @@ import { formatDisplayCurrency, formatDisplayDate, deductionSign, parseInstant }
 import { useTerminology } from "../utils/TerminologyContext";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
+import HeldBox from "../tax/held-box";
 import { taxIsUndetermined } from "../tax/governed-tax-status";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
@@ -48,6 +49,7 @@ export default function InvoiceDetailPage() {
   const [flashMessage, setFlashMessage] = useState(location.state?.flashMessage || null);
   const [invoice, setInvoice] = useState(null);
   const [govSummary, setGovSummary] = useState(null);
+  const [taxReload, setTaxReload] = useState(0);              // the held box or Recalculate asked for a new result
   const [confirmFinalize, setConfirmFinalize] = useState(false);
   const taxUndetermined = taxIsUndetermined(govSummary);
   const [items, setItems] = useState([]);
@@ -149,6 +151,7 @@ export default function InvoiceDetailPage() {
           text: `The invoice is not issued yet: ${result.operation.next_action || "issuing is still in progress."} (operation ${result.operation.operation_id})`,
         });
       }
+      if (action === "recalculate") setTaxReload((n) => n + 1);
       await fetchInvoice({ silent: true });
     } catch (err) {
       if (action === "finalize" && showTaxChanged(err, () => handleAction("finalize", () => finalizeWithRevision(id)))) return;
@@ -174,7 +177,11 @@ export default function InvoiceDetailPage() {
       // an action failure set there (e.g. Mark as Paid rejected by the
       // backend after its modal had already closed) was never shown. Surface
       // it in the page's alert banner instead.
-      setFlashMessage({ type: "warning", text: err?.detail || err?.message || `Failed to ${action} invoice` });
+      const text = err?.detail || err?.message || `Failed to ${action} invoice`;
+      if (String(text).startsWith("Held:")) {                    // the box above says why and what to do (item 270)
+        setTaxReload((n) => n + 1);
+        setFlashMessage({ type: "warning", text: "Nothing was issued or sent: this invoice is held. The box below says why." });
+      } else setFlashMessage({ type: "warning", text });
     } finally {
       setActionLoading(null);
     }
@@ -515,6 +522,8 @@ export default function InvoiceDetailPage() {
           </div>
         )}
 
+        <HeldBox summary={govSummary} invoiceId={id} canFix={mayEdit} onChanged={async () => { setTaxReload((n) => n + 1); setFlashMessage(null); await fetchInvoice({ silent: true }); }} />
+
         {/* ── HEADER: Summary + Quick Actions ── */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
           <div className="rounded-3xl border border-slate-200 bg-white p-6">
@@ -766,7 +775,7 @@ export default function InvoiceDetailPage() {
         </div>
 
         {/* ── GOVERNED TAX (ZB-TAX-ARCH-001 §11; renders nothing for legacy invoices) ── */}
-        <GovernedTaxPanel invoiceId={id} currency={currency} issueDate={invoice?.issue_date} onSummary={setGovSummary} onQuoted={() => fetchInvoice({ silent: true })} />
+        <GovernedTaxPanel reload={taxReload} invoiceId={id} currency={currency} issueDate={invoice?.issue_date} onSummary={setGovSummary} onQuoted={() => fetchInvoice({ silent: true })} />
 
         {/* ── FINANCIAL SUMMARY ── */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

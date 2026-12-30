@@ -5,6 +5,8 @@
     "url": "https://auspost.com.au/content/dam/auspost_corp/media/documents/presort-sort-plan-july-2026.pdf",
     "checked": "2026-12-28",
     "note": "The first matching range counts. Two states are listed where the plan sorts New South Wales and the ACT together, or where a postcode area crosses a border.",
+    "territories_note": "The external territories named by the ATO (AU-05 p.9), outside the area GST applies to. The postcodes only recognise an address; they are the ones the published Australian rules use.",
+    "territories": {"NF": ["Norfolk Island", "2899"], "CX": ["Christmas Island", "6798"], "CC": ["Cocos (Keeling) Islands", "6799"]},
     "ranges": [
       ["0200", "0200", ["ACT", "NSW"]],
       ["0860", "0862", ["NT", "SA"]],

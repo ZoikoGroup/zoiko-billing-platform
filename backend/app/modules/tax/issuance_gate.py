@@ -142,6 +142,12 @@ class GovernedIssuanceGate:
             TaxQuote.document_id == invoice.id,
         ).order_by(TaxQuote.created_at.desc(), TaxQuote.id.desc()).first()
 
+    def _held(self, invoice: Invoice, quote: Optional[TaxQuote], code: str) -> str:
+        """Item 270: "Held: GST can't be worked out yet because ... Nothing was sent to the customer." """
+        from app.modules.tax.held_invoice import explain
+
+        return explain(self.db, invoice.organization_id, invoice, quote, code)["message"]
+
     def _refuse(self, quote: Optional[TaxQuote], status: Optional[TaxQuoteStatus], reason: str):
         if quote is not None and status is not None:
             quote.status = status
@@ -184,12 +190,11 @@ class GovernedIssuanceGate:
             self._auto_quote(invoice, actor_id)
         quote = self._latest_quote(invoice)
         if quote is None:
-            self._refuse(None, None, "Tax is NOT_DETERMINED for this invoice: work the tax out "
-                                     "on the invoice page before issuing it.")
+            self._refuse(None, None, self._held(invoice, None, "NO_TAX_QUOTE") + " Work it out on the invoice page first.")
         if quote.status not in COMMITTABLE_QUOTE_STATUSES:
-            reason = quote.refusal_reason or quote.stale_reason or f"the latest tax quote is {quote.status.name}"
             steps = plain_next_steps(quote)
-            self._refuse(None, None, f"Tax is NOT_DETERMINED for this invoice: {reason}" + (f" {steps}" if steps else ""))
+            code = quote.refusal_code or ("QUOTE_EXPIRED" if quote.status == TaxQuoteStatus.EXPIRED else "QUOTE_STALE")
+            self._refuse(None, None, self._held(invoice, quote, code) + (f" {steps}" if steps else ""))
         if quote.expires_at is not None and _aware(quote.expires_at) <= self.now():
             self._refuse(quote, TaxQuoteStatus.EXPIRED, "The tax quote has expired; request a new quote.")
         fingerprint, doc_hash = self.determination.current_fingerprints(invoice.organization_id, "invoice", invoice.id)

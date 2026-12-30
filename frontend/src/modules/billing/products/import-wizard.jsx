@@ -29,6 +29,7 @@ const PRODUCT_FIELDS = [
   { value: "default_discount",   label: "Default Discount %",   required: false },
   { value: "country",            label: "Country",              required: false },
   { value: "gst_vat_group",      label: "GST/VAT Group",        required: false },
+  { value: "tax_code",           label: "Tax Code",             required: false },
   { value: "invoice_description",label: "Invoice Description",  required: false },
   { value: "status",             label: "Status",               required: false },
   { value: "billing_frequency",  label: "Billing Frequency",    required: false },
@@ -285,6 +286,7 @@ export default function ImportWizardModal({ onClose, onImported }) {
         accumulated.skipped += batch.skipped;
         accumulated.failed += batch.failed;
         accumulated.warnings += batch.warnings;
+        accumulated.tax_codes_sent = (accumulated.tax_codes_sent || 0) + (batch.tax_codes_sent || 0);
         accumulated.imported_row_indices.push(...(batch.imported_row_indices || []));
         accumulated.skipped_row_indices.push(...(batch.skipped_row_indices || []));
         accumulated.failed_details.push(...(batch.failed_details || []));
@@ -601,7 +603,7 @@ export default function ImportWizardModal({ onClose, onImported }) {
                       </td>
                     )}
                     <td className="px-3 py-2 text-slate-500 max-w-[200px]">
-                      {[...(row.errors || []), ...(row.warnings || [])].slice(0, 2).join("; ") || "—"}
+                      {[...(row.errors || []), ...(row.warnings || [])].join("; ") || "—"}
                     </td>
                   </tr>
                 ))}
@@ -636,6 +638,7 @@ export default function ImportWizardModal({ onClose, onImported }) {
           <p className="text-sm text-slate-500">
             {success ? `${summary.imported} product${summary.imported !== 1 ? "s" : ""} imported successfully.` : "No new records were created."}
           </p>
+          {summary.tax_codes_sent > 0 && <p className="mt-1 text-sm text-slate-700">{summary.tax_codes_sent} tax {summary.tax_codes_sent === 1 ? "code was" : "codes were"} sent to the Finance Approver. They are used once approved.</p>}
         </div>
 
         {/* Result grid */}

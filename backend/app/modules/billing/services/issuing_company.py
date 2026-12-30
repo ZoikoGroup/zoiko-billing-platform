@@ -128,8 +128,14 @@ def issuing_config(db: Optional[Session], document, org_config):
     """What a PDF prints in its heading, seller block and footer."""
     if isinstance(org_config, _IssuerConfig):
         return org_config
+    from app.modules.billing.services.printed_address import tidy_config
+
     entity = issuing_entity(db, getattr(org_config, "organization_id", None), document)
-    return org_config if entity is None else _IssuerConfig(org_config, _details(entity))
+    config = org_config if entity is None else _IssuerConfig(org_config, _details(entity))
+    address = tidy_config(document, config)                               # item 275: no part of the address twice
+    if not address:
+        return config
+    return _IssuerConfig(org_config, {**(config._over if entity is not None else {}), **address})
 
 
 def issuer_branding(db: Optional[Session], organization_id: Optional[int], document) -> dict:
@@ -146,8 +152,9 @@ def issuer_branding(db: Optional[Session], organization_id: Optional[int], docum
         numbers.append(f"{word} no. {_clean(entity.primary_tax_id)}")
     out = {"company_name": d["company_name"], "legal_entity": legal + (f" — {', '.join(numbers)}" if numbers else "")}
     if "address_line1" in d:
-        out["billing_address"] = ", ".join(_clean(d[k]) for k in ("address_line1", "address_line2", "city", "postal_code", "country")
-                                           if _clean(d[k]))
+        from app.modules.billing.services.printed_address import one_line
+
+        out["billing_address"] = one_line(d["address_line1"], d["address_line2"], d["city"], None, d["postal_code"], d["country"])
     # the short emails (credit note, receipt, reminder...) have no company block: they print this one line
     out["issuer_line"] = ", ".join(_clean(v) for v in (out["legal_entity"], out.get("billing_address")) if _clean(v))
     # Its own contact details, or none. With no email of its own nothing is printed, and a reply still goes to the

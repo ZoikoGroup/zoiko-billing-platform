@@ -854,6 +854,7 @@ class ImportSummaryResult(BaseModel):
     skipped_details: List[Dict[str, Any]] = []
     failed_details: List[Dict[str, Any]] = []
     warning_row_indices: List[int] = []
+    tax_codes_sent: int = 0            # item 248: proposals sent to the Finance Approver
     total_rows: int = 0
     next_offset: Optional[int] = None
     is_complete: bool = True

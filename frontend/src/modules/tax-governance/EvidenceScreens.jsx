@@ -3,6 +3,7 @@ import { ANOMALY_KINDS } from "./money";
 import { Plus, Search } from "lucide-react";
 
 import { CountryField, SubdivisionField } from "./GeoFields";
+import { AU_TERRITORIES } from "../../utils/addressHelp";
 import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import {
@@ -234,7 +235,7 @@ function AddForm({ title, fields, onSubmit, submitLabel }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const submit = async () => {
     setError(null);
-    const problems = locationProblems(form);
+    const problems = locationProblems(form, AU_TERRITORIES.map((t) => t.value));
     setFieldErrors(problems);
     if (Object.keys(problems).length) { setError("Check the highlighted fields."); return; }
     setBusy(true);
@@ -257,7 +258,7 @@ function AddForm({ title, fields, onSubmit, submitLabel }) {
                           error={fieldErrors[f.key]}
                           onChange={(v) => setForm((x) => ({ ...x, [f.key]: v, ...(f.key === "country_code" ? { subdivision_code: "" } : {}) }))} />
           ) : f.kind === "subdivision" ? (
-            <SubdivisionField key={f.key} id={`${base}-${f.key}`} label={f.label} country={form.country_code} value={form[f.key]}
+            <SubdivisionField territories key={f.key} id={`${base}-${f.key}`} label={f.label} country={form.country_code} value={form[f.key]}
                               error={fieldErrors[f.key]} onChange={(v) => setForm((x) => ({ ...x, [f.key]: v }))} />
           ) : (
             <Field key={f.key} label={f.label} htmlFor={`${base}-${f.key}`} required={f.required} error={fieldErrors[f.key]}>
@@ -265,7 +266,7 @@ function AddForm({ title, fields, onSubmit, submitLabel }) {
                 <Select id={`${base}-${f.key}`} value={form[f.key] ?? ""} onChange={(v) => setForm((x) => ({ ...x, [f.key]: v }))}
                         required={f.required} placeholder="Choose…" options={f.options} />
               ) : (
-                <input id={`${base}-${f.key}`} type={f.type || "text"} className={FORM_CONTROL_CLASS} value={form[f.key] ?? ""}
+                <input id={`${base}-${f.key}`} autoComplete="off" type={f.type || "text"} className={FORM_CONTROL_CLASS} value={form[f.key] ?? ""}
                        required={f.required} onChange={(e) => setForm((x) => ({ ...x, [f.key]: e.target.value }))} />
               )}
               {f.feedback?.(form)}

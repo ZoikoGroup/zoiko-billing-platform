@@ -11,7 +11,13 @@ export const UK_NATIONS = [["ENG", "England"], ["SCT", "Scotland"], ["WLS", "Wal
 /** The countries whose state is picked from a list on company and customer forms. */
 export const STATE_COUNTRIES = ["AU", "GB", "IN"];
 export const STATE_LABEL = { AU: "State or territory", GB: "UK region", IN: "State" };
-export const statesFor = (cc) => (cc === "GB" ? UK_NATIONS : STATE_COUNTRIES.includes(cc) ? subdivisionOptions(cc) : []);
+/** Australia's external territories (item 263): their postcode is the only one they have. GST doesn't apply there. */
+export const AU_TERRITORIES = Object.entries(postcodes.AU.territories).map(([value, [name, postcode]]) => ({ value, name, postcode, label: `External territory: ${name}` }));
+const territory = (cc, code) => (cc === "AU" ? AU_TERRITORIES.find((t) => t.value === code) : null) || null;
+/** The states of one of the organization's own companies. */
+export const companyStatesFor = (cc) => (cc === "GB" ? UK_NATIONS : STATE_COUNTRIES.includes(cc) ? subdivisionOptions(cc) : []);
+/** The states of a customer's address: Australia's external territories are at the end of the list. */
+export const statesFor = (cc) => (cc === "AU" ? [...companyStatesFor(cc), ...AU_TERRITORIES] : companyStatesFor(cc));
 export const stateName = (cc, code) => statesFor(cc).find((s) => s.value === code)?.label || code || "";
 
 const POSTCODE = {
@@ -31,6 +37,8 @@ export function statesOfPostcode(postcode, cc) {
   const pc = String(postcode || "").trim().toUpperCase();
   if (cc === "AU") {
     if (!/^\d{4}$/.test(pc)) return [];
+    const island = AU_TERRITORIES.find((t) => t.postcode === pc);
+    if (island) return [island.value];
     return (postcodes.AU.ranges.find(([from, to]) => pc >= from && pc <= to) || [])[2] || [];
   }
   if (cc === "GB") {
@@ -49,11 +57,15 @@ export const postcodeLooksRight = (postcode, cc) => {
 /** The state whose name or code this text is, or null. */
 export function stateNamed(text, cc) {
   if (!String(text || "").trim()) return null;
-  return statesFor(cc).find((s) => same(s.label, text) || same(s.value, text))?.value || null;
+  return statesFor(cc).find((s) => same(s.name || s.label, text) || same(s.label, text) || same(s.value, text))?.value || null;
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const STREET_WORD = /^(.*\b(?:st|street|rd|road|ave|avenue|dr|drive|ln|lane|pl|place|cres|crescent|blvd|boulevard|hwy|highway|way|ct|court|tce|terrace|pde|parade|cl|close|sq|square)\.?)\s+([A-Za-z][A-Za-z' -]+)$/i;
+
+const STREET_END = /\b(?:st|street|rd|road|ave|avenue|dr|drive|ln|lane|pl|cres|crescent|blvd|boulevard|hwy|highway|tce|terrace|pde|parade)\.?$/i;
+/** Item 272: a street and never a town: it has a number in it, or ends like a street ("1 taylors road"). */
+export const looksLikeStreet = (text) => /\d/.test(String(text || "")) || STREET_END.test(String(text || "").trim());
 
 /** {line1, city, subdivision_code, postal_code, country_code} from a full address in one field, or null when it doesn't look
  * like one. Asked with "Split into fields?"; the person sees the result before saving. */
@@ -75,7 +87,7 @@ export function splitAddress(text, cc) {
   const take = (raw) => {
     const value = plain(raw);
     for (const s of byLength) {
-      for (const word of [plain(s.label), s.value]) {
+      for (const word of [plain(s.name || s.label), s.value]) {
         const m = value.match(new RegExp(`^(.*?)\\s*\\b${escape(word)}\\W*$`, word === s.value ? "" : "i"));
         if (m) return [m[1].trim(), s.value];
       }
@@ -91,10 +103,11 @@ export function splitAddress(text, cc) {
   }
   let city = rest;
   if (!city && before.length > 1) city = before.pop();
-  if (city && !before.length) {                           // one line without commas: "12 George St Sydney NSW 2000"
+  if (city && (!before.length || looksLikeStreet(city))) {      // "12 George St Sydney NSW 2000", or a street without a town
     const m = city.match(STREET_WORD);
-    if (!m) return null;
-    before = [m[1]]; city = m[2].trim();
+    if (m && !looksLikeStreet(m[2])) { before.push(m[1]); city = m[2].trim(); }
+    else if (looksLikeStreet(city)) { before.push(city); city = ""; }
+    else return null;
   }
   const line1 = before.join(", ");
   if (!line1) return null;
@@ -105,7 +118,7 @@ const list = (codes, cc) => codes.map((c) => stateName(cc, c)).join(" or ");
 
 /** What to warn about or suggest: [{key, kind: "warning"|"suggestion", message, fix: {label, patch} | null}].
  * `towns` are the towns this organization already saved for a postcode: [{postal_code, city, subdivision_code}]. */
-export function addressNotes({ line1, city, subdivision_code: state, postal_code: postcode, country_code: cc }, towns = []) {
+export function addressNotes({ line1, city, subdivision_code: state, postal_code: postcode, country_code: cc }, towns = [], { company = false } = {}) {
   const out = [];
   const parts = splitAddress(line1, cc);
   if (parts) {
@@ -113,27 +126,57 @@ export function addressNotes({ line1, city, subdivision_code: state, postal_code
       fix: { label: "Split into fields", patch: parts } });
     return out;
   }
+  // Item 272: an address split before put "1 taylors road" in the town.
+  if (/^\s*\d/.test(String(city || "")) && looksLikeStreet(city)) {
+    out.push({ key: "street-in-town", kind: "warning", message: `"${city.trim()}" looks like a street, not a town or city.`,
+      fix: String(line1 || "").trim() ? null : { label: "Move it to the street", patch: { line1: city.trim(), city: "" } } });
+  }
+  const accepted = statesOfPostcode(postcode, cc);
+  // Item 264: the postcode of an external territory is never suggested as a state.
+  const island = territory(cc, accepted[0]) || territory(cc, state);
+  if (island) {
+    const mismatch = state && !accepted.includes(state) && accepted.length > 0;
+    out.push({ key: "territory", kind: "warning",
+      message: `${island.postcode} is ${island.name}, an Australian external territory: ${company ? "GST doesn't apply there, and a company there can't be set up in the app." : "GST doesn't apply here, so invoices are held."}`,
+      fix: company || state === island.value ? (mismatch && !company ? { label: `Use postcode ${island.postcode}`, patch: { postal_code: island.postcode } } : null)
+        : { label: `Use ${island.name}`, patch: { subdivision_code: island.value } } });
+  }
   if (!postcodeLooksRight(postcode, cc)) {
     out.push({ key: "postcode", kind: "warning", message: `${postcode} doesn't look like a postcode of ${countryName(cc)}. Check it.`, fix: null });
   }
-  const accepted = statesOfPostcode(postcode, cc);
   const cityState = TOWN_AND_STATE.includes(String(city || "").trim().toLowerCase()) ? null : stateNamed(city, cc);
   if (cityState) {
     out.push({ key: "town", kind: "warning", message: `"${city.trim()}" is a ${cc === "GB" ? "nation" : "state"}, not a town or city.`,
       fix: { label: `Use it as the ${cc === "GB" ? "region" : "state"}`, patch: { subdivision_code: cityState, city: "" } } });
   }
-  if (state && accepted.length && !accepted.includes(state) && !cityState) {
+  if (!island && state && accepted.length && !accepted.includes(state) && !cityState) {
     out.push({ key: "state", kind: "warning",
       message: `Postcode ${String(postcode).trim().toUpperCase()} is in ${list(accepted, cc)}, not ${stateName(cc, state)}.`,
       fix: accepted.length === 1 ? { label: `Change to ${stateName(cc, accepted[0])}`, patch: { subdivision_code: accepted[0] } } : null });
   }
-  if (!state && accepted.length === 1 && !cityState) {
+  if (!island && !state && accepted.length === 1 && !cityState) {
     out.push({ key: "suggest-state", kind: "suggestion", message: `Postcode ${String(postcode).trim().toUpperCase()} is in ${stateName(cc, accepted[0])}.`,
       fix: { label: `Use ${stateName(cc, accepted[0])}`, patch: { subdivision_code: accepted[0] } } });
   }
   const key = String(postcode || "").replace(/\s/g, "").toUpperCase();
-  if (key && !String(city || "").trim()) {
-    const known = [...new Set(towns.filter((t) => t.postal_code === key).map((t) => t.city))];
+  const town = String(city || "").trim();
+  const here = towns.filter((t) => !t.country_code || t.country_code === cc);
+  if (town && !cityState) {
+    const saved = towns.filter((t) => same(t.city, town));
+    const abroad = !saved.some((t) => here.includes(t)) && saved.find((t) => t.country_code);
+    const states = [...new Set(saved.filter((t) => here.includes(t)).map((t) => t.subdivision_code).filter(Boolean))];
+    const others = [...new Set(here.filter((t) => key && t.postal_code === key).map((t) => t.city))];
+    if (cc && abroad) {
+      out.push({ key: "town-elsewhere", kind: "warning", message: `You used ${town} in ${countryName(abroad.country_code)} before, not in ${countryName(cc)}. Check the street and the town.`, fix: null });
+    } else if (others.length && !others.some((t) => same(t, town))) {
+      out.push({ key: "town-postcode", kind: "warning", message: `You used ${others.slice(0, 3).join(" or ")} with postcode ${String(postcode).trim().toUpperCase()} before, not ${town}. Check the town.`,
+        fix: others.length === 1 ? { label: `Use ${others[0]}`, patch: { city: others[0] } } : null });
+    } else if (states.length && accepted.length && !states.some((x) => accepted.includes(x))) {
+      out.push({ key: "town-postcode", kind: "warning", message: `You used ${town} in ${list(states, cc)} before, but postcode ${String(postcode).trim().toUpperCase()} is in ${list(accepted, cc)}. Check them.`, fix: null });
+    }
+  }
+  if (key && !town) {
+    const known = [...new Set(here.filter((t) => t.postal_code === key).map((t) => t.city))];
     if (known.length === 1) {
       out.push({ key: "suggest-town", kind: "suggestion", message: `You used ${known[0]} with this postcode before.`,
         fix: { label: `Use ${known[0]}`, patch: { city: known[0] } } });
@@ -147,10 +190,10 @@ export function addressNotes({ line1, city, subdivision_code: state, postal_code
 export const PARTS_KEY = "billing_address_parts";
 /** The text that is printed: "12 George St, Sydney, NSW 2000". The country is printed from its own field. */
 export function composeAddress({ line1, city, subdivision_code: state, postal_code: postcode }, cc) {
-  const place = [cc === "GB" ? stateNamePrinted(state) : state, postcode].map((v) => String(v || "").trim()).filter(Boolean).join(" ");
+  const place = [cc === "GB" || territory(cc, state) ? stateNamePrinted(state) : state, postcode].map((v) => String(v || "").trim()).filter(Boolean).join(" ");
   return [line1, city, place].map((v) => String(v || "").trim()).filter(Boolean).join(", ");
 }
-const stateNamePrinted = () => "";                           // a UK address is not written with its nation
+const stateNamePrinted = () => "";                           // a UK address is not written with its nation, nor an island with its code
 
 /** The separate fields of a customer. The parts count only while they still are the printed text: when somebody changed the
  * address elsewhere, the text is shown whole in the street field, with "Split into fields?" to help. */
@@ -170,6 +213,39 @@ export function withAddress(customer, patch, cc) {
   return { ...customer, billing_address: text,
     custom_fields: { ...(customer?.custom_fields || {}),
       [PARTS_KEY]: { line1: parts.line1 || "", city: parts.city || "", subdivision_code: parts.subdivision_code || "", postal_code: parts.postal_code || "", text } } };
+}
+
+/** Item 260: the customer after the billing country changed. What belongs to the old country only (its state, a postcode that
+ * isn't one of the new country, its tax numbers) is taken out and named in `cleared`: [["State or territory", "New South Wales"]].
+ * `taxFields(country)` gives a country's tax boxes: [{key, label}]. */
+export function changeBillingCountry(customer, country, taxFields) {
+  const from = countryCodeOf(customer.billing_country);
+  const to = countryCodeOf(country);
+  const cleared = [];
+  const parts = customerAddress(customer);
+  let next = { ...customer, billing_country: country };
+  if (from === to) return { customer: next, cleared };
+  const patch = {};
+  if (parts.subdivision_code) {
+    const kept = stateNamed(parts.subdivision_code, to);
+    if (STATE_COUNTRIES.includes(to) ? !kept : from) {
+      cleared.push([STATE_LABEL[from] || "State or province", stateName(from, parts.subdivision_code)]);
+      patch.subdivision_code = "";
+    } else if (kept) patch.subdivision_code = kept;
+  }
+  if (parts.postal_code && from && (POSTCODE[to] ? !postcodeLooksRight(parts.postal_code, to) : POSTCODE[from])) {
+    cleared.push(["Postcode", parts.postal_code]);
+    patch.postal_code = "";
+  }
+  if (from) {
+    for (const f of taxFields(customer.billing_country)) {
+      if (!String(customer[f.key] || "").trim()) continue;
+      cleared.push([f.label, customer[f.key]]);
+      next = { ...next, [f.key]: "" };
+    }
+  }
+  if (parts.line1 || parts.city || parts.postal_code || parts.subdivision_code) next = withAddress(next, patch, to);
+  return { customer: next, cleared };
 }
 
 /** The ISO code of a country typed or picked by its name or code. */

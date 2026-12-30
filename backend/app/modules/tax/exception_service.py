@@ -217,7 +217,13 @@ class TaxExceptionService:
             for line in view["lines"]:
                 for comp in line["components"]:
                     comp["source"] = sources.get(comp["rate_version_id"])
+        held = None
+        if invoice.status == InvoiceStatus.DRAFT and fresh["status"] != FRESH:              # items 270, 273
+            from app.modules.tax.held_invoice import explain
+
+            held = explain(self.db, organization_id, invoice, quote, fresh["code"], fresh["reasons"])
         return {
+            "held": held,
             "invoice_id": invoice.id, "governed": True, "tax_regime": EntityTaxRegime.GOVERNED.name,
             "status": invoice.status.name, "tax_date": invoice.tax_date, "currency": invoice.currency,
             "tax_word": tax_word(self.db, invoice.seller_entity_id),
@@ -228,6 +234,7 @@ class TaxExceptionService:
             "engine_label": engine_label(quote) if quote else None,
             "totals": view["totals"] if view else None,
             "lines": view["lines"] if view else [],
+            "rule_pack": {"code": quote.engine_name, "version": quote.engine_version} if view else None,      # item 257
             "warnings": (quote.warnings or []) if quote else [],
             "blocking_reasons": blocking + ([{"code": issuing["code"], "reason": issuing["reason"],
                                                **_owner(issuing["code"])}] if issuing and issuing["code"] else []),

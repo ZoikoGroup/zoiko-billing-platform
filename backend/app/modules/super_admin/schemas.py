@@ -1387,6 +1387,7 @@ class OrganizationAdministratorItem(BaseModel):
     email: str
     first_name: Optional[str] = None
     last_name: Optional[str] = None
+    role: Optional[str] = None
     is_active: bool
     is_verified: bool
     last_login_at: Optional[datetime] = None

@@ -7,6 +7,8 @@ import { Button, PageHeader } from "../../components/billing-ui";
 import RoleAccessNotice from "../../components/RoleAccessNotice";
 import { canReadConfiguration, platformRolesOf } from "../../config/roles";
 import { CERTIFICATION_READERS, RELEASE_SIGNATORY, TAX_PUBLISHER, canReadCertification, canReadTaxRegistry } from "./access";
+import GoNoGo from "./GoNoGo";
+import PauseDrill from "./PauseDrill";
 import PilotCompanies from "./PilotCompanies";
 import { getFilingPreview, getPilotReconciliations, getPilotTenants, getReadiness, tickTenantTest } from "./pilotService";
 import { CountryFlag, InlineError, MUTED, PANEL, STRONG, TaxStatusBadge, countryName, formatShortDate, formatShortDateTime } from "./shared";
@@ -91,6 +93,7 @@ export default function PilotReadinessPage() {
   const linked = COUNTRIES.find((c) => c.key === params.get("country"))?.key;
   const [country, setCountry] = useState(linked || rememberedChoice);
   const [reload, setReload] = useState(0);
+  const [ticks, setTicks] = useState(0);                       // a tick changes a gate of the go/no-go record
   const [data, setData] = useState(null);
   const [tenants, setTenants] = useState([]);
   const [recs, setRecs] = useState([]);
@@ -136,8 +139,10 @@ export default function PilotReadinessPage() {
       {data?.launch && <CountryLaunch launch={data.launch} roles={roles} />}
       {data?.launch?.tenant_test && (
         <TenantTest key={country} launch={data.launch} roles={roles}
-                    onTick={async (step, done, note) => { const t = await tickTenantTest(country, step, done, note); setData((d) => ({ ...d, launch: { ...d.launch, tenant_test: t } })); }} />
+                    onTick={async (step, done, note) => { const t = await tickTenantTest(country, step, done, note); setData((d) => ({ ...d, launch: { ...d.launch, tenant_test: t } })); setTicks((n) => n + 1); }} />
       )}
+      <PauseDrill country={country} roles={roles} onFinished={() => setReload((n) => n + 1)} />
+      <GoNoGo country={country} reloadKey={`${reload}-${ticks}`} />
       {data?.no_scope && (
         <section className={PANEL} aria-label="Certification scopes" data-testid="no-scope">
           <h2 className={`text-base font-semibold ${STRONG}`}>{data.no_scope}</h2>
