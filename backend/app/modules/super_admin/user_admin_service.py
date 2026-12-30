@@ -416,6 +416,10 @@ class UserAdminService:
             raise BadRequestException("This account is still active. Deactivate it before you release its email.")
         if is_released(target):
             raise BadRequestException("This account's email was already released.")
+        from app.modules.auth.held_invites import is_held
+
+        if is_held(target.email):
+            raise BadRequestException("This invitation doesn't hold the email. Release it on the person's other account.")
         if target.role == UserRole.ORG_ADMIN and target.organization_id is not None and not self.db.query(User.id).filter(
                 User.organization_id == target.organization_id, User.role == UserRole.ORG_ADMIN, User.is_active.is_(True),
                 User.id != target.id).first():

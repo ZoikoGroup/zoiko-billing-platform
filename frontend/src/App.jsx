@@ -16,6 +16,8 @@ import BillingSettingsErrorBoundary from "./modules/billing/dashboard/BillingSet
 // loads on demand. The org admin dashboard pulled the chart library into
 // the entry chunk, so even the login screen downloaded recharts.
 const RegisterPage = lazyRoute(() => import("./pages/RegisterPage"));
+const RegisterCheckEmailPage = lazyRoute(() => import("./pages/RegisterCheckEmailPage"));
+const RegisterConfirmPage = lazyRoute(() => import("./pages/RegisterCheckEmailPage").then((m) => ({ default: m.RegisterConfirmPage })));
 const RegistrationSuccessPage = lazyRoute(() => import("./pages/RegistrationSuccessPage"));
 const ForgotPasswordPage = lazyRoute(() => import("./pages/ForgotPasswordPage"));
 const StaffLoginPage = lazyRoute(() => import("./pages/StaffLoginPage"));
@@ -546,6 +548,8 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/register/check-email" element={<RegisterCheckEmailPage />} />
+        <Route path="/register/confirm" element={<RegisterConfirmPage />} />
         <Route path="/register/success" element={<RegistrationSuccessPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/super-admin/login" element={<StaffLoginPage />} />

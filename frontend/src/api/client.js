@@ -35,6 +35,7 @@ const AUTH_RETRY_EXEMPT_PATHS = [
   "/api/auth/staff/login",
   "/api/auth/staff/forgot-password",
   "/api/auth/register",
+  "/api/auth/register/confirm",
   "/api/auth/refresh",
   "/api/auth/forgot-password",
   "/api/auth/reset-password",

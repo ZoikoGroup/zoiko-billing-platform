@@ -2,7 +2,8 @@
 279: a registration only says the trial started when a trial is really attached."""
 import pytest
 
-from app.modules.auth import service as auth_service
+from app.core.rate_limiter import limiter
+from app.modules.auth import service as auth_service, signup
 from app.modules.auth.models import User, UserRole
 from app.modules.commercial.models import CommercialAccount, CommercialSubscription
 from tests.test_plan_change_orchestration import _plan_with_published_version
@@ -18,9 +19,21 @@ def links(monkeypatch):
     return sent
 
 
+@pytest.fixture(autouse=True)
+def signup_mails(monkeypatch):
+    """The sign-up email carries the link that creates the organization (item 316)."""
+    sent = []
+    limiter.reset()
+    monkeypatch.setattr(signup, "send_signup_email", lambda email, token, first_name, known: sent.append(token))
+    _register.sent = sent
+    return sent
+
+
 def _register(client, email, **over):
-    return client.post("/api/auth/register", json={"organization": "Acme Corp", "name": "Ada Admin", "email": email, "password": PASSWORD,
+    r = client.post("/api/auth/register", json={"organization": "Acme Corp", "name": "Ada Admin", "email": email, "password": PASSWORD,
                                                    "country": "Australia", "intended_plan": "essentials", "start_mode": "trial", **over})
+    assert r.status_code == 200 and "access_token" not in r.text, r.text
+    return client.post("/api/auth/register/confirm", json={"token": _register.sent[-1]})
 
 
 def test_278_an_internal_company_gets_its_first_admin_by_email_and_pays_nothing(db_session, client_for, platform_admin, links):

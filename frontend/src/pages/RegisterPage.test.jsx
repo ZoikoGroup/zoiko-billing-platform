@@ -31,7 +31,7 @@ beforeEach(() => {
   apiFetch.mockImplementation((path) =>
     path === "/api/auth/country-defaults"
       ? Promise.resolve({ countries: [{ name: "United States", currency: "USD" }] })
-      : Promise.resolve({ access_token: "t", start_mode: "trial", payment_token: null }),
+      : Promise.resolve({ message: "Check your email to continue." }),
   );
 });
 
@@ -73,16 +73,16 @@ describe("RegisterPage", () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
     const call = apiFetch.mock.calls.find(([p]) => p === "/api/auth/register");
     expect(call[1].body).toMatchObject({ intended_plan: "essentials", start_mode: "trial" });
-    expect(mockNavigate).toHaveBeenCalledWith("/register/success", expect.objectContaining({
-      state: expect.objectContaining({ startMode: "trial", planName: "Essentials" }),
-    }));
+    // item 316: the same page for every email; the emailed link creates the account
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith("/register/check-email", { state: { email: "jane@acme.test" } });
   });
 
-  it("buy-now registers the chosen plan and sends the user to checkout", async () => {
+  it("buy-now registers the chosen plan and the payment waits for the emailed link", async () => {
     apiFetch.mockImplementation((path) =>
       path === "/api/auth/country-defaults"
         ? Promise.resolve({ countries: [] })
-        : Promise.resolve({ start_mode: "paid", payment_token: "tok_pay" }),
+        : Promise.resolve({ message: "Check your email to continue." }),
     );
     renderPage();
     fireEvent.click(screen.getByRole("radio", { name: /Buy a plan now/ }));
@@ -91,7 +91,7 @@ describe("RegisterPage", () => {
     fillForm();
     submit();
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/platform-invoice/tok_pay/checkout"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/register/check-email", expect.anything()));
     const call = apiFetch.mock.calls.find(([p]) => p === "/api/auth/register");
     expect(call[1].body).toMatchObject({ intended_plan: "business", start_mode: "paid" });
   });
@@ -100,12 +100,12 @@ describe("RegisterPage", () => {
     apiFetch.mockImplementation((path) =>
       path === "/api/auth/country-defaults"
         ? Promise.resolve({ countries: [] })
-        : Promise.reject(new Error("Email already registered")),
+        : Promise.reject(new Error("Check the phone number")),
     );
     renderPage();
     fillForm();
     submit();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Email already registered");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check the phone number");
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
