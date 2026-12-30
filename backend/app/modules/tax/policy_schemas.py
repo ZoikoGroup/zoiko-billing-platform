@@ -41,6 +41,7 @@ class AvailabilityDraftRequest(_Strict):
     tenant_config_permitted: bool = False
     gates: Optional[Dict[str, GateEvidence]] = None
     notes: Optional[str] = None
+    fill_own_number: bool = False            # item 237: gate 07 gets the new market's number, when it was left empty
 
 
 class AvailabilityAmendRequest(_Strict):

@@ -108,3 +108,18 @@ describe("the company form (items 208 to 211)", () => {
     expect(possibleDuplicate("Another Pty Ltd", all)).toBeNull();
   });
 });
+
+describe("item 272: an old one-box address", () => {
+  it("puts number + street in the street, never in the town", () => {
+    expect(splitAddress("1 taylors road, NSW 2899", "AU")).toMatchObject({ line1: "1 taylors road", city: "", subdivision_code: "NSW", postal_code: "2899" });
+    expect(splitAddress("1 taylors road NSW 2899", "AU")).toMatchObject({ line1: "1 taylors road", city: "", subdivision_code: "NSW", postal_code: "2899" });
+    expect(splitAddress("Suite 2, 1 taylors road, NSW 2899", "AU")).toMatchObject({ line1: "Suite 2, 1 taylors road", city: "" });
+    expect(splitAddress("Unit 2, 12 George St Sydney NSW 2000", "AU")).toMatchObject({ line1: "Unit 2, 12 George St", city: "Sydney", subdivision_code: "NSW", postal_code: "2000" });
+    expect(splitAddress("12 George Street, Sydney, NSW 2000", "AU")).toMatchObject({ line1: "12 George Street", city: "Sydney" });
+  });
+  it("offers to repair an address that was split wrongly before", () => {
+    const note = addressNotes({ line1: "", city: "1 taylors road", subdivision_code: "NSW", postal_code: "2000", country_code: "AU" }).find((n) => n.key === "street-in-town");
+    expect(note.fix.patch).toEqual({ line1: "1 taylors road", city: "" });
+    expect(addressNotes({ line1: "12 George Street", city: "Sydney", subdivision_code: "NSW", postal_code: "2000", country_code: "AU" }).some((n) => n.key === "street-in-town")).toBe(false);
+  });
+});

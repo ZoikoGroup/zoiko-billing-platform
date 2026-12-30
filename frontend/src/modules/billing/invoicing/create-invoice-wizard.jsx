@@ -5,14 +5,15 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { User, Package, FileText, Calculator, Eye, Download, Send,
   ChevronRight, ChevronLeft, Plus, Trash2, Copy, AlertCircle,
   CheckCircle, MapPin, Calendar, Loader2, X,
-  Receipt, Globe, Hash, Search, Clock, History } from "lucide-react"
+  Receipt, Hash, Search, Clock, History } from "lucide-react"
 import { invoiceApi, customerApi, productApi, settingsApi, taxApi, pricingApi, governedTaxApi } from "../../../service/billingService";
 import { outcomeUnknown } from "../../../service/requestKeys";
 import { regimeIs } from "../../tax-governance/regime";
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
 import { formatDisplayCurrency as fmtCurrency, parseTaxRatePercent, formatTaxRatePercent, deductionSign } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, normalizeCountryCode, UNIT_RATE_STEP } from "../../../utils/currency";
+import { CurrencyPicker, OptionPicker } from "../../../components/OptionPicker";
+import { normalizeCountryCode, UNIT_RATE_STEP } from "../../../utils/currency";
 import { CalculationEngine, calcItemNet, calcItemTotal, calcItemDiscount } from "../utils/calculation-engine";
 import { withLineFinancials, mergeLineItems } from "./invoice-line-items";
 import InvoicePDFPreview from "./invoice-pdf-preview";
@@ -20,6 +21,7 @@ import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, SubscriptionLimitReached } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
 import { useTaxEstimate, EstimateTotals, EstimateHeld, estimateMessage, rateText } from "../tax/tax-estimate";
+import { getInvoiceHelp } from "../../tax-governance/smartHelpService";
 import GovernedTaxNote from "../tax/GovernedTaxNote";
 import SellerEntityPicker, { useSellerEntities, hasChoice, useSuggestedSeller } from "../tax/seller-entity-picker";
 import { taxWordFor } from "../tax/tax-word";
@@ -37,52 +39,50 @@ const PAYMENT_TERMS = [
   { value: "net_90", label: "Net 90" },
 ];
 
-const CURRENCY_OPTIONS = getCurrencySelectOptions();
-
 const COUNTRY_OPTIONS = [
-  { value: "", label: "Select Country / Tax Jurisdiction" },
-  { value: "IN", label: "India (IN)" },
-  { value: "US", label: "United States (US)" },
-  { value: "GB", label: "United Kingdom (GB)" },
-  { value: "AE", label: "United Arab Emirates (AE)" },
-  { value: "AU", label: "Australia (AU)" },
-  { value: "SG", label: "Singapore (SG)" },
-  { value: "CA", label: "Canada (CA)" },
-  { value: "DE", label: "Germany (DE)" },
-  { value: "FR", label: "France (FR)" },
-  { value: "NL", label: "Netherlands (NL)" },
-  { value: "JP", label: "Japan (JP)" },
-  { value: "HK", label: "Hong Kong (HK)" },
-  { value: "NZ", label: "New Zealand (NZ)" },
-  { value: "CH", label: "Switzerland (CH)" },
-  { value: "SE", label: "Sweden (SE)" },
-  { value: "NO", label: "Norway (NO)" },
-  { value: "DK", label: "Denmark (DK)" },
-  { value: "PL", label: "Poland (PL)" },
-  { value: "CZ", label: "Czech Republic (CZ)" },
-  { value: "HU", label: "Hungary (HU)" },
-  { value: "RO", label: "Romania (RO)" },
-  { value: "BG", label: "Bulgaria (BG)" },
-  { value: "HR", label: "Croatia (HR)" },
-  { value: "IE", label: "Ireland (IE)" },
-  { value: "BE", label: "Belgium (BE)" },
-  { value: "AT", label: "Austria (AT)" },
-  { value: "PT", label: "Portugal (PT)" },
-  { value: "FI", label: "Finland (FI)" },
-  { value: "GR", label: "Greece (GR)" },
-  { value: "IT", label: "Italy (IT)" },
-  { value: "ES", label: "Spain (ES)" },
-  { value: "MX", label: "Mexico (MX)" },
-  { value: "BR", label: "Brazil (BR)" },
-  { value: "ZA", label: "South Africa (ZA)" },
-  { value: "MY", label: "Malaysia (MY)" },
-  { value: "TH", label: "Thailand (TH)" },
-  { value: "ID", label: "Indonesia (ID)" },
-  { value: "PH", label: "Philippines (PH)" },
-  { value: "VN", label: "Vietnam (VN)" },
-  { value: "KR", label: "South Korea (KR)" },
-  { value: "TW", label: "Taiwan (TW)" },
+  { value: "IN", label: "India" },
+  { value: "US", label: "United States" },
+  { value: "GB", label: "United Kingdom" },
+  { value: "AE", label: "United Arab Emirates" },
+  { value: "AU", label: "Australia" },
+  { value: "SG", label: "Singapore" },
+  { value: "CA", label: "Canada" },
+  { value: "DE", label: "Germany" },
+  { value: "FR", label: "France" },
+  { value: "NL", label: "Netherlands" },
+  { value: "JP", label: "Japan" },
+  { value: "HK", label: "Hong Kong" },
+  { value: "NZ", label: "New Zealand" },
+  { value: "CH", label: "Switzerland" },
+  { value: "SE", label: "Sweden" },
+  { value: "NO", label: "Norway" },
+  { value: "DK", label: "Denmark" },
+  { value: "PL", label: "Poland" },
+  { value: "CZ", label: "Czech Republic" },
+  { value: "HU", label: "Hungary" },
+  { value: "RO", label: "Romania" },
+  { value: "BG", label: "Bulgaria" },
+  { value: "HR", label: "Croatia" },
+  { value: "IE", label: "Ireland" },
+  { value: "BE", label: "Belgium" },
+  { value: "AT", label: "Austria" },
+  { value: "PT", label: "Portugal" },
+  { value: "FI", label: "Finland" },
+  { value: "GR", label: "Greece" },
+  { value: "IT", label: "Italy" },
+  { value: "ES", label: "Spain" },
+  { value: "MX", label: "Mexico" },
+  { value: "BR", label: "Brazil" },
+  { value: "ZA", label: "South Africa" },
+  { value: "MY", label: "Malaysia" },
+  { value: "TH", label: "Thailand" },
+  { value: "ID", label: "Indonesia" },
+  { value: "PH", label: "Philippines" },
+  { value: "VN", label: "Vietnam" },
+  { value: "KR", label: "South Korea" },
+  { value: "TW", label: "Taiwan" },
 ];
+const COUNTRY_GROUPS = [{ label: "Countries", options: COUNTRY_OPTIONS.map((c) => ({ ...c, flag: c.value })) }];
 
 const detectCountryFromGSTIN = (gstin) => {
   if (!gstin) return null;
@@ -1085,6 +1085,22 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     } : null,
     lineItems.flatMap((item, idx) => (item.description && item.quantity > 0 ? [idx] : [])),
   );
+  // Item 249: the number series and, before any line is typed, whether the customer's country has an active market.
+  const [invoiceHelp, setInvoiceHelp] = useState(null);
+  const helpFor = governed && form.customer_id ? `${form.customer_id}:${sellerEntity?.id || ""}` : null;
+  useEffect(() => {
+    setInvoiceHelp(null);
+    if (!helpFor) return undefined;
+    let on = true;
+    const [customer, seller] = helpFor.split(":");
+    getInvoiceHelp(customer, seller).then((r) => on && setInvoiceHelp(r)).catch(() => {});      // only help: the save still checks
+    return () => { on = false; };
+  }, [helpFor]);
+  const marketWarning = invoiceHelp?.warning ? (
+    <p role="status" data-testid="market-warning" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+      <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />{invoiceHelp.warning}
+    </p>
+  ) : null;
   const estimateTotals = (props) => <EstimateTotals estimate={taxEstimate} taxWord={taxWord} format={formatDisplayCurrency} {...props} />;
 
   // The draft this wizard session has already persisted. The wizard saves in
@@ -1257,7 +1273,9 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     } catch (err) {
       flash = {
         type: "warning",
-        text: outcomeUnknown(err)
+        text: String(err?.detail || err?.message || "").startsWith("Held:")        // not an email problem: the invoice page says why and offers the fix
+          ? "The invoice is saved as a draft and was not sent: it is held. The box below says why."
+          : outcomeUnknown(err)
           ? "Invoice saved. The email got no answer in time and may have gone out: check the status and Communications below before you send it."
           : (err?.detail || err?.message)
           ? `Invoice saved successfully, but email could not be sent: ${err?.detail || err?.message} Use "Send" below to retry.`
@@ -1367,6 +1385,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               </div>
             </div>
           )}
+          {form.customer_id && marketWarning}
           {form.customer_id && (
             <>
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-100">
@@ -1395,15 +1414,14 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Tax Jurisdiction (Country)</label>
-                <FullLabelSelect value={form.country_code} onChange={(e) => setForm((p) => ({ ...p, country_code: e.target.value }))}
-                  aria-label="Tax jurisdiction country"
-                  className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-                  {COUNTRY_OPTIONS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                </FullLabelSelect>
-                {form.country_code && (
+                <OptionPicker clearable groups={COUNTRY_GROUPS} value={form.country_code} onChange={(country_code) => setForm((p) => ({ ...p, country_code }))}
+                  aria-label="Tax jurisdiction country" placeholder="Choose a country"
+                  className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                {form.country_code && !governed && (
                   <p className="text-xs text-emerald-700 mt-1">Tax rates for {COUNTRY_OPTIONS.find(c => c.value === form.country_code)?.label || form.country_code} will be prioritized</p>
                 )}
-                {!form.country_code && (
+                {governed && !invoiceHelp?.warning && <p className="text-xs text-slate-600 mt-1">{sellerEntity?.display_name || sellerEntity?.legal_name || "This company"} is on automatic tax: {taxWord} is worked out from the customer's confirmed address.</p>}
+                {!form.country_code && !governed && (
                   <p className="text-xs text-slate-500 mt-1">Select a country to filter tax rates by jurisdiction. Currency alone does not determine tax jurisdiction.</p>
                 )}
               </div>
@@ -1413,6 +1431,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       );
       case 2: return (
         <div className="space-y-4">
+          {marketWarning}
           <SellerEntityPicker entities={sellerEntities.entities} value={form.seller_entity_id}
             onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id, seller_picked: true }))} />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1426,15 +1445,13 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   className="block w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
               {orgSettings?.auto_generate_invoice_number && !form.invoice_number && (
-                <p className="text-xs text-slate-500 mt-1">Will be auto-generated on save</p>
+                <p className="text-xs text-slate-500 mt-1">{invoiceHelp?.invoice_series ? `Given on save from the series ${invoiceHelp.invoice_series} (for example ${invoiceHelp.example}).` : "Will be auto-generated on save"}</p>
               )}
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Currency</label>
               <div className="relative">
-                <Globe size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                <FullLabelSelect value={form.currency} onChange={(e) => {
-                    const newCurrency = e.target.value;
+                <CurrencyPicker value={form.currency} countries={[form.country_code].filter(Boolean)} base={orgSettings?.base_currency || orgSettings?.default_currency} onChange={(newCurrency) => {
                     const oldCurrency = form.currency;
                     if (newCurrency !== oldCurrency && lineItems.length > 0) {
                       setLineItems((prev) => prev.map((item) => {
@@ -1481,9 +1498,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     setForm((p) => ({ ...p, currency: newCurrency }));
                   }}
                   aria-label="Currency"
-                  className="block w-full rounded-lg border border-slate-200 pl-9 pr-8 py-2.5 text-sm appearance-none bg-white transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-                  {CURRENCY_OPTIONS.map((c) => <option key={c.value} value={c.value}>{c.value} - {c.label}</option>)}
-                </FullLabelSelect>
+                  className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm bg-white transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>
             {orgSettings && !hasExchangeRates && form.currency !== (orgSettings.base_currency || orgSettings.default_currency || "") && (
@@ -1698,7 +1713,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     <span className="block text-xs font-medium text-slate-600 mb-1">{taxWord}</span>
                     <p className="py-2 text-sm text-slate-600" data-testid={`governed-line-vat-${idx}`}>{taxEstimate.lineAt(idx)
                       ? `${rateText(taxEstimate.lineAt(idx).rate)} · ${formatDisplayCurrency(taxEstimate.lineAt(idx).tax_amount)} (estimate)`
-                      : `${taxWord} is worked out automatically`}</p>
+                      : `${taxWord} is worked out automatically`}
+                      {taxEstimate.lineAt(idx)?.why && <span className="block text-xs text-slate-600" data-testid={`line-why-${idx}`}>{taxEstimate.lineAt(idx).why}</span>}</p>
                   </div>
                   ) : (
                   <div>
@@ -1948,6 +1964,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                           {taxEstimate.lineAt(idx)
                             ? `${taxWord} ${rateText(taxEstimate.lineAt(idx).rate)}: ${formatDisplayCurrency(taxEstimate.lineAt(idx).tax_amount)} (estimate)`
                             : `${taxWord}: ${estimateMessage(taxEstimate).toLowerCase()}`}
+                          {taxEstimate.lineAt(idx)?.why && <span className="block">{taxEstimate.lineAt(idx).why}</span>}
                         </span>
                       )}
                     </div>

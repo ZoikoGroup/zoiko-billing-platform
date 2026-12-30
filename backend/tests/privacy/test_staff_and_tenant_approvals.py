@@ -332,6 +332,26 @@ def test_a_finance_approver_cannot_create_billing_documents(db_session, client_f
     assert db_session.query(Invoice).count() == before
 
 
+def test_the_page_names_the_approvers_and_the_last_decision_of_this_organization_only(db_session, client_for, w, monkeypatch):
+    """Item 277: names, no emails; the Decided count is the length of the Decided list; nothing of another organization."""
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce"})
+    w["checker"].first_name, w["checker"].last_name = "Ravi", "Kumar"
+    db_session.commit()
+    act = _activation(w)
+    body = client_for(w["admin"]).get("/api/v1/approvals").json()
+    assert body["approver_situation"]["approvers"] == ["Ravi Kumar"]
+    before = body["counts"]["decided"]
+    assert client_for(w["checker"]).post(f"{T}/activations/{act.id}/check/approve", json={"reason": "checked and agreed"}).status_code == 200
+    body = client_for(w["admin"]).get("/api/v1/approvals").json()
+    listed = client_for(w["admin"]).get("/api/v1/approvals/history").json()["items"]
+    assert body["counts"]["decided"] == len(listed) == before + 1
+    assert body["last_decided"]["decided_by"] == "Ravi Kumar" and body["last_decided"]["title"] == listed[0]["title"]
+    other = make_organization(db_session, code="OT2", name="Other Two")
+    stranger = _tenant_user(db_session, other, UserRole.ORG_ADMIN, "admin@ot2.example")
+    body = client_for(stranger).get("/api/v1/approvals").json()
+    assert body["approver_situation"]["approvers"] == [] and body["last_decided"] is None and body["counts"]["decided"] == 0
+
+
 def test_a_finance_approver_never_approves_or_rejects_what_they_made(db_session, client_for, w, monkeypatch):
     """Someone who made a request in another role and is a Finance Approver now is still its maker."""
     monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce"})

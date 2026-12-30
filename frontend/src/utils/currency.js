@@ -107,12 +107,19 @@ export function formatCurrency(amount, code, position = 'before') {
 
 const SORTED_CURRENCY_CODES = Object.keys(CURRENCY_MASTER);
 
+/** "New Zealand Dollar · NZD · NZ$": the name, the code and the symbol, each once. */
+export function currencyLabel(code) {
+  const c = CURRENCY_MASTER[code];
+  if (!c) return code || "";
+  return [c.name, code, c.symbol === code ? null : c.symbol].filter(Boolean).join(" \u00B7 ");
+}
+
 export function getCurrencySelectOptions() {
   return SORTED_CURRENCY_CODES.map((code) => {
     const c = CURRENCY_MASTER[code];
     return {
       value: code,
-      label: `${c.flag} ${c.name} (${code}) \u2014 ${c.symbol}`,
+      label: currencyLabel(code),                    // no flag emoji: Windows prints it as two letters (item 261)
       searchLabel: `${code} ${c.name} ${c.symbol}`,
     };
   });

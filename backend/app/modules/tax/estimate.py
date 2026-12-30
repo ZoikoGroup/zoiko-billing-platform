@@ -23,6 +23,8 @@ from app.modules.tax.determination_service import TaxDeterminationService, _Refu
 from app.modules.tax.enums import EntityTaxRegime
 
 ESTIMATED, HELD = "estimated", "held"
+ADJECTIVE = {"AU": "Australian", "GB": "UK", "IN": "Indian"}
+OUTCOME = {"ZERO_RATED": "Zero-rated", "EXEMPT": "Exempt", "OUT_OF_SCOPE": "Outside the scope", "REVERSE_CHARGE": "Reverse charge"}
 
 
 class _UnsavedContext(TaxContextBuilder):
@@ -76,7 +78,22 @@ def estimate_invoice_tax(db: Session, organization_id: int, *, customer_id: int,
     except _Refusal as refusal:
         return {**out, "action": HELD, "reason": refusal.reason, "next_steps": plain_next_steps(refusal) or None}
     totals, rounded = service.figures
-    return {**out, "action": ESTIMATED,
+    from app.modules.tax.geo_reference import country_name
+    from app.modules.tax.models import SellerLegalEntity
+
+    seller = db.get(SellerLegalEntity, seller_entity_id)
+    business = (context.facts.get("buyer") or {}).get("business_status") == "BUSINESS"
+    place = (((context.facts.get("buyer") or {}).get("place_of_supply") or {}).get("address") or {}).get("country_code") or seller.country_code
+    buyer = (f"{ADJECTIVE[place]} {'business customer' if business else 'consumer'}" if place in ADJECTIVE else
+             f"{'business customer' if business else 'consumer'} in {country_name(place)}")
+
+    def why(line):
+        said = f"{word} {Decimal(line.rate).normalize():f}%" if Decimal(line.rate) else OUTCOME.get(line.result.outcome.name, f"{word} 0%")
+        return f"{said}: {buyer}" + (f", {line.input.tax_code}" if line.input.tax_code else "")
+
+    # Item 256: the heading the PDF prints ("Tax Invoice" in Australia only when GST is charged)
+    title = "Tax Invoice" if seller.country_code == "AU" and totals["tax_amount"] else "Invoice"
+    return {**out, "action": ESTIMATED, "document_title": title,
             "totals": {k: totals[k] for k in ("subtotal", "discount_amount", "tax_amount", "total_amount")},
             "lines": [{"line_number": line.input.line_number, "rate": Decimal(line.rate), "taxable": base, "tax_amount": tax,
-                       "line_total": base + tax} for line, tax, base in rounded]}
+                       "line_total": base + tax, "tax_code": line.input.tax_code, "why": why(line)} for line, tax, base in rounded]}

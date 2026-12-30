@@ -43,7 +43,7 @@ def test_finalize_without_a_quote_is_held_with_a_safe_error_and_can_be_retried(c
     with pytest.raises(BadRequestException):
         finalize(ca, inv)
     (op,) = ops(ca)
-    assert op.state == OperationState.HELD and "NOT_DETERMINED" in op.safe_error and op.next_action
+    assert op.state == OperationState.HELD and "hasn't been worked out since the invoice was saved" in op.safe_error and op.next_action      # item 270
     first = op.operation_id
     from app.modules.tax.determination_service import TaxDeterminationService
     TaxDeterminationService(ca["db"]).create_quote(ca["org"].id, ca["maker"].id, "invoice", inv.id)

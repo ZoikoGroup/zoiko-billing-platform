@@ -50,3 +50,10 @@ describe("InvoicePDFPreview: issuing company and watermark (items 0 and 77)", ()
     expect(screen.queryByTestId("preview-watermark")).toBeNull();
   });
 });
+
+it("item 256: the heading is the country's own", () => {
+  const { rerender } = render(<InvoicePDFPreview {...props} estimate={{ documentTitle: "Tax Invoice" }} />);
+  expect(screen.getByTestId("preview-heading")).toHaveTextContent("Tax Invoice");
+  rerender(<InvoicePDFPreview {...props} />);
+  expect(screen.getByTestId("preview-heading")).toHaveTextContent(/^Invoice$/);
+});

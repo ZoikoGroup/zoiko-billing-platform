@@ -451,6 +451,10 @@ def confirm(db: Session, approver, migration_id: int, *, approve_it: bool, reaso
     require_enabled(row.organization_id)
     if row.status != "APPROVED":
         raise BadRequestException(f"This request is {row.status}, not waiting for Zoiko's confirmation.")
+    from app.modules.tax.tenant_approvals import move_conflict
+
+    if (conflict := move_conflict(db, row, approver)) is not None:       # item 236: also when declining, like a sale type
+        raise ForbiddenException(conflict)
     reason = require_decision_reason(reason, approve_it)
     if before_change is not None:
         before_change()
@@ -511,7 +515,14 @@ def confirmation_card(db: Session, row: TenantRegimeMigration) -> dict:
 def pending_confirmations(db: Session, user=None) -> dict:
     """Approved moves waiting for Zoiko, and moves the Org Admin rolled back in the last 30 days (a platform user has no bell)."""
     since = _now() - timedelta(days=30)
-    waiting = [confirmation_card(db, r) for r in db.query(TenantRegimeMigration).filter(TenantRegimeMigration.status == "APPROVED")
+    from app.modules.tax.tenant_approvals import active_approvers, move_conflict
+
+    def card(r):
+        why = move_conflict(db, r, user) if user is not None else None
+        return {**confirmation_card(db, r), "can_decide": why is None, "reason_if_not": why,
+                "who_can_decide": [u.email for u in active_approvers(db) if move_conflict(db, r, u) is None]}
+
+    waiting = [card(r) for r in db.query(TenantRegimeMigration).filter(TenantRegimeMigration.status == "APPROVED")
                .order_by(TenantRegimeMigration.id).all() if enabled(r.organization_id)]
     rolled = [confirmation_card(db, r) for r in db.query(TenantRegimeMigration).filter(
         TenantRegimeMigration.status == "ROLLED_BACK", TenantRegimeMigration.rolled_back_at >= since)
@@ -637,7 +648,7 @@ def view(db: Session, row: TenantRegimeMigration, viewer=None) -> dict:
     from app.modules.tax import approval_fallback as fb
 
     out["waits_for"] = (fb.waits_for(db, row.organization_id, "regime_migration", row.requested_by, viewer) if row.status == "REQUESTED"
-                        else fb.zoiko_waits() if row.status == "APPROVED" else None)
+                        else fb.zoiko_waits(db, move=row) if row.status == "APPROVED" else None)
     verdict = (fb.resolve(db, row.organization_id, viewer, "regime_migration", row.requested_by)
                if viewer is not None and row.status == "REQUESTED" else {"can": False, "reason": None, "needs_confirmation": False})
     out.update(can_decide=verdict["can"], cannot_decide_reason=verdict["reason"], needs_confirmation=verdict["needs_confirmation"],

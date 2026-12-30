@@ -21,7 +21,7 @@ Certification & Release (P0-10, decision D6), Super Admin.
 The tax publisher and auditor never write here.
 """
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -390,6 +390,42 @@ def tick_tenant_test(country: str, step: str, data: TenantTestTick, db: Session 
     from app.modules.tax import readiness_view
 
     return readiness_view.tick_tenant_test(db, user, country, step, data.done, data.note)
+
+
+class GoNoGoSign(_Strict):
+    decision: Literal["GO", "NO-GO"]
+    reason: str = Field(..., min_length=10, max_length=2000)
+    evidence_link: Optional[str] = Field(None, max_length=500)
+    fingerprint: str = Field(..., min_length=64, max_length=64)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
+@router.get("/pilot/{country}/go-no-go", summary="Every go/no-go gate, its evidence and sign-off, and the decision they allow (item 243)")
+def go_no_go(country: str, db: Session = Depends(get_db), user=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import go_no_go as record
+
+    return record.build(db, country, user)
+
+
+@router.post("/pilot/{country}/go-no-go/{gate}/sign", summary="Sign one gate GO or NO-GO (item 244): never the person whose work is its evidence (MFA)")
+def sign_go_no_go(country: str, gate: str, data: GoNoGoSign, db: Session = Depends(get_db), user=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import go_no_go as record
+
+    return record.sign(db, user, country, gate, decision=data.decision, reason=data.reason, evidence_link=data.evidence_link,
+                       fingerprint=data.fingerprint, before_change=_step_up(db, user, data))
+
+
+@router.get("/pilot/{country}/go-no-go/export", summary="The go/no-go record as PDF or Word, from recorded facts only (item 243)")
+def export_go_no_go(country: str, format: Literal["pdf", "docx"] = "pdf", db: Session = Depends(get_db),
+                    user=Depends(require_capability("tax_certification.read"))):
+    from fastapi.responses import Response
+
+    from app.modules.tax import go_no_go as record
+
+    data, media, name = record.export(db, user, country, format)
+    return Response(content=data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store",
+                                                              "Access-Control-Expose-Headers": "Content-Disposition"})
 
 
 @router.get("/pilot/tenants", summary="Pilot tenant allow-list")

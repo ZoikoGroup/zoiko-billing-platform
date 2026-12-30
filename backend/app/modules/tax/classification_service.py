@@ -110,7 +110,7 @@ class ClassificationService:
         return q.order_by(ProductTaxClassification.id).all()
 
     def propose(self, organization_id: int, actor_id: int, *, product_id: int, tax_code_id: int,
-                reason: Optional[str] = None, hsn_sac_code: Optional[str] = None) -> ProductTaxClassification:
+                reason: Optional[str] = None, hsn_sac_code: Optional[str] = None, notify: bool = True) -> ProductTaxClassification:
         product = self._product(product_id, organization_id)
         code = self.db.get(TaxCode, tax_code_id)
         if code is None or code.code_set_version.status != PlatformVersionStatus.ACTIVE:
@@ -141,8 +141,9 @@ class ClassificationService:
         # Every other request tells the approver; this one was found only by opening the inbox (item 127)
         from app.modules.tax.approval_notices import approval_requested
 
-        approval_requested(self.db, organization_id, actor_id, f"Tax code for {product.name}",
-                           entity_type="ProductTaxClassification", entity_id=row.id)
+        if notify:                          # one of many sent together: the whole request gives one notice (item 247)
+            approval_requested(self.db, organization_id, actor_id, f"Tax code for {product.name}",
+                               entity_type="ProductTaxClassification", entity_id=row.id)
         self.db.commit()
         return row
 

@@ -61,13 +61,13 @@ describe("product form: tax code and Sold by", () => {
     expect(code).toHaveAccessibleDescription(/to work out tax\./);
     fireEvent.change(sold, { target: { value: "3" } });
     expect(code).toHaveAccessibleDescription(/to work out GST\./);
-    expect(currency).toHaveValue("AUD");
+    expect(currency).toHaveAttribute("data-value", "AUD");
     fireEvent.change(sold, { target: { value: "1" } });
     expect(code).toHaveAccessibleDescription(/to work out VAT\./);
-    expect(currency).toHaveValue("GBP");
+    expect(currency).toHaveAttribute("data-value", "GBP");
     fireEvent.change(currency, { target: { value: "USD" } });
     fireEvent.change(sold, { target: { value: "3" } });
-    expect(currency).toHaveValue("USD");                                                   // the person's own choice stays
+    expect(currency).toHaveAttribute("data-value", "USD");                                                   // the person's own choice stays
     fireEvent.click(within(d).getByRole("button", { name: "Create Product" }));
     await waitFor(() => expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ currency: "USD", sold_by_entity_id: 3 })));
     expect(m.create.mock.calls[0][0]).not.toHaveProperty("currency_picked");

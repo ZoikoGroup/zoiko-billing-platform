@@ -152,16 +152,19 @@ function GovernanceShell({ user }) {
       </nav>
 
       {subItems.length > 1 ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-          <nav aria-label={`${currentGroup} pages`} data-testid="group-subnav">
-            <ScrollRow activeKey={current.key} scrollerClassName="overflow-x-auto lg:overflow-visible">
-            <ul className="flex gap-1 lg:flex-col">
+        // Item 252: the room this page really has decides, not the window (the Next step panel can take a third of it):
+        // a fixed 220px column beside the content, or tabs above it when both don't fit.
+        <div className="@container">
+        <div className="grid grid-cols-1 gap-6 @2xl:grid-cols-[220px_minmax(0,1fr)]">
+          <nav aria-label={`${currentGroup} pages`} data-testid="group-subnav" className="min-w-0">
+            <ScrollRow activeKey={current.key} scrollerClassName="overflow-x-auto @2xl:overflow-visible">
+            <ul className="flex gap-1 @2xl:flex-col">
               {subItems.map(({ key, label, icon: Icon }) => (
-                <li key={key} className="shrink-0">
+                <li key={key} className="shrink-0 @2xl:shrink">
                   <NavLink to={`/billing/tax/governance/${key}`}
-                    className={({ isActive }) => `flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    className={({ isActive }) => `flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg @2xl:whitespace-normal px-3 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                       isActive ? "bg-blue-50 text-blue-800 dark:bg-slate-800 dark:text-blue-300" : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"}`}>
-                    <Icon size={15} aria-hidden="true" />{label}
+                    <Icon size={15} className="shrink-0" aria-hidden="true" />{label}
                   </NavLink>
                 </li>
               ))}
@@ -169,6 +172,7 @@ function GovernanceShell({ user }) {
             </ScrollRow>
           </nav>
           <div className="min-w-0"><Screen user={user} onHowItWorks={() => setHowOpen(true)} /></div>
+        </div>
         </div>
       ) : <Screen user={user} onHowItWorks={() => setHowOpen(true)} />}
     </div>

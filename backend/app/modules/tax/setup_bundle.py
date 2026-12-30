@@ -40,7 +40,7 @@ def _block(db: Session, kind: str, row, user) -> Optional[str]:
         return WAITS_FA
     if row.status != "APPROVED":
         return "Already decided, or withdrawn."
-    return None
+    return ta.move_conflict(db, row, user)                              # item 236
 
 
 def _day(d) -> str:

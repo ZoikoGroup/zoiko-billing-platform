@@ -8,7 +8,7 @@ const WAIT_MS = 400;      // typing in a line does not ask once per key
 
 const SLOW_MS = 5000;     // item 131: after this the screen stops saying "Working it out…" and says what happens instead
 
-/** { status: "off" | "loading" | "estimated" | "held" | "unavailable" | "later", totals, lineAt(index), reason, retry() }.
+/** { status: "off" | "loading" | "estimated" | "held" | "unavailable" | "later", totals, documentTitle, lineAt(index), reason, retry() }.
  *  `request` is the body for POST /tax/invoices/estimate, or null when there is nothing to work out yet; `positions` holds the
  *  form's line index of each line sent. "unavailable" = the call failed or is slow (a late answer is still shown when it comes);
  *  "later" = the server does not estimate this one (a tax provider). Both are worked out on save. */
@@ -40,7 +40,7 @@ export function useTaxEstimate(request, positions = []) {
   if (data?.action === "provider") return { ...none, status: "later", reason: data.reason };
   if (data?.action !== "estimated" || !data.totals) return { ...none, status: "unavailable" };
   const byLine = new Map((data.lines || []).map((l) => [positions[l.line_number - 1], l]));
-  return { ...none, status: "estimated", totals: data.totals, lineAt: (index) => byLine.get(index) || null };
+  return { ...none, status: "estimated", totals: data.totals, documentTitle: data.document_title || null, lineAt: (index) => byLine.get(index) || null };
 }
 
 export const ESTIMATE_LABEL = "estimate, confirmed when you save";

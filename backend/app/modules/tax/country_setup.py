@@ -362,7 +362,9 @@ _SERVICE = re.compile(r"\b(consult\w*|advis\w*|advice|support|maintenance|instal
 def suggested_code(product, codes: List[dict]) -> Optional[dict]:
     """Item 217: the published tax code this product most likely needs, only when exactly one fits: {tax_code_id, code, why}.
     A suggestion the person accepts and the Finance Approver still approves; nothing is chosen for them."""
-    if getattr(product.product_type, "value", product.product_type) == "good":
+    from app.modules.tax.product_tax_codes import telecom_word
+
+    if getattr(product.product_type, "value", product.product_type) == "good" or telecom_word(product):     # item 247
         return None
     text = " ".join(filter(None, (product.name, product.description)))
     digital, service = _DIGITAL.search(text), _SERVICE.search(text)
@@ -414,10 +416,11 @@ def customers_without_tax_address(db: Session, organization_id: int, who: Dict[i
     """Customers with no structured tax address (CustomerTaxAddress). The billing country typed on a customer is
     shown as a suggestion only: it is never treated as confirmed."""
     from app.modules.billing.models import BillingCustomer as C
+    from app.modules.tax.enums import AddressRole
     from app.modules.tax.models import CustomerTaxAddress as A
 
-    located = dict(db.query(A.customer_id, A.country_code).filter(
-        A.organization_id == organization_id, A.superseded_at.is_(None), A.country_code.isnot(None)).all())
+    addresses = db.query(A).filter(A.organization_id == organization_id, A.superseded_at.is_(None), A.country_code.isnot(None)).all()
+    located = {a.customer_id: a.country_code for a in addresses}
     custs = (db.query(C).filter(C.organization_id == organization_id, C.deleted_at.is_(None), C.is_active.is_(True))
              .order_by(C.display_name, C.id).all())
     todo = [c for c in custs if c.id not in located]
@@ -452,7 +455,21 @@ def customers_without_tax_address(db: Session, organization_id: int, who: Dict[i
     def needed(c):
         return (code_of[c.id] == country and who.get(c.id) != OTHER) or (code_of[c.id] is None and who.get(c.id) == THIS)
 
-    here, elsewhere = [c for c in todo if needed(c)], [c for c in todo if not needed(c)]
+    # Item 271: billed by this company, but in another country. They can be confirmed here too; their invoices are held.
+    def outside(c):
+        return who.get(c.id) == THIS and code_of[c.id] not in (None, country)
+
+    here, elsewhere = [c for c in todo if needed(c)], [c for c in todo if not needed(c) and not outside(c)]
+    abroad = [c for c in custs if outside(c)]
+    waiting = [c for c in abroad if c.id not in located]
+    out["outside"] = {"total": len(abroad), "missing": len(waiting), "items": [view(c) for c in waiting[:limit]],
+                      "confirmed": [{"customer_id": c.id, "name": c.display_name, "country_code": code_of[c.id]}
+                                    for c in abroad if c.id in located][:limit]}
+    # Item 274: a country without town, postcode and street (an older import): used for tax, and still to be completed.
+    bare = {a.customer_id for a in addresses if a.role == AddressRole.BILLING and not (a.city or a.postal_code or a.line1)}
+    partial = [c for c in custs if c.id in bare and code_of[c.id] == country and who.get(c.id) != OTHER]
+    out["incomplete"] = {"total": len(partial), "items": [
+        {**(v := view(c)), "suggested": {**v["suggested"], "country_code": country}} for c in partial[:limit]]}
     out["here"] = {"total": sum(1 for c in custs if needed(c)), "missing": len(here), "items": [view(c) for c in here[:limit]]}
     out["elsewhere"] = {"missing": len(elsewhere),
                         "items": [{**view(c), "billed_by": who.get(c.id, NOBODY)} for c in elsewhere[:limit]]}
@@ -554,6 +571,15 @@ def known_towns(db: Session, organization_id: int, country: str) -> List[dict]:
             key = (re.sub(r"\s", "", pc).upper(), city.strip().lower())
             seen.setdefault(key, {"postal_code": key[0], "city": city.strip(), "subdivision_code": state or None})
     return list(seen.values())[:200]
+
+
+def all_known_towns(db: Session, organization_id: int) -> List[dict]:
+    """`known_towns` of every country in use, with its country: the forms warn about a town that belongs to another place (item 265)."""
+    from app.modules.tax.models import CustomerTaxAddress as A, SellerLegalEntity as E
+
+    used = {cc for (cc,) in db.query(E.country_code).filter(E.organization_id == organization_id).distinct()}
+    used |= {cc for (cc,) in db.query(A.country_code).filter(A.organization_id == organization_id, A.superseded_at.is_(None)).distinct()}
+    return [{**t, "country_code": cc} for cc in sorted(filter(None, used)) for t in known_towns(db, organization_id, cc)]
 
 
 def whats_left(d: dict) -> List[dict]:
@@ -785,7 +811,8 @@ def published_tax_codes(db: Session) -> List[dict]:
             for c in sorted(cs.codes, key=lambda c: c.code)]
 
 
-def bulk_propose_products(db: Session, organization_id: int, actor_id: int, items: List[dict]) -> dict:
+def bulk_propose_products(db: Session, organization_id: int, actor_id: int, items: List[dict], *,
+                          reason: str = "Chosen in Set up a country", notify: bool = True) -> dict:
     """Each row is a person's choice of tax code for a product. A product that already has an approved code or a
     waiting proposal is left alone. The Finance Approver still approves each one."""
     from app.modules.tax.classification_service import ClassificationService
@@ -807,7 +834,7 @@ def bulk_propose_products(db: Session, organization_id: int, actor_id: int, item
             continue
         try:
             row = svc.propose(organization_id, actor_id, product_id=pid, tax_code_id=code_id,
-                              reason="Chosen in Set up a country")
+                              reason=reason, notify=notify)
             out.append({"product_id": pid, "result": "created", "proposal_id": row.id})
         except Exception as exc:
             db.rollback()
@@ -947,4 +974,4 @@ def _org_name(db: Session, organization_id: Optional[int]) -> Optional[str]:
     from app.modules.organizations.models import Organization
 
     org = db.get(Organization, organization_id) if organization_id else None
-    return getattr(org, "name", None)
+    return (org.display_name or org.organization_name) if org is not None else None

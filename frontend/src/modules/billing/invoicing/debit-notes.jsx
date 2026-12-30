@@ -121,7 +121,7 @@ export default function DebitNotesPage() {
           )}
         </Modal>
       )}
-      {flow && <GovernedDebitNoteModal open invoiceId={flow.invoice_id} taxLine={flow.debit_tax_line} onClose={() => setFlow(null)} onCreated={() => load()} />}
+      {flow && <GovernedDebitNoteModal open invoiceId={flow.invoice_id} taxLine={flow.debit_tax_line} country={flow.seller_country} onClose={() => setFlow(null)} onCreated={() => load()} />}
       {next && <div className="flex justify-center"><Button variant="secondary" loading={loading} onClick={() => load(next)}>Load more</Button></div>}
     </div>
   );

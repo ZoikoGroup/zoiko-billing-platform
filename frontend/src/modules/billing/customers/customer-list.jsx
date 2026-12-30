@@ -15,7 +15,7 @@ import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
 import CustomerImportWizard from "./customer-import-wizard";
 import { formatDisplayDate, formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { getCountrySelectOptions, getCurrencySelectOptions, getCurrencyForCountry, amountDecimalsError } from "../../../utils/currency";
+import { getCountrySelectOptions, getCurrencySelectOptions, amountDecimalsError } from "../../../utils/currency";
 import { useCurrency, getOrgBaseCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -738,58 +738,6 @@ export default function CustomerListPage() {
 
   const clearForm = () => setNewCustomer(blankCustomer(orgConfig));
 
-  // Billing-country change: offer to switch currency to the country's
-  // currency (create also keeps a "same as billing" shipping country in sync).
-  // Moved out of the old inline JSX unchanged.
-  const handleCreateBillingCountry = (e) => {
-    const country = e.target.value;
-    const curInfo = getCurrencyForCountry(country);
-    const newCurrency = curInfo ? curInfo.code : newCustomer.currency;
-
-    const updateCountry = (confirmCurrencyUpdate) => {
-      setNewCustomer((p) => ({
-        ...p,
-        billing_country: country,
-        shipping_country: p.shipping_same_as_billing ? country : p.shipping_country,
-        currency: confirmCurrencyUpdate ? newCurrency : p.currency
-      }));
-    };
-
-    if (newCustomer.currency && newCustomer.currency !== newCurrency && newCurrency) {
-      if (window.confirm(`Update currency to ${newCurrency} based on selected country?`)) {
-        updateCountry(true);
-      } else {
-        updateCountry(false);
-      }
-    } else {
-      updateCountry(true);
-    }
-  };
-
-  const handleEditBillingCountry = (e) => {
-    const country = e.target.value;
-    const curInfo = getCurrencyForCountry(country);
-    const newCurrency = curInfo ? curInfo.code : editCustomer.currency;
-
-    const updateCountry = (confirmCurrencyUpdate) => {
-      setEditCustomer((p) => ({
-        ...p,
-        billing_country: country,
-        currency: confirmCurrencyUpdate ? newCurrency : p.currency
-      }));
-    };
-
-    if (editCustomer.currency && editCustomer.currency !== newCurrency && newCurrency) {
-      if (window.confirm(`Update currency to ${newCurrency} based on selected country?`)) {
-        updateCountry(true);
-      } else {
-        updateCountry(false);
-      }
-    } else {
-      updateCountry(true);
-    }
-  };
-
   const formDialogProps = {
     confirm,
     loading: formLoading,
@@ -812,7 +760,6 @@ export default function CustomerListPage() {
       error={formError}
       limitError={limitError}
       onDismissLimit={() => setLimitError(null)}
-      onBillingCountryChange={handleCreateBillingCountry}
     />
   );
 
@@ -827,7 +774,6 @@ export default function CustomerListPage() {
         onSubmit={handleUpdate}
         onCancel={() => setShowEditModal(false)}
         error={formError}
-        onBillingCountryChange={handleEditBillingCountry}
       />
     );
   };

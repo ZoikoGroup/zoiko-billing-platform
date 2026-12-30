@@ -8,10 +8,10 @@ import { Button, Field, FORM_CONTROL_CLASS, ReasonButton, Select } from "../../c
 import { formatDisplayDate } from "../../utils/billing-helpers";
 import { InlineError, MUTED, STRONG } from "../tax-control-center/shared";
 import {
-  UK_NATIONS, callingCode, emailProblem, nextShortCode, possibleDuplicate, statesFor, suggestedLegalName, withCallingCode,
+  AU_TERRITORIES, UK_NATIONS, callingCode, companyStatesFor, emailProblem, nextShortCode, possibleDuplicate, suggestedLegalName, withCallingCode,
 } from "../../utils/addressHelp";
 import { phoneInput, phoneProblem } from "../../utils/phone-rules";
-import { countryName } from "../../utils/geo";
+import { countryName, suggestedTimezone, timezoneOptions } from "../../utils/geo";
 import { actionsChanged } from "../../service/myActionsService";
 import AddressAssist, { Suggest } from "./AddressAssist";
 import { canPropose, describeError, isOrgAdmin, SectionTitle } from "./common";
@@ -20,6 +20,7 @@ import {
   recordSetupRegistration, requestSetupSaleTypes, setEntityNumbering, updateLegalEntity,
 } from "./governanceService";
 import MigrationPanel from "./MigrationPanel";
+import { applyOldCountry } from "./smartHelpService";
 
 /* UK Part D, D3 and D4: "Set up a country". One page: choose the country, the company, its VAT number, what it sells,
  * product tax codes, customer tax addresses, then the request to switch governed tax on. Every step calls the existing
@@ -35,9 +36,10 @@ const SALE_STATE = {
   withdrawn: "Withdrawn", replaced: "Replaced",
 };
 const NOT_KNOWN = { value: "", label: "Not known yet" };
-const AU_STATES = [NOT_KNOWN, ...statesFor("AU")];
-// The region list shown next to a customer's country.
+const AU_STATES = [NOT_KNOWN, ...companyStatesFor("AU")];
+// The region list of a company, and of a customer's address (which can be in one of Australia's external territories).
 const REGIONS = { GB: ["UK region", [NOT_KNOWN, ...UK_NATIONS]], AU: ["State or territory", AU_STATES] };
+const CUSTOMER_REGIONS = { ...REGIONS, AU: [REGIONS.AU[0], [...AU_STATES, ...AU_TERRITORIES]] };
 const today = () => new Date().toISOString().slice(0, 10);
 
 function Chip({ status }) {
@@ -333,7 +335,7 @@ export function CountrySetupScreen({ user }) {
   );
 }
 
-const EMPTY_COMPANY = { legal_name: "", entity_code: "", address_line1: "", city: "", subdivision_code: "", postal_code: "", contact_email: "", contact_phone: "" };
+const EMPTY_COMPANY = { legal_name: "", entity_code: "", address_line1: "", city: "", subdivision_code: "", postal_code: "", timezone: "", contact_email: "", contact_phone: "" };
 
 function CompanyStep({ id, data, companies, entityId, setEntityId, editable, country, onDone }) {
   const [adding, setAdding] = useState(false);
@@ -348,7 +350,7 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
   const all = data.companies || [];
   const codes = all.map((c) => c.entity_code).filter(Boolean);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const start = () => { setForm({ ...EMPTY_COMPANY, entity_code: nextShortCode(country, codes) }); setError(null); setChecking(false); setAdding(true); };
+  const start = () => { setForm({ ...EMPTY_COMPANY, entity_code: nextShortCode(country, codes), timezone: suggestedTimezone(country, "") }); setError(null); setChecking(false); setAdding(true); };
   const save = async () => {
     setBusy(true); setError(null);
     try {
@@ -369,9 +371,9 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
       {note}
     </Field>
   );
-  const stateLabel = statesFor(country).find((x) => x.value === form.subdivision_code)?.label;
+  const stateLabel = companyStatesFor(country).find((x) => x.value === form.subdivision_code)?.label;
   const summary = [["Legal name", form.legal_name], ["Short code", form.entity_code], ["Street address", form.address_line1], ["Town or city", form.city],
-    [REGIONS[country]?.[0] || "State", stateLabel], ["Postcode", form.postal_code], ["Country", name], ["Contact email", form.contact_email], ["Contact phone", form.contact_phone]];
+    [REGIONS[country]?.[0] || "State", stateLabel], ["Postcode", form.postal_code], ["Country", name], ["Timezone", form.timezone], ["Contact email", form.contact_email], ["Contact phone", form.contact_phone]];
   return (
     <Step n={2} id={id} title="Company" done={!!data.steps?.company?.done}
       summary={company?.name || company?.legal_name || "The company that issues the invoices"}>
@@ -395,20 +397,30 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
           {input("entity_code", `Short code (for example ${australia ? "AU1" : "UK1"})`, { "aria-invalid": codeTaken || undefined,
             note: codeTaken ? <Suggest warn action={`Use ${nextShortCode(country, codes)}`} onClick={() => set({ entity_code: nextShortCode(country, codes) })}>This short code is already used.</Suggest>
               : <Suggest>Suggested. It is part of your invoice numbers; you can change it.</Suggest> })}
-          {input("address_line1", "Street address", { autoComplete: "address-line1" })}
-          {input("city", "Town or city", { autoComplete: "address-level2" })}
+          {input("address_line1", "Street address", { autoComplete: "off" })}
+          {input("city", "Town or city", { autoComplete: "off" })}
           {REGIONS[country] && (
             <Field label={REGIONS[country][0] + (australia ? "" : " (optional)")} htmlFor={`${id}-subdivision`} required={australia}>
               <FullLabelSelect id={`${id}-subdivision`} className={FORM_CONTROL_CLASS} required={australia} value={form.subdivision_code}
-                onChange={(e) => set({ subdivision_code: e.target.value })}>
+                onChange={(e) => {
+                  const state = e.target.value;
+                  const own = form.timezone && form.timezone !== suggestedTimezone(country, form.subdivision_code);
+                  set({ subdivision_code: state, ...(own ? {} : { timezone: suggestedTimezone(country, state) }) });
+                }}>
                 {REGIONS[country][1].map((r) => <option key={r.value} value={r.value}>{r.value ? r.label : australia ? "Choose a state or territory" : r.label}</option>)}
               </FullLabelSelect>
             </Field>
           )}
-          {input("postal_code", "Postcode", { autoComplete: "postal-code" })}
-          <AddressAssist className="sm:col-span-2" towns={data.known_towns}
+          {input("postal_code", "Postcode", { autoComplete: "off" })}
+          <AddressAssist company className="sm:col-span-2" towns={data.known_towns}
             address={{ line1: form.address_line1, city: form.city, subdivision_code: form.subdivision_code, postal_code: form.postal_code, country_code: country }}
             onApply={({ line1, country_code: _cc, ...patch }) => set(line1 === undefined ? patch : { address_line1: line1, ...patch })} />
+          <Field label="Timezone" htmlFor={`${id}-timezone`}>
+            <Select id={`${id}-timezone`} value={form.timezone} onChange={(timezone) => set({ timezone })} placeholder="Choose a timezone" options={timezoneOptions(country)} />
+            {form.timezone && form.timezone === suggestedTimezone(country, form.subdivision_code)
+              ? <Suggest>Suggested from the {country === "AU" ? "state" : "country"}. It decides the date of an invoice; you can change it.</Suggest>
+              : !form.timezone ? <Suggest>{country === "AU" ? "Choose the state and it is suggested here." : "It decides the date of an invoice."}</Suggest> : null}
+          </Field>
           {input("contact_email", "Contact email (optional)", { required: false, type: "email", "aria-invalid": emailBad ? true : undefined, note: emailBad ? <Suggest warn>{emailBad}</Suggest> : null })}
           <Field label="Contact phone (optional)" htmlFor={`${id}-contact_phone`}>
             <input id={`${id}-contact_phone`} className={FORM_CONTROL_CLASS} type="tel" value={form.contact_phone} placeholder={callingCode(country)}
@@ -664,14 +676,15 @@ function ProductsStep({ id, step, tax, currency, editable, onDone }) {
 
 const PART_KEYS = ["country_code", "subdivision_code", "postal_code", "city", "line1"];
 
-function CustomerRow({ id, c, value, set, row, editable, towns }) {
+function CustomerRow({ id, c, value, set, row, editable, towns, held }) {
   const cc = value(c, "country_code");
   const known = Boolean(c.suggested?.country_code) && !row?.changeCountry;
-  const region = REGIONS[cc];
+  const region = CUSTOMER_REGIONS[cc];
   const [first, setFirst] = useState(true);
   return (
     <li data-testid={`customer-${c.customer_id}`} className="rounded-lg border border-slate-200 p-3">
-      <p className={`font-medium ${STRONG}`}>{c.name}{c.billed_by ? <span className="ml-2 text-xs font-medium text-slate-700">{BILLED_BY[c.billed_by]}</span> : null}</p>
+      <p className={`font-medium ${STRONG}`}>{c.name}{c.billed_by ? <span className="ml-2 text-xs font-medium text-slate-700">{BILLED_BY[c.billed_by]}</span> : null}
+        {held ? <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">Will be held: {held}</span> : null}</p>
       <p className={`text-xs ${MUTED}`}>
         {known ? <>{countryName(cc) || cc}{editable ? <>{" "}<button type="button" className="font-semibold text-blue-800 underline" onClick={() => set(c.customer_id, { changeCountry: true })}>Change country</button></> : null}</> : null}
         {c.suggested?.address_text ? <span className="block">On the customer: {c.suggested.address_text}</span> : null}
@@ -684,21 +697,24 @@ function CustomerRow({ id, c, value, set, row, editable, towns }) {
           </Field>
         )}
         <Field label="Street address" htmlFor={`${id}-l1-${c.customer_id}`}>
-          <input id={`${id}-l1-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable} value={value(c, "line1")}
+          <input autoComplete="off" id={`${id}-l1-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable} value={value(c, "line1")}
             onChange={(e) => set(c.customer_id, { line1: e.target.value })} />
         </Field>
         <Field label="Town or city" htmlFor={`${id}-ct-${c.customer_id}`}>
-          <input id={`${id}-ct-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
+          <input autoComplete="off" id={`${id}-ct-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
             value={value(c, "city")} onChange={(e) => set(c.customer_id, { city: e.target.value })} />
         </Field>
         {region && (
           <Field label={region[0]} htmlFor={`${id}-rg-${c.customer_id}`}>
             <Select id={`${id}-rg-${c.customer_id}`} disabled={!editable} placeholder={null} options={region[1]}
-              value={value(c, "subdivision_code")} onChange={(v) => set(c.customer_id, { subdivision_code: v })} />
+              value={value(c, "subdivision_code")} onChange={(v) => {
+                const island = cc === "AU" && AU_TERRITORIES.find((t) => t.value === v);
+                set(c.customer_id, { subdivision_code: v, ...(island ? { postal_code: island.postcode, city: value(c, "city") || island.name } : {}) });
+              }} />
           </Field>
         )}
         <Field label="Postcode" htmlFor={`${id}-pc-${c.customer_id}`}>
-          <input id={`${id}-pc-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
+          <input autoComplete="off" id={`${id}-pc-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
             value={value(c, "postal_code")} onChange={(e) => set(c.customer_id, { postal_code: e.target.value })} />
         </Field>
       </div>
@@ -721,7 +737,11 @@ function CustomersStep({ id, step, country, config, entityId, towns, editable, o
   const [all, setAll] = useState(false);
   const here = step.here || { total: step.total, missing: step.missing, items: step.items };
   const elsewhere = step.elsewhere || { missing: 0, items: [] };
-  const shown = all ? [...here.items, ...elsewhere.items] : here.items;
+  const outside = step.outside || { total: 0, missing: 0, items: [], confirmed: [] };          // item 271: billed by this company, in another country
+  const incomplete = step.incomplete || { total: 0, items: [] };                                // item 274: only a country so far
+  const shown = [...here.items, ...outside.items, ...incomplete.items, ...(all ? elsewhere.items : [])];
+  const [asking, setAsking] = useState(false);
+  const old = [...here.items, ...outside.items].filter((c) => c.suggested?.country_code);
   const [rows, setRows] = useState({});
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null);
@@ -743,17 +763,66 @@ function CustomersStep({ id, step, country, config, entityId, towns, editable, o
     finally { setBusy(false); }
   };
   const inName = config?.in_name || `the ${config?.name || country}`;
+  const takeOld = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await applyOldCountry(old.map((c) => c.customer_id));
+      const name = Object.fromEntries(shown.map((i) => [i.customer_id, i.name]));
+      setResults(r.items.map((x) => ({ ...x, name: name[x.customer_id] }))); setAsking(false); setRows({}); onDone();
+    } catch (e) { setError(describeError(e, "The countries could not be saved.")); }
+    finally { setBusy(false); }
+  };
+  const list = (rows_, held) => (
+    <ul className="space-y-3">
+      {rows_.map((c) => <CustomerRow key={c.customer_id} id={id} c={c} value={value} set={set} row={rows[c.customer_id]} editable={editable} towns={towns} held={held} />)}
+    </ul>
+  );
   return (
     <Step n={6} id={id} title="Customers" done={step.done}
       summary={here.total === 0 ? `No customer in ${inName} yet` : `Customers in ${inName}: ${here.missing} need a tax address`}>
       <p className={MUTED}>{here.total === 0 ? `You have no customer in ${inName} yet. Add one, then confirm its address here.` :
         here.missing === 0 ? `Every customer in ${inName} has a confirmed tax address (${here.total}).` :
         `Customers in ${inName}: ${here.missing} of ${here.total} need a tax address. Check each one and confirm it. Until then, their invoices are held.`}</p>
-      {shown.length > 0 && (
-        <ul className="space-y-3">
-          {shown.map((c) => <CustomerRow key={c.customer_id} id={id} c={c} value={value} set={set} row={rows[c.customer_id]} editable={editable} towns={towns} />)}
-        </ul>
+      {here.items.length > 0 && list(here.items)}
+      {editable && old.length > 0 && (asking ? (
+        <div role="group" aria-label="Use the country from the old address" className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-blue-950" data-testid="old-country">
+          <p className="font-semibold">Use these countries for tax? The town, state and postcode can be added later.</p>
+          <ul className="list-disc pl-5">{old.slice(0, 200).map((c) => <li key={c.customer_id}>{c.name}: {countryName(c.suggested.country_code)}</li>)}</ul>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" loading={busy} onClick={takeOld}>Yes, use {old.length === 1 ? "this country" : `these ${old.length} countries`}</Button>
+            <Button onClick={() => setAsking(false)}>Cancel</Button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setAsking(true)} className="block min-h-9 text-left text-sm font-semibold text-blue-800 underline underline-offset-2">
+          Use the country from the old address ({old.length})
+        </button>
+      ))}
+      {outside.total > 0 && (
+        <section aria-labelledby={`${id}-outside`} data-testid="outside-customers" className="space-y-2">
+          <h4 id={`${id}-outside`} className={`text-sm font-semibold ${STRONG}`}>Billed by this company, outside {inName} ({outside.total})</h4>
+          <p className={MUTED}>You can confirm their addresses here too. {config?.tax_label || "Tax"} can&apos;t be worked out for them, so their invoices are held.</p>
+          {outside.items.length > 0 && list(outside.items, `outside ${inName}`)}
+          {outside.confirmed?.length > 0 && (
+            <ul className="space-y-1">
+              {outside.confirmed.map((c) => (
+                <li key={c.customer_id} className="flex flex-wrap items-center gap-2 text-slate-900">
+                  <Link to={`/billing/customers/${c.customer_id}`} className="font-medium underline">{c.name}</Link> {countryName(c.country_code)}: address confirmed
+                  <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">Will be held: outside {inName}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
+      {incomplete.total > 0 && (
+        <section aria-labelledby={`${id}-incomplete`} data-testid="incomplete-customers" className="space-y-2">
+          <h4 id={`${id}-incomplete`} className={`text-sm font-semibold ${STRONG}`}>Only the country is known ({incomplete.total})</h4>
+          <p className={MUTED}>Add the town, state and postcode, and confirm.</p>
+          {list(incomplete.items)}
+        </section>
+      )}
+      {all && elsewhere.items.length > 0 && list(elsewhere.items)}
       <div className="flex flex-wrap items-center gap-2">
         {editable && ready.length > 0 && <Button variant="primary" loading={busy} onClick={() => send(ready)}>Confirm all {ready.length}</Button>}
         {editable && shown.length > 0 && (
@@ -913,7 +982,7 @@ function CompleteCompany({ id, company, editable, onDone }) {
         <form className="grid gap-3 sm:grid-cols-2" aria-label="Complete the company" onSubmit={(e) => { e.preventDefault(); save(); }}>
           {wanted.map(([k, label]) => (
             <Field key={k} label={label} htmlFor={`${id}-fix-${k}`} required>
-              <input id={`${id}-fix-${k}`} className={FORM_CONTROL_CLASS} required value={form[k] || ""}
+              <input autoComplete="off" id={`${id}-fix-${k}`} className={FORM_CONTROL_CLASS} required value={form[k] || ""}
                 onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
             </Field>
           ))}

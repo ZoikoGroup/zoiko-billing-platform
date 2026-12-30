@@ -185,6 +185,29 @@ class CustomerService:
             BillingCustomer.customer_code == code,
         ).first() is not None
 
+    #: Codes somebody typed in the same import file: the number series skips them (item 266).
+    reserved_codes: frozenset = frozenset()
+
+    def preview_codes(self, organization_id: int, count: int) -> List[str]:
+        """The next `count` customer numbers, for an import preview. Uses none: the numbers are given when the rows are saved."""
+        from app.modules.billing.models import DocumentSequence
+        from app.modules.billing.services.base import render_document_number
+
+        config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        prefix = config.customer_numbering_prefix if config.customer_numbering_prefix is not None else "CUST-"
+        used = {c for (c,) in self.db.query(BillingCustomer.customer_code).filter(BillingCustomer.organization_id == organization_id)}
+        used |= self.reserved_codes
+        n = self.db.query(DocumentSequence.last_number).filter(DocumentSequence.organization_id == organization_id,
+                                                               DocumentSequence.doc_type == "customer").scalar() or 0
+        out: List[str] = []
+        for number in range(n + 1, n + 1 + count + len(used)):
+            code = render_document_number(prefix, config.customer_numbering_format, number, utc_now_naive())
+            if code not in used:
+                out.append(code)
+            if len(out) == count:
+                break
+        return out
+
     def _next_customer_code(self, organization_id: int, config) -> str:
         """Server-side customer number from Customer Settings, using the same
         grammar and locked counter as invoices (DocumentSequence, doc_type
@@ -197,7 +220,7 @@ class CustomerService:
                 organization_id, "customer", prefix,
                 config.customer_numbering_format, SequenceReset.NEVER,
             )
-            if not self._code_taken(organization_id, code):
+            if code not in self.reserved_codes and not self._code_taken(organization_id, code):
                 return code
         raise BadRequestException("Could not allocate a free customer number; enter a customer code manually.")
 
