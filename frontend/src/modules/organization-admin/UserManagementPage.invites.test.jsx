@@ -48,6 +48,16 @@ async function fillInvite(email) {
   return box;
 }
 
+describe("item 317: the reply to an invitation", () => {
+  const RECORDED = "Invitation recorded. If the person can be invited, they'll get an email.";
+  it.each([[{ invite_email_sent: null }], [{ invite_email_sent: true }], [{ invite_email_sent: false }]])("is the same whatever the server knows (%j)", async (answer) => {
+    svc.inviteUser.mockResolvedValue(answer);
+    const box = await fillInvite("venu@northwind.example");
+    fireEvent.click(within(box).getByRole("button", { name: "Send Invite" }));
+    expect(await screen.findByText(RECORDED)).toBeInTheDocument();
+  });
+});
+
 describe("inviting a look-alike address", () => {
   it("warns before anything is sent; the admin can still send", async () => {
     const box = await fillInvite("venu@nortwhind.example");

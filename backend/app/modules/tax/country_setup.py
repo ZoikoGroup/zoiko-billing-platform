@@ -730,6 +730,7 @@ def check_number(country: str, number: str) -> str:
 def record_registration(db: Session, organization_id: int, actor_id: int, country: str, *, seller_entity_id: int,
                         registration_number: str, valid_from: date) -> dict:
     """Step 3. One registration per company, country and tax type: a second call returns the existing record."""
+    from app.modules.tax import number_fill
     from app.modules.tax.tenant_tax_service import TenantTaxService
 
     country = _supported(country)
@@ -753,29 +754,13 @@ def record_registration(db: Session, organization_id: int, actor_id: int, countr
                 f"This company already has a {COUNTRIES[country]['number_label']} recorded ({_masked(existing.registration_number)}), "
                 "and it is different from the one you entered. To change it, end the old registration in Tax governance > "
                 "Registrations and record the new one; your Finance Approver approves it.")
-        _fill_printed_number(db, organization_id, actor_id, e, country, number)
+        number_fill.fill(db, existing, actor_id)                    # a company set up before its number was filled in (D-UKD-13)
+        db.commit()
         return {"result": "exists", "registration_id": existing.id, "waiting": existing.status == RegistrationStatus.PENDING}
-    refused = _refused_registration(db, organization_id, e.id, j, t)
     row = TenantTaxService(db).create_registration(organization_id, actor_id, seller_entity_id=e.id,
                                                    jurisdiction_id=j.id, tax_type_id=t.id,
                                                    registration_number=number, valid_from=valid_from)
-    _fill_printed_number(db, organization_id, actor_id, e, country, number,
-                         instead_of=refused.registration_number if refused is not None else None)
     return {"result": "created", "registration_id": row.id, "waiting": row.status == RegistrationStatus.PENDING}
-
-
-def _fill_printed_number(db, organization_id: int, actor_id: int, e, country: str, number: str,
-                         instead_of: Optional[str] = None) -> None:
-    """Invoices print the seller's VAT number from the company record (UK Part A). Fill it in only when the company has
-    none: an existing number is never overwritten (D-UKD-5), except the one the Finance Approver turned down (instead_of)."""
-    printed = (e.primary_tax_id or "").strip()
-    if printed and printed != (instead_of or "").strip():
-        return
-    from app.modules.tax.legal_entity_service import LegalEntityService
-
-    LegalEntityService(db).update_entity(e.id, organization_id, actor_id, primary_tax_id=number,
-                                         primary_tax_id_type="ABN" if country == "AU"
-                                         else f"{COUNTRIES[country]['tax_label']} Registration Number")
 
 
 def ask_zoiko_to_open(db: Session, organization_id: int, actor, reason: str) -> dict:

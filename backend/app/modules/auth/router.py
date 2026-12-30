@@ -18,6 +18,7 @@ from typing import Union
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -44,6 +45,7 @@ from app.modules.auth.schemas import (
     RefreshRequest,
     RegisterRequest,
     ResendInviteResponse,
+    SignupConfirmRequest,
     SuccessResponse,
     TokenPasswordRequest,
     TokenResponse,
@@ -268,7 +270,7 @@ def _require_super_admin(user) -> None:
         raise BadRequestException("MFA is only available for Super Admin accounts.")
 
 
-@router.post("/register", response_model=TokenResponse, summary="Register a new organization")
+@router.post("/register", response_model=Union[TokenResponse, SuccessResponse], summary="Register a new organization: sends a link to the email")
 @limiter.limit("5/minute")
 def register(
     request: Request,
@@ -276,7 +278,21 @@ def register(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    return service.register_enterprise(db, data, background_tasks=background_tasks)
+    """The same reply, after the same work, whether or not the email has an account (item 316). A Google ticket already proves the
+    email, so that sign-up is completed at once."""
+    if data.google_ticket:
+        return service.register_enterprise(db, data, background_tasks=background_tasks)
+    from app.modules.auth import signup
+
+    return signup.start(db, data, background_tasks)
+
+
+@router.post("/register/confirm", response_model=TokenResponse, summary="Create the organization from the emailed link")
+@limiter.limit("10/minute")
+def confirm_registration(request: Request, data: SignupConfirmRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    from app.modules.auth import signup
+
+    return signup.confirm(db, data.token, background_tasks=background_tasks)
 
 
 @router.get(
@@ -526,9 +542,11 @@ def list_users(
     org_id = get_organization_id(current_user)
     query = db.query(User).filter(User.organization_id == org_id)
     if search:
+        from app.modules.auth.held_invites import email_matches
+
         like = f"%{search}%"
         query = query.filter(
-            (User.email.ilike(like)) | (User.first_name.ilike(like)) | (User.last_name.ilike(like))
+            email_matches(db, org_id, search) | (User.first_name.ilike(like)) | (User.last_name.ilike(like))
         )
     total = query.count()
     users = query.order_by(User.created_at.desc()).offset(skip).limit(limit).all()
@@ -614,6 +632,7 @@ def approver_status(current_user=Depends(get_current_org_admin), db: Session = D
 @limit_route("20/minute")
 def create_user(
     data: UserCreateRequest,
+    background_tasks: BackgroundTasks = None,
     request: Request = None,
     current_user=Depends(get_current_org_admin),
     db: Session = Depends(get_db),
@@ -621,7 +640,7 @@ def create_user(
     from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
 
     EntitlementEnforcementService(db).assert_seat_available(organization_id=current_user.organization_id)
-    return service.invite_user(db, current_user, data)
+    return service.invite_user(db, current_user, data, background_tasks=background_tasks)
 
 
 def _refuse_released(user) -> None:
@@ -827,6 +846,7 @@ def revoke_invite(
 @limit_route("5/minute")
 def resend_invite(
     user_id: int,
+    background_tasks: BackgroundTasks = None,
     request: Request = None,
     current_user=Depends(get_current_org_admin),
     db: Session = Depends(get_db),
@@ -850,9 +870,21 @@ def resend_invite(
     # why this doesn't need distributed locking for the rare
     # concurrent-double-click case.
     invalidated = service._invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE, user_id=user.id)
+    # Item 317: an email that had an account elsewhere may be free now; the same lookup runs for every invitation.
+    from app.modules.auth.held_invites import INVITE_RECORDED, is_held, shown_email
+
+    typed = shown_email(user.email)
+    taken = db.query(User.id).filter(func.lower(User.email) == typed, User.id != user.id).first() is not None
+    if is_held(user.email) and not taken:
+        user.email = typed
+        db.flush()
     raw_token, _ = service._issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE, user_id=user.id)
     link = service._action_link(SecurityActionPurpose.INVITE, raw_token)
-    email_sent = service._send_invite_email(db, user, current_user, link)
+    email_sent = None
+    if background_tasks is None:
+        email_sent = service._send_invite_email(db, user, current_user, link)
+    else:
+        background_tasks.add_task(service.send_invite_later, user.email, user.first_name, link, current_user.full_name, org_id)
 
     from app.modules.super_admin.audit_service import PlatformAuditService
     from app.modules.super_admin.models import PlatformAuditAction
@@ -869,12 +901,5 @@ def resend_invite(
     )
 
     db.commit()
-    if email_sent:
-        return {"message": "Invite email resent.", "email_sent": True}
-    # P14 fix: a failed SMTP send must never be reported as success — the
-    # link/token were regenerated regardless, so the row is still usable,
-    # but the operator needs to know the email itself did not go out.
-    return {
-        "message": "Invitation link was regenerated, but the email could not be delivered. Please try again shortly.",
-        "email_sent": False,
-    }
+    # The reply is the same for every invitation (item 317). Whether the email went out is on Zoiko's Email delivery page.
+    return {"message": INVITE_RECORDED, "email_sent": email_sent}

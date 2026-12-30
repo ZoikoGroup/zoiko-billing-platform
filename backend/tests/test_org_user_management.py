@@ -47,6 +47,7 @@ from app.core.dependencies import (
 )
 from app.modules.auth import service as auth_service
 from app.modules.auth.models import SecurityActionPurpose, User, UserRole
+from app.modules.auth.held_invites import INVITE_RECORDED
 from app.modules.auth.router import (
     create_user,
     deactivate_user,
@@ -283,7 +284,7 @@ class TestInviteEmailVisibility:
 
         result = resend_invite(pending.id, current_user=actor, db=db_session)
         assert result["email_sent"] is True
-        assert "resent" in result["message"].lower()
+        assert result["message"] == INVITE_RECORDED      # the same words in both cases (item 317)
 
     def test_resend_reports_failure_truthfully_without_raising(self, db_session, org_a, monkeypatch):
         monkeypatch.setattr("app.services.email_service.send_user_invite_email", _fake_email(False))
@@ -292,7 +293,7 @@ class TestInviteEmailVisibility:
 
         result = resend_invite(pending.id, current_user=actor, db=db_session)
         assert result["email_sent"] is False
-        assert "could not be delivered" in result["message"].lower()
+        assert result["message"] == INVITE_RECORDED
 
     def test_super_admin_platform_invite_also_reports_email_outcome(self, db_session, org_a, monkeypatch):
         """The same silent-failure bug existed in the mirror-image Super

@@ -38,7 +38,7 @@ const sectionButton = (name) => {
   return matches[0];
 };
 const expandedSections = () =>
-  screen.queryAllByRole("button").filter((b) => b.getAttribute("aria-expanded") === "true").map((b) => b.textContent.trim());
+  screen.queryAllByRole("button").filter((b) => b.getAttribute("aria-expanded") === "true" && b.dataset.testid !== "navigation-group").map((b) => b.textContent.trim());
 
 afterEach(() => cleanup());
 

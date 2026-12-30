@@ -320,11 +320,11 @@ def test_t07_another_organizations_company_cannot_be_the_seller(au):
 def test_t08_an_automatic_gst_company_without_a_valid_abn_cannot_issue(au, number):
     inv_id, _ = draft(au, customer(au), SAAS)
     r = au.as_("admin").patch(f"{T}/legal-entities/{au.au1.id}", json={"primary_tax_id": number})
-    if r.status_code != 200:                                    # refused on the company page: the ABN is still there
-        assert r.status_code in (400, 422), r.text
-        au.db.expire_all()
-        assert au.au1.primary_tax_id == ABN
-        return
+    assert r.status_code == 400 and "comes from the company's registration" in r.text, r.text      # item 319: read-only there
+    au.db.expire_all()
+    assert au.au1.primary_tax_id == ABN
+    au.au1.primary_tax_id = number                              # and a record without it can't issue either
+    au.db.commit()
     refused(au, inv_id, "valid ABN")
     assert marks(download(au, "invoices", inv_id)) == ["DRAFT"]
 
@@ -332,7 +332,9 @@ def test_t08_an_automatic_gst_company_without_a_valid_abn_cannot_issue(au, numbe
 def test_t08_an_abn_that_is_not_the_registered_one_cannot_issue(au):
     """51 824 753 556 has correct check digits but belongs to somebody else. Putting the right one back is enough."""
     inv_id, _ = draft(au, customer(au), SAAS)
-    ok(au.as_("admin").patch(f"{T}/legal-entities/{au.au1.id}", json={"primary_tax_id": "51824753556"}))
+    assert au.as_("admin").patch(f"{T}/legal-entities/{au.au1.id}", json={"primary_tax_id": "51824753556"}).status_code == 400
+    au.au1.primary_tax_id = "51824753556"
+    au.db.commit()
     refused(au, inv_id, "ABN", "GST registration")
     ok(au.as_("admin").patch(f"{T}/legal-entities/{au.au1.id}", json={"primary_tax_id": ABN}))
     ok(au.as_("maker").post(f"{INV}/{inv_id}/finalize"))

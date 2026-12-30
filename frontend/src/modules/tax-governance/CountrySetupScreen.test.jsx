@@ -314,6 +314,31 @@ describe("Set up a country: existing companies (D-UKD-11, D-UKD-12)", () => {
   });
 });
 
+describe("Set up a country: the automatic code PRIMARY (item 318)", () => {
+  const primary = (over = {}) => {
+    const d = detail();
+    d.companies = [{ ...d.companies[0], entity_code: "PRIMARY", has_issued_invoices: false, ...over }, { id: 9, name: "Other", country_code: "GB", entity_code: "UK1" }];
+    m.detail.mockResolvedValue(d);
+  };
+
+  it("suggests the next free code of the country, saved with one click", async () => {
+    primary();
+    m.update.mockResolvedValue({ id: 7 });
+    renderScreen();
+    await chooseUk();
+    fireEvent.click(await screen.findByRole("button", { name: "Use UK2" }));
+    await waitFor(() => expect(m.update).toHaveBeenCalledWith(7, { entity_code: "UK2" }));
+  });
+
+  it.each([[{ has_issued_invoices: true }], [{ entity_code: "UK5" }]])("is not offered for %j", async (over) => {
+    primary(over);
+    renderScreen();
+    await chooseUk();
+    await screen.findByText(/The company that issues your invoices in/);
+    expect(screen.queryByTestId("code-suggestion")).toBeNull();
+  });
+});
+
 describe("Set up a country: number not on the company record (D-UKD-13)", () => {
   it("asks for the same number once, hides the switch request, and sends it with the recorded date", async () => {
     const d = detail({ registration: { registration_id: 4, number: "•••••6789", state: "recorded", waiting_for: null, valid_from: "2026-01-01" } });

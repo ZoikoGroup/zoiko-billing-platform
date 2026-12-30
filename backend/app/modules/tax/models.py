@@ -136,6 +136,13 @@ class SellerLegalEntity(Base):
     def __repr__(self):
         return f"<SellerLegalEntity id={self.id} org={self.organization_id} code={self.entity_code}>"
 
+    @property
+    def tax_id_from_registration(self) -> bool:
+        """The Primary tax ID is the number of a registration in force: read-only on the company (item 319)."""
+        from app.modules.tax.number_fill import from_registration
+
+        return from_registration(self)
+
 
 # ═════════════════════════════════════════════════════════════════════════
 # Phase 2 — tenant-private obligations, activation, classification and

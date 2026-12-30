@@ -50,6 +50,7 @@ from app.modules.tax.models import (
     EntityTaxRegistration,
     SellerLegalEntity,
 )
+from app.modules.tax import number_fill
 from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.tax.identifier_crypto import last4, mask_from_last4
 from app.modules.tax.policy_service import current_availability
@@ -233,6 +234,8 @@ class TenantTaxService:
                               "valid_from": valid_from.isoformat(), "finance_approver_at_request": has_approver})
         if held:
             self._notify_requested(organization_id, actor_id, "New tax registration", "EntityTaxRegistration", row.id)
+        else:
+            number_fill.fill(self.db, row, actor_id)               # item 319: in force at once
         self.db.commit()
         return row
 
@@ -312,6 +315,8 @@ class TenantTaxService:
         row.pending_changes = None
         row.checked_by, row.checked_at, row.check_reason = approver_id, _now(), reason
         self.db.flush()
+        if approve:
+            number_fill.fill(self.db, row, approver_id)            # item 319: the approved number is what invoices print
         self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
                   "EntityTaxRegistration", row.id, new_values={"check_state": row.check_state, "new": new_record,
                                                               "approved_by_role": self._role_of(approver_id), "reason": reason})

@@ -72,7 +72,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
           <ul className="mt-3 space-y-2" aria-label="Readiness checklist">
             {ready.items.map((i) => (
               <li key={i.key} className="rounded-lg bg-slate-50 p-2 text-sm" data-testid={`ready-${i.key}`}>
-                <span className={`font-semibold ${TONE[i.status]}`}>{MARK[i.status]}</span> <span className={STRONG}>{i.label}</span>
+                <span className={`font-semibold ${TONE[i.status]}`}>{i.mark || MARK[i.status]}</span> <span className={STRONG}>{i.label}</span>
                 {i.count > 0 && <span className={MUTED}> ({i.count})</span>}
                 <span className={`block text-xs ${MUTED}`}>{i.detail}{i.examples?.length ? ` e.g. ${i.examples.join(", ")}` : ""}</span>
                 {i.status !== "ok" && i.fix_link && <Link to={i.fix_link} className="text-xs font-medium text-blue-800 underline">Open to fix</Link>}

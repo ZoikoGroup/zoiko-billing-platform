@@ -38,7 +38,9 @@ def _when_where(context: dict) -> str:
 
 def render_zb_sec_001(context: dict):
     subject = "Verify your email address for Zoiko Billing"
-    body = _generic_sec_body(context["recipient_first_name"], "verify email address")
+    body = (f"<p style=\"margin:0 0 16px 0;\">Hello {context['recipient_first_name']},</p>"
+            "<p style=\"margin:0;\">Confirm this email address to create your Zoiko Billing account. The link works once and expires in "
+            "24 hours. If you did not ask for this, ignore this email; no account is created.</p>")
     html = render_t0_shell(
         eyebrow=_EYEBROW, heading="Verify your email address",
         body_html=body, cta_label="Verify email address", cta_url=context["verify_url"],
@@ -273,6 +275,19 @@ def render_zb_sec_020(context: dict):
     return subject, html
 
 
+def render_zb_sec_021(context: dict):
+    from html import escape
+
+    body = (f"<p style=\"margin:0 0 16px 0;\">Hello {escape(context['recipient_first_name'])},</p>"
+            "<p style=\"margin:0 0 16px 0;\">Someone tried to register a new Zoiko Billing account with your email. You already have an "
+            "account, so nothing was created and nothing has changed.</p>"
+            "<p style=\"margin:0;\">If it was you, sign in, or use Forgot password on the sign-in page. If it was not you, you can ignore "
+            "this email.</p>")
+    html = render_t0_shell(eyebrow=_EYEBROW, heading="You already have an account", body_html=body, cta_label="Sign in",
+                           cta_url=context["signin_url"])
+    return "Someone tried to register with your email", html
+
+
 RENDERERS = {
     "ZB-SEC-001": render_zb_sec_001,
     "ZB-SEC-002": render_zb_sec_002,
@@ -293,5 +308,6 @@ RENDERERS = {
     "ZB-SEC-017": render_zb_sec_017,
     "ZB-SEC-019": render_zb_sec_019,
     "ZB-SEC-020": render_zb_sec_020,
+    "ZB-SEC-021": render_zb_sec_021,
     "ZB-SEC-018": render_zb_sec_018,
 }

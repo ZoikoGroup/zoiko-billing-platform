@@ -94,6 +94,10 @@ def validate_template_variables(meta: TemplateMeta, context: dict) -> None:
 def check_send_allowed(
     db: Session, recipient_email: str, organization_id: Optional[int], meta: TemplateMeta
 ) -> SendDecision:
+    from app.modules.auth.held_invites import undeliverable
+
+    if undeliverable(recipient_email):                  # a held invitation (317) or a released account (293)
+        return SendDecision(False, "placeholder_address")
     blocking = suppression_service.is_suppressed(db, recipient_email, organization_id)
     if blocking is not None:
         return SendDecision(False, f"suppressed:{blocking.reason.value}")
