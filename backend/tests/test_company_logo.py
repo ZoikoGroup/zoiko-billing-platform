@@ -198,3 +198,113 @@ def test_the_invoice_logo_is_separate_and_a_typed_link_takes_over(site):
     assert last.new_values["url"] == "https://example.com/i.png"
     BillingConfigurationService(site["db"]).update_configuration(site["org"].id, site["admin"].id, logo_url=config(site).logo_url, website="https://x.example")
     assert site["db"].query(OrganizationLogo).count() == 1                            # saving the page again keeps it
+
+
+# ── item 330: the public address of the API ──────────────────────────────────
+
+APP, API = "https://app.zoikobilling.example", "https://api.zoikobilling.example"
+
+
+@pytest.fixture()
+def domains(monkeypatch):
+    from app.config import settings
+
+    def use(public_api="", frontend=APP):
+        monkeypatch.setattr(settings, "PUBLIC_API_URL", public_api)
+        monkeypatch.setattr(settings, "FRONTEND_URL", frontend)
+    use()
+    return use
+
+
+def raw(site, field="logo_url"):
+    """The value as the database has it, past the column type."""
+    from sqlalchemy import text
+    return site["db"].execute(text(f"SELECT {field} FROM billing_configurations WHERE organization_id = :o"), {"o": site["org"].id}).scalar()
+
+
+def fresh(site):
+    site["db"].expire_all()
+    return config(site)
+
+
+def test_the_address_uses_the_api_domain_when_set_and_the_web_address_when_not(site, domains):
+    url = send(site, picture()).json()["url"]
+    assert url.startswith(f"{APP}/api/v1/public/logos/")
+    domains(API + "/")
+    assert fresh(site).logo_url == url.replace(APP, API) == send(site, picture()).json()["url"]
+    assert raw(site).startswith("/api/v1/public/logos/")                                             # no domain is stored
+
+
+@pytest.mark.parametrize("saved_on", [APP, API])
+def test_a_logo_saved_with_its_full_address_is_corrected_everywhere_without_touching_the_row(site, domains, saved_on):
+    from sqlalchemy import text
+    from app.modules.billing.services.invoice_service import InvoiceService
+    url = send(site, picture()).json()["url"]
+    old = url.replace(APP, saved_on)
+    site["db"].execute(text("UPDATE billing_configurations SET logo_url = :u WHERE organization_id = :o"), {"u": old, "o": site["org"].id})
+    site["db"].commit()
+    domains(API)
+    want = url.replace(APP, API)
+    assert fresh(site).logo_url == want
+    assert site["as"]("admin").get("/billing/settings/config").json()["logo_url"] == want             # settings page
+    assert _get_org_branding(site["org"].id, db=site["db"])["own_logo_url"] == want                   # emails and quotes
+    assert isinstance(logo_service.for_document(config(site), site["db"]), bytes)                     # PDF: the picture itself
+    db = site["db"]
+    customer = make_customer(db, site["org"].id, code="C-PUB")
+    invoice = make_invoice(db, site["org"].id, customer.id, total_amount="10.00", currency="GBP", invoice_number="L-9")
+    db.commit()
+    service = InvoiceService(db)
+    page = site["client"].get(f"/billing/invoices/public/{service._public_invoice_token(invoice.id)}")
+    assert page.status_code == 200, page.text
+    assert page.json()["company"]["logo_url"] == want                                             # public invoice page
+    assert raw(site) == old                                                                           # reading changed nothing
+    # The next save of the settings, about something else, writes the short form and keeps the picture.
+    BillingConfigurationService(db).update_configuration(site["org"].id, site["admin"].id, website="https://x.example")
+    assert raw(site) == old.replace(saved_on, "") and fresh(site).logo_url == want
+    assert db.query(OrganizationLogo).count() == 1
+
+
+def test_a_link_to_another_site_is_never_changed(site, domains):
+    domains(API)
+    path = "/api/v1/public/logos/" + "A" * 43
+    for link in (f"https://other.example{path}", f"https://app.zoikobilling.example.evil.example{path}", f"https://app.zoikobilling.example@evil.example{path}",
+                 f"//evil.example{path}", "https://example.com/logo.png", f"{APP}/logo.png", f"{APP}{path}/more"):
+        cfg = config(site)
+        cfg.logo_url = link
+        site["db"].commit()
+        assert raw(site) == link == fresh(site).logo_url and logo_service.token_of(link) is None, link
+
+
+def test_a_picture_is_kept_when_its_domain_is_no_longer_in_the_settings(site, domains):
+    url = send(site, picture()).json()["url"]
+    domains(frontend="https://new.example")
+    BillingConfigurationService(site["db"]).update_configuration(site["org"].id, site["admin"].id, logo_url=url)
+    assert site["db"].query(OrganizationLogo).count() == 1
+
+
+def test_the_status_answers_200_with_and_without_a_logo_and_only_for_the_own_organization(site, domains):
+    def status(who="admin"):
+        return site["as"](who).get("/api/v1/logos/company")
+    empty = status()
+    assert empty.status_code == 200 and (empty.json()["uploaded"], empty.json()["url"]) == (False, None)
+    sent = send(site, picture()).json()
+    assert status().status_code == 200 and status().json() == {**sent, "trimmed": False}
+    token = logo_service.token_of(sent["url"])
+    assert status("admin_b").json()["url"] is None and token not in status("admin_b").text
+    other = config(site, "other")                                      # even when they typed the other organization's address
+    other.logo_url = sent["url"]
+    site["db"].commit()
+    assert token not in status("admin_b").text and status("admin_b").json()["uploaded"] is False
+    other.logo_url = "https://example.com/b.png"
+    site["db"].commit()
+    assert status("admin_b").json()["url"] == "https://example.com/b.png" and status("admin_b").json()["uploaded"] is False
+    assert status("fa").status_code == 403                             # the same people as the upload
+    app.dependency_overrides.pop(get_current_user)
+    assert site["client"].get("/api/v1/logos/company").status_code == 401
+
+
+def test_a_refused_upload_gives_its_reason_in_the_answer(site):
+    r = send(site, b"RIFF\x00\x00\x00\x00WEBPVP8 ", "logo.png")
+    assert r.status_code == 400 and r.json()["reason"] == r.json()["message"] == logo_service.WRONG_TYPE
+    white = send(site, picture(colour="white"))
+    assert white.status_code == 400 and "looks empty on white paper" in white.json()["reason"]

@@ -8,7 +8,6 @@ The address holds a random 256-bit token, because a mail program or a customer w
 work it out or list it, and inside the app an organization only ever reaches its own row."""
 import hashlib
 import logging
-import re
 import secrets
 from datetime import datetime, timezone
 from io import BytesIO
@@ -16,7 +15,9 @@ from typing import Optional, Union
 
 from sqlalchemy.orm import Session, object_session
 
+from app.core import logo_address
 from app.core.exceptions import BadRequestException, PayloadTooLargeException
+from app.core.logo_address import token_of
 from app.modules.billing.models import BillingAuditAction, OrganizationLogo
 
 logger = logging.getLogger("zoiko_billing")
@@ -25,8 +26,6 @@ MAX_BYTES = 1024 * 1024
 MAX_PIXELS = 25_000_000            # a small file can unpack into a huge picture
 MAX_SIDE = 1200                    # plenty for print; keeps emails light
 FIELDS = {"company": "logo_url", "invoice": "invoice_logo_url"}
-_PATH = "/api/v1/public/logos/"
-_OURS = re.compile(re.escape(_PATH) + r"([A-Za-z0-9_-]{20,64})(?:[?#].*)?$")
 WRONG_TYPE = "Choose a PNG or JPG picture. Other files, including SVG, can't be used as a logo."
 
 
@@ -87,16 +86,9 @@ def clean(data: bytes) -> dict:
 
 
 def address(row: OrganizationLogo) -> str:
-    """The logo's address on our own domain. The token stays when a logo is replaced, so sent emails show the current one; the
+    """The logo's public address (PUBLIC_API_URL, or FRONTEND_URL when that is empty). The token stays when a logo is replaced, so sent emails show the current one; the
     number after ?v= changes, so nobody keeps seeing the old picture from a cache."""
-    from app.config import settings
-
-    return f"{settings.FRONTEND_URL.rstrip('/')}{_PATH}{row.token}?v={row.sha256[:12]}"
-
-
-def token_of(url: Optional[str]) -> Optional[str]:
-    m = _OURS.search(url or "")
-    return m.group(1) if m else None
+    return logo_address.full(f"{logo_address.PATH}{row.token}?v={row.sha256[:12]}")
 
 
 def _own(db: Session, organization_id: int, kind: str) -> Optional[OrganizationLogo]:
@@ -123,6 +115,19 @@ def _forget_cached(organization_id: int) -> None:
     cache_service.invalidate_billing_config(organization_id)
 
 
+def status(db: Session, organization_id: int, kind: str) -> dict:
+    """The logo in use, for this organization's own settings. An address that belongs to another organization's picture is not repeated."""
+    from app.modules.billing.services import BillingConfigurationService
+
+    url = getattr(BillingConfigurationService(db).get_configuration(organization_id), FIELDS[kind]) or None
+    token, row = token_of(url), _own(db, organization_id, kind)
+    if token is None:
+        return {"uploaded": False, "url": url}
+    if row is None or row.token != token:
+        return {"uploaded": False, "url": None}
+    return {"uploaded": True, "url": address(row), "width": row.width, "height": row.height, "size_bytes": row.size_bytes}
+
+
 def upload(db: Session, organization_id: int, actor_id: int, kind: str, data: bytes) -> dict:
     from app.modules.billing.services import BillingConfigurationService
 
@@ -142,7 +147,7 @@ def upload(db: Session, organization_id: int, actor_id: int, kind: str, data: by
     _audit(db, organization_id, actor_id, kind, row.id, before, _described(row, None))
     db.commit()
     _forget_cached(organization_id)
-    return {"url": address(row), "width": row.width, "height": row.height, "size_bytes": row.size_bytes, "trimmed": trimmed}
+    return {"uploaded": True, "url": address(row), "width": row.width, "height": row.height, "size_bytes": row.size_bytes, "trimmed": trimmed}
 
 
 def remove(db: Session, organization_id: int, actor_id: int, kind: str) -> dict:
@@ -160,12 +165,22 @@ def remove(db: Session, organization_id: int, actor_id: int, kind: str) -> dict:
     return {"url": None}
 
 
+def store_short(config) -> None:
+    """Settings are being saved: a logo address that was saved in full before item 330 is written again in its short form."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    for field in FIELDS.values():
+        if token_of(getattr(config, field, None)):
+            flag_modified(config, field)
+
+
 def drop_unused(db: Session, organization_id: int, actor_id: int, config) -> None:
     """After Settings was saved with another link, or reset: a picture nothing points to any more is deleted, and that is audited."""
     gone = False
     for kind, field in FIELDS.items():
         row, url = _own(db, organization_id, kind), getattr(config, field, None)
-        if row is not None and token_of(url) != row.token:
+        # Its own token on a domain that is no longer in the settings still means this picture: never delete it for that.
+        if row is not None and token_of(url) != row.token and f"{logo_address.PATH}{row.token}" not in (url or ""):
             _audit(db, organization_id, actor_id, kind, row.id, _described(row, None), _described(None, url))
             db.delete(row)
             gone = True

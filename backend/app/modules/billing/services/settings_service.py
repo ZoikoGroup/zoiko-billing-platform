@@ -698,6 +698,9 @@ class BillingConfigurationService:
                     data[_k] = round_money(data[_k], base_cur)
 
         try:
+            from app.modules.billing.services import logo_service
+            if current is not None:
+                logo_service.store_short(current)
             config = self.repo.upsert(organization_id, updated_by=updated_by, **data)
             self.audit.log(
                 organization_id, updated_by, BillingAuditAction.UPDATE,
@@ -707,7 +710,6 @@ class BillingConfigurationService:
             if data.get("timezone"):
                 self._mirror_timezone(organization_id, updated_by, data["timezone"])
             if "logo_url" in data or "invoice_logo_url" in data:
-                from app.modules.billing.services import logo_service
                 logo_service.drop_unused(self.db, organization_id, updated_by, config)
             from app.core import cache_service
             cache_service.invalidate_billing_config(organization_id)

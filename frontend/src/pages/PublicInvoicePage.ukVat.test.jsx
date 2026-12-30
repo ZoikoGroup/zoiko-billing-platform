@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 
 // UK Part A: a UK VAT invoice shows the tax point, the seller's VAT number, each line's VAT rate and net amount,
@@ -42,6 +42,23 @@ const renderPage = () => render(
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => cleanup());
+
+describe("the seller's logo (items 312 and 330)", () => {
+  it("shows when the seller has one, hides when it cannot load, and is absent without one", async () => {
+    const v = view(false);
+    m.getView.mockResolvedValue({ ...v, company: { ...v.company, logo_url: "https://api.example.com/api/v1/public/logos/x" } });
+    renderPage();
+    const logo = await screen.findByRole("img", { name: "Albion Cloud logo" });
+    expect(logo).toHaveAttribute("src", "https://api.example.com/api/v1/public/logos/x");
+    fireEvent.error(logo);
+    expect(logo).not.toBeVisible();
+    cleanup();
+    m.getView.mockResolvedValue(v);
+    renderPage();
+    await screen.findByText("Albion Cloud", { selector: ".pub-billing-name" });
+    expect(screen.queryByTestId("seller-logo")).toBeNull();
+  });
+});
 
 describe("UK Part A public invoice", () => {
   it("uk_vat_layout true: shows tax point, VAT number, rate, net and total excluding VAT despite hide switches", async () => {

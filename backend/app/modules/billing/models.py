@@ -21,6 +21,7 @@ Tables (23):
 
 import enum
 
+from app.core.logo_address import LogoAddress
 from app.core.money_type import Money
 from app.modules.tax.identifier_crypto import EncryptedIdentifier
 from sqlalchemy import (
@@ -3200,7 +3201,7 @@ class BillingConfiguration(Base):
     billing_phone            = Column(String(30), nullable=True)
     support_email            = Column(String(255), nullable=True)
     website                  = Column(String(500), nullable=True)
-    logo_url                 = Column(String(500), nullable=True)
+    logo_url                 = Column(LogoAddress(500), nullable=True)
     fiscal_year_start        = Column(String(5), default="01-01")
     fiscal_year_end          = Column(String(5), default="12-31")
     default_currency         = Column(CaseInsensitiveEnum(CurrencyCode), default=CurrencyCode.USD, nullable=False)
@@ -3248,7 +3249,7 @@ class BillingConfiguration(Base):
     invoice_footer                  = Column(Text, nullable=True)
     invoice_terms                   = Column(Text, nullable=True)
     invoice_notes                   = Column(Text, nullable=True)
-    invoice_logo_url                = Column(String(500), nullable=True)
+    invoice_logo_url                = Column(LogoAddress(500), nullable=True)
     invoice_watermark               = Column(String(500), nullable=True)
     invoice_template                = Column(CaseInsensitiveEnum(InvoiceTemplate), default=InvoiceTemplate.STANDARD, nullable=False)
     invoice_pdf_template            = Column(String(50), default="standard")
