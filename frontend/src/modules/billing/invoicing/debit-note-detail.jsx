@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Ban, Download, FilePlus2 } from "lucide-react";
+import { Ban, Download, FilePlus2, ShieldCheck } from "lucide-react";
 
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
@@ -9,14 +9,16 @@ import { Button, Modal, PageHeader } from "../../../components/billing-ui";
 import { useAuth } from "../../../context/AuthContext";
 import { EInvoiceFacts, GstSplit } from "../tax/india-statutory";
 import { DEBIT_READER_ROLES, DEBIT_STATUS } from "./debit-notes";
+import { DECISION_REASON_MIN } from "../../../components/DecisionReasonDialog";
 import MovedDateNote from "../../../components/MovedDateNote";
 
 /* One debit note: its amounts, the tax by component (CGST / SGST / IGST for India), the IRP facts when it has an
- * e-invoice record, the PDF, and void (finance approver only: a voided note keeps its number). */
+ * e-invoice record, the PDF, and void: a control of the Finance Approver, not an edit
+ * (their role only, with a reason, never for a note they asked for themselves; a voided note keeps its number). */
 
 export default function DebitNoteDetailPage() {
   const { id } = useParams();
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const [note, setNote] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -38,6 +40,8 @@ export default function DebitNoteDetailPage() {
 
   const money = (v) => formatDisplayCurrency(v, "—", note.currency);
   const canVoid = role === "finance_approver" && note.status === "ISSUED";
+  const own = canVoid && user?.id != null && note.created_by === user.id;
+  const missing = DECISION_REASON_MIN - reason.trim().length;
   const download = async () => {
     setBusy("pdf"); setActionError(null);
     try { await governedTaxApi.downloadDebitNotePdf(note.id, `debit-note-${note.debit_note_number.replace(/\//g, "-")}.pdf`); }
@@ -45,7 +49,6 @@ export default function DebitNoteDetailPage() {
     finally { setBusy(null); }
   };
   const doVoid = async () => {
-    if (reason.trim().length < 3) { setActionError("Give a reason (at least 3 characters)."); return; }
     setBusy("void"); setActionError(null);
     try { await governedTaxApi.voidDebit(note.id, reason.trim()); setVoiding(false); setReason(""); await load(); }
     catch (err) { setActionError(err?.message || "Couldn't void the debit note."); }
@@ -59,7 +62,6 @@ export default function DebitNoteDetailPage() {
                   actions={(
                     <div className="flex flex-wrap gap-2">
                       <Button variant="secondary" icon={Download} loading={busy === "pdf"} onClick={download}>Download PDF</Button>
-                      {canVoid && <Button variant="secondary" icon={Ban} onClick={() => setVoiding(true)}>Void</Button>}
                     </div>
                   )} />
       <MovedDateNote type="debit_note" id={note.id} />
@@ -104,15 +106,26 @@ export default function DebitNoteDetailPage() {
         <EInvoiceFacts einvoice={note.einvoice} />
       </section>
 
+      {canVoid && (
+        <section aria-label="Finance control" className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-slate-50 p-6">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ShieldCheck size={16} aria-hidden="true" /> Finance control</h2>
+            <p className="mt-1 text-sm text-slate-700">{own ? "You asked for this debit note; a different Finance Approver must void it."
+              : "Only a Finance Approver can void an issued debit note. It keeps its number, and your reason goes in the audit log."}</p>
+          </div>
+          <Button variant="secondary" icon={Ban} disabled={own} onClick={() => { setActionError(null); setVoiding(true); }}>Void, as Finance Approver</Button>
+        </section>
+      )}
+
       <Modal open={voiding} onClose={busy ? undefined : () => setVoiding(false)} title="Void debit note" icon={Ban}
              description="A voided debit note keeps its number; the number is never reused.">
         <div className="space-y-3">
           {actionError && <p role="alert" className="text-sm text-red-800">{actionError}</p>}
-          <label className="block text-sm font-medium text-slate-800" htmlFor="debit-void-reason">Reason</label>
+          <label className="block text-sm font-medium text-slate-800" htmlFor="debit-void-reason">Reason (required, at least {DECISION_REASON_MIN} characters)</label>
           <input id="debit-void-reason" className="block w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" value={reason} onChange={(e) => setReason(e.target.value)} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setVoiding(false)} disabled={busy === "void"}>Cancel</Button>
-            <Button variant="primary" loading={busy === "void"} onClick={doVoid}>Void debit note</Button>
+            <Button variant="primary" loading={busy === "void"} disabled={missing > 0} onClick={doVoid}>Void debit note</Button>
           </div>
         </div>
       </Modal>

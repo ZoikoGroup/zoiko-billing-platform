@@ -359,7 +359,7 @@ class GovernedDebitCreate(_Strict):
 
 
 class DebitNoteVoid(_Strict):
-    reason: str = Field(..., min_length=3, max_length=2000)
+    reason: str = Field(..., min_length=10, max_length=2000)
 
 
 class EInvoiceObligationCreate(_Strict):
