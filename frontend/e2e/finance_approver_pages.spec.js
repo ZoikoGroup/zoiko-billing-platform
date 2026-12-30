@@ -11,7 +11,7 @@ const LISTS = ["customers", "invoices", "credit-notes", "debit-notes", "payments
 const WRITES = /^(\+ ?)?(add|new|create|edit|delete|remove|void|send|resend|issue|record|import|archive|restore|activate|deactivate|suspend|cancel|apply|allocate|refund|write off|raise|submit|save|update|mark|upload|configure|set up|pause|resume|convert|duplicate|clone|request|propose|assign|reverse|connect|retry payment|complete|finali[sz]e|process|open dispute|log|adjust|transfer|expire)\b/i;
 const NOT_WRITES = /^(apply (custom )?(range|dates|filters?)|cancel$|save view|open)/i;
 // The one exception: only a Finance Approver may void an issued debit note (backend get_current_finance_approver), so it stays on that page.
-const THEIR_OWN = (n, path) => n === "Void" && /^\/billing\/debit-notes\/\d+$/.test(path);
+const THEIR_OWN = (n, path) => n === "Void, as Finance Approver" && /^\/billing\/debit-notes\/\d+$/.test(path);
 const ERROR_TEXT = /could not be loaded|couldn't load|failed to (load|fetch)|something went wrong|page not found|you don't have (access|permission)|not allowed|permission denied/i;
 
 const settled = async (page) => {

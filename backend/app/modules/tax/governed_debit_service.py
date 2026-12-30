@@ -19,12 +19,13 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.modules.billing.utils.document_dates import document_date
-from app.core.exceptions import BadRequestException, NotFoundException
+from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.modules.billing.debit_note_models import DebitNote, DebitNoteStatus, DebitNoteTaxLine
 from app.modules.billing.models import BillingAuditAction, Invoice, InvoiceItem, InvoiceStatus
 from app.modules.billing.services import document_numbering as numbering
 from app.modules.billing.services.issuing_company import issuer_branding, issuing_config
 from app.modules.billing.services.audit_service import BillingAuditService
+from app.modules.tax.decision_reason import DECISION_REASON_MIN
 from app.modules.tax.determination_service import _round, round_once
 from app.modules.tax.enums import RoundingRule, TaxQuoteStatus
 from app.modules.tax.models import SellerLegalEntity
@@ -262,15 +263,20 @@ class GovernedDebitService:
                 .order_by(DebitNote.id.desc()).all())
 
     def void(self, organization_id: int, actor_id: int, debit_note_id: int, reason: str) -> DebitNote:
-        """VOIDED keeps its number; the number is never reused."""
+        """VOIDED keeps its number; the number is never reused. A Finance Approver's control: never by the person who asked for
+        the note (`created_by`, also when it was approved first), not even when there is no other Finance Approver."""
         row = self.get(organization_id, debit_note_id)
         if row.status == DebitNoteStatus.VOIDED:
             raise BadRequestException("This debit note is already voided.")
-        if len((reason or "").strip()) < 3:
-            raise BadRequestException("Voiding a debit note needs a reason.")
+        if row.created_by is not None and row.created_by == actor_id:
+            raise ForbiddenException("You asked for this debit note; a different Finance Approver must void it.")
+        if len((reason or "").strip()) < DECISION_REASON_MIN:
+            raise BadRequestException(f"Voiding a debit note needs a reason of at least {DECISION_REASON_MIN} characters.")
         row.status, row.voided_at, row.voided_reason = DebitNoteStatus.VOIDED, _now(), reason.strip()
         self.audit.log_no_commit(organization_id, actor_id, BillingAuditAction.UPDATE, "DebitNote", row.id,
-                                 new_values={"status": "VOIDED"})
+                                 old_values={"status": "ISSUED"},
+                                 new_values={"status": "VOIDED", "requested_by": row.created_by, "voided_by": actor_id,
+                                             "reason": row.voided_reason})
         self.db.commit()
         return row
 
@@ -280,7 +286,7 @@ def view_debit_note(db: Session, row: DebitNote) -> dict:
                                                DebitNoteTaxLine.organization_id == row.organization_id)
              .order_by(DebitNoteTaxLine.id).all())
     return {"id": row.id, "debit_note_number": row.debit_note_number, "invoice_id": row.invoice_id,
-            "customer_id": row.customer_id,
+            "customer_id": row.customer_id, "created_by": row.created_by,
             "status": row.status.name, "series_code": row.series_code, "period_key": row.period_key,
             "currency": row.currency, "subtotal": row.subtotal, "tax_amount": row.tax_amount,
             "total_amount": row.total_amount, "issue_date": row.issue_date, "reason": row.reason,
