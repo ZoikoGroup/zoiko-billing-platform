@@ -45,6 +45,7 @@ export default function PauseDrill({ country, roles, onFinished }) {
           <Button variant="primary" disabled={!org} onClick={() => setAsking({ kind: "start" })}>Start a rehearsal</Button>
         </div>
       ) : <p className="mt-3 text-sm">No test organization of this country is on automatic tax, so there is nothing to rehearse on yet.</p>)}
+      {data && !open && !canWriteTaxRegistry(roles) && <p className="mt-3 text-sm">{items.length ? "No rehearsal is running." : "No rehearsal has been started."} A Tax Reviewer can start one.</p>}
       <ul className="mt-3 space-y-3">
         {items.map((d) => (
           <li key={d.id} data-testid={`drill-${d.id}`} className="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700">

@@ -74,7 +74,10 @@ FA_WRITE_ALLOWED = re.compile(
     r"|/accounting-export/|/stripe/connect/reconciliation|/india-evidence|/india-sez|/pseudonym-key/acknowledgements"
     r"|/debit-notes/\{debit_note_id\}/void|/einvoices/\{document_type\}/\{document_id\}/cancel|/finance/period-close"
     r"|^/api/auth/|^/api/notifications|^/api/chatbot|^/api/assistant|/public/|^/api/webhooks|/stripe/webhook"
-    r"|/billing/pricing-plans/resolve|/billing/tax-rates/calculate|/product-classifications/impact-preview)")
+    r"|/billing/pricing-plans/resolve|/billing/tax-rates/calculate|/product-classifications/impact-preview"
+    # Item 245: Finance records a check of a tax number made by hand. It then waits for another Finance Approver, and the only
+    # Finance Approver is refused (tests/privacy/test_smart_round2_243_246.py).
+    r"|^/api/v1/tax/registrations/\{registration_id\}/number-check$)")
 
 
 @pytest.fixture(scope="module")

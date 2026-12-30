@@ -25,18 +25,25 @@ const VIEWS = [
   { name: "238-sources", path: `${TCC}sources`, who: REVIEWER, sizes: LIST },
   { name: "243-246-pilot-readiness", path: "/super-admin/pilot-readiness", who: PUBLISHER, sizes: TWO, open: async (p) => { await button(p, "Australia").click(); await settle(p); }, full: true },
   { name: "245-registrations", path: `${GOV}registrations`, who: ORG, sizes: LIST },
-  { name: "247-248-products", path: "/billing/products", who: ORG, sizes: LIST },
+  { name: "247-248-products", ownScroll: true, path: "/billing/products", who: ORG, sizes: LIST },
   { name: "248-customers", path: "/billing/customers", who: ORG, sizes: LIST },
   { name: "249-new-invoice", unlimited: true, path: "/billing/invoices", who: ORG, sizes: TWO, open: async (p) => { await button(p, /(New|Create|Add) invoice/i).click(); } },
   // items 260 to 277: on a copy of the demo data with a governed Australian company, two of its customers and a held draft
   { name: "260-261-new-customer", path: "/billing/customers", who: ORG, sizes: TWO, unlimited: true, open: async (p) => { await button(p, /(New|Add|Create) customer/i).click(); } },
-  { name: "267-dashboard", path: "/billing", who: ORG, sizes: TWO },
+  { name: "267-dashboard", ownScroll: true, path: "/billing", who: ORG, sizes: TWO, open: async (p) => { await p.getByText("Revenue & collections").first().evaluate((e) => e.scrollIntoView({ block: "start" })); } },
   { name: "268-272-customer-edit", path: "/billing/customers/7", who: ORG, sizes: TWO, open: async (p) => { await button(p, /^Edit/).click(); await settle(p, 500); await p.getByLabel(/Billing (street )?address/i).first().or(p.getByText("Billing Address").first()).first().scrollIntoViewIfNeeded(); } },
   { name: "270-273-held-invoice", path: "/billing/invoices/4", who: ORG, sizes: TWO },
   { name: "271-274-setup-customers", path: `${GOV}country-setup?country=AU&entity=3`, who: ORG, sizes: TWO, open: async (p) => { const s = p.getByTestId("setup-step-6"); const b = s.getByRole("button").first(); if ((await b.getAttribute("aria-expanded")) === "false") await b.click(); await settle(p, 400); await s.evaluate((e) => e.scrollIntoView({ block: "start" })); } },
   ...(NEW ? [{ name: "273-confirm-address", path: "/billing/invoices/4", who: ORG, sizes: TWO, open: async (p) => { await button(p, "Confirm the address").click(); } }] : []),
   ...["empty", "list"].flatMap((s) => [[ORG, "org-admin"], [u("finance"), "finance-approver"]].map(([who, r]) => ({ name: `277-approvals-${s}-${r}`, path: "/billing/approvals", who, sizes: TWO, nothingWaits: s === "empty" }))),
   { name: "277-approvals-decided", path: "/billing/approvals?tab=decided", who: ORG, sizes: TWO },
+  ...(NEW ? [
+    { name: "242-launch-a-country", path: `${TCC}launch`, who: REVIEWER, sizes: TWO, open: async (p) => { await button(p, /Australia/).click(); } },
+    { name: "240-draft-all", path: `${TCC}availability?country=AU`, who: REVIEWER, sizes: TWO, open: async (p) => { await p.evaluate(() => window.localStorage.setItem("zoiko.tcc.country", "AU")); await p.reload(); await button(p, /Draft all sale types/).click({ timeout: 15_000 }); await settle(p); } },
+    { name: "238-manifest", path: `${TCC}sources`, who: REVIEWER, sizes: TWO, open: async (p) => { await button(p, "Compare with manifest").click(); } },
+    { name: "278-invite-first-admin", path: "/super-admin/organizations/2", who: PUBLISHER, sizes: TWO, open: async (p) => { await button(p, "Invite the first Org Admin").click(); } },
+  ] : []),
+  { name: "278-organization", path: "/super-admin/organizations/2", who: PUBLISHER, sizes: TWO, open: async (p) => { await p.getByText("Administrators & Users").first().evaluate((e) => e.scrollIntoView({ block: "center" })); } },
   { name: "251-next-step", path: `${GOV}country-setup?country=AU&entity=3`, who: ORG, sizes: TWO },
 ];
 
@@ -79,6 +86,8 @@ for (const view of VIEWS) {
         }
         return bad.slice(0, 5);
       });
+      // ownScroll: these lists already scrolled inside their own box before this round, and their columns were not changed
+      if (view.ownScroll) wide.splice(0, wide.length, ...wide.filter((x) => !x.startsWith("list +")));
       if (wide.length) problems.push(`${width}: ${wide.join(" | ")}`);
       await page.screenshot({ path: `${SHOTS}/${view.name}-${width}.png` });
       await ctx.close();

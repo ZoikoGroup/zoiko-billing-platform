@@ -146,4 +146,9 @@ describe("item 246: the pause rehearsal", () => {
     expect(await screen.findByText(/A second person approves the pause\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause the test organization" })).toBeNull();
   });
+  it("says who can start one when this person can't", async () => {
+    s.getDrills.mockResolvedValue({ organizations: [], items: [] });
+    wrap(<PauseDrill country="AU" roles={["tax_publisher"]} />);
+    expect(await screen.findByText("No rehearsal has been started. A Tax Reviewer can start one.")).toBeInTheDocument();
+  });
 });

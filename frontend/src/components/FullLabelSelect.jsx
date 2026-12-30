@@ -18,13 +18,16 @@ function optionsOf(children) {
   });
 }
 
-const FullLabelSelect = forwardRef(function FullLabelSelect({ className = "", value, children, ...rest }, ref) {
+const FullLabelSelect = forwardRef(function FullLabelSelect({ className: given = "", value, children, ...rest }, ref) {
+  // a top margin belongs to the whole box: on the select it would push its frame out of line with the drawn label's
+  const above = given.match(/(?:^|\s)(mt-\S+)/)?.[1] || "";
+  const className = above ? given.replace(above, "").trim() : given;
   const options = optionsOf(children);
   const label = (options.find((o) => o.value === String(value ?? "")) || options[0])?.label || "";
   const long = label.length > LONG_LABEL;
   const fills = /(^|\s)(w-full|flex-1)(\s|$)/.test(className);
   return (
-    <span className={`relative min-w-0 max-w-full ${fills ? "grid w-full" : "inline-grid"} ${/(^|\s)flex-1(\s|$)/.test(className) ? "flex-1" : ""}`}>
+    <span className={`relative min-w-0 max-w-full ${above} ${fills ? "grid w-full" : "inline-grid"} ${/(^|\s)flex-1(\s|$)/.test(className) ? "flex-1" : ""}`}>
       {long && (
         <span aria-hidden="true" data-label={label}
           className={`${className} pointer-events-none !h-auto whitespace-normal wrap-anywhere !pr-8 text-left text-slate-800 [grid-area:1/1] before:content-[attr(data-label)]`} />

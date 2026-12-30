@@ -4,7 +4,6 @@ Codes and names come from the pycountry and zoneinfo/tzdata packages, never type
 ISO 3166-2 suffix (IN-TS is stored "TS"). A country with no ISO subdivision list keeps free text, at most 6 characters."""
 import json
 import zoneinfo
-from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -13,6 +12,8 @@ import pycountry
 from app.core.exceptions import ZoikoException
 
 FREE_TEXT_MAX = 6
+#: Postcodes and territories: a file of the program itself, read once. It holds nothing of any organization.
+_POSTCODES = json.loads(Path(__file__).with_name("postcode_reference.json").read_text(encoding="utf-8"))
 
 
 def subdivisions_for(country_code: str) -> Dict[str, str]:
@@ -23,10 +24,9 @@ def subdivisions_for(country_code: str) -> Dict[str, str]:
     return out
 
 
-@lru_cache(maxsize=1)
 def postcode_reference() -> dict:
     """The same file the screens use (frontend/src/utils/postcodeReference.json); a test checks they are identical."""
-    return json.loads(Path(__file__).with_name("postcode_reference.json").read_text(encoding="utf-8"))
+    return _POSTCODES
 
 
 def external_territories() -> Dict[str, tuple]:

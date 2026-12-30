@@ -130,6 +130,7 @@ ENDPOINTS = [
     ("invoice pdf", "GET", T + "/invoices/{invoice_id}/pdf", None),
     ("ensure quote", "POST", T + "/invoices/{invoice_id}/ensure-quote", None),          # UK Part D, D2
     ("ensure quotation", "POST", T + "/quotations/{quotation_id}/ensure-quote", None),  # D-UKD-15
+    ("first invoice pdf checked", "POST", T + "/first-invoice/{invoice_id}/pdf-checked", None),      # item 251
     ("creditable", "GET", T + "/invoices/{invoice_id}/credit-notes/creditable", None),
     ("credit preview", "POST", T + "/invoices/{invoice_id}/credit-notes/preview", LINE),
     ("credit create", "POST", T + "/invoices/{invoice_id}/credit-notes", LINE),
@@ -241,6 +242,21 @@ def test_tenant_b_lists_and_downloads_hold_none_of_tenant_a(client_for, world, n
             assert marker not in r.text, f"{name} as {user.role.value} returned tenant A data ({marker})"
 
 
+def test_tenant_b_cannot_record_or_read_a_number_check_of_tenant_a(client_for, world):
+    """Item 245: the record is a form with a file, so it has its own test instead of a row above."""
+    url = f"{T}/registrations/{world['ids']['registration_id']}/number-check"
+    form = {"data": {"checked_on": "2026-01-02", "result": "valid", "name": SECRET}, "files": {"file": ("c.pdf", b"%PDF-1.4 " + SECRET.encode(), "application/pdf")}}
+    admin = next(u for u in world["a_users"] if u.role.value == "org_admin")
+    assert client_for(admin).post(url, **form).status_code == 200             # control: A's own registration
+    assert client_for(admin).get(url + "/file").status_code == 200
+    for user in world["b_users"]:
+        client = client_for(user)
+        for r in (client.post(url, **form), client.get(url + "/file")):
+            assert r.status_code in (403, 404) and SECRET not in r.text, f"{user.role.value}: {r.status_code} {r.text[:150]}"
+        if user.role.value == "org_admin":
+            assert client.post(url, **form).status_code == 404
+
+
 def test_payment_methods_of_another_tenants_customer_is_404_not_400(client_for, world):
     """R3 follow-up 3: the customer lookup comes before the Stripe connection check, so tenant B always gets 404."""
     url = B + "/stripe/customers/{customer_id}/payment-methods".format(**world["ids"])
@@ -274,6 +290,9 @@ def test_platform_routes_refuse_tenant_users(client_for, world):
 
 # Tax routes with an id placeholder that this module does not drive, and why.
 COVERAGE_EXEMPT = {
+    "test_tenant_b_cannot_record_or_read_a_number_check_of_tenant_a": [
+        "/api/v1/tax/registrations/{registration_id}/number-check", "/api/v1/tax/registrations/{registration_id}/number-check/file",
+    ],
     "UK Part D set-up routes (23 Dec 2026): the path parameter is a country code such as GB, not a record id; the "
     "seller_entity_id they take is looked up in the caller's organization (another tenant's company is 404), driven in "
     "test_uk_d8_full_journey.py::test_another_tenant_sees_nothing": [

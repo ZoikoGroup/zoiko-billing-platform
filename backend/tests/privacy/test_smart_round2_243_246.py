@@ -276,6 +276,21 @@ def test_245_what_is_refused(g, client_for):
     assert g["db"].query(TaxEvidenceFile).count() == 0 and g["uk_reg"].check_state != "pending"
 
 
+def test_245_a_finance_approver_cannot_approve_their_own_record(g, client_for):
+    from app.modules.auth.models import User, UserRole
+    db, reg = g["db"], g["uk_reg"]
+    second = User(email="fa2@example.com", hashed_password="x", role=UserRole.FINANCE_APPROVER, organization_id=g["org"].id,
+                  first_name="Second", last_name="Approver", is_active=True, is_verified=True)
+    db.add(second)
+    db.commit()
+    assert _check(client_for(g["checker"]), reg).json()["check_state"] == "pending"
+    url = f"/api/v1/approvals/registration/{reg.id}/approve"
+    assert client_for(g["checker"]).post(url, json={"reason": WHY}).status_code in (400, 403)
+    db.refresh(reg)
+    assert reg.check_state == "pending"
+    assert client_for(second).post(url, json={"reason": WHY}).status_code == 200
+
+
 def test_245_a_number_that_is_not_valid_is_recorded_as_such(g, client_for):
     assert _check(client_for(g["admin"]), g["uk_reg"], result="not_valid", name="").status_code == 200
     inbox.decide(g["db"], g["org"].id, g["checker"], "registration", g["uk_reg"].id, approve=True, reason=WHY)
