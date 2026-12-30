@@ -2280,7 +2280,7 @@ class InvoiceService:
             ],
             "company": {
                 "name": branding.get("company_name", "Zoiko Billing"),
-                "logo_url": config.invoice_logo_url or branding.get("logo_url", ""),
+                "logo_url": config.invoice_logo_url or branding.get("own_logo_url", ""),
                 "support_email": branding.get("support_email", ""),
                 "website": branding.get("website", ""),
                 "billing_address": branding.get("billing_address", ""),

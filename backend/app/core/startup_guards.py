@@ -56,7 +56,7 @@ def warn_local_urls(settings, production: bool | None = None) -> list:
     from urllib.parse import urlsplit
 
     names = []
-    for name in ("FRONTEND_URL", "GOOGLE_REDIRECT_URI"):
+    for name in ("FRONTEND_URL", "PUBLIC_API_URL", "GOOGLE_REDIRECT_URI"):
         value = getattr(settings, name, "") or ""
         if (urlsplit(value).hostname or "").lower() in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
             names.append(name)

@@ -446,6 +446,11 @@ export default function PublicInvoicePage() {
 
           <SectionCard title="From" icon="🏢">
             <div className="pub-billing-block">
+              {company?.logo_url && (
+                <img src={company.logo_url} alt={company.name ? `${company.name} logo` : "Seller logo"} data-testid="seller-logo"
+                  onError={(e) => { e.currentTarget.style.display = "none"; }}
+                  style={{ display: "block", maxWidth: 160, maxHeight: 56, objectFit: "contain", background: "#fff", marginBottom: 8 }} />
+              )}
               <p className="pub-billing-name">{company?.name || "Invoice issuer"}</p>
               {company?.billing_address && <p className="pub-billing-addr">{company.billing_address}</p>}
               {company?.support_email && (

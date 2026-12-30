@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../service/api", () => ({ api: { post: vi.fn(), delete: vi.fn() } }));
+vi.mock("../../../service/api", () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 import { api } from "../../../service/api";
 import LogoField from "./LogoField";
+import { isUploadedLogo } from "../../../service/logoService";
 
-const OURS = "https://app.example.com/api/v1/public/logos/AbCdEfGhIjKlMnOpQrStUvWx?v=1";
+const OURS = `${window.location.origin}/api/v1/public/logos/AbCdEfGhIjKlMnOpQrStUvWx?v=1`;
 const Page = ({ start = "", kind = "company" }) => {
   const [url, setUrl] = useState(start);
   return <LogoField kind={kind} value={url} onSaved={setUrl}><input aria-label="Logo URL" value={url} readOnly /></LogoField>;
@@ -15,6 +16,29 @@ const file = (size = 10) => new File([new Uint8Array(size)], "logo.png", { type:
 const choose = (f) => fireEvent.change(screen.getByLabelText(/Choose a/), { target: { files: [f] } });
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
+
+it("only a logo address on the app's or the API's domain counts as uploaded (item 330)", () => {
+  const path = "/api/v1/public/logos/AbCdEfGhIjKlMnOpQrStUvWx?v=1", app = "https://app.example.com", at = (h) => isUploadedLogo(`https://${h}${path}`, app, "");
+  expect(at("app.example.com")).toBe(true);
+  expect(at("api.example.com")).toBe(true);
+  expect(isUploadedLogo(`https://backend.example.net${path}`, app, "https://backend.example.net")).toBe(true);
+  for (const other of ["evil.example", "app.example.com.evil.example", "app.example.com@evil.example"]) expect(at(other)).toBe(false);
+  expect(isUploadedLogo("https://app.example.com/logo.png", app, "")).toBe(false);
+  expect(isUploadedLogo("", app, "")).toBe(false);
+});
+
+it("asks the server about a logo address on a domain it does not know", async () => {
+  const far = "https://backend.example.net/api/v1/public/logos/AbCdEfGhIjKlMnOpQrStUvWx?v=1";
+  api.get.mockResolvedValue({ uploaded: true, url: far });
+  render(<Page start={far} />);
+  expect(await screen.findByRole("img", { name: "Your logo" })).toHaveAttribute("src", far);
+  expect(api.get).toHaveBeenCalledWith("/api/v1/logos/company");
+  cleanup();
+  api.get.mockResolvedValue({ uploaded: false, url: far });                    // a link somebody typed stays a link
+  render(<Page start={far} />);
+  await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+  expect(screen.getByLabelText("Logo URL")).toBeInTheDocument();
+});
 
 describe("a logo as a file (item 312)", () => {
   it("uploads, shows the picture with Replace and Remove, and says when the empty space was cut off", async () => {

@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ImageUp, Trash2 } from "lucide-react";
-import { isUploadedLogo, removeLogo, uploadLogo } from "../../../service/logoService";
+import { getLogo, isUploadedLogo, looksLikeLogo, removeLogo, uploadLogo } from "../../../service/logoService";
 
 const MAX = 1024 * 1024;
 const BTN = "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-60 md:min-h-9";
@@ -13,7 +13,16 @@ export default function LogoField({ kind, value, onSaved, disabled = false, chil
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
   const [error, setError] = useState(null);
-  const uploaded = isUploadedLogo(value);
+  const [confirmed, setConfirmed] = useState(null);          // an address the server says is our picture
+  const uploaded = isUploadedLogo(value) || (Boolean(value) && value === confirmed);
+  // The API may live on a domain this page cannot know (item 330): then the server says whether it is our picture.
+  const ask = looksLikeLogo(value) && !uploaded;
+  useEffect(() => {
+    if (!ask) return undefined;
+    let live = true;
+    getLogo(kind).then((r) => { if (live && r?.uploaded) setConfirmed(r.url); }, () => {});
+    return () => { live = false; };
+  }, [ask, kind, value]);
   const run = async (work) => {
     setBusy(true); setError(null); setNote(null);
     try { await work(); } catch (e) { setError(e?.message || "That didn't work. Try again."); } finally { setBusy(false); }
@@ -25,6 +34,7 @@ export default function LogoField({ kind, value, onSaved, disabled = false, chil
     if (file.size > MAX) { setNote(null); setError("The file is larger than 1 MB. Choose a smaller picture."); return; }
     run(async () => {
       const r = await uploadLogo(kind, file);
+      setConfirmed(r.url);
       onSaved(r.url);
       setNote(r.trimmed ? "Logo saved. We cut off the empty space around it." : "Logo saved.");
     });

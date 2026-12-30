@@ -93,6 +93,8 @@ class Settings(BaseSettings):
 
     # ── Public-facing links ─────────────────────────────────────────────
     FRONTEND_URL: str = "http://localhost:5173"
+    # Where the public reaches this API. Only needed when it is not the web app's own address: uploaded logos are loaded from it.
+    PUBLIC_API_URL: str = ""
     MARKETING_SITE_URL: str = "https://zoikobilling.com"
     # Email domain for the temporary tenant logins issued on approved support
     # access. Never receives mail; it only has to be a valid address format.
