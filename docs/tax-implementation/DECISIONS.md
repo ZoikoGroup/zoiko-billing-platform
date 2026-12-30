@@ -241,13 +241,15 @@ Open question 2 of PR #242.
 | 13 | A debit note prints the statement of decision 10 too, for the same rule 53(1A) reason | For Indian companies on automatic GST. `test_a_debit_note_prints_the_place_of_supply` |
 | 14 | Two amendments of the same day that do not name each other are accepted when they have the same date and the same principal notification, the next amendment names one of the pair as "last amended by", and: "in a same-day pair, at most one touches serial 22, and it is captured." Each pair is noted in MANIFEST_IN.csv. The same rule applies to CGST, IGST and UTGST | All six pairs meet it. July 2018: 13/2018 with 17/2018 (CGST and UTGST) and 14/2018 with 18/2018 (IGST). The first of each replaces serial 22 and is captured (IN-44a, IN-46f, IN-45g); the other changes serial 3 only. December 2018: 27/2018 with 30/2018 (CGST and UTGST) and 28/2018 with 31/2018 (IGST); neither touches serial 22. This wording replaces the first version, "neither touches serial 22" |
 | 15 | Heading 9984 is released from 22 September 2025: 9% CGST, 9% UTGST, 18% IGST. E-books stay held. The pack stays unpublished and out of `retention.json` until the accountant confirms, and legal confirms the "internal evidence copy" wording | In the pack: on-line content, news agency, library and archive services (Groups 99843 to 99845, IN-29 p.11). Held as possible e-books: 998431, which names "online books", and the 4-digit code 9984. Case 019. Telecommunication, internet access and broadcasting stay held too (agreed by the Tax Lead on 30 December 2026; the accountant confirms) (Groups 99841, 99842, 99846). Their rate is confirmed, but IGST Act s 12(11) (IN-01g p.11) gives them their own place of supply, which decision 1 does not cover. Case 023 |
+| 16 | One SGST rate for all States is enough for services: the Tax Lead's understanding is that the States' rates mirror CGST. The work for after the pilot (portal connection, IN-GAP-12, IN-GAP-18, rule 46(s)) waits for an Indian pilot company | No code change. NOT FOUND IN SOURCES: no State's notification is held, so sales within a State stay held (decision 3). Question 5 for the accountant |
 
 **Questions for the Indian chartered accountant**
 
-1. The decisions 1 to 15 above.
+1. The decisions 1 to 16 above.
 2. Does the statement in decision 10 satisfy rule 46(q) for an electronic invoice?
 3. Does that waiver also cover credit notes and debit notes, rule 53(1A)(i)?
 4. No current consolidated text of the rate notifications was found. Is a complete chain of amendments, each naming the one before it, enough to establish the current rate (decisions 12 and 14)? Two amendments of the same day do not name each other; is the rule of decision 14 enough for them?
+5. The app holds one SGST rate for all States. For services of Headings 9983 and 9984, is every State's SGST rate the same as the CGST rate (decision 16)?
 
 The questions as they were put to the Tax Lead follow, for the record.
 
