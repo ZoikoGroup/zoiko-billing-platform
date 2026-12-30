@@ -477,6 +477,9 @@ class TaxDeterminationService:
                                f"Line {line.input.line_number}: {result.legal_reason or 'tax could not be determined'}",
                                warnings=warnings)
             line.result = result
+            if result.review_note and result.review_note not in {w["message"] for w in warnings}:
+                warnings.append({"kind": "REVIEW", "code": PLACE_OF_SUPPLY_REVIEW, "path": "buyer.gst_registrations",
+                                 "message": result.review_note})
         if health is not None:
             health.record_success(engine.name)
 
@@ -501,6 +504,9 @@ class TaxDeterminationService:
             "business_buyer": bool(business),
             "line_scopes": {str(k): v.get("registry_product_scope") for k, v in line_facts.items()},
         }
+        india = india_decision(facts, lines)
+        if india:
+            quote.decision_facts["india"] = india
         self._persist(quote, organization_id, engine, lines, decimals, warnings)
 
     def _certification_gate(self, organization_id: int, doc, engine, lines: list, tax_date, warnings) -> None:
@@ -687,6 +693,26 @@ class TaxDeterminationService:
                     is_reverse_charge=comp.is_reverse_charge,
                 ))
         self.db.flush()
+
+
+#: A note the invoice page shows openly, not among the context notes.
+PLACE_OF_SUPPLY_REVIEW = "PLACE_OF_SUPPLY_REVIEW"
+
+
+def india_decision(facts: dict, lines: list) -> Optional[dict]:
+    """What an Indian tax invoice prints and the tax result alone does not say, fixed with the quote: the GST State of the
+    supply, the State of the buyer's address, which tax ID was the buyer's GSTIN (its row, never the number), and each SAC."""
+    from app.modules.tax.india_gst import state_code
+
+    place = next((l.result.place_of_supply_state for l in lines if l.result.place_of_supply_state), None)
+    if place is None:
+        return None
+    buyer = facts.get("buyer") or {}
+    billing = ((buyer.get("addresses") or {}).get("BILLING")) or {}
+    gstin = next((r for r in buyer.get("gst_registrations") or [] if r.get("verified")), None)
+    return {"place_of_supply": place, "buyer_state": state_code(billing.get("subdivision_code")),
+            "buyer_tax_id_id": gstin["tax_id_id"] if gstin else None,
+            "sac": {str(l["line_id"]): l["hsn_sac"] for l in facts.get("lines") or [] if l.get("hsn_sac")}}
 
 
 _SUPPLY_ROLES = {"SHIPPING": PlaceOfSupplyRole.SHIP_TO, "SERVICE_LOCATION": PlaceOfSupplyRole.SERVICE_LOCATION,

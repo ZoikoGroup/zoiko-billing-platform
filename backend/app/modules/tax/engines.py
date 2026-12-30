@@ -102,6 +102,9 @@ class LineResult:
     provider_line_tax: Optional[Decimal] = None
     reason_code: Optional[str] = None          # canonical REASON_CODES key for untaxed lines
     applied_jurisdiction_ids: Optional[list] = None
+    #: India only: the GST State the tax was worked out for, and a note for the person who issues the invoice.
+    place_of_supply_state: Optional[str] = None
+    review_note: Optional[str] = None
 
     @classmethod
     def not_determined(cls, code: str, reason: str) -> "LineResult":

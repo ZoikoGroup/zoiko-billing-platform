@@ -19,6 +19,6 @@ kept, unchanged apart from its label, as the record of what was reviewed.
 
 ## Waiting for the Tax Lead
 
-`in_b5_draft_v2.json`: 18 cases for India, `IN-GST-DOMESTIC-SERVICES` version 2. Thirteen can be signed. Case 005 has no expected value,
-because the SGST rate is NOT FOUND in the sources. Cases 015A, 015B, 016A and 016B show both readings of the place of supply
-and are blocked until one is chosen (`DEC-2026-12-29-IN-B5`).
+`in_b5_draft_v2.json`: 18 cases for India, `IN-GST-DOMESTIC-SERVICES` version 2. Seventeen can be signed. Case 005 has no expected
+value, because the SGST rate is NOT FOUND in the sources. Cases 015 to 018 follow the Tax Lead's decisions of 30 Dec 2026 on
+place of supply and start date (`DEC-2026-12-29-IN-B5`).

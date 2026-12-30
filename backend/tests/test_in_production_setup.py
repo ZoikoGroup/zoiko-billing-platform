@@ -58,7 +58,7 @@ def rate(db, maker, lead, code, percent, source):
     pipe = TaxRegistryPipeline(db)
     row = pipe.stage(actor_id=maker.id, origin=StagingOrigin.MANUAL, component_id=db.query(TaxComponent).filter_by(code=code).one().id,
                      tax_code="STANDARD", product_scope="GENERAL", rate_kind=RateKind.STANDARD, rate_percent=Decimal(percent),
-                     valid_from=date(2017, 7, 1), source_revision_id=source.id, owner="Tax Lead")
+                     valid_from=date(2025, 9, 22), source_revision_id=source.id, owner="Tax Lead")
     pipe.validate(actor_id=maker.id, staged_id=row.id)
     assert row.status.name == "VALIDATED", row.validation_errors
     runner.build_report(db, "rate", row.id, maker.id)
@@ -82,8 +82,8 @@ def pack(db, maker, lead):
     svc.submit(actor_id=maker.id, version_id=row.id, reason="India pilot rules")
     fixtures = signable_fixtures(row, db)
     ids = [f["fixture_id"] for f in fixtures]
-    assert len(ids) == 13 and all(f["matches"] for f in fixtures), [f for f in fixtures if not f["matches"]]
-    assert not {"DRAFT-INB5-005", "DRAFT-INB5-015A", "DRAFT-INB5-015B", "DRAFT-INB5-016A", "DRAFT-INB5-016B"} & set(ids)
+    assert len(ids) == 17 and all(f["matches"] for f in fixtures), [f for f in fixtures if not f["matches"]]
+    assert "DRAFT-INB5-005" not in ids                                   # no SGST rate
     with pytest.raises(RegistryStateError, match="needs all fixtures signed"):
         svc.approve(actor_id=lead.id, version_id=row.id, reason=WHY)
     sign_all(db, actor=lead, version_id=row.id, fixture_ids=ids, reason=WHY, actor_role="super_admin")

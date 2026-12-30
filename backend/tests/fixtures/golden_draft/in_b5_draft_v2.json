@@ -27,9 +27,9 @@
         {
           "component": "IN-IGST",
           "rate_percent": "18",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-09 p.9, serials 21(ii) and 22. Start: 15/2025-ITR (IN-09-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
@@ -98,9 +98,9 @@
         {
           "component": "IN-IGST",
           "rate_percent": "18",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-09 p.9, serials 21(ii) and 22. Start: 15/2025-ITR (IN-09-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
@@ -168,16 +168,16 @@
         {
           "component": "IN-CGST",
           "rate_percent": "9",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-04 p.9, serials 21(ii) and 22. Start: 15/2025-CTR (IN-04-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         },
         {
           "component": "IN-UTGST",
           "rate_percent": "9",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-10 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-10 p.9, serials 21(ii) and 22. Start: 15/2025-UTR (IN-10-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
@@ -247,9 +247,9 @@
         {
           "component": "IN-IGST",
           "rate_percent": "18",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-09 p.9, serials 21(ii) and 22. Start: 15/2025-ITR (IN-09-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
@@ -314,9 +314,9 @@
         {
           "component": "IN-CGST",
           "rate_percent": "9",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-04 p.9, serials 21(ii) and 22. Start: 15/2025-CTR (IN-04-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
@@ -454,9 +454,9 @@
         {
           "component": "IN-IGST",
           "rate_percent": "18",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-09 p.9, serials 21(ii) and 22. Start: 15/2025-ITR (IN-09-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
@@ -683,7 +683,7 @@
       ],
       "source_lines": [
         "IN-15 p.14 (FORM GST INV-01): \"Amount of IGST payable per item (rounded off to 2 decimals)\"",
-        "For the Tax Lead: IN-01a p.119 (CGST Act s 170) says \"The amount of tax ... shall be rounded off to the nearest rupee\". See DEC-2026-12-29-IN-B5, question 2",
+        "Tax Lead, DEC-2026-12-29-IN-B5 decision 2: rounding stays at 2 decimals. IN-01a p.119 (CGST Act s 170), \"rounded off to the nearest rupee\", is about amounts payable, not invoice lines",
         "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
       ],
       "signed": {
@@ -696,9 +696,9 @@
         {
           "component": "IN-IGST",
           "rate_percent": "18",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-09 p.9, serials 21(ii) and 22. Start: 15/2025-ITR (IN-09-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
@@ -752,7 +752,7 @@
       ],
       "source_lines": [
         "IN-15 p.14 (FORM GST INV-01): \"Amount of IGST payable per item (rounded off to 2 decimals)\"",
-        "For the Tax Lead: IN-01a p.119 (CGST Act s 170) says \"The amount of tax ... shall be rounded off to the nearest rupee\". See DEC-2026-12-29-IN-B5, question 2",
+        "Tax Lead, DEC-2026-12-29-IN-B5 decision 2: rounding stays at 2 decimals. IN-01a p.119 (CGST Act s 170), \"rounded off to the nearest rupee\", is about amounts payable, not invoice lines",
         "IN-04 p.9 (11/2017-Central Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\"",
         "IN-10 p.9 (11/2017-Union Territory Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\""
       ],
@@ -766,16 +766,16 @@
         {
           "component": "IN-CGST",
           "rate_percent": "9",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-04 p.9, serials 21(ii) and 22. Start: 15/2025-CTR (IN-04-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         },
         {
           "component": "IN-UTGST",
           "rate_percent": "9",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-10 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-10 p.9, serials 21(ii) and 22. Start: 15/2025-UTR (IN-10-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
@@ -822,94 +822,8 @@
       }
     },
     {
-      "id": "DRAFT-INB5-015A",
-      "title": "GSTIN in Karnataka, supply address in Chandigarh, seller in Chandigarh. Reading A, supply address: CGST and UTGST",
-      "kind": "pack",
-      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
-      "sources": [
-        "IN-01",
-        "IN-04",
-        "IN-10"
-      ],
-      "source_lines": [
-        "IN-01g p.10 (IGST Act s 12(2)(a)): \"made to a registered person shall be the location of such person;\"",
-        "IN-01g p.8 (IGST Act s 8(2)): \"supply of services where the location of the supplier and the place of supply of services are in the same State or same Union territory shall be treated as intra-State supply\"",
-        "IN-04 p.9 (11/2017-Central Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\"",
-        "IN-10 p.9 (11/2017-Union Territory Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 9\""
-      ],
-      "signed": {
-        "status": "UNSIGNED",
-        "role": "",
-        "signature_ref": "",
-        "signed_on": ""
-      },
-      "rates": [
-        {
-          "component": "IN-CGST",
-          "rate_percent": "9",
-          "valid_from": "2017-07-01",
-          "valid_to": null,
-          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
-        },
-        {
-          "component": "IN-UTGST",
-          "rate_percent": "9",
-          "valid_from": "2017-07-01",
-          "valid_to": null,
-          "origin": "IN-10 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
-        }
-      ],
-      "case": {
-        "id": "DRAFT-INB5-015A",
-        "pack": "IN-GST-DOMESTIC-SERVICES",
-        "pack_version": "2",
-        "seller_country": "IN",
-        "seller_state": "CH",
-        "buyer_country": "IN",
-        "buyer_state": "CH",
-        "business": true,
-        "currency": "INR",
-        "tax_date": "2026-12-01",
-        "transaction_class": "B2B_SERVICES",
-        "lines": [
-          {
-            "net": "1000.00",
-            "scope": "GENERAL",
-            "sac": "998314"
-          }
-        ],
-        "buyer_gstin_states": [
-          "29"
-        ]
-      },
-      "expected": {
-        "tax": "180.00",
-        "lines": [
-          {
-            "outcome": "STANDARD",
-            "rate": "18",
-            "tax": "180.00",
-            "components": [
-              {
-                "code": "IN-CGST",
-                "rate": "9",
-                "tax": "90.00"
-              },
-              {
-                "code": "IN-UTGST",
-                "rate": "9",
-                "tax": "90.00"
-              }
-            ]
-          }
-        ]
-      },
-      "place_of_supply_reading": "SUPPLY_ADDRESS",
-      "blocked": "DECISION NEEDED (Tax Lead): place of supply for a buyer with a GSTIN, DEC-2026-12-29-IN-B5 question 1. Not offered for signature until one reading is chosen. This is what the code does today."
-    },
-    {
-      "id": "DRAFT-INB5-015B",
-      "title": "The same sale. Reading B, registered location: IGST",
+      "id": "DRAFT-INB5-015",
+      "title": "Verified GSTIN in Karnataka, supply address in Chandigarh, seller in Chandigarh: the State of the GSTIN decides, IGST, with a review flag",
       "kind": "pack",
       "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
       "sources": [
@@ -931,13 +845,13 @@
         {
           "component": "IN-IGST",
           "rate_percent": "18",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-09 p.9, serials 21(ii) and 22. Start: 15/2025-ITR (IN-09-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
-        "id": "DRAFT-INB5-015B",
+        "id": "DRAFT-INB5-015",
         "pack": "IN-GST-DOMESTIC-SERVICES",
         "pack_version": "2",
         "seller_country": "IN",
@@ -975,85 +889,11 @@
             ]
           }
         ]
-      },
-      "place_of_supply_reading": "REGISTERED_LOCATION",
-      "blocked": "DECISION NEEDED (Tax Lead): place of supply for a buyer with a GSTIN, DEC-2026-12-29-IN-B5 question 1. Not offered for signature until one reading is chosen. "
+      }
     },
     {
-      "id": "DRAFT-INB5-016A",
-      "title": "GSTIN in Chandigarh, supply address in Karnataka, seller in Chandigarh. Reading A, supply address: IGST",
-      "kind": "pack",
-      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
-      "sources": [
-        "IN-01",
-        "IN-09"
-      ],
-      "source_lines": [
-        "IN-01g p.10 (IGST Act s 12(2)(a)): \"made to a registered person shall be the location of such person;\"",
-        "IN-01g p.8 (IGST Act s 7(3)): \"supply of services, where the location of the supplier and the place of supply are in- (a) two different States; (b) two different Union territories; or (c) a State and a Union territory, shall be treated as a supply of services in the course of inter-State trade or commerce.\"",
-        "IN-09 p.9 (8/2017-Integrated Tax (Rate), serial 21(ii), Heading 9983): \"Other professional, technical and business services other than (i) above. 18\""
-      ],
-      "signed": {
-        "status": "UNSIGNED",
-        "role": "",
-        "signature_ref": "",
-        "signed_on": ""
-      },
-      "rates": [
-        {
-          "component": "IN-IGST",
-          "rate_percent": "18",
-          "valid_from": "2017-07-01",
-          "valid_to": null,
-          "origin": "IN-09 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
-        }
-      ],
-      "case": {
-        "id": "DRAFT-INB5-016A",
-        "pack": "IN-GST-DOMESTIC-SERVICES",
-        "pack_version": "2",
-        "seller_country": "IN",
-        "seller_state": "CH",
-        "buyer_country": "IN",
-        "buyer_state": "KA",
-        "business": true,
-        "currency": "INR",
-        "tax_date": "2026-12-01",
-        "transaction_class": "B2B_SERVICES",
-        "lines": [
-          {
-            "net": "1000.00",
-            "scope": "GENERAL",
-            "sac": "998314"
-          }
-        ],
-        "buyer_gstin_states": [
-          "04"
-        ]
-      },
-      "expected": {
-        "tax": "180.00",
-        "lines": [
-          {
-            "outcome": "STANDARD",
-            "rate": "18",
-            "tax": "180.00",
-            "components": [
-              {
-                "code": "IN-IGST",
-                "rate": "18",
-                "tax": "180.00"
-              }
-            ]
-          }
-        ]
-      },
-      "place_of_supply_reading": "SUPPLY_ADDRESS",
-      "blocked": "DECISION NEEDED (Tax Lead): place of supply for a buyer with a GSTIN, DEC-2026-12-29-IN-B5 question 1. Not offered for signature until one reading is chosen. This is what the code does today."
-    },
-    {
-      "id": "DRAFT-INB5-016B",
-      "title": "The same sale. Reading B, registered location: CGST and UTGST",
+      "id": "DRAFT-INB5-016",
+      "title": "Verified GSTIN in Chandigarh, supply address in Karnataka, seller in Chandigarh: CGST and UTGST, with a review flag",
       "kind": "pack",
       "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
       "sources": [
@@ -1077,20 +917,20 @@
         {
           "component": "IN-CGST",
           "rate_percent": "9",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-04 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-04 p.9, serials 21(ii) and 22. Start: 15/2025-CTR (IN-04-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         },
         {
           "component": "IN-UTGST",
           "rate_percent": "9",
-          "valid_from": "2017-07-01",
+          "valid_from": "2025-09-22",
           "valid_to": null,
-          "origin": "IN-10 p.9, serials 21(ii) and 22; p.14: \"This notification shall come into force with effect from 1st day of July, 2017.\""
+          "origin": "IN-10 p.9, serials 21(ii) and 22. Start: 15/2025-UTR (IN-10-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
         }
       ],
       "case": {
-        "id": "DRAFT-INB5-016B",
+        "id": "DRAFT-INB5-016",
         "pack": "IN-GST-DOMESTIC-SERVICES",
         "pack_version": "2",
         "seller_country": "IN",
@@ -1133,9 +973,97 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-017",
+      "title": "The buyer's GSTIN is not verified: held, even when it is in the State of the supply address",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01"
+      ],
+      "source_lines": [
+        "IN-01g p.10 (IGST Act s 12(2)(a)): \"made to a registered person shall be the location of such person;\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
       },
-      "place_of_supply_reading": "REGISTERED_LOCATION",
-      "blocked": "DECISION NEEDED (Tax Lead): place of supply for a buyer with a GSTIN, DEC-2026-12-29-IN-B5 question 1. Not offered for signature until one reading is chosen. "
+      "rates": [],
+      "case": {
+        "id": "DRAFT-INB5-017",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": true,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ],
+        "buyer_gstin_states": [
+          "29"
+        ],
+        "buyer_gstin_unverified": true
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-INB5-018",
+      "title": "Tax date before the first date the rate is published for: held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-09"
+      ],
+      "source_lines": [
+        "IN-09-amend-2 p.1 (15/2025-Integrated Tax (Rate)): \"with effect from the 22nd day of September, 2025\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [],
+      "case": {
+        "id": "DRAFT-INB5-018",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2025-09-21",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998314"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
     }
   ]
 }

@@ -16,9 +16,7 @@ from app.modules.tax.registry_models import TaxAuthority, TaxComponent, TaxJuris
 from app.modules.tax.registry_seed import seed_registry
 from app.modules.tax.rule_pack_integrity import compute_hash, pack_sources
 from app.modules.tax.rule_packs.in_gst import IndiaGstDomesticServices
-from app.modules.tax.rule_packs.in_gst_v2 import (
-    REGISTERED_LOCATION, SOURCE_REFERENCES, SUPPLY_ADDRESS, IndiaGstDomesticServicesV2,
-)
+from app.modules.tax.rule_packs.in_gst_v2 import SOURCE_REFERENCES, IndiaGstDomesticServicesV2
 from tests.test_tax_india_gst import VALID, _request
 from tests.test_tax_phase3b_packs import _source, build_world
 from tests.test_tax_treatments import rate_row
@@ -29,11 +27,7 @@ PATH = pathlib.Path(__file__).resolve().parent / "fixtures" / "golden_draft" / "
 DOC = json.loads(PATH.read_text(encoding="utf-8"))
 FX = {f["id"]: f for f in DOC["fixtures"]}
 RATES = {"IN-CGST": "9", "IN-UTGST": "9", "IN-IGST": "18"}
-START = date(2017, 7, 1)
-
-
-class RegisteredLocationReading(IndiaGstDomesticServicesV2):
-    REGISTERED_BUYER_PLACE_OF_SUPPLY = REGISTERED_LOCATION
+START = date(2025, 9, 22)               # 15/2025, p.1: the newest amendment held that touches serial 21(ii) (decision 6)
 
 
 def publish_india_rates(db, org_code="INB5"):
@@ -58,10 +52,6 @@ def check(fx, got):
         assert {l["outcome"] for l in got["lines"]} == {exp["outcome"]}, got
 
 
-def pack_for(fx):
-    return RegisteredLocationReading if fx.get("place_of_supply_reading") == REGISTERED_LOCATION else IndiaGstDomesticServicesV2
-
-
 # ── draft golden cases (never signed evidence) ───────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("fid", [i for i, f in FX.items() if f["expected"]])
@@ -69,7 +59,7 @@ def test_inb5_fixture_runs_on_version_two(db_session, fid):
     publish_india_rates(db_session)
     fx = FX[fid]
     assert all(RATES[r["component"]] == r["rate_percent"] and r["valid_from"] == START.isoformat() for r in fx["rates"])
-    check(fx, runner.run_case(db_session, fx["case"], pack_for(fx)))
+    check(fx, runner.run_case(db_session, fx["case"], IndiaGstDomesticServicesV2))
 
 
 def test_every_case_is_a_draft_unsigned_and_cites_register_rows():
@@ -94,10 +84,10 @@ def test_the_same_state_case_has_no_expected_value_and_is_held_without_an_sgst_r
 def test_the_held_cases_give_their_own_reason(db_session):
     publish_india_rates(db_session)
     why = {n: runner.run_case(db_session, FX[f"DRAFT-INB5-{n}"]["case"], IndiaGstDomesticServicesV2)["lines"][0]["explanation"]
-           for n in ("006", "007", "009", "010", "011", "012")}
+           for n in ("006", "007", "009", "010", "011", "012", "017", "018")}
     assert why == {"006": "HSN_SAC_MISSING", "007": "SAC_INVALID", "009": "INDIA_EXPORT_RULES_NOT_APPROVED",
                    "010": "INDIA_SEZ_RULES_NOT_APPROVED", "011": "INDIA_OIDAR_RULES_NOT_APPROVED",
-                   "012": "OUTSIDE_PACK_COVERAGE"}
+                   "012": "OUTSIDE_PACK_COVERAGE", "017": "BUYER_GSTIN_UNRESOLVED", "018": "NO_APPROVED_RATE"}
 
 
 # ── the pack ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -112,17 +102,17 @@ def test_version_two_is_registered_not_the_default_and_not_in_retention(monkeypa
     assert not any(m.endswith("in_gst_v2") for m in pack_sources(IndiaGstDomesticServices))      # version 1's hash cannot move
 
 
-def test_the_declaration_names_its_sources_categories_and_reading():
+def test_the_declaration_names_its_sources_categories_and_place_of_supply():
     d = IndiaGstDomesticServicesV2.declaration()
     assert d["source_refs"] == [r[0] for r in SOURCE_REFERENCES] and all(len(r) <= 10 for r in d["source_refs"])
     assert all(revision and page and used for _, revision, page, used in SOURCE_REFERENCES)
     assert d["coverage"]["supply_categories"] == ["DIGITAL", "SERVICES"] and d["coverage"]["currencies"] == ["INR"]
-    assert d["coverage"]["registered_buyer_place_of_supply"] == SUPPLY_ADDRESS
+    assert d["coverage"]["registered_buyer_place_of_supply"] == "State of the buyer's verified GSTIN"
     assert (d["rounding_rule"], d["rounding_mode"]) == ("PER_LINE", "HALF_UP")
 
 
 @pytest.mark.parametrize("seller,pos", [("MH", "MH"), ("MH", "KA"), ("CH", "CH"), ("DL", "DL"), ("MH", None)])
-def test_version_two_decides_every_service_as_version_one(seller, pos):
+def test_version_two_decides_a_buyer_without_a_gstin_as_version_one(seller, pos):
     one, two = (p().determine(_request(seller, pos)) for p in (IndiaGstDomesticServices, IndiaGstDomesticServicesV2))
     assert (one.outcome, one.explanation_code, one.components) == (two.outcome, two.explanation_code, two.components)
 
@@ -140,22 +130,25 @@ def _with(req, *registrations):
     return req
 
 
-@pytest.mark.parametrize("registrations,component", [
-    ([], "IN-CGST"), ([("27", False)], "IN-CGST"), ([("29", True)], "IN-IGST"), ([("29", True), ("29", False)], "IN-IGST"),
-    ([("29", False)], None), ([("27", True), ("29", True)], None)])
-def test_registered_location_reading(registrations, component):
-    """Seller and supply address in Maharashtra (27). No GSTIN: the address. An unverified GSTIN elsewhere, or two States: held."""
-    r = RegisteredLocationReading().determine(_with(_request("MH", "MH"), *registrations))
+@pytest.mark.parametrize("registrations,component,place,review", [
+    ([], "IN-CGST", "27", False), ([("27", True)], "IN-CGST", "27", False), ([("29", True)], "IN-IGST", "29", True),
+    ([("29", True), ("29", False)], "IN-IGST", "29", True), ([("27", True), (None, False)], "IN-CGST", "27", False),
+    ([("27", False)], None, None, False), ([("29", False)], None, None, False), ([(None, False)], None, None, False),
+    ([("27", True), ("29", False)], None, None, False), ([("27", True), ("29", True)], None, None, False)])
+def test_the_verified_gstin_decides_the_place_of_supply(registrations, component, place, review):
+    """Seller and supply address in Maharashtra (27). An unverified GSTIN is held even in the same State (Tax Lead, decision 1)."""
+    r = IndiaGstDomesticServicesV2().determine(_with(_request("MH", "MH"), *registrations))
     if component is None:
-        assert r.explanation_code == "REGISTERED_LOCATION_UNRESOLVED" and not r.components
+        assert r.explanation_code == "BUYER_GSTIN_UNRESOLVED" and not r.components
     else:
         assert r.components[0].component_code == component
-    today = IndiaGstDomesticServicesV2().determine(_with(_request("MH", "MH"), *registrations))
-    assert today.components[0].component_code == "IN-CGST"                       # the default ignores the GSTIN
+    assert r.place_of_supply_state == place and bool(r.review_note) == review
+    if review:
+        assert "registered in Karnataka" in r.review_note and "address is in Maharashtra" in r.review_note
 
 
-def test_the_registered_location_reading_never_hides_an_export():
-    r = RegisteredLocationReading().determine(_with(_request("MH", "KA", country="US"), ("29", True)))
+def test_a_gstin_never_hides_an_export():
+    r = IndiaGstDomesticServicesV2().determine(_with(_request("MH", "KA", country="US"), ("29", True)))
     assert r.explanation_code == "INDIA_EXPORT_RULES_NOT_APPROVED"
 
 
@@ -172,15 +165,24 @@ def test_the_engine_gets_the_state_of_a_gstin_and_never_the_number(db_session):
     c = make_customer(db_session, org, code="INF", email="inf@buyer.example")
     ev.record_address(org, maker, c.id, role=AddressRole.BILLING, country_code="IN", subdivision_code="KA")
     tid = ev.add_tax_id(org, maker, c.id, value=VALID, id_type="GSTIN", country_code="IN")
-    ev.add_tax_id(org, maker, c.id, value="27AAPFU0939F1ZX", id_type="GSTIN", country_code="IN")      # wrong check digit
+    bad = ev.add_tax_id(org, maker, c.id, value="27AAPFU0939F1ZX", id_type="GSTIN", country_code="IN")      # wrong check digit
+    c.gst_number = VALID                                                       # typed on the customer too: the same number, once
+    w["uk"].country_code = "IN"
     db_session.commit()
     inv = draft(w, [(product(w, "INP", "SVC"), 100, 1)], buyer=c)
-    facts = build_tax_context(db_session, org, "invoice", inv.id)["facts"]
-    assert facts["buyer"]["gst_registrations"] == [{"tax_id_id": tid.id, "state_code": "27", "verified": False}]
-    assert VALID not in json.dumps(facts, default=str)
+    seen = lambda: build_tax_context(db_session, org, "invoice", inv.id)["facts"]["buyer"].get("gst_registrations")   # noqa: E731
+    failed = {"tax_id_id": bad.id, "state_code": None, "verified": False}
+    assert seen() == [{"tax_id_id": tid.id, "state_code": "27", "verified": False}, failed]
+    assert VALID not in json.dumps(build_tax_context(db_session, org, "invoice", inv.id)["facts"], default=str)
     ev.record_verification(org, maker, tid.id, status=VerificationStatus.VERIFIED, method="fixture", response={"valid": True})
     db_session.commit()
-    assert build_tax_context(db_session, org, "invoice", inv.id)["facts"]["buyer"]["gst_registrations"][0]["verified"] is True
+    assert seen() == [{"tax_id_id": tid.id, "state_code": "27", "verified": True}, failed]
+    c.gst_number = "29ABCDE1234F1Z5"                                           # typed, and not recorded as evidence
+    db_session.commit()
+    assert seen()[-1] == {"tax_id_id": None, "state_code": "29", "verified": False}
+    w["uk"].country_code = "GB"                                                # another seller's facts never change because of it
+    db_session.commit()
+    assert seen() is None
 
 
 def test_the_seed_adds_india_without_any_rate(db_session):

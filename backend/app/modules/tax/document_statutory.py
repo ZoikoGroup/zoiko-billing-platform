@@ -49,6 +49,14 @@ def invoice_tax_split(db: Session, organization_id: int, tax_quote_id: Optional[
     return split_components(rows)
 
 
+def india_place_of_supply(quote) -> Optional[str]:
+    """The GST State code the tax was worked out for: the one the rule pack recorded, else the supply address (version 1)."""
+    from app.modules.tax.india_gst import state_code
+
+    recorded = ((getattr(quote, "decision_facts", None) or {}).get("india") or {}).get("place_of_supply")
+    return recorded or state_code((quote.supply_address or {}).get("subdivision_code"))
+
+
 def debit_note_tax_split(db: Session, organization_id: int, debit_note_id: int) -> list:
     from app.modules.billing.debit_note_models import DebitNoteTaxLine
 
