@@ -1,7 +1,7 @@
 import NoAccessNotice from "./NoAccessNotice";
 import MfaOffBanner from "./MfaOffBanner";
 import { useMfaSettings } from "../service/mfaSettings";
-import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { useId, useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
 import useApprovalCounts from "../hooks/useApprovalCounts";
 import { createPortal } from "react-dom";
@@ -508,6 +508,10 @@ export function toggleSectionIn(choice, section, pathname, search, sections) {
 // Item 277: on a page that belongs to no section (Approvals, My actions, ...) the menu opens the section this person had open
 // last, on this device; an Org Admin who never opened one sees Customers. Still one open section at a time.
 const LAST_SECTION_KEY = "zoiko_sidebar_section";
+// Item 320: what this person chose for the NAVIGATION group. Open when nothing (or nothing readable) is stored.
+const NAVIGATION_OPEN_KEY = "zoiko.sidebar.navigation";
+const readNavigationOpen = (owner) => { try { return window.localStorage.getItem(`${NAVIGATION_OPEN_KEY}:${owner}`) !== "closed"; } catch { return true; } };
+const writeNavigationOpen = (owner, open) => { try { window.localStorage.setItem(`${NAVIGATION_OPEN_KEY}:${owner}`, open ? "open" : "closed"); } catch { /* not remembered */ } };
 const readLastSection = (role) => { try { return window.localStorage.getItem(`${LAST_SECTION_KEY}:${role}`); } catch { return null; } };
 const writeLastSection = (role, label) => { try { window.localStorage.setItem(`${LAST_SECTION_KEY}:${role}`, label || ""); } catch { /* not remembered */ } };
 
@@ -876,6 +880,17 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   const chosenLabel = sectionChoice?.route === currentRoute ? sectionChoice.label : undefined;
   useEffect(() => { if (chosenLabel !== undefined) writeLastSection(role, chosenLabel); }, [role, chosenLabel]);
 
+  // Item 320: the whole NAVIGATION group of an Org Admin, open until this person closes it.
+  const { user } = useAuth();
+  const groupOwner = user?.id ?? role;
+  const groupId = useId();
+  const [groupChoice, setGroupChoice] = useState({});
+  const groupOpen = role !== "org_admin" || (groupChoice[groupOwner] ?? readNavigationOpen(groupOwner));
+  const toggleGroup = () => {
+    writeNavigationOpen(groupOwner, !groupOpen);
+    setGroupChoice((c) => ({ ...c, [groupOwner]: !groupOpen }));
+  };
+
   // Trial over, nothing paid: the workspace is closed and only the Zoiko
   // Subscription page (to pay) is reachable — the navigation says so.
   if (locked) {
@@ -985,22 +1000,34 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           </div>
         ) : null}
 
-        <p className="mb-1 px-4 pt-2 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
-          {showWorkspace ? "Billing" : "Navigation"}
-        </p>
+        {showOrgNav ? (
+          <button type="button" onClick={toggleGroup} aria-expanded={groupOpen} aria-controls={groupOpen ? groupId : undefined} data-testid="navigation-group"
+            className="mb-1 flex min-h-9 w-full items-center justify-between rounded-lg px-4 pt-2 text-left text-[10px] font-bold uppercase tracking-[0.32em] text-[#94A3B8] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
+            Navigation
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${groupOpen ? "" : "-rotate-90"}`} aria-hidden="true" />
+          </button>
+        ) : (
+          <p className="mb-1 px-4 pt-2 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
+            {showWorkspace ? "Billing" : "Navigation"}
+          </p>
+        )}
 
-        {sectionsForRole.map((section) => (
-          <MenuItem
-            key={section.label}
-            item={section}
-            currentHref={currentHref}
-            pathname={pathname}
-            search={search}
-            onNavigate={onNavigate}
-            expanded={isSectionExpanded(section)}
-            onToggle={() => toggleSection(section)}
-          />
-        ))}
+        {groupOpen ? (
+          <div id={groupId} className="space-y-3 max-lg:space-y-2">
+            {sectionsForRole.map((section) => (
+              <MenuItem
+                key={section.label}
+                item={section}
+                currentHref={currentHref}
+                pathname={pathname}
+                search={search}
+                onNavigate={onNavigate}
+                expanded={isSectionExpanded(section)}
+                onToggle={() => toggleSection(section)}
+              />
+            ))}
+          </div>
+        ) : null}
 
         {visibleFooter.length > 0 ? (
           <div className="mt-10 space-y-3 border-t border-white/10 pt-6 max-lg:mt-4 max-lg:space-y-2 max-lg:pt-4">
