@@ -66,6 +66,7 @@ const INVITABLE_ROLES = [
   ROLES.AUDITOR,
 ];
 
+const INVITE_RECORDED = "Invitation recorded. If the person can be invited, they'll get an email.";
 const PAGE_SIZE = 15;
 
 const CONFIRM = {
@@ -286,21 +287,10 @@ export default function OrgAdminUserManagementPage() {
     }
     setSubmitting(true);
     try {
-      const created = await inviteUser({ ...inviteForm, email: inviteForm.email.trim() });
+      await inviteUser({ ...inviteForm, email: inviteForm.email.trim() });
       setShowInvite(false);
-      // P14 fix: the backend now reports the real SMTP outcome
-      // (invite_email_sent) instead of the create call always implying
-      // success — a 2xx here only means the user row was created.
-      if (!inviteForm.send_invite) {
-        showToast(`${inviteForm.email} was added. No invitation email was sent.`);
-      } else if (created.invite_email_sent === false) {
-        showToast(
-          `${inviteForm.email} was added, but the invitation email could not be delivered. Use Resend Invitation to try again.`,
-          "error"
-        );
-      } else {
-        showToast(`Invitation sent to ${inviteForm.email}.`);
-      }
+      // Item 317: the same words whatever happens next, so the page never tells whether an email is known elsewhere.
+      showToast(inviteForm.send_invite ? INVITE_RECORDED : `${inviteForm.email} was added. No invitation email was sent.`);
       fetchUsers(search, page * PAGE_SIZE);
       fetchSummary(); fetchApproverStatus();
     } catch (err) {
@@ -397,10 +387,7 @@ export default function OrgAdminUserManagementPage() {
     setResendingId(u.id);
     try {
       const res = await resendInvite(u.id);
-      // P14 fix: render the backend's own truthful message/outcome instead
-      // of a hardcoded "resent" string — a regenerated link whose email
-      // failed to send must not be shown as a success.
-      showToast(res.message || `Invite resent to ${u.email}.`, res.email_sent === false ? "error" : "success");
+      showToast(res?.message || INVITE_RECORDED);
       fetchUsers(search, page * PAGE_SIZE);
     } catch (err) {
       showToast(err.message || "Failed to resend invite.", "error");

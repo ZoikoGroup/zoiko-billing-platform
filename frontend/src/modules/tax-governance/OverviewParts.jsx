@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, HelpCircle, Info, ShieldCheck 
 import { Button, EmptyState, Modal, StatCard, StatusPill } from "../../components/billing-ui";
 import { mayEditBilling } from "../../components/EditorOnly";
 import { getApproverStatus } from "../../service/userManagementService";
+import { placeName } from "../../utils/addressHelp";
 import { regimeIs } from "./regime";
 import CompanySetup from "./CompanySetup";
 import { pendingChange } from "./setupProgress";
@@ -168,6 +169,7 @@ export function CompanyCard({ entity, name, incomplete, setup, open, eligibility
               <span>{name}</span>
               {entity.is_default ? <StatusPill tone="neutral" data-testid="default-pill">Default</StatusPill> : null}
             </h3>
+            {country && country !== "NA" ? <p className="text-[13px] font-medium text-slate-700 dark:text-slate-200">{placeName(country, entity.subdivision_code)}</p> : null}
             <p className="text-[13px] text-slate-600 dark:text-slate-300">{sub}</p>
           </div>
         </div>

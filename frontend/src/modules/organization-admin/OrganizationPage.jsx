@@ -11,6 +11,7 @@ import { KPI_TONES, KpiCard } from "./KpiCard";
 import { useAuth } from "../../context/AuthContext";
 import { ROLES } from "../../config/roles";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import { countryCodeOf, postcodeField, postcodeWarning } from "../../utils/addressHelp";
 import { phoneInput, phoneProblem } from "../../utils/phone-rules";
 import { checkEmail } from "../../utils/credential-rules";
 import { organizationNameError } from "../../utils/text-validation";
@@ -463,7 +464,9 @@ const PROFILE_FIELDS = [
   ["tax_no", "Tax ID"], ["registration_number", "Registration number"],
 ];
 export function profileCompleteness(org = {}) {
-  const missing = PROFILE_FIELDS.filter(([k]) => !String(org[k] ?? "").trim()).map(([, label]) => label);
+  // Item 319: the Tax ID comes from the registration; while that waits for approval it isn't missing.
+  const waiting = (k) => k === "tax_no" && org.tax_registration_waiting;
+  const missing = PROFILE_FIELDS.filter(([k]) => !waiting(k) && !String(org[k] ?? "").trim()).map(([, label]) => label);
   const pct = Math.round(((PROFILE_FIELDS.length - missing.length) / PROFILE_FIELDS.length) * 100);
   return { pct, missing };
 }
@@ -481,7 +484,7 @@ export function expectedFiscalYearEnd(start) {
 
 // Must stay at module scope: a component declared inside the page body is a new
 // type on every render, so React remounts the input and focus is lost per keystroke.
-const EditField = ({ id, label, value, onChange, onBlur, textarea, mono, error, warn, maxLength, type = "text", hint, placeholder, autoFocus, required, inputMode, autoComplete }) => {
+const EditField = ({ id, label, value, onChange, onBlur, textarea, mono, error, warn, maxLength, type = "text", hint, placeholder, autoFocus, required, inputMode, autoComplete, readOnly, postcodeOf }) => {
   const Tag = textarea ? "textarea" : "input";
   const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined;
   return (
@@ -490,9 +493,11 @@ const EditField = ({ id, label, value, onChange, onBlur, textarea, mono, error, 
       <Tag
         id={id}
         type={textarea ? undefined : type}
-        value={value || ""}
-        onChange={type === "tel" ? phoneInput((e) => onChange(e.target.value)) : (e) => onChange(e.target.value)}
-        onBlur={onBlur}
+        readOnly={readOnly}
+        {...(postcodeOf !== undefined ? postcodeField(value || "", postcodeOf, onChange) : {
+          value: value || "", onBlur,
+          onChange: readOnly ? undefined : type === "tel" ? phoneInput((e) => onChange(e.target.value)) : (e) => onChange(e.target.value),
+        })}
         rows={textarea ? 3 : undefined}
         maxLength={maxLength}
         placeholder={placeholder}
@@ -1195,7 +1200,8 @@ export default function OrgAdminOrganizationPage() {
               <DetailRow label="Timezone" value={timezoneLabel(org.timezone || "UTC")} />
               <DetailRow label="Fiscal Year" value={org.fiscal_year_start || org.fiscal_year_end
                 ? `${formatMonthDay(org.fiscal_year_start) || "—"} – ${formatMonthDay(org.fiscal_year_end) || "—"}` : null} />
-              <DetailRow label="Tax ID" value={org.tax_no} mono />
+              <DetailRow label={org.tax_no_from_registration ? "Tax ID (from registration)" : "Tax ID"} mono
+                value={org.tax_no || (org.tax_registration_waiting ? "Waiting for the registration to be approved" : org.tax_no)} />
               <DetailRow label="Registration Number" value={org.registration_number} mono />
               <DetailRow label="Support Access Approval">
                 <span
@@ -1393,7 +1399,8 @@ export default function OrgAdminOrganizationPage() {
                       hint={editForm.country ? undefined : "Choose a country to pick from its states."} />
                   )}
                   <EditField id="org-edit-city" label="City" value={editForm.city} onChange={setField("city")} error={formErrors.city} maxLength={100} autoComplete="off" />
-                  <EditField id="org-edit-postal_code" label="Postal Code" value={editForm.postal_code} onChange={setField("postal_code")} error={formErrors.postal_code} maxLength={20} mono autoComplete="off" />
+                  <EditField id="org-edit-postal_code" label="Postal Code" value={editForm.postal_code} onChange={setField("postal_code")} postcodeOf={countryCodeOf(editForm.country)}
+                    warn={postcodeWarning(editForm.postal_code, countryCodeOf(editForm.country))} error={formErrors.postal_code} maxLength={20} mono autoComplete="off" />
                 </div>
               </section>
 
@@ -1427,8 +1434,10 @@ export default function OrgAdminOrganizationPage() {
                         ? [{ value: exp, label: formatMonthDay(exp) }, ...FISCAL_END_PRESETS] : FISCAL_END_PRESETS;
                     })()}
                     error={formErrors.fiscal_year_end} warn={fiscalEndWarning} />
-                  <EditField id="org-edit-tax_no" label="Tax ID" value={editForm.tax_no} onChange={setField("tax_no")} maxLength={50} mono
-                    placeholder={org?.tax_no ? `${org.tax_no} (leave blank to keep)` : undefined} autoComplete="off" />
+                  {org?.tax_no_from_registration ? (
+                    <EditField id="org-edit-tax_no" label="Tax ID" value={org.tax_no} readOnly mono hint="From registration. To change it, record a new registration in Tax governance." />
+                  ) : <EditField id="org-edit-tax_no" label="Tax ID" value={editForm.tax_no} onChange={setField("tax_no")} maxLength={50} mono
+                    placeholder={org?.tax_no ? `${org.tax_no} (leave blank to keep)` : undefined} autoComplete="off" />}
                   <EditField id="org-edit-registration_number" label="Registration Number" value={editForm.registration_number} onChange={setField("registration_number")} maxLength={100} mono />
                 </div>
               </section>

@@ -1,7 +1,7 @@
 import { Field, FORM_CONTROL_CLASS } from "../../../components/billing-ui";
 import FullLabelSelect from "../../../components/FullLabelSelect";
 import AddressAssist from "../../tax-governance/AddressAssist";
-import { AU_TERRITORIES, STATE_COUNTRIES, STATE_LABEL, splitAddress, statesFor } from "../../../utils/addressHelp";
+import { AU_TERRITORIES, STATE_COUNTRIES, STATE_LABEL, postcodeField, splitAddress, statesFor } from "../../../utils/addressHelp";
 
 /* The billing address in its own fields (items 204 and 268): the same on the new-customer form, the customer page and the held
  * invoice. `address` = {line1, city, subdivision_code, postal_code}; `onChange(patch, foundCountry)`. Goes inside a FormGrid. */
@@ -10,7 +10,8 @@ const SELECT_CLASS = `${FORM_CONTROL_CLASS} bg-white`;
 export default function BillingAddressFields({ idp, cc, address, onChange, towns, required = false, placeholder }) {
   const text = (field, label) => (
     <Field label={label} htmlFor={`${idp}-billing-${field}`}>
-      <input autoComplete="off" id={`${idp}-billing-${field}`} value={address[field]} onChange={(e) => onChange({ [field]: e.target.value })} className={FORM_CONTROL_CLASS} />
+      <input autoComplete="off" id={`${idp}-billing-${field}`} className={FORM_CONTROL_CLASS}
+        {...(field === "postal_code" ? postcodeField(address[field], cc, (v) => onChange({ [field]: v })) : { value: address[field], onChange: (e) => onChange({ [field]: e.target.value }) })} />
     </Field>
   );
   return (

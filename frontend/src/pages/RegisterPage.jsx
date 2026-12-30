@@ -275,6 +275,12 @@ export default function RegisterPage() {
         },
       });
 
+      // Item 316: the same next page for every email; the link in the email creates the account.
+      if (!google) {
+        navigate("/register/check-email", { state: { email: form.adminEmail.trim() } });
+        return;
+      }
+
       // Google signups are logged in as the Google email straight away.
       if (google && res?.access_token && res?.user) {
         setSession(res);

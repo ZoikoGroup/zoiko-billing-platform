@@ -81,6 +81,7 @@ from app.modules.super_admin.privileged_access_service import PrivilegedAccessSe
 from app.modules.super_admin.saas_reporting_service import SaasReportingService
 from app.modules.super_admin.schemas import SaasReportingResponse
 from app.modules.super_admin.telemetry_service import TelemetryService
+from app.modules.auth.held_invites import is_held, shown_email
 from app.modules.super_admin.user_admin_service import RELEASED_ACCOUNT, UserAdminService, is_released
 from app.modules.super_admin import metric_dictionary
 from app.modules.super_admin.search_service import GlobalSearchService
@@ -340,7 +341,8 @@ def list_platform_users(
         users.append(
             SuperAdminUserResponse(
                 id=u.id,
-                email=u.email,
+                email=shown_email(u.email),
+                invite_held=is_held(u.email),
                 role=u.role,
                 organization_id=u.organization_id,
                 organization_name=o.organization_name if o else None,

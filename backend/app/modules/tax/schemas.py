@@ -73,6 +73,7 @@ class SellerLegalEntityResponse(BaseModel):
     timezone: Optional[str] = None
     primary_tax_id: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
     primary_tax_id_type: Optional[str] = None
+    tax_id_from_registration: bool = False         # item 319: read-only here
     registration_number: Optional[str] = None
     contact_email: Optional[str] = None
     contact_phone: Optional[str] = None

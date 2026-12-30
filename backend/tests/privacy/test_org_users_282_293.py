@@ -11,10 +11,9 @@ from app.modules.auth import service
 from app.modules.auth.models import PlatformRole, SecurityActionPurpose, User, UserRole
 from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
 from app.modules.super_admin.models import PlatformAuditLog
-from tests.conftest import count_queries, make_organization
+from tests.conftest import make_organization
 
 USERS = "/api/auth/admin/users"
-NEUTRAL = "We can't invite this email. Contact Zoiko support."
 
 
 class Place:
@@ -62,25 +61,14 @@ def place(db_session, monkeypatch):
 
 # ── 286. no enumeration ──────────────────────────────────────────────────────────────────────────────────────────
 
-def test_286_other_organizations_and_zoiko_staff_get_one_neutral_reply(place):
-    place.user("closed@theirs.example", UserRole.AUDITOR, place.other, active=False)
-    replies = [place.invite(e) for e in ("person@theirs.example", "PERSON@Theirs.example", "closed@theirs.example", "boss@staff.example")]
-    for r in replies:
-        assert r.status_code == 400 and NEUTRAL in r.text and "exist" not in r.text.lower() and "Theirs" not in r.text, r.text
-    shape = {tuple(sorted((k, str(v)) for k, v in r.json().items() if k not in ("request_id", "correlation_id", "timestamp"))) for r in replies}
-    assert len(shape) == 1, shape
-    assert place.mails == [] and place.audit("user_created") == []
-
-
-def test_286_your_own_organization_gets_the_friendly_reply_after_the_same_work(place):
+def test_286_your_own_organization_gets_the_friendly_reply_and_the_others_tell_nothing(place):
+    """Since item 317 an email of another organization or of Zoiko is answered like a free one (test_register_invite_316_317.py)."""
     colleague = place.user("colleague@mine.example", UserRole.AUDITOR, place.org)
-    counts = {}
-    for email in (colleague.email, "person@theirs.example", "boss@staff.example"):
-        with count_queries(place.db) as n:
-            r = place.invite(email)
-        counts[email] = n["n"]
-        assert r.status_code == 400 and ("already in your organization" in r.text) is (email == colleague.email), r.text
-    assert len(set(counts.values())) == 1, counts                                # the same queries, so no difference in time
+    r = place.invite(colleague.email.upper())
+    assert r.status_code == 400 and "already in your organization" in r.text
+    replies = [place.invite(e) for e in ("person@theirs.example", "boss@staff.example", "free@new.example")]
+    assert {r.status_code for r in replies} == {200} and "Theirs" not in "".join(r.text for r in replies)
+    assert [m["email"] for m in place.mails] == ["free@new.example"]
 
 
 # ── 285. revoke, resend, correct the email ───────────────────────────────────────────────────────────────────────
@@ -162,7 +150,6 @@ def test_293_a_released_email_can_be_invited_anywhere_and_the_old_account_stays_
     refresh = create_refresh_token(data=service._token_claims(old))
     old.is_active = False
     place.db.commit()
-    assert NEUTRAL in place.invite("person@theirs.example").text
     r = release(place, old)
     assert r.status_code == 200 and "person@theirs.example is free" in r.text, r.text
     place.db.expire_all()

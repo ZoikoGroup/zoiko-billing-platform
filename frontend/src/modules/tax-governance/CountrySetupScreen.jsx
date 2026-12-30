@@ -8,7 +8,8 @@ import { Button, Field, FORM_CONTROL_CLASS, ReasonButton, Select } from "../../c
 import { formatDisplayDate } from "../../utils/billing-helpers";
 import { InlineError, MUTED, STRONG } from "../tax-control-center/shared";
 import {
-  AU_TERRITORIES, UK_NATIONS, callingCode, companyStatesFor, emailProblem, nextShortCode, possibleDuplicate, suggestedLegalName, withCallingCode,
+  AU_TERRITORIES, UK_NATIONS, callingCode, companyStatesFor, emailProblem, nextShortCode, possibleDuplicate, postcodeField, postcodeWarning, suggestedLegalName,
+  withCallingCode,
 } from "../../utils/addressHelp";
 import { phoneInput, phoneProblem } from "../../utils/phone-rules";
 import { countryName, suggestedTimezone, timezoneOptions } from "../../utils/geo";
@@ -349,6 +350,7 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
   const australia = country === "AU";
   const all = data.companies || [];
   const codes = all.map((c) => c.entity_code).filter(Boolean);
+  const listed = all.find((c) => c.id === company?.id);        // the list has the code and whether it issued invoices
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const start = () => { setForm({ ...EMPTY_COMPANY, entity_code: nextShortCode(country, codes), timezone: suggestedTimezone(country, "") }); setError(null); setChecking(false); setAdding(true); };
   const save = async () => {
@@ -367,7 +369,7 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
   const phoneBad = phoneProblem(form.contact_phone, { country: name });
   const input = (k, label, { required = true, note, ...rest } = {}) => (
     <Field key={k} label={label} htmlFor={`${id}-${k}`} required={required}>
-      <input id={`${id}-${k}`} className={FORM_CONTROL_CLASS} required={required} value={form[k]} onChange={(e) => set({ [k]: e.target.value })} {...rest} />
+      <input id={`${id}-${k}`} className={FORM_CONTROL_CLASS} required={required} {...(k === "postal_code" ? postcodeField(form[k], country, (v) => set({ [k]: v })) : { value: form[k], onChange: (e) => set({ [k]: e.target.value }) })} {...rest} />
       {note}
     </Field>
   );
@@ -384,6 +386,9 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
             options={companies.map((c) => ({ value: c.id, label: `${c.name} · ${name}` }))} />
         </Field>
       ) : <p>You have no company in {inName} yet.</p>}
+      {editable && listed && AUTOMATIC_CODE.test(listed.entity_code || "") && !listed.has_issued_invoices && (
+        <CodeSuggestion code={listed.entity_code} next={nextShortCode(country, codes)} entityId={company.id} onDone={() => onDone(company.id)} />
+      )}
       {company?.missing_fields?.length > 0 && (
         <CompleteCompany id={id} company={company} editable={editable} onDone={() => onDone(company.id)} />
       )}
@@ -450,6 +455,27 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
         </div>
       )}
     </Step>
+  );
+}
+
+// Item 318: the code of the company every new organization starts with.
+const AUTOMATIC_CODE = /^PRIMARY\d*$/i;
+
+/** One click, and only before the first invoice: the server refuses a change after that. */
+function CodeSuggestion({ code, next, entityId, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const use = async () => {
+    setBusy(true); setError(null);
+    try { await updateLegalEntity(entityId, { entity_code: next }); onDone(); }
+    catch (e) { setError(describeError(e, "The short code could not be changed.")); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div data-testid="code-suggestion">
+      <Suggest action={busy ? "Saving…" : `Use ${next}`} onClick={busy ? undefined : use}>The short code of this company is {code}. It is part of your invoice numbers, and it can't change after the first invoice.</Suggest>
+      <InlineError message={error} />
+    </div>
   );
 }
 
@@ -715,7 +741,7 @@ function CustomerRow({ id, c, value, set, row, editable, towns, held }) {
         )}
         <Field label="Postcode" htmlFor={`${id}-pc-${c.customer_id}`}>
           <input autoComplete="off" id={`${id}-pc-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
-            value={value(c, "postal_code")} onChange={(e) => set(c.customer_id, { postal_code: e.target.value })} />
+            {...postcodeField(value(c, "postal_code"), cc, (v) => set(c.customer_id, { postal_code: v }))} />
         </Field>
       </div>
       <AddressAssist className="mt-2" towns={towns} disabled={!editable}
@@ -985,8 +1011,9 @@ function CompleteCompany({ id, company, editable, onDone }) {
         <form className="grid gap-3 sm:grid-cols-2" aria-label="Complete the company" onSubmit={(e) => { e.preventDefault(); save(); }}>
           {wanted.map(([k, label]) => (
             <Field key={k} label={label} htmlFor={`${id}-fix-${k}`} required>
-              <input autoComplete="off" id={`${id}-fix-${k}`} className={FORM_CONTROL_CLASS} required value={form[k] || ""}
-                onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
+              <input autoComplete="off" id={`${id}-fix-${k}`} className={FORM_CONTROL_CLASS} required
+                {...postcodeField(form[k] || "", k === "postal_code" ? company.country_code : "", (v) => setForm((f) => ({ ...f, [k]: v })))} />
+              {k === "postal_code" && postcodeWarning(form[k], company.country_code) ? <Suggest warn>{postcodeWarning(form[k], company.country_code)}</Suggest> : null}
             </Field>
           ))}
           <div className="sm:col-span-2"><Button type="submit" variant="primary" loading={busy}>Save company details</Button></div>

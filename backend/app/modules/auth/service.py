@@ -487,7 +487,10 @@ def _send_registration_emails(org_id: int, admin_id: int) -> None:
 
 def register_enterprise(
     db: Session, data: RegisterRequest, background_tasks: Optional["BackgroundTasks"] = None,
+    password_hash: Optional[str] = None,
 ) -> dict:
+    """Creates the organization and its first admin. The public form reaches this only with a proven email: a Google ticket, or the
+    link of auth/signup.py (item 316), which passes the password already hashed."""
     if data.google_ticket:
         from app.modules.auth.google_oauth import read_signup_ticket
 
@@ -561,7 +564,7 @@ def register_enterprise(
 
     admin = User(
         email=data.email,
-        hashed_password=hash_password(data.password),
+        hashed_password=password_hash or hash_password(data.password),
         role=UserRole.ORG_ADMIN,
         organization_id=org.id,
         first_name=first_name,
@@ -818,7 +821,6 @@ def change_password(
 
 
 ALREADY_IN_YOUR_ORG = "This person is already in your organization."
-CANNOT_INVITE = "We can't invite this email. Contact Zoiko support."
 
 
 def invite_revoked(user) -> bool:
@@ -826,20 +828,20 @@ def invite_revoked(user) -> bool:
     return not user.is_active and not user.is_verified and user.last_login_at is None
 
 
-def _revoked_invite_to_reuse(db: Session, email: str, organization_id: int):
-    """None = the email is free. Otherwise the caller's own revoked invitation, or a refusal.
+def _place_for_invite(db: Session, email: str, organization_id: int):
+    """(the organization's own revoked invitation or None, the address to store). Refuses only somebody of this organization.
 
-    An Org Admin must not learn from the answer who else uses the platform (item 286): an email of another organization and
-    an email of Zoiko staff get one reply, after the same single query as an email of the admin's own organization."""
-    accounts = db.query(User).filter(func.lower(User.email) == (email or "").strip().lower()).all()
-    if not accounts:
-        return None
+    An Org Admin must not learn who else uses the platform (items 286 and 317): an email of another organization or of Zoiko
+    staff is stored as a held address, after the same single query, and everything after this is the same code."""
+    from app.modules.auth.held_invites import held_email
+
+    held = held_email(organization_id, email)
+    accounts = db.query(User).filter(func.lower(User.email).in_([email, held])).all()
     own = [u for u in accounts if u.organization_id == organization_id and u.role != UserRole.SUPER_ADMIN]
-    if not own:
-        raise BadRequestException(CANNOT_INVITE)
-    if not invite_revoked(own[0]):
+    if any(not invite_revoked(u) for u in own):
         raise BadRequestException(ALREADY_IN_YOUR_ORG)
-    return own[0]
+    elsewhere = any(u not in own for u in accounts)
+    return (own[0] if own else None), (held if elsewhere else email)
 
 
 def revoke_invite(db: Session, actor, user: User) -> User:
@@ -851,19 +853,20 @@ def revoke_invite(db: Session, actor, user: User) -> User:
     invalidated = _invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE, user_id=user.id)
     user.is_active = False
 
+    from app.modules.auth.held_invites import shown_email
     from app.modules.super_admin.audit_service import PlatformAuditService
     from app.modules.super_admin.models import PlatformAuditAction
 
     PlatformAuditService(db).log_no_commit(
         actor_id=actor.id, actor_role=actor.role.value, action=PlatformAuditAction.DEACTIVATE, entity_type="User", entity_id=user.id,
-        organization_id=user.organization_id, old_values={"email": user.email, "is_active": True},
-        new_values={"email": user.email, "is_active": False, "links_ended": invalidated},
+        organization_id=user.organization_id, old_values={"email": shown_email(user.email), "is_active": True},
+        new_values={"email": shown_email(user.email), "is_active": False, "links_ended": invalidated},
         metadata={"field": "invitation_revoked", "plane": "TENANT", "source": "org_admin"},
     )
     return user
 
 
-def invite_user(db: Session, actor, data) -> User:
+def invite_user(db: Session, actor, data, background_tasks=None) -> User:
     """Org admin invites a billing_admin into their own org."""
     from app.modules.auth.schemas import UserCreateRequest
     from app.core.dependencies import can_create_role
@@ -875,19 +878,27 @@ def invite_user(db: Session, actor, data) -> User:
     if actor.organization_id is None:
         raise ForbiddenException("Super Admin must create users via the super-admin API.")
 
-    user = _revoked_invite_to_reuse(db, data.email, actor.organization_id)
-    invited_again = user is not None
-    if user is None:
-        user = User(email=data.email, organization_id=actor.organization_id, is_verified=False)
-        db.add(user)
-    user.hashed_password = hash_password(secrets.token_urlsafe(24))
-    user.role, user.first_name, user.last_name, user.phone = data.role, data.first_name, data.last_name, data.phone or ""
-    user.is_active = True
-    try:
-        db.flush()
-    except sa_exc.IntegrityError:                       # somebody else took the email between the check and here
-        db.rollback()
-        raise BadRequestException(CANNOT_INVITE) from None
+    from app.modules.auth.held_invites import MAX_INVITE_EMAIL, is_held
+
+    email = str(data.email).strip().lower()
+    if len(email) > MAX_INVITE_EMAIL:
+        raise BadRequestException(f"The email can have at most {MAX_INVITE_EMAIL} characters.")
+    hashed = hash_password(secrets.token_urlsafe(24))
+    for attempt in range(2):
+        user, address = _place_for_invite(db, email, actor.organization_id)
+        invited_again = user is not None
+        try:
+            with db.begin_nested():
+                if user is None:
+                    user = User(organization_id=actor.organization_id, is_verified=False)
+                    db.add(user)
+                user.email, user.hashed_password, user.role = address, hashed, data.role
+                user.first_name, user.last_name, user.phone = data.first_name, data.last_name, data.phone or ""
+                user.is_active = True
+            break
+        except sa_exc.IntegrityError:                   # somebody took the email between the check and here: look again
+            if attempt:
+                raise
 
     # P14: invite_email_sent is None when no email was even attempted
     # (send_invite=False), True/False when one was. Attached as a plain
@@ -898,7 +909,11 @@ def invite_user(db: Session, actor, data) -> User:
     if data.send_invite:
         raw_token, _ = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE, user_id=user.id)
         link = _action_link(SecurityActionPurpose.INVITE, raw_token)
-        invite_email_sent = _send_invite_email(db, user, actor, link)
+        if background_tasks is None:
+            invite_email_sent = _send_invite_email(db, user, actor, link)
+        else:
+            # Item 317: after the response, so the time of a reply doesn't show whether an email went out.
+            background_tasks.add_task(send_invite_later, user.email, user.first_name, link, actor.full_name, user.organization_id)
 
     # P15: Organization-Admin-driven user mutations previously wrote no
     # audit record at all (only the Super-Admin-facing UserAdminService did).
@@ -918,12 +933,13 @@ def invite_user(db: Session, actor, data) -> User:
         entity_id=user.id,
         organization_id=actor.organization_id,
         new_values={
-            "email": user.email,
+            "email": email,
             "role": user.role.value,
             "send_invite": bool(data.send_invite),
             "invite_email_sent": invite_email_sent,
         },
-        metadata={"field": "invited_again" if invited_again else "user_created", "plane": "TENANT", "source": "org_admin"},
+        metadata={"field": "invited_again" if invited_again else "user_created", "plane": "TENANT", "source": "org_admin",
+                  "held": is_held(user.email)},             # only Zoiko reads this trail: the email has an account elsewhere
     )
 
     db.commit()
@@ -1035,6 +1051,34 @@ def _send_invite_email(db: Session, user: User, actor, link: str) -> bool:
     record_direct_send(db, template_id="ZB-ORG-002", event_name="identity.invite_sent", organization_id=user.organization_id,
                        recipient_email=user.email, ok=ok, error_class=error_class)
     return ok
+
+
+def send_invite_later(email: str, first_name: str, link: str, invited_by: str, organization_id: int) -> None:
+    """The invitation email, after the response and in its own session. Zoiko sees the outcome on the Email delivery page. A held
+    address (item 317) gets nothing."""
+    from app.database import email_session
+    from app.modules.auth.held_invites import undeliverable
+    from app.modules.notifications.service import record_direct_send
+    from app.services.email_service import send_user_invite_email
+
+    if undeliverable(email):
+        return
+    db = email_session()
+    try:
+        ok, error_class = False, None
+        try:
+            ok = bool(send_user_invite_email(db=db, email=email, first_name=first_name, invite_link=link, invited_by=invited_by,
+                                             organization_id=organization_id))
+        except Exception as exc:                                   # noqa: BLE001 - recorded below
+            db.rollback()
+            error_class = type(exc).__name__
+        record_direct_send(db, template_id="ZB-ORG-002", event_name="identity.invite_sent", organization_id=organization_id,
+                           recipient_email=email, ok=ok, error_class=error_class)
+    except Exception:                                              # noqa: BLE001 - after the response: nobody to tell
+        db.rollback()
+        logger.warning("The outcome of an invitation email could not be recorded.", exc_info=True)
+    finally:
+        db.close()
 
 
 # ── One sign-in for every account (23 Dec 2026) ─────────────────────────────
