@@ -189,7 +189,7 @@ Mark a gate Passed only if it is true.
 
 ## 6. Test in the test organization (DRAFT)
 
-Use the **test organization only**. Send nothing to a real customer. "Set up a country" shows India as **"Not available yet"**, so use the separate pages of **Tax governance**. India comes to that page in the next pull request (decision 5).
+Use the **test organization only**. Send nothing to a real customer. Use **Tax overview → Set up a country → India**. It shows **"Preparing"** with what is missing until steps 1 to 5 above are done: the CGST, IGST and UTGST rates, the rule pack and the four markets. It doesn't wait for the SGST rate. India isn't in Super Admin → Pilot readiness: that waits for an Indian pilot company.
 
 **Which company to test with.** What a customer pays depends on the seller's State and the customer's. A customer with a GSTIN counts in the State of the GSTIN, any other customer in the State of the address:
 
@@ -199,7 +199,7 @@ Use the **test organization only**. Send nothing to a real customer. "Set up a c
 | Chandigarh, a Union territory without a legislature | **CGST 90.00 + UTGST 90.00** | IGST 180.00 |
 | Maharashtra | IGST 180.00 | **CGST 90.00 + SGST at the State's own rate.** Held until that rate is published |
 
-So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** IN2 waits for two things: the SGST rate (decision 3), and a screen to give it its own number series (IN-GAP-20).
+So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** IN2 can already sell to other States, with its own number series. Its sales within Maharashtra wait for the SGST rate (decision 3).
 
 **Test GSTINs.** They are made up and pass the check character. They haven't been looked up: never use them outside the test organization.
 
@@ -214,37 +214,36 @@ So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** 
 |---|---|---|---|---|
 | 1 | Open the move for the test organization | Platform administrator | Super Admin → Rollout controls | A **different** platform administrator |
 | 2 | Confirm it | The second platform administrator | Rollout controls, "Waiting for a decision" | Org Admin |
-| 3 | Add the company | Org Admin | Legal entities | Nobody |
-| 4 | Record the GSTIN | Org Admin | Registrations | Finance Approver |
+| 3 | Add the company | Org Admin | Set up a country, step 2 | Nobody |
+| 4 | Record the GSTIN | Org Admin | Set up a country, step 3 | Finance Approver |
 | 5 | Approve the GSTIN | Finance Approver | Approvals | Nobody |
-| 6 | Propose the four sale types | Org Admin | Activations | **Zoiko's Tenant Tax Approver** (not the Finance Approver) |
-| 7 | Add the product, then its tax code and SAC | Billing Admin | Products & Pricing, then Product classification | Finance Approver |
+| 6 | Send the four sale types | Org Admin | Set up a country, step 4 | **Zoiko's Tenant Tax Approver** (not the Finance Approver) |
+| 7 | Add the product, then its tax code and SAC | Billing Admin, then Org Admin | Products & Pricing, then Set up a country, step 5 | Finance Approver |
 | 8 | Approve the tax code | Finance Approver | Approvals | Nobody |
-| 9 | Add the customers, their tax addresses and GSTINs, and record the GSTIN check | Billing Admin | Customers, then Customer tax evidence | Nobody |
-| 10 | Request the move | Org Admin | Regime | Finance Approver, then the Tenant Tax Approver |
+| 9 | Add the customers, their tax addresses and GSTINs, and record the GSTIN check | Billing Admin, then Org Admin for the address | Customers, Set up a country step 6, then Customer tax evidence | Nobody |
+| 10 | Set the number series, then request the move | Org Admin | Set up a country, step 7 | Finance Approver, then the Tenant Tax Approver |
 
 - [ ] **Two platform administrators:** Rollout controls → **Moving a company to automatic tax** → **Turn on for…**, the test organization only, with a reason. A different administrator clicks **Confirm**.
 - [ ] **Org Admin**, **Settings**, Tax: set the tax label to **GST**. The default is VAT. Indian invoices of a company on automatic GST always say GST, but other pages and documents use this label.
-- [ ] **Org Admin**, **Legal entities → Add entity**:
+- [ ] **Org Admin**, **Tax overview → Set up a country → India**. Read the note at the top of the company step: it repeats the two pre-checks (Rs 5 crore, and exempt from e-invoicing).
+- [ ] **Org Admin**, step 2 → **Add a company in India**:
 
 | Field | Type |
 |---|---|
-| Code, legal name | `IN1`, Test India IN1 Pvt Ltd |
-| Country, State | India, Chandigarh |
-| Address, city, PIN code | 1 Sample Road, Chandigarh, 160017 |
-| Primary tax ID | `04AAAAA0000A1ZA`. **Fill it in here as well.** An invoice is blocked when it is empty, invalid, of another State than the one above, or not the GSTIN in the approved registration |
-| Aggregate turnover | Up to Rs 5 crore |
+| Short code, legal name | `IN1`, Test India IN1 Pvt Ltd |
+| Street address, town, PIN code | 1 Sample Road, Chandigarh, 160017 |
+| State or Union territory | Chandigarh. Required: it decides the tax |
 
-- [ ] **Org Admin**, **Registrations → Add registration**: country India, tax type GST, the same GSTIN, valid from 1 April 2026.
+- [ ] **Org Admin**, step 3: the GSTIN `04AAAAA0000A1ZA`, valid from 1 April 2026. The page refuses one with a wrong check character, or of another State than the company's. Once it is approved, the app fills in the number printed on invoices.
 - [ ] **Finance Approver:** approve it in **Approvals**. Until then the GSTIN isn't active. This applies on every screen when the organization has a Finance Approver, so assign that role first.
-- [ ] **Org Admin**, **Activations → Propose activation**: once for each of the four sale types, mode **Native rulepack approved**, with the GSTIN's registration, from today or earlier.
+- [ ] **Org Admin**, step 4: tick all four sale types, start date today or earlier, **Send for approval**. The page says that sales within the State are held until its SGST rate is published.
 - [ ] **Tenant approver:** decide them in Super Admin → **Tenant Approvals**. This person must not have drafted, submitted, approved or published an Indian market.
 - [ ] **Billing Admin**, **Products & Pricing**: "SaaS plan", INR 1,000.00.
-- [ ] **Billing Admin**, **Product classification → Propose classification**: tax code `DIG-STD`, HSN / SAC code `998314`. The rule pack and the PDF take the SAC from here. **Finance Approver:** approve it.
-- [ ] **Billing Admin**, **Customers**: a buyer in Karnataka and a buyer in Chandigarh, currency INR. In **Customer tax evidence**, record the billing address of each with its **State** and PIN code. A customer without one is held.
+- [ ] **Org Admin**, step 5: tax code `DIG-STD` and SAC `998314`, then **Send tax codes for approval**. Both are needed. A product whose approved tax code has no SAC is listed here too. The rule pack and the PDF take the SAC from here. **Finance Approver:** approve it.
+- [ ] **Billing Admin**, **Customers**: a buyer in Karnataka and a buyer in Chandigarh, currency INR. **Org Admin**, step 6: confirm the address of each with its **State** and PIN code. A customer without a State is held.
 - [ ] **Billing Admin**, **Customer tax evidence → Add tax ID**: the GSTIN of each, type `GSTIN`, country India. Then **Record GSTIN check**: what the official GST portal shows, the date, and the name and status shown there. **A customer whose GSTIN isn't checked is held.** For the made-up GSTINs of this test, write "Test data, not looked up" as the reference. Never do that for a real customer.
-- [ ] **Org Admin**, **Regime**: **Run a dry run**, then ask for the move with today's date. **Finance Approver** approves, then the **Tenant approver** confirms.
-- [ ] **Number series:** the first Indian company needs nothing. Invoices are `IV/2026-27/00001` and credit notes `CN/2026-27/00001`, exactly the 16 characters rule 46(b) allows. A second one needs its own series of **at most 2 characters**, for example `I2` and `C2`.
+- [ ] **Number series**, step 7: the first Indian company needs nothing. Invoices are `IV/2026-27/00001` and credit notes `CN/2026-27/00001`, exactly the 16 characters rule 46(b) allows. A second one needs its own series of **at most 2 characters**: the page asks for it and suggests free ones, for example `I2` and `C2`. Set it before the first invoice: it can't change afterwards.
+- [ ] **Org Admin**, step 7: ask for the move with today's date. **Finance Approver** approves, then the **Tenant approver** confirms.
 
 ### 6b. Invoices
 
@@ -316,7 +315,7 @@ Each one must be refused with its reason, and must never show 0%.
 - [ ] Both pre-checks above are answered for the real company.
 - [ ] The real company's GSTIN is the same in Legal entities and in Registrations, and a person has checked it on the official GST portal. The app checks only its form.
 - [ ] Its State has a published SGST rate, or it is in a Union territory without a legislature (UTGST).
-- [ ] What it sells is in Heading 9983, isn't advertising in print media or work for renewable energy plants, and isn't one of the special cases of IGST Act s 12(3) to (14), such as training, events, property or telecommunication (IN-GAP-15).
+- [ ] What it sells is in Heading 9983 or in a released code of Heading 9984 (starting 99843, 99844 or 99845, except 998431), isn't advertising in print media or work for renewable energy plants, and isn't one of the special cases of IGST Act s 12(3) to (14), such as training, events, property or telecommunication (IN-GAP-15).
 - [ ] A different person approves: the account that published the Indian markets can't approve a company's Indian requests.
 
 ## If something goes wrong
