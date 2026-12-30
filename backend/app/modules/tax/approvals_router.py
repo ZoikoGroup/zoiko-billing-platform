@@ -4,6 +4,8 @@ GET  /api/v1/approvals                       the organization's pending items (O
 GET  /api/v1/approvals?mine=true             only requests the viewer made (server-side filter)
 GET  /api/v1/approvals/history               decided items (approved / rejected / expired) with who, when and why
 GET  /api/v1/approvals/counts                counts per tab, for the sidebar badge
+GET  /api/v1/approvals/my-work               the Finance Approver's home page: waiting, with others, decided, this month
+POST /api/v1/approvals/approve-together      Finance Approver: several unflagged requests of one kind, each approved on its own
 POST /api/v1/approvals/{type}/{id}/approve   Finance Approver; runs the owning service's own approval
 POST /api/v1/approvals/{type}/{id}/reject    Finance Approver; a reason is required
 GET  /api/v1/finance/period-close            periods, mode and history (Org Admin, Finance Approver)
@@ -18,10 +20,10 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import _role_value, get_current_approver_or_fallback, get_current_org_admin, get_current_user, get_organization_id
+from app.core.dependencies import _role_value, get_current_approver_or_fallback, get_current_finance_approver, get_current_org_admin, get_current_user, get_organization_id
 from app.core.exceptions import ForbiddenException, NotFoundException
 from app.database import get_db
-from app.modules.tax import approval_fallback, approval_thresholds, finance_approvals_inbox as approvals_inbox, tenant_period_close
+from app.modules.tax import approval_advice, approval_fallback, approval_thresholds, finance_approvals_inbox as approvals_inbox, tenant_period_close
 from app.modules.tax.approval_thresholds import ApprovalLimit  # noqa: F401  (registers the table for create_all)
 from app.modules.tax.tenant_period_close import PeriodDateRedirect, TenantPeriodClose  # noqa: F401
 
@@ -53,12 +55,38 @@ def list_approvals(tab: Optional[str] = Query(None), mine: bool = Query(False, d
     decided = approvals_inbox.history(db, organization_id)                      # item 277: the Decided tab has a count, as long as its list
     counts = {**approvals_inbox.counts(items), "mine": sum(1 for i in items if i["created_by_id"] == viewer.id), "decided": len(decided)}
     last = decided[0] if decided else None
+    approval_advice.advise(db, organization_id, shown)                          # item 298: routine, or what to check
     return {"items": approvals_inbox.view_for(shown, viewer, db, organization_id), "counts": counts,
             "last_decided": last and {k: last[k] for k in ("title", "status", "decided_by", "decided_at", "link")},
             "waiting_for_zoiko": approvals_inbox.waiting_for_zoiko(db, organization_id),
             "fallback_banner": approval_fallback.banner_for(db, organization_id, viewer, items),
             "approver_situation": approval_fallback.situation_for(db, organization_id, viewer),
             "tabs": [{"key": t, "label": approvals_inbox.TAB_LABELS[t]} for t in approvals_inbox.TABS]}
+
+
+@router.get("/api/v1/approvals/my-work", summary="My work: what waits for me, what others have, what I decided")
+def approvals_my_work(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id), viewer=Depends(get_approvals_viewer)):
+    from app.modules.tax import my_work
+
+    return my_work.view(db, organization_id, viewer)
+
+
+class TogetherItem(BaseModel):
+    type: str = Field(..., max_length=40)
+    id: int
+    version: str = Field(..., min_length=1, max_length=40)         # the version the approver ticked: a changed request is refused
+
+
+class TogetherBody(BaseModel):
+    items: list[TogetherItem] = Field(..., min_length=1, max_length=approval_advice.TOGETHER_MAX)
+    reason: str = Field(..., max_length=2000)
+
+
+@router.post("/api/v1/approvals/approve-together", summary="Approve several unflagged requests of one kind, each on its own record",
+             responses={403: {"description": "Only a Finance Approver"}})
+def approve_together(body: TogetherBody, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                     approver=Depends(get_current_finance_approver)):
+    return approval_advice.approve_together(db, organization_id, approver, [i.model_dump() for i in body.items], body.reason)
 
 
 @router.get("/api/v1/approvals/history", summary="Decided approvals: approved / rejected / expired, with who, when and why")

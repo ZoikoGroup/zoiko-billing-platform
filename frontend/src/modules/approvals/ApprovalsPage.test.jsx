@@ -58,7 +58,10 @@ describe("header, badge and states", () => {
     listApprovals.mockResolvedValue({ items: [], counts: {} });
     renderPage();
     expect(await screen.findByText("You're all caught up")).toBeInTheDocument();
-    expect(screen.getByText("New requests from your team will appear here.")).toBeInTheDocument();
+    expect(screen.getByText(/Credit notes, refunds, write-offs/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /waits on others/i })).toHaveAttribute("href", "/billing/my-work#others");
+    expect(screen.queryByTestId("tab-mine")).toBeNull();                 // they have asked for nothing (item 297)
+    expect(screen.queryByRole("search")).toBeNull();
   });
 
   it("filtered and empty: no requests match, with Clear filters", async () => {
@@ -114,7 +117,7 @@ describe("tabs and filters", () => {
     window.matchMedia = (q) => ({ matches: !q.includes("max-width"), addEventListener() {}, removeEventListener() {} });   // desktop: the table
     try {
     listApprovals.mockResolvedValue({ items: [item({ summary: "Goodwill", customer: { id: 3, name: "Acme Ltd" } })], counts: {} });
-    renderPage();
+    renderPage("/billing/approvals?tab=all");
     const table = await screen.findByTestId("approvals-table");
     expect(within(table).getByRole("columnheader", { name: "Customer" })).toBeInTheDocument();
     expect(within(screen.getByTestId("approval-credit_note:1")).getByText("Acme Ltd")).toBeInTheDocument();
@@ -159,7 +162,8 @@ describe("tabs and filters", () => {
   });
 
   it("type, search and dates filter the list and live in the URL", async () => {
-    listApprovals.mockResolvedValue(three());
+    const more = Array.from({ length: 9 }, (_, i) => item({ key: `write_off:${i}`, type: "write_off", id: `${i}`, title: `Write-off W-${i}`, summary: "Initech: old" }));
+    listApprovals.mockResolvedValue({ ...three(), items: [...three().items, ...more] });
     renderPage("/billing/approvals?tab=all");
     await screen.findByText("Credit note CN-1");
     await userEvent.selectOptions(screen.getByLabelText("Type"), "debit");
@@ -196,7 +200,7 @@ describe("table and cards", () => {
   it("desktop: a table with Request, Amount, Requested by, Age, Status and Review", async () => {
     mm(1440);
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
-    renderPage();
+    renderPage("/billing/approvals?tab=all");
     const table = await screen.findByTestId("approvals-table");
     for (const h of ["Request", "Amount", "Requested by", "Age", "Status"]) expect(within(table).getByRole("columnheader", { name: h })).toBeInTheDocument();
     expect(within(table).getByText("$50.00")).toBeInTheDocument();
@@ -207,7 +211,7 @@ describe("table and cards", () => {
   it.each([390, 768, 1024, 1099])("at %ipx: cards, so Review is never behind a sideways scroll (item 81)", async (width) => {
     mm(width);
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
-    renderPage();
+    renderPage("/billing/approvals?tab=all");
     const cards = await screen.findByTestId("approvals-cards");
     expect(within(cards).getByRole("button", { name: /Review/ })).toBeInTheDocument();
     expect(screen.queryByTestId("approvals-table")).toBeNull();
@@ -284,7 +288,6 @@ describe("review drawer", () => {
     expect(row).toHaveTextContent("Reason: Work not delivered");
     expect(row).toHaveTextContent("Tax taken from the original invoice");
     expect(screen.getByTestId("approval-credit_note:2")).toHaveTextContent("Tax typed by the person who asked");
-    expect(screen.getByLabelText("From")).toHaveAttribute("placeholder", "Any date");
     const drawer = await openDrawer();
     await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
     const dialog = screen.getByRole("dialog", { name: /Approve: Credit note CN-1/ });
@@ -305,7 +308,22 @@ describe("review drawer", () => {
     expect(screen.queryByTestId("review-drawer")).toBeNull();
   });
 
+  it("the filters show with more than 10 requests, not with 10 (item 297)", async () => {
+    const many = (n) => ({ items: Array.from({ length: n }, (_, i) => item({ key: `credit_note:${i}`, id: `${i}`, title: `Credit note CN-${i}` })), counts: {} });
+    listApprovals.mockResolvedValue(many(10));
+    const { unmount } = renderPage();
+    await screen.findByText("Credit note CN-1");
+    expect(screen.queryByRole("search")).toBeNull();
+    unmount();
+    listApprovals.mockResolvedValue(many(11));
+    renderPage();
+    await screen.findByText("Credit note CN-1");
+    expect(screen.getByRole("search")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
+  });
+
   it("keeps the chosen tab in view and the extra filters closed on a phone (item 123)", async () => {
+    listApprovals.mockResolvedValue({ items: Array.from({ length: 11 }, (_, i) => item({ key: `credit_note:${i}`, id: `${i}` })), counts: {} });
     renderPage("/billing/approvals?tab=all");
     const more = await screen.findByRole("button", { name: "More filters" });
     expect(more).toHaveAttribute("aria-expanded", "false");
@@ -430,7 +448,8 @@ describe("approval setup card (wording from approval_situation)", () => {
     await screen.findByTestId("approval-setup-line");
     await userEvent.click(screen.getByRole("button", { name: "Hide help" }));
     expect(screen.queryByTestId("approval-setup-line")).toBeNull();
-    expect(window.localStorage.getItem("zoiko_approvals_setup_collapsed")).toBe("1");
+    expect(window.localStorage.getItem("zoiko_approvals_setup_collapsed")).toBeNull();
+    expect(window.localStorage.getItem("zoiko_approvals_setup_collapsed:99")).toBe("1");       // for this person only
     unmount();
     renderPage();
     await screen.findByTestId("waiting-badge");
@@ -612,7 +631,7 @@ describe("item 277: one tidy page for every role", () => {
     expect(screen.getByText("Credit note CN-1")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear 2 filters" }));
     expect(loc).toBe("");
-    expect(screen.getByLabelText("From")).toHaveValue("");
+    expect(screen.queryByRole("search")).toBeNull();                      // one request: nothing to filter
   });
 
   // Every control does something: a link goes to a page the app has, a button changes the page, the address or calls the server.

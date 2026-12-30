@@ -26,7 +26,7 @@ from app.modules.tax.identifier_crypto import EncryptedIdentifier
 from sqlalchemy import (
     Column, Integer, String, Numeric, Boolean, Date, DateTime,
     Text, ForeignKey, JSON, Time, UniqueConstraint,
-    Index, CheckConstraint, false,
+    Index, CheckConstraint, LargeBinary, false,
 )
 from sqlalchemy import event, text
 from sqlalchemy.schema import FetchedValue
@@ -3160,6 +3160,31 @@ class ReminderChannel(str, enum.Enum):
     EMAIL = "email"
     SMS = "sms"
     WHATSAPP = "whatsapp"
+
+
+class OrganizationLogo(Base):
+    """A logo uploaded as a file (item 312): one per organization and use, re-encoded by the server. `token` is the unguessable
+    part of its public address."""
+    __tablename__ = "organization_logos"
+
+    id              = Column(Integer, primary_key=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    kind            = Column(String(10), nullable=False)          # company (General) or invoice (Invoicing)
+    token           = Column(String(64), nullable=False)
+    media_type      = Column(String(20), nullable=False)
+    content         = Column(LargeBinary, nullable=False)
+    sha256          = Column(String(64), nullable=False)
+    size_bytes      = Column(Integer, nullable=False)
+    width           = Column(Integer, nullable=False)
+    height          = Column(Integer, nullable=False)
+    uploaded_by     = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    uploaded_at     = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "kind", name="uq_organization_logos_org_kind"),
+        UniqueConstraint("token", name="uq_organization_logos_token"),
+        CheckConstraint("kind IN ('company', 'invoice')", name="ck_organization_logos_kind"),
+    )
 
 
 class BillingConfiguration(Base):

@@ -678,3 +678,13 @@ input[type="password"]::-ms-clear {
 [role="tablist"].overflow-x-auto:not([aria-orientation="vertical"]) {
   overflow-y: hidden;
 }
+
+/* A small table that becomes a list of cards on a phone: each value under its own label, nothing cut off (item 306). */
+@media (max-width: 767px) {
+  .stack-table thead { display: none; }
+  .stack-table, .stack-table tbody, .stack-table tr, .stack-table td, .stack-table th[scope="row"] { display: block; width: 100%; }
+  .stack-table tr { padding: 0.5rem 0; }
+  .stack-table td:empty { display: none; }
+  .stack-table td, .stack-table th[scope="row"] { padding-block: 0.25rem; overflow-wrap: anywhere; }
+  .stack-table td[data-label]::before { content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 600; color: #475569; }
+}

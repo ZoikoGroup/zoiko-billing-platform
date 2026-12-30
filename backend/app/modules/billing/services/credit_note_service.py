@@ -427,7 +427,8 @@ class CreditNoteService:
         cn.approved_by = updated_by
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.APPROVED.value, updated_by, reason)
-        self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "CreditNote", cn_id)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "CreditNote", cn_id,
+                       new_values={"requested_by": cn.created_by, "approved_by": updated_by, "reason": reason})
         self._notify_decided(organization_id, cn, True, reason, updated_by)
         return cn
 
@@ -453,7 +454,8 @@ class CreditNoteService:
         cn.voided_reason = f"Rejected by the Finance Approver: {reason.strip()}"
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.VOIDED.value, updated_by, reason)
-        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "CreditNote", cn_id)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "CreditNote", cn_id,
+                       new_values={"requested_by": cn.created_by, "rejected_by": updated_by, "reason": reason})
         self._notify_decided(organization_id, cn, False, reason, updated_by)
         return cn
 

@@ -91,7 +91,7 @@ function SkeletonCard() {
 /** This page is a billing admin's start page, full of things to create. A Finance Approver starts in Approvals (item 129). */
 export default function WorkspaceDashboardPage() {
   const { user } = useAuth();
-  return user?.role === "finance_approver" ? <Navigate to="/billing/approvals" replace /> : <WorkspaceDashboard />;
+  return user?.role === "finance_approver" ? <Navigate to="/billing/my-work" replace /> : <WorkspaceDashboard />;
 }
 
 function WorkspaceDashboard() {

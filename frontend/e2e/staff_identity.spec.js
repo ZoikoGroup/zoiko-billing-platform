@@ -24,7 +24,7 @@ const SAME = "same@zoikolocal.com";
 const signedInRole = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("zoiko_billing_user")).role);
 const signOut = (page) => page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
 async function submitLogin(page, email, password) {
-  await page.getByLabel("Work email").fill(email);
+  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: /^log in$/i }).click();
 }
@@ -34,7 +34,7 @@ test("one sign-in form: no Customer | Zoiko staff switch, no staff hint; passes 
   await expect(page.getByRole("heading", { name: "Welcome back!" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Zoiko staff", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Zoiko staff use/)).toHaveCount(0);
-  await page.getByLabel("Work email").fill("someone@zoikogroup.com");
+  await page.getByLabel("Email").fill("someone@zoikogroup.com");
   await expect(page.getByTestId("staff-email-hint")).toHaveCount(0);
   expect(clean(await runAxe(page))).toEqual([]);
   await shot(page, "signin-one-form");

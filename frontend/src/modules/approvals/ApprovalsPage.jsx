@@ -8,10 +8,10 @@ import { getStoredUser } from "../../api/client";
 import { SuccessMessage } from "../../components/billing-shared";
 import { EmptyState, Skeleton, StatusPill } from "../../components/billing-ui";
 import { ScrollRow } from "../../components/scroll-row";
-import { approveItem, listApprovalHistory, listApprovals, rejectItem } from "../../service/approvalsService";
-import DecisionDialog, { approveBody } from "./DecisionDialog";
+import { listApprovalHistory, listApprovals } from "../../service/approvalsService";
 import DocumentLine from "./DocumentLine";
-import ReviewDrawer from "./ReviewDrawer";
+import RequestList, { TogetherResult } from "./RequestList";
+import useDecisions from "./useDecisions";
 import { ageText, firstSentence, fullDate, money } from "./approvalsUi";
 
 /* Approvals inbox (16 Dec 2026, redesigned 23 Dec 2026). Everything the organization's Finance Approver decides, in one place.
@@ -26,14 +26,16 @@ export const TYPE_LABELS = {
 const HELD_TYPES = ["debit_note", "tax_adjustment", "export_setup"];
 const TYPE_ORDER = ["credit", "debit", "tax", "period", "export"];
 const SETUP_KEY = "zoiko_approvals_setup_collapsed";
-const readCollapsed = () => { try { return window.localStorage.getItem(SETUP_KEY) === "1"; } catch { return false; } };
+/** Closed for this person, on this device (item 297). Without browser storage it is simply open again next time. */
+const readCollapsed = (who) => { try { return window.localStorage.getItem(`${SETUP_KEY}:${who}`) === "1"; } catch { return false; } };
 // The tab a person had open last, on this device (item 277).
 const TAB_KEY = "zoiko_approvals_tab";
 const TABS = ["waiting", "mine", "all", "decided"];
 const readTab = (who) => { try { const t = window.localStorage.getItem(`${TAB_KEY}:${who}`); return TABS.includes(t) ? t : null; } catch { return null; } };
 const writeTab = (who, t) => { try { window.localStorage.setItem(`${TAB_KEY}:${who}`, t); } catch { /* not remembered */ } };
+const FILTERS_FROM = 10;                            // the filters show from the eleventh request
 const DECIDED_LIMIT = 200;                         // the server's list of decided items is at most this long
-const writeCollapsed = (v) => { try { window.localStorage.setItem(SETUP_KEY, v ? "1" : "0"); } catch { /* not remembered */ } };
+const writeCollapsed = (who, v) => { try { window.localStorage.setItem(`${SETUP_KEY}:${who}`, v ? "1" : "0"); } catch { /* not remembered */ } };
 
 const FILTER_LABEL = "mb-1 block text-xs font-medium leading-4 text-slate-700";
 const FILTER_BOX = "block h-11 w-full rounded-lg border border-slate-300 bg-white text-sm md:h-10";
@@ -140,12 +142,12 @@ function DecidedRow({ item, now }) {
         <p className="break-words text-sm font-semibold text-slate-900">{item.link ? <Link to={item.link} className="hover:underline">{item.title}</Link> : item.title}</p>
         {item.summary ? <p className="line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
       </td>
-      <td className="px-3 py-3 text-sm text-slate-800">{customerOf(item) || "—"}</td>
-      <td className="px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-900">{item.amount != null ? money(item.amount, item.currency) : "—"}</td>
-      <td className="px-3 py-3 text-sm text-slate-800">{item.created_by || "—"}</td>
+      <td className="px-3 py-3 text-sm text-slate-800">{customerOf(item) || "None"}</td>
+      <td className="px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-900">{item.amount != null ? money(item.amount, item.currency) : "No amount"}</td>
+      <td className="px-3 py-3 text-sm text-slate-800">{item.created_by || "Not recorded"}</td>
       <td className="px-3 py-3"><DecidedPill status={item.status} /></td>
       <td className="py-3 pl-3 pr-4 text-sm text-slate-800">
-        <span className="block">{item.decided_by || "—"}</span>
+        <span className="block">{item.decided_by || "Not recorded"}</span>
         <span className="block text-xs text-slate-600" title={fullDate(item.decided_at)}>{ageText(item.decided_at, now)}</span>
         {item.decision_reason ? <span className="mt-0.5 block text-xs text-slate-700" data-testid="decision-reason">“{item.decision_reason}”</span> : null}
       </td>
@@ -163,7 +165,7 @@ function DecidedCard({ item, now }) {
       {customerOf(item) ? <p className="mt-1 text-xs font-medium text-slate-800">Customer: {customerOf(item)}</p> : null}
       {item.summary ? <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
       <p className="mt-2 text-xs text-slate-700">
-        {DECIDED[item.status]?.label || "Decided"} by {item.decided_by || "—"} · <span title={fullDate(item.decided_at)}>{ageText(item.decided_at, now)}</span>
+        {DECIDED[item.status]?.label || "Decided"} by {item.decided_by || "Not recorded"} · <span title={fullDate(item.decided_at)}>{ageText(item.decided_at, now)}</span>
         {item.created_by ? ` · requested by ${item.created_by}` : ""}
       </p>
       {item.decision_reason ? <p className="mt-1 text-xs text-slate-700" data-testid="decision-reason">“{item.decision_reason}”</p> : null}
@@ -184,9 +186,9 @@ function Row({ item, onReview, now }) {
           </div>
         </div>
       </td>
-      <td className="px-3 py-3 text-sm text-slate-800">{customerOf(item) || "—"}</td>
-      <td className="px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-900">{item.amount != null ? money(item.amount, item.currency) : "—"}</td>
-      <td className="px-3 py-3 text-sm text-slate-800">{item.created_by || "—"}</td>
+      <td className="px-3 py-3 text-sm text-slate-800">{customerOf(item) || "None"}</td>
+      <td className="px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-900">{item.amount != null ? money(item.amount, item.currency) : "No amount"}</td>
+      <td className="px-3 py-3 text-sm text-slate-800">{item.created_by || "Not recorded"}</td>
       <td className="px-3 py-3 text-sm text-slate-700" title={fullDate(item.created_at)}>{ageText(item.created_at, now)}</td>
       <td className="px-3 py-3"><StatusPill tone="amber" icon={Clock}>Waiting</StatusPill></td>
       <td className="py-3 pl-3 pr-4 text-right">
@@ -267,16 +269,6 @@ function SummaryLine({ data, waiting, others, open, onToggle }) {
   );
 }
 
-// What happens after an approval, for the message on top of the list (item 123).
-const NEXT_STEP = {
-  credit_note: "The billing team can now issue it to the customer.", refund: "The billing team can now process it.",
-  write_off: "The billing team can now carry it out.", debit_note: "It was issued with its number and tax.",
-  activation: "Zoiko decides it next.", approval_threshold: "The new limit is in use from now on.",
-  provider_connection: "The company can use the provider for tax now.", provider_mode_change: "The new mode is in use from now on.",
-  provider_resume: "Tax quotes go to the provider again.", shadow_run: "New invoices are compared from now on.",
-  remediation_batch: "The correction was carried out.", manual_resolution: "These districts are used for this address from now on.",
-};
-
 const dayOf = (iso) => (iso ? String(iso).slice(0, 10) : "");
 
 export default function ApprovalsPage({ onChanged }) {
@@ -289,12 +281,8 @@ export default function ApprovalsPage({ onChanged }) {
   const location = useLocation();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [review, setReview] = useState(null);       // the item shown in the drawer
-  const [dialog, setDialog] = useState(null);       // { item, mode }
-  const [busy, setBusy] = useState(false);
-  const [dialogError, setDialogError] = useState(null);
   const [done, setDone] = useState(null);
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(myId ?? "me"));
   const [lastTab, setLastTab] = useState(() => readTab(myId ?? "me"));
   const [moreFilters, setMoreFilters] = useState(false);
   const phoneOnly = moreFilters ? "" : "max-sm:hidden";
@@ -317,25 +305,7 @@ export default function ApprovalsPage({ onChanged }) {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const submit = async ({ reason, override_reason, code }) => {
-    const { item, mode } = dialog;
-    setBusy(true);
-    setDialogError(null);
-    try {
-      if (mode === "reject") await rejectItem(item.type, item.id, reason, item.version);
-      else await approveItem(item.type, item.id, approveBody(item, { reason, override_reason, code }));
-      setDialog(null);
-      setReview(null);
-      setDone(<>{item.title} {mode === "reject" ? "rejected. The person who asked is told your reason." : `approved.${NEXT_STEP[item.type] ? ` ${NEXT_STEP[item.type]}` : ""}`}{item.link ? <> <Link to={item.link} className="font-semibold underline">Open {item.title.charAt(0).toLowerCase() + item.title.slice(1)}</Link></> : null}</>);
-      await load();
-      onChanged?.();
-    } catch (err) {
-      setDialogError(err?.message || "The action failed.");
-      if (err?.status === 409) load();            // changed or already decided: show the current list behind the message
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { setReview, decide, panels } = useDecisions({ onDone: setDone, reload: async () => { await load(); onChanged?.(); } });
 
   const all = data?.items || [];
   const waiting = all.filter((i) => i.can_decide);
@@ -344,7 +314,9 @@ export default function ApprovalsPage({ onChanged }) {
   const situation = data?.approver_situation;
   // Someone who never decides has no "Waiting for me" tab: an Org Admin while there is a Finance Approver (item 277).
   const neverDecides = !isFa && Boolean(situation?.has_finance_approver) && waiting.length === 0;
-  const may = (t) => TABS.includes(t) && !(t === "waiting" && neverDecides);
+  // The only thing a Finance Approver can ask for is a check of a tax number: without one there is no list of requests (item 297).
+  const mineCount = data?.counts?.mine ?? (myId == null ? 0 : all.filter((i) => i.created_by_id === myId).length);
+  const may = (t) => TABS.includes(t) && !(t === "waiting" && neverDecides) && !(t === "mine" && isFa && data && mineCount === 0);
   const requested = params.get("tab");
   // The tab in the link, else the one open last, else "All" when nothing is for this person, so a waiting request is never hidden.
   const tab = may(requested) ? requested : may(lastTab) ? lastTab : neverDecides || (data && waiting.length === 0 && all.length > 0) ? "all" : "waiting";
@@ -352,7 +324,6 @@ export default function ApprovalsPage({ onChanged }) {
     setLastTab(key); writeTab(myId ?? "me", key);
     setParams((prev) => { const n = new URLSearchParams(prev); if (key === "waiting") n.delete("tab"); else n.set("tab", key); return n; }, { replace: true });
   };
-  const mineCount = data?.counts?.mine ?? (myId == null ? 0 : all.filter((i) => i.created_by_id === myId).length);
 
   // A notice opens its own request (item 127): ?open=credit_note:9. One that is no longer waiting says so, once.
   const wanted = params.get("open");
@@ -422,7 +393,7 @@ export default function ApprovalsPage({ onChanged }) {
   }, [location.hash]);
   useEffect(() => { if (data && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView?.(); }, [location.hash, data, helpAsked, zoikoOpen]);
   const helpShown = !collapsed || helpAsked;
-  const showHelp = (yes) => { setCollapsed(!yes); setHelpAsked(false); writeCollapsed(!yes); };
+  const showHelp = (yes) => { setCollapsed(!yes); setHelpAsked(false); writeCollapsed(myId ?? "me", !yes); };
   const last = data?.last_decided;
 
   return (
@@ -432,7 +403,9 @@ export default function ApprovalsPage({ onChanged }) {
           <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6" aria-hidden="true" /> Approvals</h1>
           {data && !helpShown ? <button type="button" onClick={() => showHelp(true)} className={`inline-flex min-h-11 items-center gap-1 text-sm md:min-h-8 ${ZOIKO_LINK}`}><Info size={14} aria-hidden="true" /> Show help</button> : null}
         </div>
-        <p className="text-sm text-slate-700">Every request that needs a decision, and what was decided. <Link to="/billing/my-actions" className="font-semibold text-blue-800 underline">My actions</Link> shows only what is yours to do next.</p>
+        <p className="text-sm text-slate-700">Every request that needs a decision, and what was decided. {isFa
+          ? <><Link to="/billing/my-work" className="font-semibold text-blue-800 underline">My work</Link> also shows what others have.</>
+          : <><Link to="/billing/my-actions" className="font-semibold text-blue-800 underline">My actions</Link> shows only what is yours to do next.</>}</p>
         {data ? <SummaryLine data={data} waiting={waiting.length} others={others} open={zoikoOpen} onToggle={() => setZoikoOpen((v) => !v)} /> : null}
       </header>
       {data && zoikoOpen && data.waiting_for_zoiko?.items?.length ? <WaitingForZoiko zoiko={data.waiting_for_zoiko} now={now} /> : null}
@@ -460,8 +433,8 @@ export default function ApprovalsPage({ onChanged }) {
         </div>
       </ScrollRow>
 
-      {/* Nothing in this list: nothing to filter (item 277). */}
-      {listReady && base.length > 0 ? (
+      {/* A short list needs no filters (item 297), unless one is already set. */}
+      {listReady && (base.length > FILTERS_FROM || filtered) ? (
       <div role="search" aria-label="Filter approvals" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_10.5rem_10.5rem] lg:items-start">
         <div>
           <label htmlFor="ap-q" className={FILTER_LABEL}>Search</label>
@@ -535,7 +508,8 @@ export default function ApprovalsPage({ onChanged }) {
                     Last decided: {last.link ? <Link to={last.link} className="font-semibold text-slate-900 underline">{last.title}</Link> : last.title}, {(DECIDED[last.status] || DECIDED.expired).label.toLowerCase()}{last.decided_by ? ` by ${last.decided_by}` : ""}{last.decided_at ? `, ${fullDate(last.decided_at)}` : ""} · <button type="button" onClick={() => openTab("decided")} className={`min-h-9 ${ZOIKO_LINK}`}>See decided</button>
                   </p>
                 ) : null}>
-                {neverDecides || tab === "mine" ? "Requests you send appear here until they are decided." : "New requests from your team will appear here."}
+                {isFa && tab !== "mine" ? <>Credit notes, refunds, write-offs, debit notes and tax changes arrive here when your team asks for them. <Link to="/billing/my-work#others" className={ZOIKO_LINK}>See what waits on others</Link></>
+                  : neverDecides || tab === "mine" ? "Requests you send appear here until they are decided." : "New requests from your team will appear here."}
               </EmptyState>
             )}
           </div>
@@ -560,7 +534,12 @@ export default function ApprovalsPage({ onChanged }) {
         ) : (
           <ul className="space-y-3" data-testid="decided-cards">{items.map((i) => <DecidedCard key={i.key} item={i} now={now} />)}</ul>
         )) : null}
-        {listReady && items.length > 0 && !isDecided ? (desktop && !narrow ? (
+        {/* What this person decides is shown as cards that explain themselves (item 298). */}
+        {listReady && items.length > 0 && tab === "waiting" ? (
+          <RequestList items={items} now={now} onReview={setReview} onDecide={decide} together={isFa} testId="approvals-waiting-cards"
+            onDone={(r) => { setDone(<TogetherResult {...r} />); load(); onChanged?.(); }} />
+        ) : null}
+        {listReady && items.length > 0 && !isDecided && tab !== "waiting" ? (desktop && !narrow ? (
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <table className="w-full text-left" data-testid="approvals-table">
               <caption className="sr-only">Approval requests</caption>
@@ -583,11 +562,7 @@ export default function ApprovalsPage({ onChanged }) {
         )) : null}
       </div>
 
-      {review ? <ReviewDrawer item={review} suspended={Boolean(dialog)} onClose={() => setReview(null)} onDecide={(item, mode) => { setDialogError(null); setDialog({ item, mode }); }} /> : null}
-      {dialog && (
-        <DecisionDialog item={dialog.item} mode={dialog.mode} busy={busy} error={dialogError}
-          onCancel={() => { if (!busy) setDialog(null); }} onSubmit={submit} />
-      )}
+      {panels}
     </div>
   );
 }

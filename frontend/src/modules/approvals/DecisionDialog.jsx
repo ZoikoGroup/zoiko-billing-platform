@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { DECISION_REASON_MIN } from "../../components/DecisionReasonDialog";
+import { ReasonTemplates } from "../billing/invoicing/reason-help";
+import { Advice, LimitLine } from "./advice";
 
+const OFFERED = ["credit_note", "debit_note"];        // the notes the reason templates are written for (item 250)
 const FOCUSABLE = "button:not([disabled]), textarea, input, a[href]";
 
 /** The one dialog for a decision, in the inbox and on the record's own page: it says what happens next, and both Approve and
@@ -46,7 +49,8 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
         <p className="mt-2 text-sm text-slate-700">
           {rejecting ? "Rejecting turns this request down. The person who asked is told your reason." : item.consequence || "This will be approved."}
         </p>
-        {!rejecting && item.warning && (
+        {!rejecting && item.advice ? <div className="mt-3 space-y-1.5"><Advice item={item} /><LimitLine item={item} /></div> : null}
+        {!rejecting && item.warning && !item.advice && (
           <p role="note" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900">{item.warning}</p>
         )}
         {!rejecting && item.needs_confirmation && (
@@ -58,6 +62,11 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
           <label htmlFor={`${titleId}-reason`} className="block text-sm font-medium text-slate-800">Reason (required, at least {min} characters)</label>
           <textarea id={`${titleId}-reason`} ref={firstRef} rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={`${titleId}-why`}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          {/* Offered, never filled in by itself (item 298). */}
+          {!rejecting && OFFERED.includes(item.type) && item.document?.invoice_number ? (
+            <ReasonTemplates country={item.document.seller_country} number={item.document.invoice_number} debit={item.type === "debit_note"} value={reason}
+              onPick={(t) => { setReason(t); firstRef.current?.focus(); }} />
+          ) : null}
         </div>
         {needsMfa && (
           <div className="mt-4 space-y-3">

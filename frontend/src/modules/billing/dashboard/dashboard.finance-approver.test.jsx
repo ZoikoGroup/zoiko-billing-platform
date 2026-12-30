@@ -8,7 +8,8 @@ if (typeof global.ResizeObserver === "undefined") global.ResizeObserver = class 
 
 const h = vi.hoisted(() => ({ caps: {}, range: "last_30_days", audit: null }));
 vi.mock("../../../hooks/useCapabilities", () => ({ default: () => ({ can: (n) => h.caps[n] === true }) }));
-vi.mock("../../../service/approvalsService", () => ({ listApprovals: vi.fn(), listApprovalHistory: vi.fn() }));
+vi.mock("../../../service/approvalsService", () => ({ listApprovals: vi.fn(), listApprovalHistory: vi.fn(), APPROVALS_CHANGED: "zoiko:approvals-changed" }));
+vi.mock("../../../service/myWorkService", () => ({ getMyWork: vi.fn() }));
 vi.mock("../../../service/billingService", () => {
   const none = () => Promise.resolve({ items: [] });
   const full = { kpis: { total_revenue: 5800, collections: 3398.8, outstanding_amount: 8890, overdue_amount: 0, paid_amount: 3398.8, total_invoices: 4, monthly_growth: 0 }, monthly_revenue: [], invoice_summary: {} };
@@ -25,6 +26,7 @@ vi.mock("../utils/DateRangeContext", async (o) => ({ ...(await o()), useBillingD
   applyCustomRange() {}, reset() {}, dateRange: h.range === "custom" ? { date_from: "2026-12-01", date_to: "2026-12-28" } : {} }) }));
 
 import { listApprovalHistory, listApprovals } from "../../../service/approvalsService";
+import { getMyWork } from "../../../service/myWorkService";
 import Dashboard from "./dashboard";
 
 const FA = { "approvals.view": true, "approvals.decide": true, "invoice.read": true, "customer.read": true };
@@ -47,17 +49,32 @@ beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", SeenIO);
   h.caps = FA; h.range = "last_30_days";
   listApprovals.mockResolvedValue(INBOX);
+  getMyWork.mockResolvedValue({ waiting: [], others: [], decided: [], figures: { waiting: 2, oldest: new Date(Date.now() - 3 * 86400000).toISOString(), approved_this_month: 5, open_exceptions: 1,
+    value_this_month: [{ type: "credit_note", amounts: [{ currency: "GBP", amount: "100.00" }, { currency: "USD", amount: "20.00" }] }, { type: "refund", amounts: [{ currency: "GBP", amount: "50.00" }] }, { type: "write_off", amounts: [] }] } });
   listApprovalHistory.mockResolvedValue({ items: [{ key: "credit_note:9", title: "Credit note CN-9", status: "approved", decided_by: "Fay Approver", decided_at: "2026-12-28T09:30:00Z" }] });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("item 59", () => {
-  it("the first card is what waits for this person, from the Approvals page's own answer; Zoiko's queue is a separate line", async () => {
+  it("the top row is the Finance Approver's own: what waits and for how long, approved and valued this month, tax exceptions (item 302)", async () => {
     await mount();
-    const mine = await screen.findByRole("button", { name: "Waiting for you: 2. Open Approvals" });
+    const mine = await screen.findByRole("button", { name: "Waiting for you: 2. Open My work" });
     expect(screen.getAllByRole("button").filter((b) => b.className.includes("kpi-card"))[0]).toBe(mine);
-    expect(screen.getByTestId("waiting-for-zoiko-line")).toHaveTextContent("Waiting for Zoiko: 2 tax setup requests");
-    expect(within(screen.getByTestId("waiting-for-zoiko-line")).getByRole("link")).toHaveAttribute("href", "/billing/approvals#waiting-for-zoiko");
+    expect(mine).toHaveTextContent("The oldest has waited 3 days");
+    expect(screen.getByTestId("approved-this-month")).toHaveTextContent("5");
+    expect(screen.getByTestId("value-this-month")).toHaveTextContent("£150.00 + $20.00");       // two currencies are never added together
+    expect(screen.getByTestId("value-this-month")).toHaveTextContent("Credits £100.00 + $20.00 · Refunds £50.00");
+    expect(screen.getByTestId("open-exceptions")).toHaveTextContent("1");
+    const row = screen.getByTestId("approver-row");
+    expect(row.compareDocumentPosition(screen.getByText("Total Revenue")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("an error in the row says so and can be tried again", async () => {
+    getMyWork.mockRejectedValueOnce(new Error("down"));
+    await mount();
+    expect(await screen.findByText(/Your approvals could not be loaded/)).toBeInTheDocument();
+    await act(async () => { screen.getByRole("button", { name: "Retry" }).click(); });
+    expect(await screen.findByTestId("approver-row")).toBeInTheDocument();
   });
 
   it("an org admin with nothing waiting does not get the card", async () => {

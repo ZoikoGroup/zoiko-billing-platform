@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 export const PASSWORD = "ZoikoLocal#Demo2026";           // the documented local-only demo password (seed_local_demo.py)
 export const WEB = process.env.E2E_BASE_URL || "http://127.0.0.1:5183";
+export const API_URL = process.env.E2E_API_URL || "http://127.0.0.1:8011";
 
 if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(WEB)) {
   throw new Error(`E2E_BASE_URL must be a loopback URL, got ${WEB}`);
@@ -55,7 +56,7 @@ function watchChunkLoadErrors(context) {
 
 /** Authenticated API call (for set-up and MFA enrolment only; the checks themselves go through the UI). */
 export async function api(context, token, method, path, data) {
-  const res = await context.request.fetch(`${WEB}${path}`, {
+  const res = await context.request.fetch(/^http/.test(path) ? path : `${WEB}${path}`, {
     method, data, headers: { authorization: `Bearer ${token}` },
   });
   return { status: res.status(), body: await res.json().catch(() => null) };

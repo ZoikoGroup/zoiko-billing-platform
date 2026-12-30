@@ -6,8 +6,9 @@ payslip-generation precedent).
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Union
 from app.modules.billing.services.issuing_company import issuing_config
+from app.modules.billing.services.logo_service import for_document as logo_for_document
 from app.modules.billing.utils.document_dates import styled
 from app.modules.billing.services.document_prefs import prefs_from_config
 
@@ -184,7 +185,7 @@ def _amount_in_words(value: Any, currency: str = "") -> str:
     return f"{words[0].upper()}{words[1:]} only"
 
 
-def _fetch_logo_flowable(logo_url: Optional[str], max_width_mm: float = 35, max_height_mm: float = 18):
+def _fetch_logo_flowable(logo_url: Union[bytes, str, None], max_width_mm: float = 35, max_height_mm: float = 18):
     """
     Best-effort fetch of the organization's logo (a plain external URL configured
     in Billing Settings) for the PDF header, scaled to fit within max_width/
@@ -201,9 +202,12 @@ def _fetch_logo_flowable(logo_url: Optional[str], max_width_mm: float = 35, max_
         from reportlab.platypus import Image
         from PIL import Image as PILImage
 
-        resp = httpx.get(logo_url, timeout=5.0, follow_redirects=True)
-        resp.raise_for_status()
-        raw = BytesIO(resp.content)
+        if isinstance(logo_url, bytes):                 # an uploaded logo (item 312): the picture itself, nothing to fetch
+            raw = BytesIO(logo_url)
+        else:
+            resp = httpx.get(logo_url, timeout=5.0, follow_redirects=True)
+            resp.raise_for_status()
+            raw = BytesIO(resp.content)
         pil_img = PILImage.open(raw)
         pil_img.load()
         width_px, height_px = pil_img.size
@@ -1626,7 +1630,7 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
     from app.modules.billing.services import uk_vat_document as ukdoc
 
     uk_seller = ukdoc.resolve_layout(db, getattr(invoice, "organization_id", None), invoice, org_config)
-    org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
+    org_logo_url = logo_for_document(org_config, db)
 
     org_gstin = (getattr(org_config, "gst_number", None) or getattr(org_config, "vat_number", None)
                  or getattr(org_config, "business_registration_number", None))
@@ -1864,7 +1868,7 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     org_config = issuing_config(db, credit_note, org_config)        # item 77: the company that issues it
     org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
     org_address_lines = _org_address_lines(org_config)
-    org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
+    org_logo_url = logo_for_document(org_config, db)
 
     customer_address_lines = [
         getattr(customer, "billing_address", None),
@@ -2128,7 +2132,7 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
         accent_color="#B45309",
         org_name=org_name,
         org_address_lines=_org_address_lines(org_config) + seller_ids,
-        org_logo_url=getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None),
+        org_logo_url=logo_for_document(org_config, db),
         customer_name=getattr(customer, "display_name", None) or getattr(customer, "company_name", ""),
         customer_address_lines=[getattr(customer, "billing_address", None), getattr(customer, "billing_country", None),
                                 getattr(customer, "email", None)] + buyer_ids,
@@ -2174,7 +2178,7 @@ def _au_debit_adjustment_pdf(seller, debit_note, customer, org_config, db, detai
         org_name=ukdoc.heading_name(seller) or "Zoiko Billing",
         org_address_lines=ukdoc.seller_block_lines(seller, org_config)
         + ukdoc.without_number(seller_ids, seller.vat_number),
-        org_logo_url=getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None),
+        org_logo_url=logo_for_document(org_config, db),
         customer_name=getattr(customer, "display_name", None) or getattr(customer, "company_name", ""),
         customer_address_lines=[getattr(customer, "billing_address", None), getattr(customer, "billing_country", None),
                                 getattr(customer, "email", None)] + ukdoc.buyer_lines(db, org_id, customer, terms),
@@ -2238,7 +2242,7 @@ def generate_refund_pdf(refund, customer, org_config=None, db=None) -> bytes:
     (a single lump-sum amount, like credit notes) so the "items" table gets
     one synthetic row summarizing the refund."""
     org_name, org_address_lines, footer_lines, org_config = _money_document_seller(refund, org_config, db)
-    org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
+    org_logo_url = logo_for_document(org_config, db)
 
     customer_address_lines = [
         getattr(customer, "billing_address", None),
@@ -2299,7 +2303,7 @@ def generate_write_off_pdf(write_off, customer, org_config=None, db=None) -> byt
     items (a single lump-sum amount, like credit notes/refunds) so the
     "items" table gets one synthetic row summarizing the write-off."""
     org_name, org_address_lines, footer_lines, org_config = _money_document_seller(write_off, org_config, db)
-    org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
+    org_logo_url = logo_for_document(org_config, db)
 
     customer_address_lines = [
         getattr(customer, "billing_address", None),
@@ -2372,7 +2376,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None, status=
             if row:
                 org_name = row.organization_name or row.display_name or ""
     org_name = org_name or "Zoiko Billing"
-    org_logo_url = getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None)
+    org_logo_url = logo_for_document(org_config, db)
 
     org_gstin = (getattr(org_config, "gst_number", None) or getattr(org_config, "vat_number", None)
                  or getattr(org_config, "business_registration_number", None))

@@ -26,38 +26,37 @@ export const ROLE_DEFAULT_REDIRECT = {
   [ROLES.SUPER_ADMIN]: "/dashboard",
   [ROLES.ORG_ADMIN]: "/organization-admin/dashboard",
   [ROLES.BILLING_ADMIN]: "/billing/workspace/dashboard",
-  [ROLES.FINANCE_APPROVER]: "/billing/approvals",   // their own inbox, not the dashboard with creation buttons
+  [ROLES.FINANCE_APPROVER]: "/billing/my-work",     // what waits for them, not a dashboard (item 294)
   [ROLES.AUDITOR]: "/billing",
 };
 
 export const VALID_ROLES = Object.values(ROLES);
 
-// What a Finance Approver may open (16 Dec 2026): the inbox, finance controls, and the read-only money and tax screens.
-// Anything that creates or edits is not on the list (the server refuses it as well). Matched by the start of the path.
-export const FINANCE_APPROVER_ALLOWED_PREFIXES = [
-  "/billing/my-actions", "/billing/approvals", "/billing/finance", "/billing/customers", "/billing/invoices", "/billing/credit-notes",
-  "/billing/debit-notes", "/billing/invoicing/reports", "/billing/payments", "/billing/refunds", "/billing/write-offs",
-  "/billing/credits", "/billing/disputes", "/billing/tax/dashboard", "/billing/tax/exceptions", "/billing/tax/governance", "/billing/tax/reports",
-  "/billing/reports", "/billing/workspace/dashboard", "/billing/workspace/notifications", "/billing/workspace/help",
+// What a Finance Approver may open (item 295): exact pages, and one record of a list (/billing/invoices/42). Never by the start
+// of a link, so a page that creates, edits or sets something up cannot slip in below a page they may read. Screen only: the
+// server decides, and refuses, on its own.
+const FINANCE_APPROVER_LISTS = [                                   // each with its detail pages
+  "/billing/customers", "/billing/invoices", "/billing/credit-notes", "/billing/debit-notes", "/billing/payments", "/billing/refunds",
+  "/billing/write-offs", "/billing/disputes",
+  "/billing/subscriptions",                                        // not on their menu; an invoice or a customer links to it
 ];
-export const FINANCE_APPROVER_DENIED_SEGMENTS = ["create", "new", "edit", "settings", "profitability", "stripe-connect", "import"];
-
-// Subscriptions are read-only for a Finance Approver (decision of 16 Dec 2026): the list and one subscription's detail.
-// Plans, dashboard, reports and schedules are not on their menu; Payment settings stay with the Org Admin.
-const SUBSCRIPTIONS_ROOT = "/billing/subscriptions";
+export const FINANCE_APPROVER_PAGES = [
+  ...FINANCE_APPROVER_LISTS, "/billing", "/billing/my-work", "/billing/my-actions", "/billing/approvals", "/billing/credits",
+  "/billing/finance/period-close", "/billing/finance/approval-limits", "/billing/tax/dashboard", "/billing/tax/exceptions", "/billing/tax/reports",
+  "/billing/tax/governance", "/billing/reports", "/organization-admin/accounting-export", "/organization-admin/payout-reconciliation",
+  "/billing/workspace/dashboard", "/billing/workspace/notifications", "/billing/workspace/help",
+];
 
 export function financeApproverMayOpen(pathname) {
-  const path = String(pathname || "").split("?")[0].replace(/\/+$/, "");
-  if (path === "/billing") return true;
-  if (path === SUBSCRIPTIONS_ROOT) return true;
-  if (path.startsWith(`${SUBSCRIPTIONS_ROOT}/`)) return /^\d+$/.test(path.slice(SUBSCRIPTIONS_ROOT.length + 1));
-  if (path.split("/").some((seg) => FINANCE_APPROVER_DENIED_SEGMENTS.includes(seg))) return false;
-  return FINANCE_APPROVER_ALLOWED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+  const path = String(pathname || "").split(/[?#]/)[0].replace(/\/+$/, "");
+  if (FINANCE_APPROVER_PAGES.includes(path)) return true;
+  if (/^\/billing\/tax\/governance\/[a-z0-9-]+$/.test(path)) return true;   // the record behind a tax request; that page guards its own sections
+  const detail = path.match(/^(.+)\/\d+$/);
+  return Boolean(detail) && FINANCE_APPROVER_LISTS.includes(detail[1]);
 }
 
 /** May this role follow a link? Only a Finance Approver's pages are limited here; the route guard uses the same list. */
-export const mayFollowLink = (role, href) => role !== ROLES.FINANCE_APPROVER || !href || financeApproverMayOpen(href)
-  || /^\/organization-admin\/(accounting-export|payout-reconciliation)(\/|\?|$)/.test(href);
+export const mayFollowLink = (role, href) => role !== ROLES.FINANCE_APPROVER || !href || financeApproverMayOpen(href);
 
 // ── Platform roles (super_admin sub-roles, Phase 3B/4) ──────────────────────
 // Client-side MIRROR of backend app/core/capabilities.py. Used only to avoid

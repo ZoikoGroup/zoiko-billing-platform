@@ -200,16 +200,16 @@ export default function WriteOffDetailPage() {
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Adjustment Type</p>
-                <p className="mt-1 text-sm font-semibold text-slate-900">{writeOff.adjustment_type ? writeOff.adjustment_type.replace(/_/g, " ") : "—"}</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{writeOff.adjustment_type ? writeOff.adjustment_type.replace(/_/g, " ") : "None"}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Exchange Rate</p>
-                <p className="mt-1 text-sm font-semibold text-slate-900">{writeOff.exchange_rate || "—"}</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{writeOff.exchange_rate || "Same currency"}</p>
               </div>
             </div>
             <div className="mt-3 rounded-lg bg-slate-50 p-4">
               <p className="text-xs font-medium text-slate-500">Reason</p>
-              <p className="mt-1 text-sm font-medium text-slate-900">{writeOff.reason || "—"}</p>
+              <p className="mt-1 text-sm font-medium text-slate-900">{writeOff.reason || "Not given"}</p>
             </div>
             {writeOff.notes && (
               <div className="mt-3 rounded-lg bg-slate-50 p-4">
