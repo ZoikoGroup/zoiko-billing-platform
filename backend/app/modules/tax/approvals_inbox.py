@@ -52,6 +52,13 @@ def _verdict(user, involved: set) -> tuple[bool, Optional[str]]:
     return True, None
 
 
+def rate_sentence(row) -> str:
+    source = row.source_revision
+    cites = (source.handoff_ref or f"#{source.id}") if source else "not set"
+    component = row.component.code if row.component else f"component {row.component_id}"
+    return f"{component} {_words(row.tax_code)} rate {rate_text(row.rate_percent, empty='no rate')} from {_long_date(row.valid_from)}, source {cites}"
+
+
 def _staged_rates(db: Session, user) -> list:
     items = []
     rows = db.query(TaxRateStaging).filter(TaxRateStaging.status == StagedRateStatus.IN_APPROVAL).all()
@@ -63,15 +70,13 @@ def _staged_rates(db: Session, user) -> list:
         can, why = _verdict(user, {maker, row.created_by_user_id, row.adopted_by_user_id} - {None})
         component = row.component.code if row.component else f"component {row.component_id}"
         rate = rate_text(row.rate_percent, empty="no rate")                 # "20%", never "2E+1%"
-        source = row.source_revision
-        cites = (source.handoff_ref or f"#{source.id}") if source else "not set"
         items.append({
             "kind": "staged_rate", "id": row.id,
             "title": f"{component} {row.tax_code}/{row.product_scope} {rate} from {row.valid_from or '?'}",
             "submitted_by": maker, "submitted_at": _iso(change.submitted_at if change else None),
             "can_approve": can, "reason_if_not": why, "summary": None,             # the title already says all of it
             "country_code": _country(row.component.jurisdiction) if row.component else None,
-            "sentence": f"{component} {_words(row.tax_code)} rate {rate} from {_long_date(row.valid_from)}, source {cites}",
+            "sentence": rate_sentence(row),
             "reason": change.approval_request.reason if change and change.approval_request else None,
         })
     return items

@@ -357,7 +357,7 @@ export default function TenantApprovalsScreen({ focus = {} }) {
       )}
       <PolicyApprovals items={byPolicy} focus={focus.policy} onReverse={reverse} />
       {deciding && (
-        <ReasonModal open busy={false} error={null} minLength={DECISION_REASON_MIN} submitLabel={DECISION[deciding.decision].submit}
+        <ReasonModal open busy={false} error={null} minLength={DECISION_REASON_MIN} help={deciding.decision === "approve" ? { staff: true, action: "approve", type: deciding.item.kind, ids: [deciding.item.id] } : null} submitLabel={DECISION[deciding.decision].submit}
                      title={`${DECISION[deciding.decision].title}: ${humanize(deciding.item.kind)} #${deciding.item.id}`}
                      description={DECISION[deciding.decision].text} onCancel={() => setDeciding(null)}
                      onSubmit={(reason) => { const { item, decision } = deciding; setDeciding(null); decide(item, decision === "approve", reason); }}>

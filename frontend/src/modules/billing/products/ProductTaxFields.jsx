@@ -27,6 +27,15 @@ export function withSeller(product, entities, id) {
   return { ...product, sold_by_entity_id: id, ...(currency ? { currency } : {}) };
 }
 
+const automatic = (e) => e.automatic_tax ?? regimeIs(e.tax_regime, "GOVERNED");       // on automatic tax, or asking to move (item 323)
+
+/** Item 323: the typed rate is hidden when the company that sells the product is on automatic tax; with none chosen, when all are. */
+export function manualTaxHidden(entities, soldBy) {
+  const chosen = (entities || []).find((e) => e.id === Number(soldBy));
+  const sellers = chosen ? [chosen] : entities || [];
+  return sellers.length > 0 && sellers.every(automatic);
+}
+
 /** Published codes, and which kinds of company the organization has. A failed read hides the field; it never blocks the form. */
 export function useProductTaxSetup(entities) {
   const [codes, setCodes] = useState([]);
@@ -35,8 +44,8 @@ export function useProductTaxSetup(entities) {
     Promise.resolve().then(() => listSetupTaxCodes()).then((r) => { if (!off) setCodes(r?.items || []); }).catch(() => {});
     return () => { off = true; };
   }, []);
-  const governed = (entities || []).filter((e) => regimeIs(e.tax_regime, "GOVERNED"));
-  return { codes, anyGoverned: governed.length > 0, allGoverned: governed.length > 0 && governed.length === entities.length };
+  const governed = (entities || []).filter(automatic);
+  return { codes, anyGoverned: governed.length > 0 };
 }
 
 /** The approved code and the request waiting for approval, for a saved product. */

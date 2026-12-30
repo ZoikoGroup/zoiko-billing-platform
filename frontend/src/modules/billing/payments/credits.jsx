@@ -341,7 +341,7 @@ export default function CreditsPage() {
       </div>
     </HRPage>
     {approving && (
-      <DecisionReasonDialog title={`Approve ${approving.credit_note_number || "this credit note"}?`} confirmLabel="Approve"
+      <DecisionReasonDialog title={`Approve ${approving.credit_note_number || "this credit note"}?`} confirmLabel="Approve" help={{ action: "approve", type: "credit_note", ids: [approving.id] }}
         message="Approving confirms the amounts and tax have been checked. It can then be issued."
         onClose={() => setApproving(null)}
         onConfirm={(reason) => { const id = approving.id; setApproving(null); handleApprove(id, reason); }} />

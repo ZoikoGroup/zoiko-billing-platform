@@ -453,7 +453,11 @@ def next_product_code(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    return ProductService(db).peek_next_code(current_user.organization_id)
+    from app.modules.tax.product_tax_info import includes_tax_default
+
+    # item 322: a new product starts with the organization's "New items include tax"
+    return {**ProductService(db).peek_next_code(current_user.organization_id),
+            "price_includes_tax_default": includes_tax_default(db, current_user.organization_id)}
 
 
 @router.get(
@@ -542,6 +546,20 @@ def bulk_status_products(
 
 
 @router.post(
+    "/bulk-tax-inclusive",
+    summary="Set price includes tax (yes or no) on the selected products (item 321)",
+    dependencies=[Depends(get_current_billing_admin)],
+)
+def bulk_tax_inclusive_products(
+    ids: list[int] = Body(..., min_length=1, max_length=500),
+    tax_inclusive: bool = Body(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return ProductService(db).bulk_tax_inclusive(ids, current_user.organization_id, current_user.id, tax_inclusive)
+
+
+@router.post(
     "/bulk-delete",
     summary="Bulk archive products",
     dependencies=[Depends(org_admin_only("product.bulk_delete"))],
@@ -575,6 +593,21 @@ def get_product(
         product_id=product_id,
         organization_id=current_user.organization_id,
     )
+
+
+@router.get(
+    "/{product_id}/tax-info",
+    response_model=dict,
+    summary="What sets this product's tax, and whether its price setting differs from the organization's (items 322, 323)",
+)
+def product_tax_info(
+    product_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    from app.modules.tax import product_tax_info as info
+
+    return info.view(db, current_user.organization_id, ProductService(db).get_product(product_id, current_user.organization_id))
 
 
 @router.put(

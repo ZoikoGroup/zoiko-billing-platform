@@ -74,6 +74,8 @@ class SellerLegalEntityResponse(BaseModel):
     primary_tax_id: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
     primary_tax_id_type: Optional[str] = None
     tax_id_from_registration: bool = False         # item 319: read-only here
+    name_as_checked: Optional[dict] = None         # item 327: {name, place, checked_on} to offer
+    automatic_tax: bool = False                    # item 323: on automatic tax, or asking to move
     registration_number: Optional[str] = None
     contact_email: Optional[str] = None
     contact_phone: Optional[str] = None
@@ -91,6 +93,10 @@ class SellerLegalEntityResponse(BaseModel):
     def _mask_primary_tax_id(cls, value):
         from app.modules.tax.identifier_crypto import mask_identifier
         return mask_identifier(value) if value else None
+
+
+class CheckedNameRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
 
 
 class SellerLegalEntityListResponse(BaseModel):

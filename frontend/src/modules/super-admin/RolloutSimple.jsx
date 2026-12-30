@@ -1,3 +1,5 @@
+import { forgetReason } from "../../service/reasonNote";
+import SmartReason from "../../components/SmartReason";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -87,7 +89,8 @@ function WaitingChange({ change, me, canManage, onDone, setNotice, setError }) {
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <input aria-label={`Reason for the decision on ${plain(change)}`} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (needed to reject)" className={`${INPUT} sm:w-72`} />
           <Button size="sm" variant="primary" disabled={busy} onClick={() => run((step) => confirmRolloutChange(change.id, { reason: reason.trim() || undefined, ...step }), "Confirmed. The change is in effect.")}>Confirm</Button>
-          <Button size="sm" disabled={busy || reason.trim().length < 3} onClick={() => run((step) => rejectRolloutChange(change.id, { reason: reason.trim(), ...step }), "Request rejected.")}>Reject</Button>
+          <Button size="sm" disabled={busy || reason.trim().length < 3} onClick={() => run((step) => { forgetReason(); return rejectRolloutChange(change.id, { reason: reason.trim(), ...step }); }, "Request rejected.")}>Reject</Button>
+          <div className="w-full"><SmartReason label="Suggested reason to confirm" ask={{ staff: true, action: "approve", type: "rollout", ids: [change.id] }} value={reason} onPick={setReason} /></div>
         </div>
       ))}
       {stepUp.modal}
@@ -204,6 +207,7 @@ export function TurnOnForm({ flag, data, initialOrgs = [], initialReason = "", o
       <div>
         <label htmlFor={`${id}-reason`} className="block font-medium">Reason (kept in the audit log)</label>
         <input id={`${id}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} className={INPUT} />
+        <SmartReason ask={everyone || chosen.length ? { staff: true, action: "request", type: "rollout", ids: everyone ? [] : chosen, flag: flag.key, mode } : null} value={reason} onPick={setReason} />
       </div>
       <p data-testid="second-person" className="rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
         {seconds.length ? <>A different platform administrator must confirm this before anything changes: <span className="font-medium break-words">{seconds.join(", ")}</span>.</>

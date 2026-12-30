@@ -1,3 +1,4 @@
+import SmartReason from "../../../components/SmartReason";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, FileMinus } from "lucide-react";
@@ -233,6 +234,7 @@ export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCr
               <textarea id={`${base}-r`} rows={2} maxLength={2000} className={`${FORM_CONTROL_CLASS} mt-1`} value={reason} aria-required="true" aria-describedby={`${base}-rh`} onChange={(e) => setReason(e.target.value)} />
               <Hint id={`${base}-rh`} text={`At least ${REASON_MIN} characters. ${reasonHint(printed, customerNote)}`} count={reason.trim().length} />
               <ReasonTemplates country={country} number={number} value={reason} onPick={setReason} />
+              <SmartReason ask={{ action: "request", type: "credit_note" }} value={reason} onPick={setReason} />
               <ReasonMismatch reason={reason} full={mode === "full"} />
             </div>
             <div>

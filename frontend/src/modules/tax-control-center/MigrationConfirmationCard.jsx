@@ -97,7 +97,7 @@ export default function MigrationConfirmationCard({ skip = [], focus }) {
           </ul>
         </div>
       )}
-      <ReasonModal open={Boolean(confirming)} title="Confirm this move" submitLabel="Confirm the move" busy={false} error={null}
+      <ReasonModal open={Boolean(confirming)} title="Confirm this move" submitLabel="Confirm the move" busy={false} error={null} help={confirming ? { staff: true, action: "approve", type: "regime_migration", ids: [confirming.id] } : null}
                    minLength={DECISION_REASON_MIN}
                    description="The company switches to governed tax on the effective date. Issued invoices never change."
                    onCancel={() => setConfirming(null)}

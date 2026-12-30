@@ -378,7 +378,7 @@ function SetDetail({ set, published, user, onChanged, onCode, highlight }) {
       <EvidenceExport noun="tax-code set" filename={`tax-evidence-tax_code_set-${set.id}`}
                       fetchBundle={(format) => getEvidenceBundle("tax_code_set", set.id, format)} />
       <ReasonModal
-        {...actions.dialog} item={codesItem(set)} busy={false}
+        {...actions.dialog} help={["submit", "approve", "publish"].includes(reasonFor) ? { staff: true, action: reasonFor, type: "tax_code_set", ids: [set.id] } : null} item={codesItem(set)} busy={false}
         minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
         title={REASON_TITLES[reasonFor] || ""} submitLabel={REASON_LABELS[reasonFor] || "Submit"}
         description={STEP_UP_ACTIONS.includes(reasonFor) ? `Check every code, supply type and rate band first. This needs MFA. ${ACTION_HELP.codes[reasonFor]}` : ACTION_HELP.codes[reasonFor]}

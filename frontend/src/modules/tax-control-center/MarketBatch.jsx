@@ -1,3 +1,5 @@
+import { forgetReason } from "../../service/reasonNote";
+import SmartReason from "../../components/SmartReason";
 import { useId, useState } from "react";
 
 import { Button, FORM_CONTROL_CLASS, Field, Modal } from "../../components/billing-ui";
@@ -38,6 +40,7 @@ export function MarketBatch({ group, actions, labelOf, contentOf, waitingWord = 
   const start = () => { setOff([]); setReason(""); setError(null); setRefused([]); setOpen(true); };
   const run = async (action) => {
     setBusy(action); setError(null);
+    if (action === "reject") forgetReason();                // a rejection is the person's own words
     try {
       const out = await stepUp.run((body) => decideMarkets(action, { ids: chosen.map((i) => i.id), reason: reason.trim(), ...body }));
       if (!out) return;
@@ -81,6 +84,8 @@ export function MarketBatch({ group, actions, labelOf, contentOf, waitingWord = 
             </ul>
             <Field label="Reason" htmlFor={`${id}-r`} required hint={`Kept with every ticked market (at least ${DECISION_REASON_MIN} characters).`}>
               <textarea id={`${id}-r`} autoComplete="off" rows={2} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
+              <SmartReason label={`Suggested reason to ${actions.includes("publish") ? "publish" : "approve"}`} value={reason} onPick={setReason}
+                ask={chosen.length ? { staff: true, action: actions.includes("publish") ? "publish" : "approve", type: "market_availability", ids: chosen.map((i) => i.id) } : null} />
             </Field>
             {(short || !chosen.length) && <p id={`${id}-why`} className={`text-xs ${MUTED}`}>{chosen.length ? `Type a reason of at least ${DECISION_REASON_MIN} characters.` : "Tick at least one market."}</p>}
           </div>

@@ -263,7 +263,7 @@ class LegalEntityService:
 
     def update_entity(
         self, entity_id: int, organization_id: int, updated_by: int,
-        expected_version: Optional[int] = None, **data: Any,
+        expected_version: Optional[int] = None, audit_note: Optional[str] = None, **data: Any,
     ) -> SellerLegalEntity:
         data.pop("is_default", None)  # default switching has its own endpoint
         data = _normalize(data)
@@ -312,7 +312,7 @@ class LegalEntityService:
         self.audit.log_no_commit(
             organization_id, updated_by, BillingAuditAction.UPDATE, "SellerLegalEntity", entity_id,
             old_values={k: _audit_value(k, v) for k, v in old.items()},
-            new_values={k: _audit_value(k, v) for k, v in changed.items()},
+            new_values={**{k: _audit_value(k, v) for k, v in changed.items()}, **({"note": audit_note} if audit_note else {})},
         )
         self.db.commit()
         self.db.refresh(entity)

@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.smart_reason import stamp
 from app.modules.billing.models import BillingAuditAction, BillingAuditLog
 from app.modules.billing.repositories.audit import BillingAuditLogRepository
 
@@ -47,7 +48,7 @@ class BillingAuditService:
             organization_id,
             actor_id=actor_id, action=action,
             entity_type=entity_type, entity_id=entity_id,
-            old_values=_json_safe(old_values), new_values=_json_safe(new_values),
+            old_values=_json_safe(old_values), new_values=_json_safe(stamp(new_values)),
             changes=_json_safe(changes), ip_address=ip_address,
             user_agent=user_agent, request_id=request_id,
         )
@@ -69,7 +70,7 @@ class BillingAuditService:
             organization_id=organization_id,
             actor_id=actor_id, action=action,
             entity_type=entity_type, entity_id=entity_id,
-            old_values=_json_safe(old_values), new_values=_json_safe(new_values),
+            old_values=_json_safe(old_values), new_values=_json_safe(stamp(new_values)),
             changes=_json_safe(changes), ip_address=ip_address,
             user_agent=user_agent, request_id=request_id,
         )

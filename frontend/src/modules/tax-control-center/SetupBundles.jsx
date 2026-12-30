@@ -41,6 +41,13 @@ function Part({ part, ticked, onTick, details }) {
   );
 }
 
+/** One suggestion for the ticked requests (item 328): the move's facts name the sale types too, so they stand for both. */
+function bundleHelp(chosen) {
+  const move = chosen.find((p) => p.kind === "regime_migration");
+  const rows = move ? [move] : chosen;
+  return rows.length ? { staff: true, action: "approve", type: rows[0].kind, ids: rows.map((p) => p.id) } : null;
+}
+
 export function SetupBundle({ bundle, focused, busy, onDecide, detailsOf }) {
   const ref = useFocused(focused);
   const open = bundle.parts.filter((p) => p.can_decide);
@@ -83,7 +90,7 @@ export function SetupBundle({ bundle, focused, busy, onDecide, detailsOf }) {
         {!chosen.length && <span className={`text-xs ${MUTED}`}>{open.length ? "Tick at least one request." : open.length === 0 && bundle.parts[0]?.reason_if_not}</span>}
       </div>
       {asking && <ReasonModal open item={bundle.title} title={`${asking === "reject" ? "Reject" : "Approve"} ${count}`} submitLabel={asking === "reject" ? "Reject" : "Approve"}
-        busy={false} error={null} minLength={DECISION_REASON_MIN} onCancel={() => setAsking(null)}
+        busy={false} error={null} minLength={DECISION_REASON_MIN} onCancel={() => setAsking(null)} help={asking === "approve" ? bundleHelp(chosen) : null}
         description={`One reason for ${chosen.length === 1 ? "this request" : `these ${chosen.length} requests`}. Each one is recorded separately. What you did not tick keeps waiting.`}
         onSubmit={(reason) => { const approve = asking === "approve"; setAsking(null); onDecide(bundle, chosen, approve, reason); }}>
         <ul className="list-disc pl-5 text-sm">{chosen.map((p) => <li key={p.key}>{p.label}</li>)}</ul>

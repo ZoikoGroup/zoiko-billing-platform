@@ -675,7 +675,7 @@ class ProductCreate(BaseModel):
     country: Optional[str] = Field(None, max_length=100)
     gst_vat_group: Optional[str] = Field(None, max_length=50)
     sold_by_entity_id: Optional[int] = Field(None, ge=1, le=2147483647)
-    tax_inclusive: bool = False
+    tax_inclusive: Optional[bool] = Field(None, description="Left out, the product follows the setting New items include tax")
     is_subscribable: bool = False
     is_usage_billable: bool = False
     is_active: bool = True

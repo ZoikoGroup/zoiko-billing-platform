@@ -1,3 +1,5 @@
+import { forgetReason } from "../../service/reasonNote";
+import SmartReason from "../../components/SmartReason";
 import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
@@ -55,7 +57,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
 
   /** Item 227: who may decide this request. The server says so for this person, and refuses the rest whatever is shown here. */
   const mayDecide = (m) => m.status === "REQUESTED" && canDecide && m.can_decide !== false;
-  const decide = (m, yes) => act(() => decideMigration(m.id, yes, { reason: note.trim(), ...(m.needs_confirmation ? { confirm_self_approval: self } : {}) }), yes ? "Approved. Zoiko confirms next." : "Rejected.")
+  const decide = (m, yes) => act(() => { if (!yes) forgetReason(); return decideMigration(m.id, yes, { reason: note.trim(), ...(m.needs_confirmation ? { confirm_self_approval: self } : {}) }); }, yes ? "Approved. Zoiko confirms next." : "Rejected.")
     .then((ok) => ok && onChanged?.());
   if (state.loading || !state.enabled) return null;
   if (regimeIs(entity.tax_regime, "GOVERNED") && items.length === 0) return null;
@@ -107,7 +109,8 @@ export default function MigrationPanel({ entity, user, onChanged }) {
               <div><label htmlFor={`${id}-d`} className="block text-xs font-medium">Effective date</label>
                 <DateInput id={`${id}-d`} value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
               <div><label htmlFor={`${id}-r`} className="block text-xs font-medium">Reason</label>
-                <input id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
+                <input id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+                <SmartReason ask={{ action: "request", type: "regime_migration", ids: [entity.id], dryRun: Boolean(dry) }} value={reason} onPick={setReason} /></div>
               <ReasonButton type="submit" size="sm" loading={busy} reason={!(ready.can_request ?? ready.ready) ? 'Fix the items marked "Fix first" first.' : !date ? "Choose an effective date first." : reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Request the move</ReasonButton>
             </form>
           )}
@@ -132,6 +135,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
                   <input aria-label="Reason for this decision" value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Reason (at least ${DECISION_REASON_MIN} characters)`} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1 text-xs" />
                   <Button size="sm" disabled={busy || note.trim().length < DECISION_REASON_MIN || (m.needs_confirmation && !self)} onClick={() => decide(m, true)}>Approve</Button>
                   <Button size="sm" variant="secondary" disabled={busy || note.trim().length < DECISION_REASON_MIN} onClick={() => decide(m, false)}>Reject</Button>
+                  <div className="w-full"><SmartReason label="Suggested reason to approve" ask={{ action: "approve", type: "regime_migration", ids: [m.id] }} value={note} onPick={setNote} /></div>
                   {m.needs_confirmation && (
                     <label className="flex w-full items-center gap-2 text-xs"><input type="checkbox" checked={self} onChange={(e) => setSelf(e.target.checked)} /> I am the only admin and approve my own request.</label>
                   )}

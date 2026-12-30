@@ -13,6 +13,8 @@ import {
   DecisionBar, EntitySelect, EvidenceUpload, SectionTitle, TenantEvidenceExport, canPropose, useLegalEntities, useTenantNames,
 } from "./common";
 import NumberCheck from "./NumberCheck";
+import RegistrationCertificate from "./RegistrationCertificate";
+import { CHECK_DAY_WARNING, EFFECTIVE_DATE_HINT, effectiveDateLabel, looksLikeCheckDay } from "./registrationDate";
 import { GstinFeedback } from "./GstinInput";
 import { isIndianGstRegistration } from "./indiaGst";
 import {
@@ -51,7 +53,7 @@ function SimpleForm({ open, title, fields, onClose, onSubmit, submitLabel, descr
                submitLabel={submitLabel} description={description} size="lg">
       <FormGrid>
         {fields.filter((f) => !f.hidden?.(form)).map((f) => (
-          <Field key={f.key} label={f.label} htmlFor={`${base}-${f.key}`} required={f.required} hint={f.hint}>
+          <Field key={f.key} label={typeof f.label === "function" ? f.label(form) : f.label} htmlFor={`${base}-${f.key}`} required={f.required} hint={f.hint}>
             {f.options ? (
               <Select id={`${base}-${f.key}`} value={form[f.key] ?? ""} onChange={set(f.key)} required={f.required}
                       placeholder="Choose…" options={typeof f.options === "function" ? f.options(form) : f.options} />
@@ -152,8 +154,9 @@ export function ObligationsScreen({ user }) {
               </p>
             )}
             {proposer && !r.evidence_attached && (
-              <div className="mt-2"><EvidenceUpload kind="registrations" id={r.id} label="Registration certificate" onDone={() => setReload((n) => n + 1)} /></div>
+              <div className="mt-2"><EvidenceUpload kind="registrations" id={r.id} label="Registration certificate" later="You can replace it later, with a reason." onDone={() => setReload((n) => n + 1)} /></div>
             )}
+            <RegistrationCertificate registration={r} canReplace={proposer} nameOf={nameOf} onDone={() => setReload((n) => n + 1)} />
             <NumberCheck registration={r} canRecord={["org_admin", "finance_approver"].includes(user?.role)} onDone={() => setReload((n) => n + 1)} />
             <TenantEvidenceExport user={user} kind="registration" id={r.id} />
           </li>
@@ -196,7 +199,9 @@ export function ObligationsScreen({ user }) {
                       hint: "Leave empty for a registration that covers the whole country." },
                     common[2],
                     { key: "registration_number", label: "Registration number", required: true, feedback: gstinFeedback },
-                    { key: "valid_from", label: "Valid from", type: "date", required: true },
+                    { key: "valid_from", label: (f) => effectiveDateLabel(f.country_code), type: "date", required: true, hint: EFFECTIVE_DATE_HINT,
+                      feedback: (f) => (looksLikeCheckDay(f.valid_from, regs.items.filter((r) => !f.seller_entity_id || String(r.seller_entity_id) === String(f.seller_entity_id)))
+                        ? <p role="status" className="mt-1 text-xs font-medium text-amber-900 dark:text-amber-200">{CHECK_DAY_WARNING}</p> : null) },
                     { key: "valid_to", label: "Valid to (exclusive)", type: "date" },
                     { key: "evidence_ref", label: "Evidence reference" }]}
                   onSubmit={async (f) => { await createRegistration(clean({ ...f, seller_entity_id: num(f.seller_entity_id),

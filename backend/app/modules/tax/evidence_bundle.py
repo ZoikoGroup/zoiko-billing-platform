@@ -257,7 +257,13 @@ def _tenant_record(db: Session, organization_id: int, kind: str, record_id: int)
                       "restored_at": a.restored_at}
                      for a in db.query(TaxDuplicateRowArchive).filter(TaxDuplicateRowArchive.batch_id == row.id)]
     file_id = getattr(row, "evidence_file_id", None)
-    if file_id:
+    if file_id and kind == "registration":                       # item 325: every certificate, the replaced ones too
+        from app.modules.tax.registration_certificate import _files
+
+        files = _files(db, row)
+        evidence += [{"document_sha256": f.sha256, "media_type": f.media_type, "size_bytes": f.size_bytes, "uploaded_at": f.created_at,
+                      **({"current": n == len(files)} if len(files) > 1 else {})} for n, (f, _entry) in enumerate(files, start=1)]
+    elif file_id:
         stored = db.get(TaxEvidenceFile, file_id)
         if stored is not None and stored.organization_id == organization_id:
             evidence.append({"document_sha256": stored.sha256, "media_type": stored.media_type,

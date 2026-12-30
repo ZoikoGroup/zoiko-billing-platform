@@ -30,6 +30,7 @@ const PRODUCT_FIELDS = [
   { value: "country",            label: "Country",              required: false },
   { value: "gst_vat_group",      label: "GST/VAT Group",        required: false },
   { value: "tax_code",           label: "Tax Code",             required: false },
+  { value: "tax_inclusive",      label: "Price includes tax (yes/no)", required: false },
   { value: "invoice_description",label: "Invoice Description",  required: false },
   { value: "status",             label: "Status",               required: false },
   { value: "billing_frequency",  label: "Billing Frequency",    required: false },

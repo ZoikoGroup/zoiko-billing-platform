@@ -34,3 +34,17 @@ it("shows the recorded check, and nothing for a country without a checker", () =
   rerender(<NumberCheck registration={{ ...REG, country_code: "FR" }} canRecord onDone={() => {}} />);
   expect(screen.queryByTestId("number-check-5")).toBeNull();
 });
+it("item 326: a new registration that waits can be checked; the waiting check has its own line, and stays as history", () => {
+  const look = { place: "ABN Lookup", checked_on: "2026-12-29", result: "valid", name: "Test AU Pty Ltd", filename: "abn.pdf" };
+  const show = (r) => <NumberCheck registration={{ ...REG, ...r }} canRecord onDone={() => {}} />;
+  const { rerender } = render(show({ status: "PENDING", check_state: "pending" }));
+  expect(screen.getByRole("button", { name: "Record a check" })).toBeInTheDocument();
+  rerender(show({ status: "PENDING", check_state: "pending", number_check_beside: { ...look, state: "waiting" } }));
+  expect(screen.getByTestId("number-check-5")).toHaveTextContent("Looked up at ABN Lookup on 29 Dec 2026: the number is valid, Test AU Pty Ltd. File: abn.pdf This check waits for your Finance Approver, separately from the registration.");
+  expect(screen.queryByRole("button")).toBeNull();
+  rerender(show({ status: "PENDING", check_state: "rejected", number_check_beside: { ...look, state: "registration_rejected" } }));
+  expect(screen.getByTestId("number-check-5")).toHaveTextContent("kept as history");
+  expect(screen.queryByRole("button")).toBeNull();
+  rerender(show({ status: "ACTIVE", check_state: "pending" }));
+  expect(screen.queryByRole("button")).toBeNull();
+});

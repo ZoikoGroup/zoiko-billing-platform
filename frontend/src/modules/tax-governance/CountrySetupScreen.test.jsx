@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   countries: vi.fn(), detail: vi.fn(), reg: vi.fn(), sale: vi.fn(), codes: vi.fn(), products: vi.fn(), customers: vi.fn(),
   entity: vi.fn(), update: vi.fn(), numbering: vi.fn(), open: vi.fn(), old: vi.fn(),
 }));
+vi.mock("../../service/reasonHelpService", () => ({ getReasonHelp: vi.fn().mockResolvedValue({ suggestion: "Albion UK Ltd is ready to start automatic VAT in the United Kingdom.", token: "t.s", recent: [] }) }));
 vi.mock("./governanceService", () => ({
   listSetupCountries: (...a) => m.countries(...a),
   getCountrySetup: (...a) => m.detail(...a),
@@ -117,7 +118,7 @@ describe("Set up a country", () => {
     renderScreen();
     await chooseUk();
     fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB123456789" } });
-    fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: "2026-01-01" } });
+    fireEvent.change(screen.getByLabelText(/Effective date of registration \(from the VAT certificate\)/), { target: { value: "2026-01-01" } });
     m.detail.mockResolvedValue(detail({ registration: { registration_id: 1, number: "•••••6789", state: "waiting",
       waiting_for: "your Finance Approver", valid_from: "2026-01-01" } }));
     fireEvent.click(screen.getByRole("button", { name: "Save number" }));
@@ -500,12 +501,14 @@ describe("Set up a country: less manual work (items 203 to 225)", () => {
     await waitFor(() => expect(m.products).toHaveBeenCalledWith([{ product_id: 5, tax_code_id: 3 }]));
   });
 
-  it("225: asks Zoiko with a ready-filled reason, then shows that it is requested", async () => {
+  it("225: asks Zoiko with a suggested reason, one click (item 328), then shows that it is requested", async () => {
     m.detail.mockResolvedValue(detail({ migrationEnabled: false }));
     m.open.mockResolvedValue({ state: "asked" });
     renderScreen();
     await chooseUk();
     fireEvent.click(screen.getByRole("button", { name: "Ask Zoiko to open it", hidden: true }));
+    expect(screen.getByLabelText(/Why/)).toHaveValue("");
+    fireEvent.click(await screen.findByRole("button", { name: "Use this reason", hidden: true }));
     expect(screen.getByLabelText(/Why/)).toHaveValue("Albion UK Ltd is ready to start automatic VAT in the United Kingdom.");
     const asked = detail({ migrationEnabled: false });
     asked.steps.review.opening = { state: "asked" };

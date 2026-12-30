@@ -1,3 +1,4 @@
+import { shortDate } from "../../utils/dateText";
 import { useEffect, useId, useState } from "react";
 import { AlertTriangle, Building2, Clock, Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -22,7 +23,7 @@ import {
 } from "./common";
 import {
   createLegalEntity, getRegimeEligibility, listRegimeChanges, proposeRegimeChange,
-  setDefaultLegalEntity, updateLegalEntity, withdrawRegimeChange,
+  setDefaultLegalEntity, updateLegalEntity, applyCheckedName, withdrawRegimeChange,
 } from "./governanceService";
 import { getIssuingCompany, getKnownTowns } from "./smartHelpService";
 
@@ -307,6 +308,13 @@ export function EntitiesScreen({ user }) {
     catch (err) { setActionError(err?.message || "Couldn't save the timezone."); }
     finally { setBusy(null); }
   };
+  const takeCheckedName = async (e) => {                             // item 327: one click, written to the audit log
+    setBusy(`name-${e.id}`);
+    setActionError(null);
+    try { await applyCheckedName(e.id, e.name_as_checked.name); setReload((n) => n + 1); }
+    catch (err) { setActionError(err?.message || "Couldn't change the name."); }
+    finally { setBusy(null); }
+  };
   const makeDefault = async (e) => {
     setBusy(e.id);
     setActionError(null);
@@ -333,6 +341,12 @@ export function EntitiesScreen({ user }) {
               <span className={`font-semibold ${STRONG}`}>{e.entity_code} — {e.legal_name}</span>
               <TaxStatusBadge status={e.tax_regime} />
             </div>
+            {e.name_as_checked && (
+              <div data-testid={`checked-name-${e.id}`} className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                <span>{e.name_as_checked.place} shows this company as “{e.name_as_checked.name}” (checked on {shortDate(e.name_as_checked.checked_on)}).</span>
+                {admin && <Button size="sm" loading={busy === `name-${e.id}`} onClick={() => takeCheckedName(e)}>Use the name as {e.name_as_checked.place} shows it</Button>}
+              </div>
+            )}
             <DefinitionList rows={[
               ["Country", placeName(e.country_code, e.subdivision_code) || null],
               ["Timezone", e.timezone || <NoTimezone entity={e} admin={admin} busy={busy === `tz-${e.id}`} onUse={saveTimezone} />], ["Primary tax ID", e.tax_id_from_registration ? <span key="t">{e.primary_tax_id} <FromRegistration /></span> : e.primary_tax_id],

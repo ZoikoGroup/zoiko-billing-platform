@@ -117,7 +117,7 @@ function Batches({ user, reloadKey, onChanged }) {
               </p>
             )}
             {b.evidence_sha256 && <p className={`text-xs ${MUTED}`}>Evidence SHA-256: <code className="break-all">{b.evidence_sha256}</code></p>}
-            <DecisionBar user={user} record={b} proposerId={b.proposed_by} noun="remediation batch"
+            <DecisionBar user={user} record={b} proposerId={b.proposed_by} noun="remediation batch" helpType="remediation_batch"
                          decide={decideRemediation} withdraw={withdrawRemediation} withdrawRoles={["org_admin"]}
                          onDone={onChanged} />
             <ActionBar busyKey={busy} actions={[

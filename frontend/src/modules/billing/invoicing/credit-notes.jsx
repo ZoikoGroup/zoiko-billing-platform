@@ -1,3 +1,4 @@
+import SmartReason from "../../../components/SmartReason";
 import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import GovernedCreditNoteModal from "../tax/governed-credit-note";
@@ -582,6 +583,7 @@ export default function CreditNotesPage() {
               <textarea value={createForm.reason} onChange={(e) => setCreateForm((p) => ({ ...p, reason: e.target.value }))} rows={2} placeholder="Reason for credit note" className={inputClass} />
               <p className="mt-1 text-xs text-slate-600">{reasonHint(createPrints, createForm.customer_note)}</p>
               <ReasonTemplates country={printsReason ? "AU" : null} number={null} value={createForm.reason} onPick={(reason) => setCreateForm((p) => ({ ...p, reason }))} />
+              <SmartReason ask={{ action: "request", type: "credit_note" }} value={createForm.reason} onPick={(reason) => setCreateForm((p) => ({ ...p, reason }))} />
               <ReasonMismatch reason={createForm.reason} full={createForm.credit_note_type === "full_credit"} />
             </div>
             <div>

@@ -50,7 +50,7 @@ from app.modules.tax.models import (
     EntityTaxRegistration,
     SellerLegalEntity,
 )
-from app.modules.tax import number_fill
+from app.modules.tax import number_check, number_fill
 from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.tax.identifier_crypto import last4, mask_from_last4
 from app.modules.tax.policy_service import current_availability
@@ -264,7 +264,7 @@ class TenantTaxService:
                                       "they approve or reject it.")
         if tenant_has_finance_approver(self.db, organization_id):
             # The registration stays as it is (and stays effective) until the Finance Approver approves the change.
-            row.pending_changes = {k: _plain(v) for k, v in changes.items()}
+            row.pending_changes = number_check.with_beside(row, {k: _plain(v) for k, v in changes.items()})
             row.check_state, row.check_proposed_by = "pending", actor_id
             row.checked_by = row.checked_at = row.check_reason = None
             self.db.flush()
@@ -299,7 +299,7 @@ class TenantTaxService:
                       entity_type="EntityTaxRegistration", entity_id=row.id,
                       refusal="You proposed this change; a different user must approve or reject it.")
         reason = require_decision_reason(reason, approve)
-        changes = _restore(row.pending_changes or {})
+        changes = _restore(number_check.own_changes(row))
         new_record = row.status == RegistrationStatus.PENDING and set(changes) == {"status"} and row.updated_at is None
         if approve:
             if changes.get("verification_status") == VerificationStatus.VERIFIED and self._is_indian_gst(row):
@@ -312,7 +312,10 @@ class TenantTaxService:
             row.updated_by, row.updated_at = approver_id, _now()
         # A rejected new registration stays PENDING (never effective); a rejected change leaves the row as it was.
         row.check_state = "approved" if approve else "rejected"
-        row.pending_changes = None
+        waiting = number_check.waiting_check(row)
+        row.pending_changes = number_check.with_beside(row, None)
+        if waiting is not None and new_record and not approve:     # item 326: nothing left to decide; the check stays as history
+            row.pending_changes = {number_check.BESIDE: {**waiting, "state": "registration_rejected"}}
         row.checked_by, row.checked_at, row.check_reason = approver_id, _now(), reason
         self.db.flush()
         if approve:
@@ -822,7 +825,8 @@ def attach_obligation_evidence(db, organization_id: int, actor_id: int, kind: st
     if kind == "legal_basis" and row.status != TenantApprovalStatus.PROPOSED:
         raise BadRequestException(f"Legal basis {row.id} is {row.status.name}; evidence is attached while proposed.")
     if row.evidence_file_id is not None:
-        raise BadRequestException("This record already has its evidence document; it is write-once.")
+        raise BadRequestException("This record already has its evidence document; it is write-once."
+                                  + (" Use Replace, with a reason." if kind == "registration" else ""))
     stored = store_evidence_file(db, organization_id, actor_id, content=content, media_type=media_type,
                                  filename=filename, expected_sha256=expected_sha256)
     row.evidence_file_id = stored.id
@@ -839,7 +843,12 @@ def obligation_evidence(db, organization_id: int, kind: str, record_id: int):
 
     model = EntityTaxRegistration if kind == "registration" else EntityTaxLegalBasis
     row = db.query(model).filter(model.id == record_id, model.organization_id == organization_id).first()
-    stored = db.get(TaxEvidenceFile, row.evidence_file_id) if row is not None and row.evidence_file_id else None
+    if kind == "registration" and row is not None:
+        from app.modules.tax.registration_certificate import current
+
+        stored = current(db, row)                                 # item 325: the newest certificate
+    else:
+        stored = db.get(TaxEvidenceFile, row.evidence_file_id) if row is not None and row.evidence_file_id else None
     if stored is None or stored.organization_id != organization_id:
         raise NotFoundException("Evidence", record_id)
     return stored
@@ -863,6 +872,16 @@ def _number_check(row: EntityTaxRegistration) -> Optional[dict]:
     return {k: said.get(k) for k in ("place", "checked_on", "result", "name", "address", "filename")}
 
 
+def _certificates(row: EntityTaxRegistration) -> list:
+    """Every certificate the registration has had, oldest first (item 325)."""
+    from sqlalchemy.orm import object_session
+
+    from app.modules.tax.registration_certificate import history
+
+    db = object_session(row) if row.evidence_file_id else None
+    return history(db, row) if db is not None else []
+
+
 def view_registration(row: EntityTaxRegistration) -> dict:
     return {
         "id": row.id, "seller_entity_id": row.seller_entity_id, "jurisdiction_id": row.jurisdiction_id,
@@ -874,9 +893,10 @@ def view_registration(row: EntityTaxRegistration) -> dict:
         "verification_method": row.verification_method, "verified_at": row.verified_at,
         "number_check": _number_check(row),
         "verification_expires_at": row.verification_expires_at, "evidence_ref": row.evidence_ref,
-        "evidence_attached": row.evidence_file_id is not None,
+        "evidence_attached": row.evidence_file_id is not None, "certificates": _certificates(row),
         "notes": row.notes, "created_by": row.created_by, "created_at": row.created_at,
-        "check_state": row.check_state, "pending_changes": row.pending_changes,
+        "number_check_beside": number_check.view_beside(row),
+        "check_state": row.check_state, "pending_changes": number_check.own_changes(row) or None,
         "check_proposed_by": row.check_proposed_by, "checked_by": row.checked_by, "checked_at": row.checked_at,
         "check_reason": row.check_reason,
         "country_code": row.country_code, "subdivision_code": row.subdivision_code, "geo_review": row.geo_review,
