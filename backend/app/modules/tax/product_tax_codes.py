@@ -69,10 +69,7 @@ def suggest(db: Session, organization_id: int, product_ids: List[int]) -> dict:
 
 def propose(db: Session, organization_id: int, actor_id: int, items: List[dict], reason: str = "Chosen on the Products page") -> dict:
     """One request for the Finance Approver from the accepted rows (an own proposal per product, sent as one batch)."""
-    from app.modules.billing.models import BillingAuditAction, BillingAuditLog
-    from app.modules.billing.services.audit_service import BillingAuditService
     from app.modules.tax import country_setup
-    from app.modules.tax.approval_notices import approval_requested
 
     country_setup._limit(items)
     many = len(items) > 1
@@ -80,15 +77,27 @@ def propose(db: Session, organization_id: int, actor_id: int, items: List[dict],
     created = [r["proposal_id"] for r in done["items"] if r["result"] == "created"]
     batch_id = None
     if many and created:
-        BillingAuditService(db).log_no_commit(organization_id, actor_id, BillingAuditAction.CREATE, BATCH, None,
-                                              new_values={"proposals": created, "reason": reason})
-        db.flush()
-        batch_id = db.query(BillingAuditLog.id).filter(BillingAuditLog.organization_id == organization_id, BillingAuditLog.entity_type == BATCH
-                                                       ).order_by(BillingAuditLog.id.desc()).limit(1).scalar()
-        approval_requested(db, organization_id, actor_id, f"Tax codes for {len(created)} product{'' if len(created) == 1 else 's'}",
-                           entity_type=BATCH, entity_id=batch_id)
+        batch_id = send_batch(db, organization_id, actor_id, created, reason)
         db.commit()
     return {**done, "batch_id": batch_id, "sent": len(created)}
+
+
+def send_batch(db: Session, organization_id: int, actor_id: int, proposals: List[int], reason: str) -> Optional[int]:
+    """These proposals as one request, with one notice to the Finance Approver. The caller commits."""
+    from app.modules.billing.models import BillingAuditAction, BillingAuditLog
+    from app.modules.billing.services.audit_service import BillingAuditService
+    from app.modules.tax.approval_notices import approval_requested
+
+    if not proposals:
+        return None
+    BillingAuditService(db).log_no_commit(organization_id, actor_id, BillingAuditAction.CREATE, BATCH, None,
+                                          new_values={"proposals": proposals, "reason": reason})
+    db.flush()
+    batch_id = db.query(BillingAuditLog.id).filter(BillingAuditLog.organization_id == organization_id, BillingAuditLog.entity_type == BATCH
+                                                   ).order_by(BillingAuditLog.id.desc()).limit(1).scalar()
+    approval_requested(db, organization_id, actor_id, f"Tax codes for {len(proposals)} product{'' if len(proposals) == 1 else 's'}",
+                       entity_type=BATCH, entity_id=batch_id)
+    return batch_id
 
 
 def batches(db: Session, organization_id: int, waiting: dict) -> list:

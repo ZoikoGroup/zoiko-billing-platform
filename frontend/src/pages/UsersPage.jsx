@@ -11,7 +11,8 @@ import { phoneInput, phoneProblem, PHONE_HINT } from "../utils/phone-rules";
 import { personNameError } from "../utils/text-validation";
 import { checkEmail } from "../utils/credential-rules";
 import EmailFieldError from "../components/EmailFieldError";
-import { ROLE_LABELS } from "../config/roles";
+import RoleChip from "../components/RoleChip";
+import EmailInUse, { useEmailUse } from "../modules/super-admin/EmailInUse";
 
 // This page is scoped to Organization Admins only — one tenant-facing
 // administrator role per organization. Billing/finance/auditor roles are
@@ -453,7 +454,7 @@ export default function UsersPage() {
                   {name || u.email}
                 </span>
                 <span className="block truncate text-xs text-slate-500" title={u.email}>{u.email_released ? "Email released" : u.email}</span>
-                {u.role && u.role !== FIXED_ROLE && <span className="block text-[11px] text-slate-500">{ROLE_LABELS[u.role] || u.role}</span>}
+                {u.role && u.role !== FIXED_ROLE && <span className="mt-1 block"><RoleChip role={u.role} /></span>}
               </span>
             </span>
           );
@@ -778,6 +779,8 @@ function InviteUserModal({ organizations, onClose, onInvited }) {
   };
   const [form, setForm] = useState(EMPTY_FORM);
   const [emailChecked, setEmailChecked] = useState(false);
+  const inUse = useEmailUse(form.organization_id);
+  const [freed, setFreed] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -803,6 +806,7 @@ function InviteUserModal({ organizations, onClose, onInvited }) {
     setBusy(true);
     setError(null);
     try {
+      if (await inUse.check(form.email)) return;               // item 336: say it before anything is sent
       const created = await apiFetch("/api/super-admin/users/invite", {
         method: "POST",
         body: {
@@ -848,8 +852,10 @@ function InviteUserModal({ organizations, onClose, onInvited }) {
           </Field>
         </div>
         <Field label="Email" htmlFor="invite-email" required>
-          <input id="invite-email" type="email" required value={form.email} onChange={set("email")} onBlur={() => setEmailChecked(true)} aria-invalid={emailProblem ? true : undefined} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
-          <EmailFieldError id="invite-email-error" problem={emailProblem} onUse={(v) => setValue("email", v)} />
+          <input id="invite-email" type="email" required value={form.email} onChange={(e) => { set("email")(e); inUse.clear(); setFreed(null); }} onBlur={() => { setEmailChecked(true); inUse.check(form.email); }} aria-invalid={emailProblem ? true : undefined} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+          <EmailFieldError id="invite-email-error" problem={emailProblem} onUse={(v) => { setValue("email", v); inUse.check(v); }} />
+          <EmailInUse key={inUse.use?.account?.id} use={inUse.use} organizationId={form.organization_id} onReleased={(email) => { inUse.clear(); setFreed(email); }} />
+          {freed && <p role="status" className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-950">{freed} is free now. You can send the invite.</p>}
         </Field>
         <Field label="Phone" htmlFor="invite-phone" error={phoneError} hint={PHONE_HINT}>
           <input id="invite-phone" type="tel" aria-invalid={phoneError ? true : undefined} value={form.phone} onChange={phoneInput(set("phone"))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />

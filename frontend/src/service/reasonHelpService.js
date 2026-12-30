@@ -1,9 +1,10 @@
 import { api } from "./api";
 
 /** Item 328: { suggestion, token, recent }. Read-only. `staff` asks Zoiko's own route. */
-export function getReasonHelp({ staff, action, type, ids = [], flag, mode, dryRun }) {
+export function getReasonHelp({ staff, action, type, ids = [], flag, mode, dryRun, roles = [] }) {
   const q = new URLSearchParams({ action, type });
   ids.filter((i) => i != null).forEach((i) => q.append("id", i));
+  roles.forEach((r) => q.append("platform_role", r));
   if (flag) q.set("flag", flag);
   if (mode) q.set("mode", mode);
   if (dryRun) q.set("dry_run", "true");

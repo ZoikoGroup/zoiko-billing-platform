@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import React, { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 
@@ -120,6 +121,8 @@ export default function StaffInvitePanel({ open, config, form, setForm, emailErr
           <label className="block text-sm font-medium text-slate-700">Reason (kept in the audit log)
             <textarea rows={2} maxLength={500} className={`${INPUT} border-slate-300 py-2`} value={form.reason}
                       onChange={(e) => setForm({ ...form, reason: e.target.value })} required minLength={INVITE_MIN_REASON} /></label>
+          <SmartReason ask={form.roles.length && !conflicts.length ? { staff: true, action: "request", type: "staff_invite", roles: [...form.roles].sort() } : null}
+            value={form.reason} onPick={(reason) => setForm((f) => ({ ...f, reason }))} />
           {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
         </form>
 

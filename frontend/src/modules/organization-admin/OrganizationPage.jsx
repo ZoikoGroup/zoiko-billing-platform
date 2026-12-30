@@ -198,8 +198,14 @@ const styles = `
   .org-dash .completeness-pct{ font-size:18px; font-weight:800; color:var(--ink); }
   .org-dash .meter{ height:6px; border-radius:99px; background:#E2E8F0; overflow:hidden; margin:8px 0 6px; }
   .org-dash .meter > span{ display:block; height:100%; border-radius:99px; transition:width .7s ease; }
-  .org-dash .completeness-hint{ font-size:11.5px; color:var(--ink-faint); margin:0; }
-  .org-dash .link-btn{ background:none; border:none; padding:0; color:var(--primary); font-weight:600; font-size:11.5px; cursor:pointer; }
+  .org-dash .completeness-hint{ font-size:12px; color:var(--ink-soft); margin:0; }
+  .org-dash .link-btn{ background:none; border:none; padding:0; color:var(--primary-deep); font-weight:600; font-size:12.5px; cursor:pointer; text-decoration:underline; }
+  .org-dash .link-btn:focus-visible{ outline:2px solid var(--primary); outline-offset:2px; border-radius:4px; }
+  .org-dash .missing-list{ list-style:none; margin:4px 0 0; padding:0; display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12.5px; color:var(--ink-soft); max-width:320px; }
+  @media (max-width:640px){ .org-dash .missing-list{ max-width:none; } .org-dash .missing-list .link-btn{ min-height:44px; } }
+  .org-dash .not-set{ display:inline-block; font-family:inherit; font-size:12px; font-style:italic; font-weight:500; color:#92400E; background:#FFFBEB; border:1px dashed #D97706; border-radius:6px; padding:0 7px; line-height:1.6; }
+  .org-dash .label-line{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .org-dash .form-field input::placeholder{ font-style:italic; }
   .org-dash .link-btn:hover{ text-decoration:underline; }
   .org-dash .row .value a{ color:var(--primary-deep); text-decoration:none; display:inline-flex; align-items:center; gap:4px; }
   .org-dash .row .value a:hover{ text-decoration:underline; }
@@ -432,6 +438,9 @@ function StripeStatusPill({ status }) {
   );
 }
 
+/** Item 333: an empty field never looks like a saved value. */
+const NotSet = (props) => <span className="not-set" {...props}>Not set</span>;
+
 const DetailRow = ({ label, value, mono, faint, pill, href, external, children }) => (
   <div className="row">
     <span className="label">{label}</span>
@@ -445,7 +454,7 @@ const DetailRow = ({ label, value, mono, faint, pill, href, external, children }
           <a href={href} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined}>
             {value}{external && <ExternalLink size={12} aria-hidden="true" />}
           </a>
-        ) : (value || "—")}
+        ) : (value || <NotSet />)}
       </span>
     )}
   </div>
@@ -466,9 +475,10 @@ const PROFILE_FIELDS = [
 export function profileCompleteness(org = {}) {
   // Item 319: the Tax ID comes from the registration; while that waits for approval it isn't missing.
   const waiting = (k) => k === "tax_no" && org.tax_registration_waiting;
-  const missing = PROFILE_FIELDS.filter(([k]) => !waiting(k) && !String(org[k] ?? "").trim()).map(([, label]) => label);
+  const fields = PROFILE_FIELDS.filter(([k]) => !waiting(k) && !String(org[k] ?? "").trim()).map(([key, label]) => ({ key, label }));
+  const missing = fields.map((f) => f.label);
   const pct = Math.round(((PROFILE_FIELDS.length - missing.length) / PROFILE_FIELDS.length) * 100);
-  return { pct, missing };
+  return { pct, missing, fields };
 }
 
 // The fiscal year normally ends the day before it starts (04-01 -> 03-31).
@@ -486,10 +496,11 @@ export function expectedFiscalYearEnd(start) {
 // type on every render, so React remounts the input and focus is lost per keystroke.
 const EditField = ({ id, label, value, onChange, onBlur, textarea, mono, error, warn, maxLength, type = "text", hint, placeholder, autoFocus, required, inputMode, autoComplete, readOnly, postcodeOf }) => {
   const Tag = textarea ? "textarea" : "input";
-  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined;
+  const empty = !String(value || "").trim() && !/leave blank/.test(placeholder || "");
+  const describedBy = [empty ? `${id}-empty` : null, error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined;
   return (
     <div className="form-field">
-      <label htmlFor={id} className={required ? "req" : undefined}>{label}</label>
+      <div className="label-line"><label htmlFor={id} className={required ? "req" : undefined}>{label}</label>{empty && <NotSet id={`${id}-empty`} />}</div>
       <Tag
         id={id}
         type={textarea ? undefined : type}
@@ -521,10 +532,11 @@ const EditField = ({ id, label, value, onChange, onBlur, textarea, mono, error, 
 const SelectField = ({ id, label, value, onChange, options, placeholder, error, hint, note, required, groups, mono }) => {
   const flat = groups ? groups.flatMap((g) => g.options) : options;
   const known = flat.some((o) => o.value === value);
-  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined;
+  const empty = !value;
+  const describedBy = [empty ? `${id}-empty` : null, error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined;
   return (
     <div className="form-field">
-      <label htmlFor={id} className={required ? "req" : undefined}>{label}</label>
+      <div className="label-line"><label htmlFor={id} className={required ? "req" : undefined}>{label}</label>{empty && <NotSet id={`${id}-empty`} />}</div>
       <select id={id} value={value || ""} onChange={(e) => onChange(e.target.value)} className={mono ? "mono" : undefined}
         aria-invalid={error ? "true" : undefined} aria-describedby={describedBy}>
         <option value="">{placeholder || "Select…"}</option>
@@ -945,7 +957,9 @@ export default function OrgAdminOrganizationPage() {
     setConfirmDiscard(false);
   };
 
-  const openEdit = () => {
+  // `field`: a missing detail that was clicked in the list; the dialog opens on it.
+  const openEdit = (field) => {
+    if (typeof field === "string") setTimeout(() => { const el = document.getElementById(`org-edit-${field}`); el?.scrollIntoView?.({ block: "center" }); el?.focus(); }, 0);
     const form = orgToForm(org);
     setEditForm(form);
     setIndustryCustom(false);
@@ -1120,10 +1134,12 @@ export default function OrgAdminOrganizationPage() {
               {profile.missing.length === 0 ? (
                 <p className="completeness-hint">All key details are filled in.</p>
               ) : (
-                <p className="completeness-hint" title={`Missing: ${profile.missing.join(", ")}`}>
-                  {profile.missing.length} detail{profile.missing.length === 1 ? "" : "s"} missing
-                  {canEdit && <> &middot; <button type="button" className="link-btn" onClick={openEdit}>Complete profile</button></>}
-                </p>
+                <>
+                  <p className="completeness-hint" id="org-missing">{profile.missing.length} detail{profile.missing.length === 1 ? "" : "s"} missing{canEdit ? ". Choose one to fill it in:" : ":"}</p>
+                  <ul className="missing-list" aria-labelledby="org-missing">
+                    {profile.fields.map((f) => <li key={f.key}>{canEdit ? <button type="button" className="link-btn" onClick={() => openEdit(f.key)}>{f.label}</button> : f.label}</li>)}
+                  </ul>
+                </>
               )}
             </div>
           </div>
@@ -1378,8 +1394,8 @@ export default function OrgAdminOrganizationPage() {
                 <h3 className="form-section-title" id="org-sec-contact">Contact</h3>
                 <div className="form-grid-3">
                   <EditField id="org-edit-email" label="Email" type="email" value={editForm.email} onChange={setField("email")} onBlur={checkEmailField} error={formErrors.email} autoComplete="email" />
-                  <EditField id="org-edit-phone" label="Phone" type="tel" value={editForm.phone} onChange={setField("phone")} error={formErrors.phone} autoComplete="tel" placeholder="+1 555 010 0000" maxLength={30} />
-                  <EditField id="org-edit-website" label="Website" type="url" value={editForm.website} onChange={setField("website")} error={formErrors.website} maxLength={500} placeholder="https://" />
+                  <EditField id="org-edit-phone" label="Phone" type="tel" value={editForm.phone} onChange={setField("phone")} error={formErrors.phone} autoComplete="tel" placeholder="e.g. +1 555 010 0000" maxLength={30} />
+                  <EditField id="org-edit-website" label="Website" type="url" value={editForm.website} onChange={setField("website")} error={formErrors.website} maxLength={500} placeholder="e.g. https://example.com" />
                 </div>
               </section>
 

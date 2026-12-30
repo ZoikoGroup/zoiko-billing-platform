@@ -17,6 +17,7 @@ from app.modules.billing.services.au_gst_document import prints_reason
 from app.modules.billing.schemas import (
     CreditNoteCreate,
     CreditNoteUpdate,
+    CreditNoteVoidRequest,
     CreditNoteResponse,
     CreditNoteListResponse,
     CreditNoteApplicationResponse,
@@ -278,11 +279,14 @@ def send_credit_note_email(
 @router.post("/{cn_id}/void", response_model=CreditNoteResponse)
 def void_credit_note(
     cn_id: int,
+    data: Optional[CreditNoteVoidRequest] = None,
     reason: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
 ):
+    """The reason comes in the body (item 331); the address is still read, for a page loaded before that."""
+    reason = data.reason if data is not None and data.reason else reason
     svc = CreditNoteService(db)
     return svc.void_credit_note(
         cn_id=cn_id,

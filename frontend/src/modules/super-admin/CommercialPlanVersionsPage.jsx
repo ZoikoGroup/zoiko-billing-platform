@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -428,7 +429,7 @@ function DraftModal({ open, onClose, mode, source, sourceLabel, planName, onSubm
 
 // Shared by Submit and Reject: a required free-text reason, the error shown
 // in place, and the dialog kept open until the action succeeds.
-function ReasonModal({ open, onClose, title, icon, label, hint, confirmLabel, tone = "primary", fallbackError, onSubmit }) {
+function ReasonModal({ open, onClose, title, icon, label, hint, confirmLabel, tone = "primary", fallbackError, help = null, onSubmit }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -467,6 +468,7 @@ function ReasonModal({ open, onClose, title, icon, label, hint, confirmLabel, to
             }}
             className={FORM_CONTROL_CLASS}
           />
+          <SmartReason ask={open ? help : null} value={reason} onPick={setReason} />
         </Field>
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
         <div className="flex items-center justify-end gap-2">
@@ -796,6 +798,7 @@ export default function CommercialPlanVersionsPage() {
         hint="Shown to the approving admin. After submitting, the draft can no longer be edited."
         confirmLabel="Submit"
         fallbackError="Failed to submit for approval."
+        help={submitTarget ? { staff: true, action: "submit", type: "plan_version", ids: [submitTarget.id] } : null}
         onSubmit={async (reason) => {
           await submitCommercialPlanVersion(submitTarget.id, reason);
           setSuccess(`Version ${submitTarget.version_number} submitted for approval.`);

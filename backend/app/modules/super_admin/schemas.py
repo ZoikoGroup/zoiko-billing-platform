@@ -182,6 +182,7 @@ class SuperAdminUserInviteRequest(BaseModel):
     phone: str = Field("", max_length=50)
     role: UserRole  # must be a TENANT role (org_admin/billing_admin/...) — validated in the service
     send_invite: bool = True
+    handover_from: list[int] = Field(default_factory=list, max_length=20)     # item 332: the Org Admins this person takes over from
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -212,6 +213,21 @@ class UserMembershipChangeRequest(BaseModel):
 class UserStatusChangeRequest(BaseModel):
     is_active: bool
     reason: str = Field(..., min_length=3)
+
+
+class EmailUseRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=200)
+    organization_id: Optional[int] = None
+
+
+class SetupCopyPreviewRequest(BaseModel):
+    source_id: int
+    target_id: int
+
+
+class SetupCopyRequest(SetupCopyPreviewRequest):
+    reason: str = Field(..., min_length=10, max_length=500)
+    mark: str = Field(..., max_length=64)          # from the preview the person looked at
 
 
 class ReleaseEmailRequest(BaseModel):
@@ -1398,6 +1414,7 @@ class OrganizationAdministratorItem(BaseModel):
     is_active: bool
     is_verified: bool
     last_login_at: Optional[datetime] = None
+    invite_sent_at: Optional[datetime] = None
 
 
 class OrganizationUserLoginItem(BaseModel):
@@ -1446,6 +1463,7 @@ class OrganizationOverviewResponse(BaseModel):
     onboarding_readiness: dict[str, str]
     onboarding_blockers: list[str]
     administrators: list[OrganizationAdministratorItem]
+    org_admin_handovers: list[dict] = []       # item 332: a new Org Admin has logged in; the previous one can go
     user_summary: OrganizationUserSummary
     recent_audit_events: list[OrganizationAuditEventItem]
     recent_privileged_grants: list[OrganizationPrivilegedGrantItem]

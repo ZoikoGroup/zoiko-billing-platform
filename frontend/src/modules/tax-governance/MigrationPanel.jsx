@@ -143,13 +143,19 @@ export default function MigrationPanel({ entity, user, onChanged }) {
                 </div>
               )}
               {isAdmin && ["REQUESTED", "APPROVED", "CONFIRMED"].includes(m.status) && (
-                <Button size="sm" variant="secondary" className="mt-2" disabled={busy} onClick={() => act(() => cancelMigration(m.id, note.trim().length >= 5 ? note : "Cancelled by the requester"), "Cancelled.").then((ok) => ok && onChanged?.())}>Cancel the request</Button>
+                <div className="mt-2 space-y-2">
+                {!mayDecide(m) && <>
+                  <input aria-label="Why cancel this request (optional)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why cancel it (optional)" className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+                  <SmartReason ask={{ action: "cancel", type: "regime_migration", ids: [m.id] }} value={note} onPick={setNote} /></>}
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => act(() => cancelMigration(m.id, note.trim().length >= 5 ? note : "Cancelled by the requester"), "Cancelled.").then((ok) => ok && onChanged?.())}>Cancel the request</Button>
+                </div>
               )}
               {m.status === "APPLIED" && m.rollback && (
                 m.rollback.can ? (isAdmin && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <input aria-label="Why roll back this move" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (audited)" className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
                     <Button size="sm" variant="secondary" disabled={busy || note.trim().length < 5} onClick={() => act(() => rollBackMigration(m.id, note), "Rolled back to legacy tax.")}>Roll back</Button>
+                    <div className="w-full"><SmartReason ask={{ action: "roll_back", type: "regime_migration", ids: [m.id] }} value={note} onPick={setNote} /></div>
                   </div>)) : <p className="mt-2 text-xs text-amber-900" role="note">{m.rollback.reason}</p>
               )}
             </li>

@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldAlert, Plus, Send, Check, X, Undo2, ShieldOff, CornerUpLeft, AlertTriangle, Clock, ShieldCheck, FileEdit } from "lucide-react";
@@ -271,6 +272,7 @@ function CreateDraftModal({ open, onClose, organizations, definitions, onCreated
         </Field>
         <Field label="Reason" htmlFor="ov-reason" required error={fieldErrors.reason} hint="Why this organization needs a non-standard value.">
           <textarea id="ov-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} className={FORM_CONTROL_CLASS} />
+          <SmartReason ask={open && orgId && definitionId ? { staff: true, action: "request", type: "override", ids: [Number(orgId), Number(definitionId)] } : null} value={reason} onPick={setReason} />
         </Field>
         {error && (
           <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 sm:col-span-2">
@@ -282,7 +284,7 @@ function CreateDraftModal({ open, onClose, organizations, definitions, onCreated
   );
 }
 
-function ReasonModal({ open, onClose, title, description, icon, submitLabel, submitVariant = "primary", tone, maxLength = 1000, onSubmit }) {
+function ReasonModal({ open, onClose, title, description, icon, submitLabel, submitVariant = "primary", tone, maxLength = 1000, help = null, onSubmit }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -326,6 +328,7 @@ function ReasonModal({ open, onClose, title, description, icon, submitLabel, sub
             }}
             className={FORM_CONTROL_CLASS}
           />
+          <SmartReason ask={open ? help : null} value={reason} onPick={setReason} />
         </Field>
         {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
         <div className="flex items-center justify-end gap-2">
@@ -754,6 +757,7 @@ export default function OverridesPage({ embedded = false } = {}) {
 
       <ReasonModal
         open={Boolean(submitTarget)}
+        help={submitTarget ? { staff: true, action: "submit", type: "override", ids: [submitTarget.id] } : null}
         onClose={() => setSubmitTarget(null)}
         title="Submit for approval"
         description={submitTarget ? `Send ${describe(submitTarget)} to another Super Admin to approve.` : undefined}
@@ -784,6 +788,7 @@ export default function OverridesPage({ embedded = false } = {}) {
 
       <ReasonModal
         open={Boolean(revokeTarget)}
+        help={revokeTarget ? { staff: true, action: "revoke", type: "override", ids: [revokeTarget.id] } : null}
         onClose={() => setRevokeTarget(null)}
         title="Revoke override"
         description={revokeTarget ? `End ${describe(revokeTarget)} now. The organization goes back to its plan's value. This can't be undone.` : undefined}
@@ -801,6 +806,7 @@ export default function OverridesPage({ embedded = false } = {}) {
 
       <ReasonModal
         open={Boolean(withdrawTarget)}
+        help={withdrawTarget ? { staff: true, action: "withdraw", type: "override", ids: [withdrawTarget.id] } : null}
         onClose={() => setWithdrawTarget(null)}
         title="Withdraw your override request"
         description={withdrawTarget ? `Pull back your request for ${describe(withdrawTarget)}. Nothing was applied yet.` : undefined}

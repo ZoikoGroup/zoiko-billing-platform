@@ -363,6 +363,7 @@ export default function PlatformStaffPage() {
         description={deactivating ? `${staffIdentity(deactivating).sub && staffIdentity(deactivating).main !== deactivating.email ? staffIdentity(deactivating).main : "This person"} will no longer be able to sign in. Recorded in the audit log.` : ""}
         warning={deactivating ? adminShortfallWarning(deactivating, staff) : null}
         confirmLabel="Deactivate account"
+        help={deactivating ? { staff: true, action: "deactivate", type: "staff", ids: [deactivating.id] } : null}
         onCancel={() => setDeactivating(null)}
         onConfirm={(reason) => runInDialog(() => setStaffActive(deactivating.id, false, reason), "Account deactivated.", () => setDeactivating(null))} />
       <StaffDisplayNameDialog user={renaming} busy={busy} error={dialogError} onCancel={() => setRenaming(null)}

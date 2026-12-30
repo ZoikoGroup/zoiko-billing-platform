@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { GitPullRequestArrow, Search, Undo2, X } from "lucide-react";
 import {
@@ -163,6 +164,7 @@ function ReverseModal({ change, onClose, onSubmit }) {
             }}
             className={FORM_CONTROL_CLASS}
           />
+          <SmartReason ask={change ? { staff: true, action: "cancel", type: "plan_change", ids: [change.id] } : null} value={reason} onPick={setReason} />
         </Field>
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
         <div className="flex items-center justify-end gap-2">

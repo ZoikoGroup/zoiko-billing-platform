@@ -259,6 +259,7 @@ def test_gap008_set_status_deactivate_fires_email(db_session):
     org = make_organization(db_session)
     actor = _make_user(db_session, email="superadmin@zoiko.io", role=UserRole.SUPER_ADMIN)
     target_user = _make_user(db_session, email="user@acme.com", org_id=org.id)
+    _make_user(db_session, email="stays@acme.com", org_id=org.id)      # item 332: never the last active Org Admin
     db_session.flush()
 
     svc = UserAdminService(db_session)

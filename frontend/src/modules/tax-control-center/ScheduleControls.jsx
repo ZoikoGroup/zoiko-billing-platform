@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import { useEffect, useId, useState } from "react";
 import { CalendarClock } from "lucide-react";
 
@@ -183,6 +184,7 @@ export function CancelSchedule({ version, kind, user, stepUp, onChanged }) {
                       })}>
                 Approve cancellation
               </Button>
+              <div className="w-full"><SmartReason label="Suggested reason to approve" ask={{ staff: true, action: "approve", type: `unschedule_${kind}`, ids: [version.id] }} value={why} onPick={setWhy} /></div>
             </div>
           ) : (
             <p className="mt-1 text-xs">A different Tax Publisher decides it.</p>
@@ -195,6 +197,7 @@ export function CancelSchedule({ version, kind, user, stepUp, onChanged }) {
                    title={asking === "reject" ? "Reject the cancellation" : "Propose cancelling this activation"}
                    description={asking === "reject" ? "The activation stays scheduled."
                      : "A different Tax Publisher must approve, with MFA. The version then returns to Approved."}
+                   help={asking === "propose" ? { staff: true, action: "request", type: `unschedule_${kind}`, ids: [version.id] } : null}
                    submitLabel={asking === "reject" ? "Reject" : "Propose"} onCancel={() => setAsking(null)}
                    onSubmit={onReason} />
     </div>

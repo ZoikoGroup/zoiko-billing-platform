@@ -292,6 +292,9 @@ class OrganizationDirectoryService:
             .order_by(User.created_at.asc(), User.id.asc())
             .all()
         )
+        from app.modules.super_admin.org_admins import handovers, invites_sent_at
+
+        invited = invites_sent_at(self.db, users)
         administrators = [
             {
                 "id": u.id,
@@ -302,6 +305,7 @@ class OrganizationDirectoryService:
                 "is_active": bool(u.is_active),
                 "is_verified": bool(u.is_verified),
                 "last_login_at": u.last_login_at,
+                "invite_sent_at": invited.get(u.id),
             }
             for u in users
             if u.role in _TENANT_ADMIN_ROLES
@@ -375,6 +379,7 @@ class OrganizationDirectoryService:
             "onboarding_readiness": lifecycle.onboarding_readiness(org),
             "onboarding_blockers": lifecycle.onboarding_blockers(org),
             "administrators": administrators,
+            "org_admin_handovers": handovers(self.db, org.id),
             "user_summary": user_summary,
             "recent_audit_events": recent_audit_events,
             "recent_privileged_grants": recent_privileged_grants,

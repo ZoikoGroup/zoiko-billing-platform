@@ -218,6 +218,10 @@ export const getProductionAcceptanceReport = () =>
 export const listOrganizations = (params = {}) =>
   api.get("/api/super-admin/organizations", { params });
 
+// Item 335: copy the setup of one group company to another. The preview has counts only; `mark` names the preview that was looked at.
+export const previewSetupCopy = (sourceId, targetId) => api.post("/api/super-admin/setup-copy/preview", { source_id: sourceId, target_id: targetId });
+export const copySetup = (body) => api.post("/api/super-admin/setup-copy", body);
+
 export const getOrganizationOverview = (organizationId) =>
   api.get(`/api/super-admin/organizations/${organizationId}/overview`);
 

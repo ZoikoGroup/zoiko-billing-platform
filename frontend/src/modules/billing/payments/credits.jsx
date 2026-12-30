@@ -1,3 +1,4 @@
+import SmartReason from "../../../components/SmartReason";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { Receipt, Search, Filter, X, RefreshCw,
@@ -368,6 +369,7 @@ export default function CreditsPage() {
             <textarea value={voidModal.reason} onChange={(e) => setVoidModal((p) => ({ ...p, reason: e.target.value }))} rows={3}
               placeholder="Enter reason for voiding..."
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            <SmartReason ask={{ action: "void", type: "credit_note", ids: [voidModal.creditId] }} value={voidModal.reason} onPick={(reason) => setVoidModal((p) => ({ ...p, reason }))} />
           </div>
       </Modal>
     )}

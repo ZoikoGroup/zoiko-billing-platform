@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core import smart_reason
 from app.core.exceptions import BadRequestException, NotFoundException
+from app.modules.tax import reason_help_more
 
 RECENT, LOOK_BACK = 3, 300
 #: What a flag of approval_advice is called in a suggestion: never its text, which can hold a name, an address or typed words.
@@ -168,6 +169,8 @@ def for_tenant(db: Session, organization_id: int, user, action: str, type_: str,
         cfg = country_setup.COUNTRIES.get(e.country_code) if e is not None else None
         text = (f"{e.legal_name} ({e.entity_code}) is ready to start automatic {cfg['tax_label'] if cfg else 'tax'}"
                 f"{f' in ' + (cfg.get('in_name') or cfg['name']) if cfg else ''}." if e is not None else None)
+    elif key in reason_help_more.TENANT:
+        text = reason_help_more.tenant(db, organization_id, key, ids)
     elif key not in ONLY_RECENT:
         raise NotFoundException("Reason help", key)
     return _answer(key, text, _recent_tenant(db, organization_id, user.id, key))
@@ -189,7 +192,8 @@ def _platform_version(db: Session, kind: str, row_id: int) -> str:
 STAFF_VERBS = {"submit": "Ready for approval", "approve": "Checked", "publish": "Approved and ready to publish"}
 
 
-def for_staff(db: Session, user, action: str, type_: str, ids: list, *, mode: Optional[str] = None, flag: Optional[str] = None) -> dict:
+def for_staff(db: Session, user, action: str, type_: str, ids: list, *, mode: Optional[str] = None, flag: Optional[str] = None,
+              roles: Optional[list] = None) -> dict:
     """The caller's right to read each kind is checked by the route."""
     key, org = f"{action}:{type_}", None
     if type_ in ("staged_rate", "tax_code_set", "rule_pack", "market_availability") and action in STAFF_VERBS:
@@ -214,6 +218,8 @@ def for_staff(db: Session, user, action: str, type_: str, ids: list, *, mode: Op
         text = f"Checked: {move_facts(db, org, m.seller_entity_id, (m.readiness or {}).get('dry_run'))}, from {_day(m.effective_date)}."
     elif type_ == "rollout":
         org, text = _rollout(db, action, ids, mode, flag)
+    elif key in reason_help_more.STAFF:
+        org, text = reason_help_more.staff(db, key, ids, mode, flag, roles or [])
     else:
         raise NotFoundException("Reason help", key)
     return _answer(key, text, _recent_staff(db, user.id, key, org))

@@ -205,3 +205,26 @@ describe("BUG-39 organization email", () => {
     expect(field).toHaveValue("shreyasa@ggg.com");
   });
 });
+
+describe("item 333: what is missing", () => {
+  it("lists each missing detail; a click opens the editor on that field, and an empty value says Not set", async () => {
+    m.details.mockResolvedValue({ ...org, email: "hello@example.com" });
+    render(<OrgAdminOrganizationPage />);
+    const list = await screen.findByRole("list", { name: /details missing/ });
+    expect([...list.querySelectorAll("li")].map((l) => l.textContent)).toEqual(expect.arrayContaining(["Phone", "Tax ID"]));
+    expect([...list.querySelectorAll("li")].map((l) => l.textContent)).not.toContain("Email");
+    expect(screen.getAllByText("Not set").length).toBeGreaterThan(3);
+    fireEvent.click(screen.getByRole("button", { name: "Phone" }));
+    await waitFor(() => expect(screen.getByLabelText("Phone")).toHaveFocus());
+    expect(screen.getByLabelText("Phone")).toHaveAccessibleDescription(/Not set/);
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "+15550100000" } });
+    expect(screen.getByLabelText("Phone")).not.toHaveAccessibleDescription(/Not set/);
+  });
+
+  it("someone who can't edit sees the names, without links", async () => {
+    m.role.value = "billing_admin";
+    render(<OrgAdminOrganizationPage />);
+    expect(await screen.findByRole("list", { name: /details missing/ })).toHaveTextContent("Tax ID");
+    expect(screen.queryByRole("button", { name: "Tax ID" })).toBeNull();
+  });
+});

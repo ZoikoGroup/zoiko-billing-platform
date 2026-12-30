@@ -1,12 +1,13 @@
 import React, { useEffect, useId, useState } from "react";
 
 import { Button, Modal } from "../../components/billing-ui";
+import SmartReason from "../../components/SmartReason";
 
 /* Zoiko staff (24 Dec 2026): one confirmation dialog for "Deactivate" and "Reject invitation", replacing window.prompt. The reason
  * is kept in the audit log; the server still applies every rule (last holder, maker != checker) and its refusal is shown here. */
 export default function StaffReasonDialog({
   open, title, description, warning, label = "Reason (kept in the audit log)", minLength = 10, confirmLabel, tone = "danger",
-  busy = false, error = null, onConfirm, onCancel,
+  busy = false, error = null, help = null, onConfirm, onCancel,
 }) {
   const [reason, setReason] = useState("");
   const id = useId();
@@ -31,6 +32,7 @@ export default function StaffReasonDialog({
       <p id={`${id}-help`} className="mt-1 text-xs text-slate-600">
         {short ? `At least ${minLength} characters (${trimmed.length}/${minLength}).` : "Thanks. This is recorded with your name."}
       </p>
+      <SmartReason ask={help} value={reason} onPick={setReason} />
       {error ? <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-sm text-red-800">{error}</p> : null}
     </Modal>
   );

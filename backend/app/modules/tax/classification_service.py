@@ -110,7 +110,7 @@ class ClassificationService:
         return q.order_by(ProductTaxClassification.id).all()
 
     def propose(self, organization_id: int, actor_id: int, *, product_id: int, tax_code_id: int,
-                reason: Optional[str] = None, hsn_sac_code: Optional[str] = None, notify: bool = True) -> ProductTaxClassification:
+                reason: Optional[str] = None, hsn_sac_code: Optional[str] = None, notify: bool = True, commit: bool = True) -> ProductTaxClassification:
         product = self._product(product_id, organization_id)
         code = self.db.get(TaxCode, tax_code_id)
         if code is None or code.code_set_version.status != PlatformVersionStatus.ACTIVE:
@@ -144,7 +144,8 @@ class ClassificationService:
         if notify:                          # one of many sent together: the whole request gives one notice (item 247)
             approval_requested(self.db, organization_id, actor_id, f"Tax code for {product.name}",
                                entity_type="ProductTaxClassification", entity_id=row.id)
-        self.db.commit()
+        if commit:                          # False: part of a bigger change that is saved, or not, as a whole (item 335)
+            self.db.commit()
         return row
 
     def impact_preview(self, organization_id: int, product_ids: Iterable[int]) -> dict:

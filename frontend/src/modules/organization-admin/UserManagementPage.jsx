@@ -36,6 +36,7 @@ import { phoneInput, phoneProblem, PHONE_HINT } from "../../utils/phone-rules";
 import { personNameError } from "../../utils/text-validation";
 import { checkEmail, lookAlikeDomain } from "../../utils/credential-rules";
 import EmailFieldError from "../../components/EmailFieldError";
+import RoleChip from "../../components/RoleChip";
 
 const INK = "#0F172A";
 const INK_SOFT = "#374151";
@@ -43,7 +44,6 @@ const INK_FAINT = "#5B6B80";
 const PRIMARY = "#2563EB";
 const SUCCESS = "#059669";
 const DANGER = "#DC2626";
-const WARNING = "#D97706";
 const LINE = "#E5E7EB";
 
 const STATUS_STYLES = {
@@ -584,12 +584,24 @@ export default function OrgAdminUserManagementPage() {
                       </div>
                     </td>
                     <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
-                      <span className="inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: "#EFF6FF", color: "#2563EB" }}>
-                        {ROLE_LABELS[u.role] || u.role}
-                      </span>
+                      <RoleChip role={u.role} />
                     </td>
                     <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
-                      <StatusPill user={u} />
+                      {getUserStatus(u) === "invited" ? (
+                        <div className="min-w-[190px] text-xs" style={{ color: INK_SOFT }}>
+                          <p className="font-semibold text-violet-800">Invited, not accepted yet{u.invite_sent_at ? ` (sent ${formatRelativeTime(u.invite_sent_at)})` : ""}</p>
+                          <div className="mt-1.5 flex gap-2">
+                            <button type="button" aria-label="Resend invitation" disabled={resendingId === u.id} aria-busy={resendingId === u.id} onClick={() => doResendInvite(u)}
+                              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 font-semibold text-slate-800 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-60 sm:min-h-8">
+                              <Mail className="w-3.5 h-3.5" aria-hidden="true" /> {resendingId === u.id ? "Sending…" : "Resend"}
+                            </button>
+                            <button type="button" aria-label="Revoke invite" onClick={() => setConfirmAction({ ...u, action: "revoke" })}
+                              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 font-semibold text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 sm:min-h-8">
+                              <Ban className="w-3.5 h-3.5" aria-hidden="true" /> Revoke
+                            </button>
+                          </div>
+                        </div>
+                      ) : <StatusPill user={u} />}
                     </td>
                     <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
                       <div className="flex items-center gap-1.5">
@@ -599,30 +611,6 @@ export default function OrgAdminUserManagementPage() {
                     </td>
                     <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
                       <div className="flex items-center justify-end gap-1.5">
-                        {!u.is_verified && u.is_active && (
-                          <button
-                            className="p-1.5 rounded-lg border transition-colors hover:bg-amber-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                            style={{ borderColor: LINE, color: WARNING }}
-                            title="Resend invitation"
-                            aria-label="Resend invitation"
-                            disabled={resendingId === u.id}
-                            aria-busy={resendingId === u.id}
-                            onClick={() => doResendInvite(u)}
-                          >
-                            <Mail className={`w-3.5 h-3.5 ${resendingId === u.id ? "animate-pulse" : ""}`} />
-                          </button>
-                        )}
-                        {!u.is_verified && u.is_active && (
-                          <button
-                            className="p-1.5 rounded-lg border transition-colors hover:bg-red-50"
-                            style={{ borderColor: LINE, color: DANGER }}
-                            title="Revoke invite"
-                            aria-label="Revoke invite"
-                            onClick={() => setConfirmAction({ ...u, action: "revoke" })}
-                          >
-                            <Ban className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                         <button
                           className="p-1.5 rounded-lg border transition-colors hover:bg-slate-50"
                           style={{ borderColor: LINE, color: INK_SOFT }}
@@ -809,6 +797,7 @@ export default function OrgAdminUserManagementPage() {
                     ))}
                   </select>
                   <RoleDescriptions roles={INVITABLE_ROLES} selected={inviteForm.role} />
+                  <p className="mt-2 text-xs" style={{ color: INK_SOFT }}>Org Admin is added by Zoiko. Ask your Zoiko contact.</p>
                 </div>
               </div>
               <label className="flex items-center gap-2 text-sm" style={{ color: INK_SOFT }}>

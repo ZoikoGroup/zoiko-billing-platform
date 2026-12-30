@@ -93,3 +93,26 @@ describe("revoking an invitation", () => {
     expect(await screen.findByText(/was revoked. Its link no longer works/)).toBeInTheDocument();
   });
 });
+
+describe("items 332 and 337: roles and pending invitations", () => {
+  it("says who adds an Org Admin, under the role list", async () => {
+    const box = await fillInvite("venu@northwind.example");
+    expect(within(box).getByText("Org Admin is added by Zoiko. Ask your Zoiko contact.")).toBeInTheDocument();
+    expect(within(box).queryByRole("option", { name: /Admin/, selected: false })?.value).not.toBe("org_admin");
+  });
+
+  it("shows a role chip with what the role can do, by keyboard too, and when the invitation was sent", async () => {
+    const sent = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 19);
+    svc.listUsers.mockResolvedValue({ total: 2, users: [person(7, "Pending", { invite_sent_at: sent, role: "finance_approver" }), person(9, "Joined", { is_verified: true, role: "org_admin" })] });
+    render(<UserManagementPage />);
+    const row = (await screen.findByText("Pending Person")).closest("tr");
+    expect(row).toHaveTextContent("Invited, not accepted yet (sent 2 days ago)");
+    const chip = within(row).getByRole("button", { name: "Finance Approver" });
+    expect(within(row).queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(chip);
+    expect(within(row).getByRole("tooltip")).toHaveTextContent(/approves credit notes/);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(within(row).queryByRole("tooltip")).toBeNull();
+    expect(screen.getByRole("button", { name: "Org Admin" })).toHaveAttribute("data-role", "org_admin");
+  });
+});

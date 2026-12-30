@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import { useEffect, useId, useState } from "react";
 import { Undo2 } from "lucide-react";
 
@@ -90,6 +91,7 @@ function ProposeModal({ open, kind, version, onCancel, onDone }) {
       <Field label="Reason" htmlFor={`${id}-reason`} required>
         <textarea autoComplete="off" id={`${id}-reason`} className={FORM_CONTROL_CLASS} rows={3} minLength={3} required value={reason}
                   onChange={(e) => setReason(e.target.value)} />
+        <SmartReason ask={open ? { staff: true, action: "request", type: `rollback_${kind}`, ids: [version.id] } : null} value={reason} onPick={setReason} />
       </Field>
       <label className={`flex items-start gap-2 text-sm ${STRONG}`}>
         <input type="checkbox" checked={cancelSchedule} onChange={(e) => setCancelSchedule(e.target.checked)} />
@@ -159,6 +161,7 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
                       }, applied)}>
                 Approve rollback
               </Button>
+              <div className="w-full"><SmartReason label="Suggested reason to approve" ask={{ staff: true, action: "approve", type: `rollback_${kind}`, ids: [version.id] }} value={why} onPick={setWhy} /></div>
             </div>
           )}
           {user?.id === open.proposed_by && (

@@ -737,7 +737,7 @@ export const creditNoteApi = {
   flow: (params) => api.get(buildUrl(`${ENDPOINTS.CREDIT_NOTES}/flow`, params)),
   sendEmail: (id) => api.post(ENDPOINTS.CREDIT_NOTE_SEND_EMAIL(id)),
   void: (id, reason) =>
-    api.post(buildUrl(ENDPOINTS.CREDIT_NOTE_VOID(id), { reason })),
+    api.post(ENDPOINTS.CREDIT_NOTE_VOID(id), { reason }),
   applyToInvoice: (id, data) =>
     api.post(ENDPOINTS.CREDIT_NOTE_APPLY(id), data),
   listApplications: (id) => api.get(ENDPOINTS.CREDIT_NOTE_APPLICATIONS(id)),

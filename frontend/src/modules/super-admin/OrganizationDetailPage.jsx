@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Building2,
+  Copy,
   ShieldCheck,
   Settings2,
   UserCheck,
@@ -23,7 +24,8 @@ import {
   transitionOrganizationLifecycle,
   getCommercialAccountTrialStatus,
 } from "../../service/commercialService";
-import InviteFirstAdmin from "./InviteFirstAdmin";
+import CopySetupDialog from "./CopySetupDialog";
+import OrgAdmins from "./OrgAdmins";
 import DeleteOrganizationModal, { canDeleteOrganization } from "./DeleteOrganizationModal";
 import { PageHeader, DataTable, Modal, Field, Select, Button } from "../../components/billing-ui";
 import { StatusBadge, ErrorState, PageSkeleton, EmptyState, SuccessMessage } from "../../components/billing-shared";
@@ -315,6 +317,8 @@ export default function OrganizationDetailPage() {
   const [classificationModalOpen, setClassificationModalOpen] = useState(false);
   const [transitionModalOpen, setTransitionModalOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copied, setCopied] = useState(null);
 
   // `silent` refreshes after a mutation without swapping the page for a
   // skeleton — and a failed silent refresh is reported inline, never by
@@ -586,26 +590,14 @@ export default function OrganizationDetailPage() {
             )}
           </SectionCard>
 
-          <SectionCard icon={UserCheck} title="Administrators & Users" subtitle="Counts and real last-login evidence only">
+          <SectionCard icon={UserCheck} title="Org Admins" subtitle="Only Zoiko adds an Org Admin. They invite everyone else themselves">
+            <OrgAdmins organizationId={organizationId} orgName={orgName} administrators={overview.administrators || []} handovers={overview.org_admin_handovers || []} onChanged={() => load({ silent: true })} />
+          </SectionCard>
+
+          <SectionCard icon={UserCheck} title="Users" subtitle="Everyone in this organization, Org Admins included">
             <InfoRow label="Users (active / total)" value={`${displayValue(overview.user_summary?.active_users)} / ${displayValue(overview.user_summary?.total_users)}`} />
             <InfoRow label="Suspended users" value={displayValue(overview.user_summary?.suspended_users)} />
             <InfoRow label="Unverified (invited)" value={displayValue(overview.user_summary?.invited_unverified)} />
-            <div className="mt-3 space-y-2">
-              {(overview.administrators || []).length > 0 ? (
-                overview.administrators.map((a) => (
-                  <div key={a.id} className="rounded-2xl border border-slate-100 bg-slate-50/60 px-3 py-2">
-                    <p className="text-sm font-semibold text-slate-700">{[a.first_name, a.last_name].filter(Boolean).join(" ") || a.email}</p>
-                    <p className="text-xs text-slate-500">
-                      {a.email} ·{" "}
-                      {a.last_login_at ? `last login ${fmtDateTime(a.last_login_at)}` : "never logged in"}
-                    </p>
-                  </div>
-                ))
-              ) : (
-                <p className="text-xs text-slate-500">No organization administrators.</p>
-              )}
-            </div>
-            <InviteFirstAdmin organizationId={organizationId} orgName={orgName} administrators={overview.administrators || []} onChanged={() => load({ silent: true })} />
           </SectionCard>
 
           <SectionCard icon={LifeBuoy} title="Support Access History" subtitle="Privileged grants against this tenant">
@@ -852,6 +844,11 @@ export default function OrganizationDetailPage() {
           </SectionCard>
         )}
 
+        <SectionCard icon={Copy} title="Copy setup" subtitle="Products, plans, categories, price settings and invoice wording from another company in the group">
+          <Button size="sm" icon={Copy} onClick={() => { setCopied(null); setCopyOpen(true); }}>Copy setup from another organization</Button>
+          {copied && <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-950">{copied}</p>}
+        </SectionCard>
+
         {canDeleteOrganization({ organization_code: orgCode }) && (
           <section aria-label="Danger zone" className="rounded-2xl border border-red-200 bg-red-50/40 p-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -869,6 +866,9 @@ export default function OrganizationDetailPage() {
           </section>
         )}
       </div>
+
+      {copyOpen && <CopySetupDialog targetId={organizationId} onClose={() => setCopyOpen(false)}
+        onCopied={(words) => { setCopyOpen(false); setCopied(words); load({ silent: true }); }} />}
 
       {deleteOpen && (
         <DeleteOrganizationModal
