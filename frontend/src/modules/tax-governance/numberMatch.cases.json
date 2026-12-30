@@ -1,0 +1,155 @@
+[
+ {
+  "field": "name",
+  "known": {
+   "country": "GB",
+   "name": "Fixture UK Limited",
+   "postcode": "SW1A 1AA",
+   "state": "",
+   "needed": [
+    "1 Fixture Street",
+    "London"
+   ]
+  },
+  "shown": "FIXTURE UK LTD",
+  "same": true
+ },
+ {
+  "field": "name",
+  "known": {
+   "country": "GB",
+   "name": "Fixture UK Limited",
+   "postcode": "SW1A 1AA",
+   "state": "",
+   "needed": [
+    "1 Fixture Street",
+    "London"
+   ]
+  },
+  "shown": "Fixture (UK) Limited.",
+  "same": true
+ },
+ {
+  "field": "name",
+  "known": {
+   "country": "GB",
+   "name": "Fixture UK Limited",
+   "postcode": "SW1A 1AA",
+   "state": "",
+   "needed": [
+    "1 Fixture Street",
+    "London"
+   ]
+  },
+  "shown": "Another Trader Ltd",
+  "same": false
+ },
+ {
+  "field": "name",
+  "known": {
+   "country": "AU",
+   "name": "Test Pty Ltd",
+   "postcode": "2000",
+   "state": "NSW",
+   "needed": []
+  },
+  "shown": "TEST PROPRIETARY LIMITED",
+  "same": true
+ },
+ {
+  "field": "address",
+  "known": {
+   "country": "GB",
+   "name": "Fixture UK Limited",
+   "postcode": "SW1A 1AA",
+   "state": "",
+   "needed": [
+    "1 Fixture Street",
+    "London"
+   ]
+  },
+  "shown": "1 FIXTURE ST, LONDON, SW1A1AA",
+  "same": true
+ },
+ {
+  "field": "address",
+  "known": {
+   "country": "GB",
+   "name": "Fixture UK Limited",
+   "postcode": "SW1A 1AA",
+   "state": "",
+   "needed": [
+    "1 Fixture Street",
+    "London"
+   ]
+  },
+  "shown": "Unit 4, 1 Fixture Street\nLondon SW1A 1AA",
+  "same": true
+ },
+ {
+  "field": "address",
+  "known": {
+   "country": "GB",
+   "name": "Fixture UK Limited",
+   "postcode": "SW1A 1AA",
+   "state": "",
+   "needed": [
+    "1 Fixture Street",
+    "London"
+   ]
+  },
+  "shown": "5 Sample Road, Leeds, LS1 4AP",
+  "same": false
+ },
+ {
+  "field": "address",
+  "known": {
+   "country": "GB",
+   "name": "Fixture UK Limited",
+   "postcode": "SW1A 1AA",
+   "state": "",
+   "needed": [
+    "1 Fixture Street",
+    "London"
+   ]
+  },
+  "shown": "1 Fixture Street, London, SW1A 2AA",
+  "same": false
+ },
+ {
+  "field": "address",
+  "known": {
+   "country": "AU",
+   "name": "Test Pty Ltd",
+   "postcode": "2000",
+   "state": "NSW",
+   "needed": []
+  },
+  "shown": "NSW 2000",
+  "same": true
+ },
+ {
+  "field": "address",
+  "known": {
+   "country": "AU",
+   "name": "Test Pty Ltd",
+   "postcode": "2000",
+   "state": "NSW",
+   "needed": []
+  },
+  "shown": "VIC 2000",
+  "same": false
+ },
+ {
+  "field": "address",
+  "known": {
+   "country": "AU",
+   "name": "Test Pty Ltd",
+   "postcode": "2000",
+   "state": "NSW",
+   "needed": []
+  },
+  "shown": "NSW 3000",
+  "same": false
+ }
+]

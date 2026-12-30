@@ -75,6 +75,7 @@ class SellerLegalEntityResponse(BaseModel):
     primary_tax_id_type: Optional[str] = None
     tax_id_from_registration: bool = False         # item 319: read-only here
     name_as_checked: Optional[dict] = None         # item 327: {name, place, checked_on} to offer
+    address_as_checked: Optional[dict] = None      # item 342: {address, ours, place, checked_on, reason} to offer
     automatic_tax: bool = False                    # item 323: on automatic tax, or asking to move
     registration_number: Optional[str] = None
     contact_email: Optional[str] = None
@@ -97,6 +98,17 @@ class SellerLegalEntityResponse(BaseModel):
 
 class CheckedNameRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
+
+
+class CheckedAddressRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    shown: str = Field(..., min_length=1, max_length=500, description="The address as it was offered")
+    address_line1: str = Field(..., min_length=1, max_length=255)
+    address_line2: Optional[str] = Field(None, max_length=255)
+    city: str = Field(..., min_length=1, max_length=100)
+    postal_code: str = Field(..., min_length=1, max_length=20)
+    reason: str = Field(..., max_length=500)
+    expected_version: int
 
 
 class SellerLegalEntityListResponse(BaseModel):

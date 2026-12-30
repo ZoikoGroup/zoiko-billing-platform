@@ -1,3 +1,4 @@
+import { dryRunText } from "../tax-governance/dryRun";
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionBar, DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, useStepUp } from "./shared";
@@ -28,7 +29,7 @@ function Card({ item, busy, focused, onConfirm, onDecline }) {
       <h3 className={`mt-2 text-xs font-semibold ${STRONG}`}>Dry run on recent invoices</h3>
       {d ? (
         <p className={`text-xs ${MUTED}`}>
-          {d.checked} checked, {d.differ} would differ, {d.not_determined} not determined. Tax issued: {d.legacy_tax_total}; governed tax: {d.governed_tax_total}.
+          {dryRunText(d, `${d.checked} checked, ${d.differ} would differ, ${d.not_determined} not determined. Tax issued: ${d.legacy_tax_total}; governed tax: ${d.governed_tax_total}.`)}
         </p>
       ) : <p className={`text-xs ${MUTED}`}>The dry run could not be run for this request.</p>}
       <h3 className={`mt-2 text-xs font-semibold ${STRONG}`}>Approval chain</h3>

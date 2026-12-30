@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef } from "react";
 
-export default function ConfirmDialog({ title, message, confirmLabel = "Delete", tone = "danger", onConfirm, onClose, busy }) {
+export default function ConfirmDialog({ title, message, confirmLabel = "Delete", tone = "danger", onConfirm, onClose, busy, extra = null }) {
   const titleId = useId();
   const messageId = useId();
   const cancelRef = useRef(null);
@@ -26,7 +26,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Delete",
         return;
       }
       if (e.key !== "Tab" || !boxRef.current) return;                 // Tab stays inside the dialog
-      const els = [...boxRef.current.querySelectorAll("button:not([disabled])")];
+      const els = [...boxRef.current.querySelectorAll("button:not([disabled]), [tabindex='0']")];
       const at = els.indexOf(document.activeElement);
       if (els.length && (at < 0 || at === (e.shiftKey ? 0 : els.length - 1))) { e.preventDefault(); els[e.shiftKey ? els.length - 1 : 0].focus(); }
     };
@@ -54,6 +54,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Delete",
       >
         <h3 id={titleId} className="text-lg font-semibold text-slate-900">{title}</h3>
         <p id={messageId} className="mt-2 text-sm text-slate-700">{message}</p>
+        {extra ? <div className="mt-3">{extra}</div> : null}
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
           <button
             ref={cancelRef}

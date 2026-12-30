@@ -13,6 +13,7 @@ import { useTerminology } from "../utils/TerminologyContext";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
 import HeldBox from "../tax/held-box";
+import TaxBeforeIssue from "../tax/tax-before-issue";
 import { taxIsUndetermined } from "../tax/governed-tax-status";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
@@ -1156,6 +1157,7 @@ export default function InvoiceDetailPage() {
           confirmLabel="Issue invoice"
           tone="primary"
           busy={actionLoading === "finalize"}
+          extra={<TaxBeforeIssue summary={govSummary} currency={currency} />}
           onClose={() => setConfirmFinalize(false)}
           onConfirm={async () => { setConfirmFinalize(false); await handleAction("finalize", () => finalizeWithRevision(id)); }}
         />

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ImageUp, Trash2 } from "lucide-react";
+import { pictureLoads } from "../../../utils/logoLoads";
 import { getLogo, isUploadedLogo, looksLikeLogo, removeLogo, uploadLogo } from "../../../service/logoService";
 
 const MAX = 1024 * 1024;
@@ -36,7 +37,9 @@ export default function LogoField({ kind, value, onSaved, disabled = false, chil
       const r = await uploadLogo(kind, file);
       setConfirmed(r.url);
       onSaved(r.url);
-      setNote(r.trimmed ? "Logo saved. We cut off the empty space around it." : "Logo saved.");
+      const saved = r.trimmed ? "Logo saved. We cut off the empty space around it." : "Logo saved.";
+      // Item 345: saved is not the same as shown. The picture is loaded from the address customers will use.
+      if (await pictureLoads(r.url)) setNote(saved); else setError("Saved, but the picture can't be shown right now. Tell Zoiko support.");
     });
   };
   const remove = () => run(async () => { await removeLogo(kind); onSaved(""); setNote("Logo removed."); });

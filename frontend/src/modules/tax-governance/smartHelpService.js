@@ -23,5 +23,11 @@ export function recordNumberCheck(registrationId, { checked_on, result, name, ad
   form.append("file", file);
   return api.post(`${T}/registrations/${registrationId}/number-check`, form);
 }
+/** Item 341: what the app already knows about the number, for that form: { number, name, address, checker_url, … }. */
+export const getExpectedCheck = (registrationId) => api.get(`${T}/registrations/${registrationId}/number-check/expected`);
+/** Item 340: what each company still needs before its first invoice. Read only. */
+export const getReadyToInvoice = () => api.get(`${T}/ready-to-invoice`);
+/** Item 340: a person compared the start date with the certificate. An audit entry; the registration does not change. */
+export const confirmRegistrationDate = (registrationId) => api.post(`${T}/registrations/${registrationId}/date-confirmed`, {});
 /** Item 274: the country of the old address becomes the tax address's country, for the customers a person confirmed. */
 export const applyOldCountry = (customer_ids) => api.post(`${T}/customers/use-old-country`, { customer_ids });

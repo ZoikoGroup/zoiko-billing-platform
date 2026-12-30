@@ -6,6 +6,7 @@ import { getCurrencySymbol, getCurrencyInfo } from "../../utils/currency";
 import { loadGlobalCurrency, getOrgBaseCurrency, isOrgCurrencyUnavailable } from "../billing/utils/CurrencyContext";
 import useLatestRequest from "../billing/utils/useLatestRequest";
 import DashboardInsights from "./DashboardInsights";
+import ReadyToInvoice from "../tax-governance/ReadyToInvoice";
 import RecentCustomersTable from "./RecentCustomersTable";
 import { KPI_TONES, KpiCard, KpiCardSkeleton } from "./KpiCard";
 import { parseInstant } from "../../utils/billing-helpers";
@@ -346,6 +347,8 @@ export default function OrgAdminDashboardPage() {
           </div>
         </div>
       </div>
+
+      <ReadyToInvoice />
 
       {/* KPI grid */}
       <SectionHeading title="Key Metrics" subtitle="Live snapshot of your billing operations. Select a card to open the details." />

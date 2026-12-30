@@ -11,12 +11,13 @@ import {
   cancelMigration, decideMigration, getMigrationReadiness, listMigrations, requestMigration, rollBackMigration, runMigrationDryRun,
 } from "./governanceService";
 import { actionsChanged, sentTo } from "../../service/myActionsService";
+import { dryRunText } from "./dryRun";
 import { regimeIs } from "./regime";
 
 // Legacy -> governed tax for one seller (17 Dec 2026). Lives on the Regime screen; hidden until the rollout flag is on for the
 // organization (the server answers 403 otherwise). Readiness, a dry run that saves nothing, a request with an effective date,
 // the Finance Approver step, Zoiko's confirmation (shown as status), and the rollback window.
-const TONE = { ok: "text-emerald-800", blocker: "text-red-800", warning: "text-amber-900", info: "text-slate-700" };
+const TONE = { ok: "text-emerald-800 dark:text-emerald-200", blocker: "text-red-800 dark:text-red-200", warning: "text-amber-900 dark:text-amber-200", info: "text-slate-700 dark:text-slate-200" };
 const MARK = { ok: "Ready", blocker: "Fix first", warning: "Check", info: "For your information" };
 const STEP = { REQUESTED: "Waiting for your Finance Approver", APPROVED: "Waiting for Zoiko to confirm", CONFIRMED: "Confirmed; switches on the effective date",
   APPLIED: "Switched to governed tax", REJECTED: "Rejected", ROLLED_BACK: "Rolled back", CANCELLED: "Cancelled" };
@@ -73,11 +74,11 @@ export default function MigrationPanel({ entity, user, onChanged }) {
         <>
           <ul className="mt-3 space-y-2" aria-label="Readiness checklist">
             {ready.items.map((i) => (
-              <li key={i.key} className="rounded-lg bg-slate-50 p-2 text-sm" data-testid={`ready-${i.key}`}>
+              <li key={i.key} className="rounded-lg bg-slate-50 p-2 text-sm dark:bg-slate-800" data-testid={`ready-${i.key}`}>
                 <span className={`font-semibold ${TONE[i.status]}`}>{i.mark || MARK[i.status]}</span> <span className={STRONG}>{i.label}</span>
                 {i.count > 0 && <span className={MUTED}> ({i.count})</span>}
                 <span className={`block text-xs ${MUTED}`}>{i.detail}{i.examples?.length ? ` e.g. ${i.examples.join(", ")}` : ""}</span>
-                {i.status !== "ok" && i.fix_link && <Link to={i.fix_link} className="text-xs font-medium text-blue-800 underline">Open to fix</Link>}
+                {i.status !== "ok" && i.fix_link && <Link to={i.fix_link} className="text-xs font-medium text-blue-800 underline dark:text-blue-200">Open to fix</Link>}
               </li>
             ))}
           </ul>
@@ -88,8 +89,8 @@ export default function MigrationPanel({ entity, user, onChanged }) {
           )}
           {dry && (
             <div className="mt-3 text-sm" data-testid="dry-run">
-              <p className={STRONG}>{dry.summary.checked} recent invoice(s) checked: {dry.summary.differ} differ, {dry.summary.not_determined} not determined. {dry.note}</p>
-              <table className="mt-1 w-full text-xs">
+              <p className={STRONG}>{dryRunText(dry.summary, `${dry.summary.checked} recent invoice(s) checked: ${dry.summary.differ} differ, ${dry.summary.not_determined} not determined.`, !(ready.can_request ?? ready.ready))} {dry.note}</p>
+              {dry.invoices.length > 0 && <table className="mt-1 w-full text-xs">
                 <caption className="sr-only">Governed tax against what was issued</caption>
                 <thead><tr className="text-left"><th>Invoice</th><th>Issued tax</th><th>Governed tax</th><th>Result</th></tr></thead>
                 <tbody>{dry.invoices.map((r) => (
@@ -97,7 +98,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
                     <td>{r.invoice_number}</td><td>{r.legacy_tax} {r.currency}</td><td>{r.governed_tax ?? "Not determined"}</td>
                     <td>{r.not_determined ? r.reason : r.differs ? `Differs by ${r.difference}` : "Same"}</td>
                   </tr>))}</tbody>
-              </table>
+              </table>}
               {dry.renewals?.length > 0 && <p className={`mt-1 text-xs ${MUTED}`}>{dry.renewals.length} subscription(s) renew soon. {dry.renewals[0].note}</p>}
             </div>
           )}

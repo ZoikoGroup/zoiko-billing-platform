@@ -78,7 +78,7 @@ def move_facts(db: Session, organization_id: int, entity_id: int, dry: Optional[
     facts = ([_registration(regs[0]) + (f" and {len(regs) - 1} more" if len(regs) > 1 else "")] if regs else ["no approved registration yet"]) + [
         f"{_n(sales, 'sale type')} approved", f"{_n(products, 'product')} with approved tax codes"]
     if dry:
-        facts.append(f"dry run: {dry['checked']} checked, {dry['differ']} differ")
+        facts.append(f"dry run: {dry['checked']} checked, {dry['differ']} differ" if dry["checked"] else "dry run: no invoices yet to compare")
     return f"{e.legal_name} ({e.entity_code}) moves to governed {country} tax: {', '.join(facts)}"
 
 
@@ -108,6 +108,19 @@ def _item_facts(db: Session, organization_id: int, item: dict) -> str:
 
         out.append(_money(item["amount"], item["currency"]))
     return ", ".join(out)
+
+
+def _number_check(db: Session, item: dict) -> Optional[str]:
+    """Item 341: the request IS a check of a tax number, so the reason says what the check showed and whether it fits the company."""
+    from app.modules.tax import number_check
+    from app.modules.tax.models import EntityTaxRegistration, SellerLegalEntity
+
+    if item["type"] not in ("registration", "number_check"):
+        return None
+    r = db.get(EntityTaxRegistration, item["id"])
+    if item["type"] == "registration" and not number_check._by_hand(number_check.own_changes(r).get("verification_response")):
+        return None                                            # a new number, or another change: its own facts
+    return number_check.in_words(r, db.get(SellerLegalEntity, r.seller_entity_id))
 
 
 def _verdict(item: dict) -> str:
@@ -146,7 +159,7 @@ def for_tenant(db: Session, organization_id: int, user, action: str, type_: str,
     if action == "approve":
         items = _waiting(db, organization_id, type_, ids)
         if len(items) == 1:
-            text = f"Checked: {_item_facts(db, organization_id, items[0])}. {_verdict(items[0])}"
+            text = _number_check(db, items[0]) or f"Checked: {_item_facts(db, organization_id, items[0])}. {_verdict(items[0])}"
         else:
             flagged = sum(1 for i in items if not i["advice"]["routine"])
             text = (f"Checked: {len(items)} requests, each on its own card: {', '.join(_low(i['title']) for i in items[:5])}"

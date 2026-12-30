@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, Response, UploadFile, status
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel as _PydBase, ConfigDict as _PydConfig, Field
 from sqlalchemy.orm import Session
@@ -85,7 +85,7 @@ from app.modules.tax.tenant_tax_service import (
 from app.modules.billing.utils.pdf_response import pdf_response as _pdf_response
 from app.modules.tax.legal_entity_service import LegalEntityService
 from app.modules.tax.schemas import (
-    CheckedNameRequest,
+    CheckedAddressRequest, CheckedNameRequest,
     SellerLegalEntityCreate,
     SellerLegalEntityListResponse,
     SellerLegalEntityResponse,
@@ -221,6 +221,23 @@ def use_checked_name(entity_id: int, data: CheckedNameRequest, db: Session = Dep
     from app.modules.tax import number_check
 
     return number_check.use_checked_name(db, organization_id, current_user.id, entity_id, name=data.name)
+
+
+@router.post("/legal-entities/{entity_id}/use-checked-address", response_model=SellerLegalEntityResponse,
+             summary="Use the address as HMRC shows it (item 342): the normal edit, with a reason and an audit row; issued invoices never change",
+             dependencies=[Depends(get_current_org_admin)])
+def use_checked_address(entity_id: int, data: CheckedAddressRequest, db: Session = Depends(get_db),
+                        organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax import number_check
+
+    return number_check.use_checked_address(db, organization_id, current_user.id, entity_id, **data.model_dump())
+
+
+@router.get("/ready-to-invoice", summary="Can each company send its first invoice? What is missing and where to fix it (item 340). Read only")
+def ready_to_invoice_list(entity_id: Optional[int] = None, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import ready_to_invoice
+
+    return ready_to_invoice.build(db, organization_id, entity_id)
 
 
 @router.get("/legal-entities/{entity_id}/numbering", summary="A seller's numbering rules (per seller, series and period)",
@@ -478,6 +495,25 @@ def record_number_check(
     content = file.file.read(settings.TAX_EVIDENCE_MAX_BYTES + 1)
     return view_registration(number_check.record(db, organization_id, current_user, registration_id, checked_on=checked_on, result=result, name=name,
                                                  address=address, content=content, media_type=file.content_type or "", filename=file.filename))
+
+
+@router.get("/registrations/{registration_id}/number-check/expected", summary="What the app already knows, to fill in the form that records a "
+            "check, and the number to paste at the authority's page (item 341). Own organization, and only who may record a check")
+def expected_number_check(registration_id: int, response: Response, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                          _user=Depends(get_current_number_checker)):
+    from app.modules.tax import number_check
+
+    response.headers["Cache-Control"] = "no-store"
+    return number_check.expected(db, organization_id, registration_id)
+
+
+@router.post("/registrations/{registration_id}/date-confirmed", summary="I compared the start date with the certificate (item 340). An audit "
+             "entry; the registration does not change", dependencies=[Depends(org_admin_only("tax_registration.write"))])
+def confirm_registration_date(registration_id: int, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                              current_user=Depends(get_current_user)):
+    from app.modules.tax import registration_date
+
+    return view_registration(registration_date.confirm(db, organization_id, current_user.id, registration_id))
 
 
 @router.get("/registrations/{registration_id}/number-check/file", summary="The screenshot or PDF of the newest check by hand",

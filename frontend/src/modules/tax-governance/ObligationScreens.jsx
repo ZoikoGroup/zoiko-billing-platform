@@ -13,6 +13,7 @@ import {
   DecisionBar, EntitySelect, EvidenceUpload, SectionTitle, TenantEvidenceExport, canPropose, useLegalEntities, useTenantNames,
 } from "./common";
 import NumberCheck from "./NumberCheck";
+import RegistrationDateCheck from "./RegistrationDateCheck";
 import RegistrationCertificate from "./RegistrationCertificate";
 import { CHECK_DAY_WARNING, EFFECTIVE_DATE_HINT, effectiveDateLabel, looksLikeCheckDay } from "./registrationDate";
 import { GstinFeedback } from "./GstinInput";
@@ -157,6 +158,7 @@ export function ObligationsScreen({ user }) {
               <div className="mt-2"><EvidenceUpload kind="registrations" id={r.id} label="Registration certificate" later="You can replace it later, with a reason." onDone={() => setReload((n) => n + 1)} /></div>
             )}
             <RegistrationCertificate registration={r} canReplace={proposer} nameOf={nameOf} onDone={() => setReload((n) => n + 1)} />
+            <RegistrationDateCheck registration={r} canConfirm={proposer} onDone={() => setReload((n) => n + 1)} />
             <NumberCheck registration={r} canRecord={["org_admin", "finance_approver"].includes(user?.role)} onDone={() => setReload((n) => n + 1)} />
             <TenantEvidenceExport user={user} kind="registration" id={r.id} />
           </li>

@@ -151,6 +151,13 @@ class SellerLegalEntity(Base):
         return name_as_checked(self)
 
     @property
+    def address_as_checked(self):
+        """The address HMRC shows in the approved check, when the company's own differs (item 342)."""
+        from app.modules.tax.number_check import address_as_checked
+
+        return address_as_checked(self)
+
+    @property
     def automatic_tax(self) -> bool:
         """On automatic tax, or asking to move to it (item 323)."""
         from app.modules.tax.product_tax_info import is_automatic

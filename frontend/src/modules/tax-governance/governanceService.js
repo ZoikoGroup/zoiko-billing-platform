@@ -29,6 +29,8 @@ export const createLegalEntity = (body) => api.post(`${T}/legal-entities`, body)
 export const updateLegalEntity = (id, body) => api.patch(`${T}/legal-entities/${id}`, body);
 /** Item 327: the name offered on the company, as HMRC or ABN Lookup shows it. */
 export const applyCheckedName = (id, name) => api.post(`${T}/legal-entities/${id}/use-checked-name`, { name });
+/** Item 342: the normal edit of the company, with a reason. */
+export const applyCheckedAddress = (id, body) => api.post(`${T}/legal-entities/${id}/use-checked-address`, body);
 export const setDefaultLegalEntity = (id) => api.post(`${T}/legal-entities/${id}/set-default`);
 export const getRegimeEligibility = (id) => api.get(`${T}/legal-entities/${id}/regime-eligibility`);
 export const proposeRegimeChange = (id, body) => api.post(`${T}/legal-entities/${id}/regime`, body);
