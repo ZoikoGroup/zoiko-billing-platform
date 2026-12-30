@@ -1,9 +1,11 @@
 """Registration (316) and invitations (317) never tell whether an email has an account elsewhere. Every call goes through the API."""
 import re
+from datetime import datetime, timedelta
 
 import pytest
 
 from app.core.rate_limiter import limiter
+from app.core.time_utils import utc_now_naive
 from app.modules.auth import held_invites, service, signup
 from app.modules.auth.models import User, UserRole
 from app.modules.organizations.models import Organization
@@ -106,7 +108,39 @@ def test_316_the_rate_limit_stays(place, mails, monkeypatch):  # noqa: F811
 # ── 317 ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def shape(body, *drop):
-    return {k: v for k, v in body.items() if k not in ("id", "email", "created_at", *drop)}
+    """What an admin can compare between two emails. Two invitations are never sent at the same instant, so the time of sending
+    (item 337) becomes "just now": it has to be there, and fresh, for every email alike."""
+    out = {k: v for k, v in body.items() if k not in ("id", "email", "created_at", *drop)}
+    if out.get("invite_sent_at"):
+        age = (utc_now_naive() - datetime.fromisoformat(out["invite_sent_at"])).total_seconds()
+        out["invite_sent_at"] = "just now" if 0 <= age < 60 else out["invite_sent_at"]
+    return out
+
+
+@pytest.fixture()
+def own_minute():
+    """The invitations of this test and of the tests around it don't share one per-minute limit."""
+    limiter.reset()
+    yield
+    limiter.reset()
+
+
+def test_337_the_time_of_sending_says_nothing_about_the_email(own_minute, place):  # noqa: F811
+    from app.modules.auth.models import SecurityActionToken
+
+    for email in ("free@new.example", KNOWN, "boss@staff.example"):
+        user_id = place.invite(email).json()["id"]
+
+        def sent():
+            place.db.expire_all()
+            return next(shape(u) for u in place.call(place.admin, "GET", USERS).json()["users"] if u["id"] == user_id)["invite_sent_at"]
+
+        assert sent() == "just now", email
+        place.db.query(SecurityActionToken).filter_by(user_id=user_id).update({"created_at": utc_now_naive() - timedelta(days=2)})
+        place.db.commit()
+        assert sent() != "just now", email
+        assert place.call(place.admin, "POST", f"{USERS}/{user_id}/resend-invite").status_code == 200
+        assert sent() == "just now", email                       # Resend moves it for every email
 
 
 def test_317_the_reply_the_list_and_the_counts_are_the_same_for_every_email(place):  # noqa: F811
