@@ -17,6 +17,7 @@ import { useBillingDateRange } from "../utils/DateRangeContext";
 import { listApprovalHistory, listApprovals } from "../../../service/approvalsService";
 import { ConversionNote, CurrencyFigures, exactFigures, perCurrency } from "./currency-figures";
 import { ApprovalsWaiting, approvalActivity, rangeWords } from "./approvals-waiting";
+import ApproverRow from "./approver-row";
 import {
   DashboardChartCard as ChartCard, DashboardEmptyPanel as EmptyStateWidget,
   DashboardChartCardSkeleton as SkeletonChart,
@@ -561,7 +562,7 @@ export default function ZoikoBillingModule() {
   );
 
   const quickActions = useMemo(() => [
-    ...(decides ? [{ label: "Review approvals", hint: "Requests waiting for a decision", href: "/billing/approvals", icon: ClipboardCheck }] : []),
+    ...(decides ? [{ label: "Review approvals", hint: "Requests waiting for a decision", href: "/billing/my-work", icon: ClipboardCheck }] : []),
     ...(canCreate ? [
     { label: "Create Invoice", hint: "Bill a customer", href: "/billing/invoices/create", icon: Receipt },
     { label: "Add Customer", hint: "Add a new customer", href: "/billing/customers", icon: UserPlus },
@@ -851,7 +852,7 @@ export default function ZoikoBillingModule() {
                   Create Invoice
                 </Button>
               ) : decides ? (
-                <Button variant="primary" icon={ClipboardCheck} onClick={() => navigate("/billing/approvals")} className="shrink-0 whitespace-nowrap">
+                <Button variant="primary" icon={ClipboardCheck} onClick={() => navigate("/billing/my-work")} className="shrink-0 whitespace-nowrap">
                   Review approvals
                 </Button>
               ) : null}
@@ -866,13 +867,14 @@ export default function ZoikoBillingModule() {
         </div>
       )}
 
-      {seesApprovals && <ApprovalsWaiting data={d.approvals} ready={!!r.approvals} decides={decides} />}
+      {decides ? <ApproverRow /> : seesApprovals ? <ApprovalsWaiting data={d.approvals} ready={!!r.approvals} /> : null}
 
       {!hasData ? renderEmptyState() : (
         <div className="space-y-8">
           {insightsReady ? <BusinessInsights items={insightItems} /> : <SkeletonBlock className="h-28" />}
 
-          {insightsReady ? <ActionCenter items={actionItems} /> : <SkeletonBlock className="h-28" />}
+          {/* Nothing in here is not "all caught up" for somebody with requests waiting above (item 302). */}
+          {decides && insightsReady && !actionItems.length ? null : insightsReady ? <ActionCenter items={actionItems} /> : <SkeletonBlock className="h-28" />}
 
           <KpiSection title="Revenue & collections" description="Billed revenue and how much of it has been collected">
             <KpiGrid count={4}>

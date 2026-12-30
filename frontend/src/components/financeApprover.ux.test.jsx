@@ -6,25 +6,26 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const m = vi.hoisted(() => ({ role: "finance_approver" }));
 vi.mock("../api/client", async (orig) => ({ ...(await orig()), getStoredUser: () => ({ id: 1, role: m.role }) }));
 
-import { FINANCE_CONTROLS_NAV_ITEM, FINANCE_FOOTER_NAV_ITEMS, NAV_SECTIONS, financeApproverSections } from "./BillingShell";
+import { FINANCE_APPROVER_NAV } from "./financeApproverNav";
 import { ActionCenter, QuickActions } from "./billing-shared";
 import EditorOnly, { mayEditBilling } from "./EditorOnly";
-import { financeApproverMayOpen, mayFollowLink } from "../config/roles";
-import { setupSteps } from "../modules/tax-governance/SetupStepper";
+import { financeApproverMayOpen } from "../config/roles";
 
 const as = (role) => { m.role = role; };
 const Icon = () => null;
 beforeEach(() => as("finance_approver"));
 afterEach(cleanup);
 
-describe("the approver's sidebar", () => {
-  it("shows only pages they may open, each once", () => {
-    const items = financeApproverSections(NAV_SECTIONS).flatMap((s) => s.children || [s]);
-    const hrefs = [FINANCE_CONTROLS_NAV_ITEM.href, ...items.map((i) => i.href)];
-    expect(hrefs.length).toBeGreaterThan(15);
-    for (const href of hrefs) expect(financeApproverMayOpen(href), href).toBe(true);
-    expect(new Set(hrefs).size).toBe(hrefs.length);
-    for (const c of FINANCE_FOOTER_NAV_ITEMS.flatMap((s) => s.children)) expect(mayFollowLink("finance_approver", c.href), c.href).toBe(true);
+describe("the approver's sidebar (item 295)", () => {
+  const links = FINANCE_APPROVER_NAV.flatMap((g) => g.children.map((c) => c.href));
+  it("is their own list, in the order they work, each page once and each one they may open", () => {
+    expect(FINANCE_APPROVER_NAV.map((g) => g.label)).toEqual([null, "Look up", "Money controls", "Tax", "Reports & exports"]);
+    expect(FINANCE_APPROVER_NAV[0].children.map((c) => c.label)).toEqual(["My work", "Approvals"]);
+    for (const href of links) expect(financeApproverMayOpen(href), href).toBe(true);
+    expect(new Set(links).size).toBe(links.length);
+  });
+  it("has nothing that creates, sets up or belongs to somebody else", () => {
+    for (const href of links) expect(href).not.toMatch(/create|settings|stripe|dunning|subscriptions|products|collections/);
   });
 });
 
@@ -52,16 +53,6 @@ describe("shortcuts (item 121)", () => {
   });
 });
 
-describe("the tax setup steps (item 125)", () => {
-  const step = (acts) => setupSteps({ id: 1, tax_regime: "LEGACY_MANUAL" }, { incomplete: false, progress: { registrations: [], activations: [], changes: [] }, acts });
-  it("name the Org Admin and give the approver no setup button", () => {
-    expect(step(false)[1].who).toBe("Your Org Admin");
-    expect(step(false).some((s) => s.action)).toBe(false);
-    expect(step(false).some((s) => /You/.test(`${s.actor}`) || /^You /.test(s.who))).toBe(false);
-  });
-  it("stay as they were for the Org Admin", () => { expect(step(true)[1]).toMatchObject({ who: "You (Org Admin)", action: "Add registration" }); });
-});
-
 describe("an unfinished online payment setup", () => {
   it("is not something the approver is asked to fix", async () => {
     const { stripeConnectApi } = await import("../service/billingService");
@@ -74,12 +65,12 @@ describe("an unfinished online payment setup", () => {
 });
 
 describe("the billing admin's start page (item 129)", () => {
-  it("sends an approver to Approvals", async () => {
+  it("sends an approver to My work", async () => {
     vi.doMock("../context/AuthContext", () => ({ useAuth: () => ({ user: { id: 1, role: "finance_approver" }, role: "finance_approver" }) }));
     vi.resetModules();
     const { default: Page } = await import("../modules/billing-admin/WorkspaceDashboardPage");
-    render(<MemoryRouter initialEntries={["/x"]}><Routes><Route path="/x" element={<Page />} /><Route path="/billing/approvals" element={<p>inbox</p>} /></Routes></MemoryRouter>);
-    expect(await screen.findByText("inbox")).toBeInTheDocument();
+    render(<MemoryRouter initialEntries={["/x"]}><Routes><Route path="/x" element={<Page />} /><Route path="/billing/my-work" element={<p>my work</p>} /></Routes></MemoryRouter>);
+    expect(await screen.findByText("my work")).toBeInTheDocument();
   });
 });
 

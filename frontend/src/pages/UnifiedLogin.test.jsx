@@ -30,7 +30,7 @@ const mount = (start = "/login") => render(
   </MemoryRouter>,
 );
 const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const submit = (email = "me@zoikogroup.com", pw = "pw-123") => { type("Work email", email); type("Password", pw); fireEvent.click(screen.getByRole("button", { name: "Log In" })); };
+const submit = (email = "me@zoikogroup.com", pw = "pw-123") => { type("Email", email); type("Password", pw); fireEvent.click(screen.getByRole("button", { name: "Log In" })); };
 const STAFF_SESSION = { access_token: "a", refresh_token: "r", user: { role: "super_admin" } };
 const CUSTOMER_SESSION = { access_token: "a", refresh_token: "r", user: { role: "org_admin" } };
 
@@ -40,7 +40,7 @@ afterEach(() => { cleanup(); clearStoredSession(); window.localStorage.clear(); 
 describe("one sign-in form", () => {
   it("has email, password, Remember me and Forgot password, and no account switch or staff hint", () => {
     mount();
-    expect(screen.getByLabelText("Work email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
     expect(screen.getByLabelText("Remember me")).toBeChecked();
     expect(screen.getByRole("link", { name: "Forgot password?" })).toHaveAttribute("href", "/forgot-password");

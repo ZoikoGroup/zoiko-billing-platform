@@ -17,7 +17,7 @@ import {
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 
 import { currencyStep, currencyPlaceholder } from "../../../utils/currency";
-import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
+import EditorOnly, { IfMayOpen, mayEditBilling } from "../../../components/EditorOnly";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -338,7 +338,7 @@ export default function WriteOffsPage() {
           primaryLabel={mayEditBilling() ? "New Write-off" : undefined}
           onPrimary={openCreateModal}
         >
-          <Button variant="secondary" onClick={() => navigate("/billing/write-offs/dashboard")}>Dashboard</Button>
+          <IfMayOpen href="/billing/write-offs/dashboard"><Button variant="secondary" onClick={() => navigate("/billing/write-offs/dashboard")}>Dashboard</Button></IfMayOpen>
         </ListToolbar>
 
         {showFilters && (

@@ -77,7 +77,8 @@ function OrgContext({ role }) {
 /** My actions (item 221): how many things this person can decide or must do next. No number while it is not known. */
 function MyActionsLink({ role }) {
   const { mine } = useMyActions(role);
-  const label = mine > 0 ? `My actions (${mine} waiting for you)` : "My actions";
+  const name = role === "finance_approver" ? "My work" : "My actions";
+  const label = mine > 0 ? `${name} (${mine} waiting for you)` : name;
   return (
     <Link to={myActionsPath(role)} aria-label={label} title={label}
       className="relative p-3 sm:p-2 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">

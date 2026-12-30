@@ -2,22 +2,20 @@ import { Link } from "react-router-dom";
 import { ChevronRight, ClipboardCheck } from "lucide-react";
 
 import { shortDate } from "../../../utils/dateText";
-import { KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
+import { KpiCard } from "../utils/KpiGrid";
 
 /* What the billing dashboard says about approvals (28 Dec 2026, items 59, 61 and 62). It reads the same answer as the
  * Approvals page (GET /api/v1/approvals), so the two never show different counts. */
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** The first card of someone who decides. Everyone else who may see approvals gets it only when something is waiting. */
-export function ApprovalsWaiting({ data, ready, decides }) {
-  if (!ready) return decides ? <div className="mb-8 max-w-sm"><KpiCardSkeleton /></div> : null;
-  if (!data) {
-    return decides ? <p role="note" className="mb-8 text-sm text-slate-700">What is waiting for you could not be loaded. <Link to="/billing/approvals" className="font-semibold text-blue-800 underline">Open Approvals</Link></p> : null;
-  }
+/** For somebody who does not decide by role (an Org Admin): shown only when something is waiting. A Finance Approver has their own row
+ *  (approver-row.jsx). */
+export function ApprovalsWaiting({ data, ready }) {
+  if (!ready || !data) return null;
   const mine = (data.items || []).filter((i) => i.can_decide).length;
   const zoiko = data.waiting_for_zoiko;
-  if (!decides && !mine && !zoiko?.count) return null;
+  if (!mine && !zoiko?.count) return null;
   return (
     <section aria-label="Approvals" data-testid="approvals-waiting" className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center">
       <div className="w-full sm:max-w-sm">
