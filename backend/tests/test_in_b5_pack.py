@@ -127,7 +127,7 @@ RATE, PLACE = "SERVICE_RATE_NOT_CONFIRMED", "PLACE_OF_SUPPLY_NOT_COVERED"
     ("998432", None), ("998433", None), ("998434", None), ("998439", None),       # Heading 9984, on-line content
     ("998441", None), ("998453", None),                                           # news agency, archives
     ("998431", RATE), ("9984", RATE),                                             # can be an e-book
-    ("998413", PLACE), ("998422", PLACE), ("998465", PLACE), ("998499", PLACE),   # telecom, internet, broadcasting, unknown
+    ("998413", PLACE), ("998422", PLACE), ("998465", PLACE), ("998499", RATE),    # telecom, internet, broadcasting, unknown
     ("998599", RATE), ("996511", RATE)])
 def test_which_service_codes_are_taxed(sac, why):
     """Tax Lead, 30 Dec 2026: 9983 and 9984 are released, e-books stay held. Engineering holds IGST Act s 12(11) services too."""
@@ -137,6 +137,15 @@ def test_which_service_codes_are_taxed(sac, why):
     assert bool(r.components) == (why is None) and (why is None or r.explanation_code == why)
     if why is None:
         assert [(c.component_code, str(c.rate_percent)) for c in r.components] == [("IN-IGST", "18")]
+
+
+@pytest.mark.parametrize("sac,kind", [("998413", "Telecom"), ("998422", "Internet access and other internet telecom"),
+                                      ("998465", "Broadcasting")])
+def test_a_held_telecom_code_says_why_in_plain_words(sac, kind):
+    req = _request("MH", "KA")
+    req.facts["lines"][0]["hsn_sac"] = sac
+    r = IndiaGstDomesticServicesV2().determine(req)
+    assert f"{kind} services in India use special place-of-supply rules that aren't set up yet" in r.legal_reason
 
 
 def test_goods_stay_held():

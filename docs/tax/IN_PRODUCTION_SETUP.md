@@ -138,14 +138,14 @@ For each row:
 
 Page: **Rule packs**.
 
-- [ ] **Maker:** register **version 2** as a draft. Today its code hash is `c1680f292dd521cf1e09b452a761e50dff89a1a1e41b4d6e3b22cd2c18165811`. Any change to the pack changes it, so compare it with `retention.json`.
+- [ ] **Maker:** register **version 2** as a draft. Today its code hash is `e9148474084c9c4c667a8b4ed8eeae4021951d8e63c389d29c1230b6090e8b03`. Any change to the pack changes it, so compare it with `retention.json`.
 - [ ] **Maker:** attach the golden report:
 
 | Field | Value |
 |---|---|
 | Suite | `tests/test_in_b5_pack.py` |
 | Commit | The commit on `main` that was deployed |
-| Passed | `65` (check it against that CI run) |
+| Passed | `68` (check it against that CI run) |
 | Failed | `0` |
 | CI run URL | The green CI run for that code |
 | Notes | "Draft cases DRAFT-INB5-001 to 023, also run on PostgreSQL" |
@@ -297,7 +297,7 @@ Each one must be refused with its reason, and must never show 0%.
 |---|---|
 | Product without a SAC | "the line needs a valid SAC" |
 | Product with service code `998431`, which can be an e-book | "service code 998431 can be an e-book" |
-| Product with a telecommunication code, for example `998413` | "their own place of supply rule, IGST Act s 12(11)" |
+| Product with a telecommunication code, for example `998413` | "Telecom services in India use special place-of-supply rules that aren't set up yet" |
 | Company whose GSTIN is of another State than the company | "The company's GSTIN is registered in …", on **Finalize** |
 | Customer outside India (export) | "… is not in the tax reference registry", or outside the pack's coverage for a country Zoiko knows |
 | Buyer marked "Buyer is an SEZ unit: Yes" (set by an Org Admin or Finance Approver) | "SEZ supply rules are not approved" |

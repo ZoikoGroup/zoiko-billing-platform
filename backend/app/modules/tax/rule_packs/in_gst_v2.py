@@ -89,6 +89,7 @@ class IndiaGstDomesticServicesV2(IndiaGstDomesticServices):
     PROFESSIONAL_HEADING = "9983"
     INFORMATION_HEADING = "9984"
     INFORMATION_GROUPS = frozenset({"99843", "99844", "99845"})
+    OWN_PLACE_OF_SUPPLY = {"99841": "Telecom", "99842": "Internet access and other internet telecom", "99846": "Broadcasting"}
     PRINT_MEDIA_ADVERTISING = "998363"
     ONLINE_TEXT = "998431"
 
@@ -130,8 +131,11 @@ class IndiaGstDomesticServicesV2(IndiaGstDomesticServices):
         if sac[:4] == self.PROFESSIONAL_HEADING or sac[:5] in self.INFORMATION_GROUPS:
             return None
         if sac[:4] == self.INFORMATION_HEADING:
-            return place, (f"service code {sac} is outside the information services this version covers. Telecommunication, internet "
-                           "access and broadcasting have their own place of supply rule, IGST Act s 12(11), which is not approved")
+            kind = self.OWN_PLACE_OF_SUPPLY.get(sac[:5])
+            if kind is None:
+                return rate, f"service code {sac} is not one of the Heading 9984 services this version covers"
+            return place, (f"{kind} services in India use special place-of-supply rules that aren't set up yet (service code {sac}, "
+                           "IGST Act s 12(11))")
         return rate, (f"no current rate is confirmed for service code {sac} (Heading {sac[:4]}); only Headings "
                       f"{self.PROFESSIONAL_HEADING} and {self.INFORMATION_HEADING} are")
 

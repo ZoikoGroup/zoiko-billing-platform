@@ -269,7 +269,7 @@ def test_the_held_cases(j, client_for, live):
     ka = buyer(j, client_for, "Mysuru Buyer", "KA", "570001")
     assert "HSN_SAC_MISSING" in held(ka, product(j, client_for, "NOSAC", None))
     assert "service code 998431 can be an e-book" in held(ka, product(j, client_for, "ONLINE", "998431"))
-    assert "place of supply rule, IGST Act s 12(11)" in held(ka, product(j, client_for, "MOBILE", "998413"))
+    assert "Telecom services in India use special place-of-supply rules that aren't set up yet" in held(ka, product(j, client_for, "MOBILE", "998413"))
     assert "priced in USD, not INR" in held(ka, currency="USD")
     ok(client_for(j["checker"]).put(f"{T}/customers/{ka.id}/india-sez", json={"is_sez": True}))
     assert "SEZ unit" in held(ka)
