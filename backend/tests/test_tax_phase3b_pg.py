@@ -120,6 +120,22 @@ def test_ukb5_fixture_runs_on_version_three_on_postgres(pg, fx):
     assert [l["outcome"] for l in got["lines"]] == [l["outcome"] for l in exp.get("lines") or [exp]], got
 
 
+def _inb5():
+    from tests.test_in_b5_pack import FX
+
+    return [f for f in FX.values() if f["expected"]]
+
+
+@pytest.mark.parametrize("fx", _inb5(), ids=lambda f: f["id"])
+def test_inb5_fixture_runs_on_india_version_two_on_postgres(pg, fx):
+    """The India version 2 draft cases against version 2's code and the three sourced rates, on PostgreSQL."""
+    from app.modules.tax.regression import runner
+    from tests.test_in_b5_pack import check, pack_for, publish_india_rates
+
+    publish_india_rates(pg, org_code=f"INB5PG{id(pg) % 100000}")
+    check(fx, runner.run_case(pg, fx["case"], pack_for(fx)))
+
+
 def _aub5():
     import json
     import pathlib

@@ -82,6 +82,27 @@ def _rate_overlay(db: Session, staged):
     return lookup
 
 
+def _india_facts(case: dict, facts: dict) -> None:
+    """The facts only an India case carries: States, the buyer's GSTINs, the SEZ marker and the service code of each line."""
+    facts["seller_entity"]["subdivision_code"] = case["seller_state"]
+    buyer = facts["buyer"]
+    buyer["place_of_supply"] = {"role": "BILLING", "address": {"country_code": case["buyer_country"],
+                                                                 "subdivision_code": case.get("buyer_state")}}
+    if case.get("buyer_gstin_states"):
+        buyer["gst_registrations"] = [{"state_code": s, "verified": True} for s in case["buyer_gstin_states"]]
+    if case.get("buyer_sez"):
+        buyer["india_supply_evidence"] = [{"kind": "SEZ_BUYER_FLAG", "buyer_status": "YES"}]
+    facts["lines"] = [{"line_id": n, "hsn_sac": line.get("sac")} for n, line in enumerate(case["lines"], start=1)]
+
+
+def _sac_policy(case: dict):
+    """A case may state that india_sac_digits_by_turnover is on for a seller up to Rs 5 crore; every other case has it off."""
+    from app.modules.tax import india_gst
+
+    return india_gst.sac_policy({"mode": "enforce", "entity_id": None, "organization_id": None, "b2c": not case.get("business")}
+                                if case.get("four_digit_sac_on") else None)
+
+
 def run_case(db: Session, case: dict, pack_cls, rate_lookup=None) -> dict:
     """Outcome, rate and tax per line, and the document tax, for one fixture."""
     from app.modules.tax.engines import EngineRequest, LineInput
@@ -102,6 +123,9 @@ def run_case(db: Session, case: dict, pack_cls, rate_lookup=None) -> dict:
     facts = {"seller_entity": {"country_code": case["seller_country"]},
              "buyer": {"addresses": {"BILLING": billing},
                        "business_status": "BUSINESS" if case.get("business") else "CONSUMER"}}
+    split = "seller_state" in case                     # India: States, service codes and several components per line
+    if split:
+        _india_facts(case, facts)
     tax_date = date.fromisoformat(case["tax_date"])
     pack = pack_cls()
     lines, unrounded_total = [], Decimal("0")
@@ -113,7 +137,8 @@ def run_case(db: Session, case: dict, pack_cls, rate_lookup=None) -> dict:
                            registry_product_scope=line.get("scope", "GENERAL"),
                            transaction_class=TransactionClass[case["transaction_class"]], is_tax_inclusive=False),
             activations=[activation], business_buyer=bool(case.get("business")), rate_lookup=rate_lookup)
-        result = pack.determine(request)
+        with _sac_policy(case):
+            result = pack.determine(request)
         net = Decimal(line["net"])
         rate = sum((Decimal(c.rate_percent) for c in result.components), Decimal("0"))
         determined = result.outcome != TaxOutcome.NOT_DETERMINED and result.components
@@ -122,6 +147,11 @@ def run_case(db: Session, case: dict, pack_cls, rate_lookup=None) -> dict:
         lines.append({"outcome": result.outcome.name, "explanation": result.explanation_code,
                       "rate": format(rate.normalize(), "f") if determined else None,
                       "tax": str(unrounded.quantize(TWO, rounding=ROUND_HALF_UP)) if determined else None})
+        if split and determined:                       # each component is rounded on its own, as on the invoice
+            parts = [(c, (net * Decimal(c.rate_percent) / 100).quantize(TWO, rounding=ROUND_HALF_UP)) for c in result.components]
+            lines[-1]["tax"] = str(sum((t for _, t in parts), Decimal("0")))
+            lines[-1]["components"] = [{"code": c.component_code, "rate": format(Decimal(c.rate_percent).normalize(), "f"),
+                                        "tax": str(t)} for c, t in parts]
     per_document = pack_cls.rounding_rule.name == "PER_DOCUMENT"
     determined_lines = [l for l in lines if l["tax"] is not None]
     if not determined_lines:

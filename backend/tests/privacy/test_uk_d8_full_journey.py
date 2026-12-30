@@ -220,6 +220,21 @@ def live(j, client_for):
     return s
 
 
+def test_a_uk_digital_product_is_never_asked_for_a_sac(j, client_for, live):
+    """A SAC is Indian. It is optional on the shared tax code DIG, and only the Indian rule pack asks for one (30 Dec 2026)."""
+    from app.modules.tax.classification_service import ClassificationService
+
+    row = ClassificationService(j["db"]).current(j["org"].id, live["saas"].id)
+    assert row.tax_code.supply_category.name == "DIGITAL" and row.hsn_sac_code is None
+    maker = client_for(j["maker"])
+    inv_id = new_invoice(j, maker, live["eid"], live["buyer"], live["saas"], currency="GBP")
+    quote = save(maker, inv_id)["quote"]
+    assert quote["status"] == "QUOTED" and "SAC" not in str(quote)
+    ok(maker.post(f"{INV}/{inv_id}/finalize"))
+    j["db"].expire_all()
+    assert j["db"].get(Invoice, inv_id).tax_amount == D("20.00")
+
+
 def test_a_french_customer_is_held(j, client_for, live):
     fr = _customer(j, "Paris Client SA", country="France")
     ok(client_for(j["maker"]).post(f"{CS}/customers", json={"items": [{"customer_id": fr.id, "country_code": "FR"}]}))

@@ -92,7 +92,7 @@ export function ClassificationScreen({ user }) {
   const codeFieldId = useId();
   const hsnId = useId();
   const chosenCode = codes.find((c) => String(c.id) === String(codeId));
-  const hsnProblem = hsn.trim() && chosenCode ? checkHsnSac(hsn, chosenCode.supply_category === "SERVICES") : null;
+  const hsnProblem = hsn.trim() && chosenCode ? checkHsnSac(hsn, ["SERVICES", "DIGITAL"].includes(chosenCode.supply_category)) : null;
   const reasonId = useId();
   useEffect(() => { listTaxCodes().then((d) => setCodes(d?.items || [])).catch(() => {}); }, []);
   const submit = async () => {

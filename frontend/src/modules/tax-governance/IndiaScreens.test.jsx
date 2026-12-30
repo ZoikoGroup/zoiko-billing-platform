@@ -46,6 +46,7 @@ beforeEach(() => {
   svc.listTaxCodes.mockResolvedValue({ items: [
     { id: 7, code: "SVC", name: "Services", supply_category: "SERVICES" },
     { id: 8, code: "GDS", name: "Goods", supply_category: "GOODS" },
+    { id: 9, code: "DIG", name: "Digital services", supply_category: "DIGITAL" },
   ] });
   resetTenantPeopleCache();
 });
@@ -145,15 +146,15 @@ describe("HSN / SAC on product classification", () => {
     return dialog;
   }
 
-  it("accepts a service SAC and sends it with the proposal", async () => {
+  it.each([["services", "7", 7], ["digital services, such as software", "9", 9]])("accepts a SAC for %s and sends it with the proposal", async (_, option, codeId) => {
     svc.proposeClassification.mockResolvedValue({ id: 70 });
     const dialog = await openForm();
     await waitFor(() => expect(within(dialog).getByRole("option", { name: /SVC/ })).toBeInTheDocument());
-    fireEvent.change(within(dialog).getByLabelText(/^Tax code/), { target: { value: "7" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Tax code/), { target: { value: option } });
     fireEvent.change(within(dialog).getByLabelText(/HSN \/ SAC code/), { target: { value: "998314" } });
     expect(within(dialog).queryByText(/starts with 99|does not start with 99/)).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Propose" }));
-    await waitFor(() => expect(svc.proposeClassification).toHaveBeenCalledWith({ product_id: 5, tax_code_id: 7, hsn_sac_code: "998314" }));
+    await waitFor(() => expect(svc.proposeClassification).toHaveBeenCalledWith({ product_id: 5, tax_code_id: codeId, hsn_sac_code: "998314" }));
   });
 
   it("refuses a service code not starting with 99 and a 99 code for goods", async () => {

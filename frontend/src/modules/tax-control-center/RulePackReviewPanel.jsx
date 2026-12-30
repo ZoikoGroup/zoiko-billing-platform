@@ -58,7 +58,9 @@ export function signoffReason(counts, action) {
   return `${action} needs all fixtures signed · ${counts.signed} signed${counts.rejected ? ` · ${counts.rejected} rejected` : ""} · ${counts.pending} pending`;
 }
 
-const lines = (v) => (v?.lines || []).map((l, i) => (l.tax == null ? `Line ${i + 1}: ${l.outcome}, no tax worked out` : `Line ${i + 1}: ${l.outcome}, rate ${l.rate}%, tax ${l.tax}`));
+/** India: which taxes make up the line, for example " (IN-CGST 90.00 + IN-UTGST 90.00)". Empty for one-tax countries. */
+const split = (l) => (l.components?.length ? ` (${l.components.map((c) => `${c.code} ${c.tax}`).join(" + ")})` : "");
+const lines = (v) => (v?.lines || []).map((l, i) => (l.tax == null ? `Line ${i + 1}: ${l.outcome}, no tax worked out` : `Line ${i + 1}: ${l.outcome}, rate ${l.rate}%, tax ${l.tax}${split(l)}`));
 
 function ValueBox({ title, value, tone, note }) {
   return (

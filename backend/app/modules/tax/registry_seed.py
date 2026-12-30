@@ -56,6 +56,8 @@ JURISDICTIONS = [
     ("GB", "United Kingdom", JurisdictionLevel.COUNTRY, "GB", None, None, "Europe/London", None),
     ("AU", "Australia", JurisdictionLevel.COUNTRY, "AU", None, None, None,
      "Multiple timezones: reference lookups need an explicit as_of date."),
+    ("IN", "India", JurisdictionLevel.COUNTRY, "IN", None, None, "Asia/Kolkata",
+     "One jurisdiction for CGST, SGST, UTGST and IGST: the rule pack picks the components from the two States."),
     ("CA", "Canada", JurisdictionLevel.COUNTRY, "CA", None, None, None,
      "Multiple timezones: reference lookups need an explicit as_of date."),
     ("CA-AB", "Alberta", JurisdictionLevel.STATE_PROVINCE, "CA", "AB", "CA", "America/Edmonton", None),
@@ -105,9 +107,12 @@ AUTHORITIES = [
     ("GB-LEG", "UK Parliament (legislation.gov.uk)", "GB"),
     # 28 Dec 2026: the publisher of the GST Act 1999 and the GST Regulations 2019 (AU-10, AU-17), added the same way.
     ("AU-LEG", "Australian Parliament (legislation.gov.au)", "AU"),
+    # 29 Dec 2026 (India B5): the publisher of the India originals the rule pack cites (Acts, Rules, rate notifications).
+    ("IN-CBIC", "Government of India, Ministry of Finance (CBIC)", "IN"),
 ]
 #: Optional official website per authority code (stored on tax_authorities.website_url when the row is created).
-AUTHORITY_WEBSITES = {"GB-LEG": "https://www.legislation.gov.uk", "AU-LEG": "https://www.legislation.gov.au"}
+AUTHORITY_WEBSITES = {"GB-LEG": "https://www.legislation.gov.uk", "AU-LEG": "https://www.legislation.gov.au",
+                      "IN-CBIC": "https://taxinformation.cbic.gov.in"}
 
 TAX_TYPES = [
     ("VAT", "Value added tax"),
@@ -123,6 +128,13 @@ COMPONENTS = [
     ("AU-GST", "Australian GST", "AU", "GST", "AU-ATO", ComponentCombination.ADDITIVE, TaxableBaseRule.NET_AMOUNT, None),
     ("CA-GST", "Canadian GST", "CA", "GST", "CA-CRA", ComponentCombination.ADDITIVE, TaxableBaseRule.NET_AMOUNT,
      "Federal GST. In participating provinces HST applies instead; which one applies is a determination rule, not a registry fact."),
+    # India B5: components only. No rate is seeded or staged: a reviewer stages each one from its own notification.
+    ("IN-CGST", "Central GST", "IN", "GST", "IN-CBIC", ComponentCombination.ADDITIVE, TaxableBaseRule.NET_AMOUNT, None),
+    ("IN-SGST", "State GST", "IN", "GST", None, ComponentCombination.ADDITIVE, TaxableBaseRule.NET_AMOUNT,
+     "Levied by each State under its own Act. The State rate notifications are not in the source register yet, so no rate "
+     "may be staged from the central notifications."),
+    ("IN-UTGST", "Union territory GST", "IN", "GST", "IN-CBIC", ComponentCombination.ADDITIVE, TaxableBaseRule.NET_AMOUNT, None),
+    ("IN-IGST", "Integrated GST", "IN", "GST", "IN-CBIC", ComponentCombination.ADDITIVE, TaxableBaseRule.NET_AMOUNT, None),
 ]
 for _prov, _name in (("ON", "Ontario"), ("NB", "New Brunswick"), ("NL", "Newfoundland and Labrador"),
                      ("NS", "Nova Scotia"), ("PE", "Prince Edward Island")):
