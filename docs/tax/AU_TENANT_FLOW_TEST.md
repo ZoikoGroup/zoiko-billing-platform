@@ -4,7 +4,7 @@ The whole flow, on a local copy with the real rule pack (`AU-GST-DOMESTIC-SERVIC
 production on 30 December 2026. Made-up data only; ABN 80 000 000 001. Nothing in the rule pack, `retention.json`, approvals, roles,
 MFA or reason rules was changed.
 
-- Backend: `backend/tests/privacy/test_au_tenant_end_to_end.py` (PostgreSQL, every call through the API): 40 tests, **28 pass, 12 are
+- Backend: `backend/tests/privacy/test_au_tenant_end_to_end.py` (PostgreSQL, every call through the API): 40 tests, **27 pass, 13 are
   expected failures, none fail**.
 - Screen: `frontend/src/modules/billing/invoicing/au-preview-heading.test.jsx`: 1 passes, 1 expected failure.
 - Browser: `frontend/e2e/au_tenant_flow.spec.js`, run by hand at 1440: 10 of 10 pass.
@@ -43,7 +43,7 @@ An expected failure is **strict**: when its item is merged the test turns red wi
 | 8 | Credit note email | Melbourne Ltd | "Adjustment Note" | "Credit note" | Expected failure (258) |
 | 8 | Billing address on the credit note page | Melbourne Ltd | Shown | "—" | Expected failure (finding 2) |
 | 8 | "Joined this month" on the Customers page | All | 7 | 0 | Expected failure (finding 4) |
-| 8 | Status names in the invoice timeline | Melbourne Ltd | "Status changed to sent" | As expected after the fix here | Pass (finding 5) |
+| 8 | Status names in the invoice timeline | Melbourne Ltd | "Status changed to sent" | "Status changed to InvoiceStatus.SENT" | Expected failure (finding 5) |
 
 The marks for 256, 258, 263, 270 and 274 were also run against a copy of the unmerged work on `tax/p0-gaps` on 30 December: they pass
 there, so they will turn red as intended.
@@ -64,7 +64,8 @@ there, so they will turn red as intended.
    Test: `test_4_a_missing_country_has_its_own_reason`.
 4. **The Customers page always says "0 joined this month".** `new_this_month` is in the answer but nothing fills it. Suggested fix: count it
    where `new_customers_30d` is counted, or remove the line. Test: `test_8_customers_added_today_joined_this_month`.
-5. **Fixed here: the invoice timeline showed code** ("Status changed to InvoiceStatus.DRAFT"). One line in `invoice_service.py`.
+5. **The invoice timeline shows code** ("Status changed to InvoiceStatus.DRAFT"). Suggested fix: one line in `get_timeline` in
+   `invoice_service.py`, using the status value in plain words. Not fixed here: this pull request has tests only.
    Test: `test_8_the_timeline_names_each_status_in_plain_words`.
 
 Also seen, with no test: a held draft already takes the next `AU1` number, so a deleted draft leaves a gap; and a draft's page says

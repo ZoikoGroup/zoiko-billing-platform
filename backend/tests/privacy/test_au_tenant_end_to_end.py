@@ -626,6 +626,7 @@ def test_8_customers_added_today_joined_this_month(w):
     assert kpi["new_this_month"] == len(CUSTOMERS), kpi
 
 
+@finding(5, "the invoice timeline shows InvoiceStatus.SENT instead of plain words")
 def test_8_the_timeline_names_each_status_in_plain_words(w):
     rows = ok(w.as_("admin").get(f"{INV}/{issued(w)}/timeline"))
     titles = [r["title"] for r in rows["entries"] if r["event_type"] == "status_change"]
