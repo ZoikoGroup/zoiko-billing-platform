@@ -159,7 +159,7 @@ def test_seed_stages_everything_pending_review_and_publishes_nothing(db_session)
     counts = seed_registry(db_session)
     db_session.flush()
 
-    assert counts["jurisdictions"] == 4 + 13 + len(EU_MEMBER_STATES)
+    assert counts["jurisdictions"] == 5 + 13 + len(EU_MEMBER_STATES)
     assert counts["staged_rates"] == 8 + len(EU_MEMBER_STATES)
     assert db_session.query(TaxRateVersion).count() == 0
     assert db_session.query(ApprovalRequest).count() == 0

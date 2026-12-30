@@ -36,7 +36,7 @@ GATE = "gate-04"
 _UNPUBLISHED = {PlatformVersionStatus.PENDING_REVIEW, PlatformVersionStatus.VALIDATION_FAILED,
                 PlatformVersionStatus.VALIDATED, PlatformVersionStatus.IN_APPROVAL}
 _FIXTURE_DIR = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "golden_draft"
-_FIXTURE_FILES = ("uk_au_draft_v1", "uk_b5_draft_v3", "au_b5_draft_v3")
+_FIXTURE_FILES = ("uk_au_draft_v1", "uk_b5_draft_v3", "au_b5_draft_v3", "in_b5_draft_v2")
 #: The version every decision without a recorded code version was made on (the catalogue default at the time).
 _LEGACY_CODE_VERSION = "1"
 
@@ -173,7 +173,8 @@ def signable_fixtures(row: TaxRulePackVersion, db: Optional[Session] = None) -> 
 def _same(actual: dict, expected: dict) -> bool:
     return actual.get("tax") == expected["tax"] and \
         [(l["outcome"], l["rate"], l["tax"]) for l in actual.get("lines", [])] == \
-        [(l["outcome"], l["rate"], l["tax"]) for l in expected["lines"]]
+        [(l["outcome"], l["rate"], l["tax"]) for l in expected["lines"]] and \
+        all(a.get("components") == e["components"] for a, e in zip(actual["lines"], expected["lines"]) if "components" in e)
 
 
 def _actual(db: Session, fx: dict, row: TaxRulePackVersion) -> dict:
