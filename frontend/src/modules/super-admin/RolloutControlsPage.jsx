@@ -1,3 +1,5 @@
+import { forgetReason } from "../../service/reasonNote";
+import SmartReason from "../../components/SmartReason";
 import React, { useCallback, useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ScrollRow } from "../../components/scroll-row";
@@ -76,7 +78,8 @@ function Pending({ change, flag, me, canManage, stepUp, onDone, setNotice, setEr
           <input aria-label={`Reason for deciding request ${change.id} (needed to reject)`} value={reason} onChange={(e) => setReason(e.target.value)}
             placeholder="Reason (needed to reject)" className="rounded-lg border border-slate-300 px-2 py-1 text-sm" />
           <Button onClick={() => act(confirmRolloutChange, "Confirmed. The change is in effect.")}>Confirm</Button>
-          <Button variant="secondary" disabled={reason.trim().length < 3} onClick={() => act(rejectRolloutChange, "Request rejected.")}>Reject</Button>
+          <Button variant="secondary" disabled={reason.trim().length < 3} onClick={() => { forgetReason(); act(rejectRolloutChange, "Request rejected."); }}>Reject</Button>
+          <div className="w-full"><SmartReason label="Suggested reason to confirm" ask={{ staff: true, action: "approve", type: "rollout", ids: [change.id] }} value={reason} onPick={setReason} /></div>
         </div>
       ))}
     </li>
@@ -148,6 +151,7 @@ function FlagCard({ flag, days, orgs, canManage, me, onDone, setNotice, setError
           <div>
             <label htmlFor={`${id}-reason`} className="block text-xs font-medium text-slate-800">Reason (audited)</label>
             <input id={`${id}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+            <SmartReason ask={mode && mode !== "inherit" ? { staff: true, action: "request", type: "rollout", ids: scope ? [Number(scope)] : [], flag: flag.key, mode } : null} value={reason} onPick={setReason} />
           </div>
           <Button type="submit" disabled={busy || !mode || reason.trim().length < 5}>{enforcing ? "Ask for a second confirmation" : "Change mode"}</Button>
         </form>

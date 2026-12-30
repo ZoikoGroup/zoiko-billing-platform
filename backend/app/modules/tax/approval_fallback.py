@@ -19,7 +19,7 @@ from app.core.exceptions import ConflictException, ForbiddenException
 
 SELF_APPROVED = "SINGLE_USER_SELF_APPROVED"
 CONFIRM_QUESTION = "You are the only admin. Approve your own entry?"
-FALLBACK_TYPES = ("credit_note", "refund", "write_off", "debit_note", "tax_adjustment", "export_setup", "registration", "regime_migration")
+FALLBACK_TYPES = ("credit_note", "refund", "write_off", "debit_note", "tax_adjustment", "export_setup", "registration", "number_check", "regime_migration")
 MESSAGES = {
     "sole_admin": ("You're the only admin: you approve your own credit notes, refunds, write-offs, debit notes and tax adjustments "
                    "after confirming. Tax activations are approved by Zoiko. Period close needs a Finance Approver. "

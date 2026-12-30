@@ -501,7 +501,7 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill, highlight 
         ["Reviewer notes", staged.reviewer_notes || "None"],
       ]} />
       <ReasonModal
-        {...actions.dialog} item={rateItem(staged)} busy={false}
+        {...actions.dialog} help={["submit", "approve", "publish"].includes(reasonFor) ? { staff: true, action: reasonFor, type: "staged_rate", ids: [staged.id] } : null} item={rateItem(staged)} busy={false}
         minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
         title={REASON_TITLES[reasonFor] || "Submit for approval"}
         description={STEP_UP_ACTIONS.includes(reasonFor)

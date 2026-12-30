@@ -12,6 +12,7 @@ const { svc, current } = vi.hoisted(() => {
   const cache = {};
   return { current: { user: null }, svc: new Proxy(cache, { get: (o, k) => (o[k] ||= vi.fn(empty)) }) };
 });
+vi.mock("../../service/reasonHelpService", () => ({ getReasonHelp: vi.fn().mockResolvedValue({ suggestion: "Checked: AU-GST standard rate 10% from 1 July 2000, source AU-10.", token: "t.s", recent: [] }) }));
 vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
 vi.mock("../../service/mfaSettings", () => ({ useMfaSettings: () => ({ tenantEnabled: true, staffRequired: false, loaded: true }), loadMfaSettings: vi.fn(), resetMfaSettings: vi.fn() }));
 vi.mock("./taxRegistryService", async (importOriginal) => {
@@ -370,6 +371,8 @@ describe("approvals inbox (items 154 and 155)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Continue to approve" }));
     const ask = await screen.findByRole("dialog", { name: /^Approve:/ });
     const reason = within(ask).getByLabelText(/^Reason/);
+    expect(reason).toHaveValue("");                                                                  // item 328: one click puts it in, not the page
+    fireEvent.click(await within(ask).findByRole("button", { name: "Use this reason" }));
     expect(reason).toHaveValue("Checked: AU-GST standard rate 10% from 1 July 2000, source AU-10.");
     type(reason, "Checked the Act, s 9-70");
     fireEvent.click(within(ask).getByRole("button", { name: "Approve" }));

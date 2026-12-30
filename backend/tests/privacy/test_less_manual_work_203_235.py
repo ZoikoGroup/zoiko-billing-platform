@@ -484,7 +484,7 @@ def test_232_the_other_country_is_not_switched_and_the_move_keeps_its_steps(w, c
 def test_234_everything_that_waits_for_the_finance_approver_is_in_the_inbox():
     """A new kind of request that waits for the Finance Approver has to be added here and to the inbox. The last four kinds
     (provider connections in three steps, test runs, corrections, tax locations) are in test_inbox_tax_requests_234.py."""
-    waits = {"registration", "activation", "product_classification", "product_tax_codes", "credit_note", "refund", "write_off", "regime_migration",
+    waits = {"registration", "number_check", "activation", "product_classification", "product_tax_codes", "credit_note", "refund", "write_off", "regime_migration",
              "pseudonym_key", "period_close", "approval_threshold", "provider_connection", "provider_mode_change", "provider_resume",
              "shadow_run", "remediation_batch", "manual_resolution"} | set(inbox.HELD_KINDS)
     assert waits == set(inbox.TYPE_TAB)

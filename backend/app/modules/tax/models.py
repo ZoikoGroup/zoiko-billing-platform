@@ -36,7 +36,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.orm import Session, relationship
+from sqlalchemy.orm import Session, object_session, relationship
 from sqlalchemy.sql import func
 
 from app.core.db_types import CaseInsensitiveEnum
@@ -142,6 +142,21 @@ class SellerLegalEntity(Base):
         from app.modules.tax.number_fill import from_registration
 
         return from_registration(self)
+
+    @property
+    def name_as_checked(self):
+        """The legal name as HMRC or ABN Lookup spells it, when the recorded check shows another spelling or case (item 327)."""
+        from app.modules.tax.number_check import name_as_checked
+
+        return name_as_checked(self)
+
+    @property
+    def automatic_tax(self) -> bool:
+        """On automatic tax, or asking to move to it (item 323)."""
+        from app.modules.tax.product_tax_info import is_automatic
+
+        db = object_session(self)
+        return db is not None and is_automatic(db, self)
 
 
 # ═════════════════════════════════════════════════════════════════════════

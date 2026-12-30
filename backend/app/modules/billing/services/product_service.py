@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import AlreadyExistsException, BadRequestException
+from app.core.exceptions import AlreadyExistsException, BadRequestException, ZoikoException
 from app.modules.billing.models import BillingAuditAction, Product, ProductCategory
 from app.modules.billing.repositories.catalog import (
     ProductCategoryRepository,
@@ -95,6 +95,10 @@ class ProductService:
                 data["tax_percentage"] = Decimal(str(config.default_tax_rate).strip().rstrip("%"))
             except Exception:
                 pass
+        if data.get("tax_inclusive") is None:                     # items 321 and 322
+            from app.modules.tax.product_tax_info import includes_tax_default
+
+            data["tax_inclusive"] = includes_tax_default(self.db, organization_id)
         if not data.get("currency"):
             # The organization's Default Currency (one setting: Billing Configuration -> General and
             # Product Settings edit the same value), else the org's own currency (never a fixed USD).
@@ -348,6 +352,18 @@ class ProductService:
             except Exception as exc:
                 failed.append({"id": product_id, "error": str(exc)})
         return {"updated": updated, "failed": failed, "total": len(product_ids)}
+
+    def bulk_tax_inclusive(self, product_ids: List[int], organization_id: int, updated_by: int, tax_inclusive: bool) -> Dict[str, Any]:
+        """Item 321: "Set price includes tax" for the selected products. Each one has its own audit entry."""
+        updated: List[int] = []
+        failed: List[Dict[str, Any]] = []
+        for product_id in dict.fromkeys(product_ids):
+            try:
+                self.update_product(product_id, organization_id, updated_by, tax_inclusive=tax_inclusive)
+                updated.append(product_id)
+            except ZoikoException as exc:
+                failed.append({"id": product_id, "error": exc.message})
+        return {"updated": updated, "failed": failed, "total": len(updated) + len(failed)}
 
     # ── Categories ──────────────────────────────────────────────────────
 

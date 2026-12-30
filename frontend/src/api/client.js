@@ -1,3 +1,4 @@
+import { reasonHeader } from "../service/reasonNote";
 import {
   getAccessToken,
   getRefreshToken,
@@ -143,7 +144,7 @@ export async function apiFetch(path, { method = "GET", body, params, timeout = 3
 }
 
 function rawFetch(url, method, body, timeout = 30000) {
-  const headers = { "Content-Type": "application/json" };
+  const headers = { "Content-Type": "application/json", ...reasonHeader(method, body) };
   const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 

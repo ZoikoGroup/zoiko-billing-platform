@@ -222,6 +222,10 @@ app.add_exception_handler(Exception, generic_exception_handler)
 from app.core.request_middleware import RequestContextMiddleware
 
 app.add_middleware(RequestContextMiddleware)
+# Item 328: how a reason was written (suggested, edited, typed), for the audit rows of that request.
+from app.core.smart_reason import HEADER as _REASON_HEADER, SmartReasonMiddleware
+
+app.add_middleware(SmartReasonMiddleware)
 
 # ── CORS ─────────────────────────────────────────────────────────────────────
 # _cors_origins is computed above (before `lifespan`), which refuses to boot
@@ -238,6 +242,7 @@ app.add_middleware(
         "Content-Type",
         "Idempotency-Key",
         "X-Request-ID",
+        _REASON_HEADER,
     ],
 )
 
@@ -340,6 +345,8 @@ from app.modules.tax.launch_router import router as tax_launch_router  # noqa: E
 app.include_router(tax_launch_router)
 from app.modules.tax.migration_router import router as regime_migration_router  # noqa: E402  17 Dec legacy to governed migration
 app.include_router(regime_migration_router)
+from app.modules.tax.reason_help_router import router as reason_help_router  # noqa: E402  30 Dec suggested reasons (item 328)
+app.include_router(reason_help_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by
 # require_active_subscription) — the HMAC-signed token is the authentication.
 app.include_router(public_quote_router, prefix="/billing")

@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import { useEffect, useId, useRef, useState } from "react";
 import { DECISION_REASON_MIN } from "../../components/DecisionReasonDialog";
 import { Modal } from "../../components/billing-ui";
@@ -27,6 +28,7 @@ export default function TogetherDialog({ items, busy, error, onCancel, onSubmit 
           <textarea id={id} ref={ref} rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={`${id}-why`}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
           <p id={`${id}-why`} className="mt-1 min-h-4 text-xs font-medium text-slate-700">{left > 0 ? (reason.trim() ? `${left} more character${left === 1 ? "" : "s"} needed.` : "Type a reason first.") : ""}</p>
+          <SmartReason ask={{ action: "approve", type: items[0]?.type, ids: items.map((i) => i.id) }} value={reason} onPick={(t) => { setReason(t); ref.current?.focus(); }} />
         </div>
         {error ? <p role="alert" className="text-red-700">{error}</p> : null}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

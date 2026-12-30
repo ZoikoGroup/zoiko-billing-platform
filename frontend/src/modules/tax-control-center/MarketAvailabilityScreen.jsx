@@ -501,7 +501,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, onCopy, highligh
                         .catch((err) => { setPublishing({ form, error: plainError(err) }); return null; })); }}>
         <MarketPartWarning versionId={version.id} />
       </PublishModal>
-      <ReasonModal {...actions.dialog} item={marketItem(version)} busy={false}
+      <ReasonModal {...actions.dialog} help={["submit", "approve", "publish"].includes(reasonFor) ? { staff: true, action: reasonFor, type: "market_availability", ids: [version.id] } : null} item={marketItem(version)} busy={false}
                    minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
                    title={{ reject: "Reject this availability version", approve: "Approve this availability version" }[reasonFor] || "Submit for approval"}
                    description={reasonFor === "approve" ? `Check the mode and every gate on this page first. Approving needs MFA. ${ACTION_HELP.availability.approve}` : ACTION_HELP.availability[reasonFor]}

@@ -43,7 +43,7 @@ export default function ApprovalsQueueScreen({ user }) {
         detail: `${a.jurisdiction_code || `#${a.jurisdiction_id}`} ${a.tax_type || ""}, ${a.transaction_class}`.trim(),
       }));
       held.forEach((h) => list.push({
-        key: `held-${h.id}`, id: h.id, type: "held", by: h.proposed_by, title: KIND_LABEL[h.kind] || h.kind,
+        key: `held-${h.id}`, id: h.id, type: "held", kind: h.kind, by: h.proposed_by, title: KIND_LABEL[h.kind] || h.kind,
         detail: [h.subject_ref, h.reason].filter(Boolean).join(" — "),
       }));
       setRows(list);
@@ -100,6 +100,7 @@ export default function ApprovalsQueueScreen({ user }) {
       </ul>
       <ReasonModal open={Boolean(deciding)} title={deciding?.approve ? "Approve this request" : "Reject this request"}
                    submitLabel={deciding?.approve ? "Approve" : "Reject"} busy={false} error={null} minLength={DECISION_REASON_MIN}
+                   help={deciding?.approve ? { action: "approve", type: deciding.row.kind || deciding.row.type, ids: [deciding.row.id] } : null}
                    onCancel={() => setDeciding(null)}
                    onSubmit={(reason) => { const { row, approve } = deciding; setDeciding(null); decide(row, approve, reason); }} />
     </div>

@@ -241,6 +241,11 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       setForm((p) => (p.seller_entity_id == null ? { ...p, seller_entity_id: sellerEntities.defaultId } : p));
     }
   }, [sellerEntities.defaultId]);
+  // Item 329: "Create your first invoice" names the company; it counts as the person's own choice, like picking it in the list.
+  const urlCompany = Number(searchParams.get("company")) || null;
+  useEffect(() => {
+    if (urlCompany && sellerEntities.entities?.some((e) => e.id === urlCompany)) setForm((p) => ({ ...p, seller_entity_id: urlCompany, seller_picked: true }));
+  }, [urlCompany, sellerEntities.entities]);
   // UK Part D, D1/D2: a GOVERNED issuing company gets its VAT from the approved rules, never from a typed rate.
   const sellerEntity = (sellerEntities.entities || []).find((e) => e.id === (form.seller_entity_id ?? sellerEntities.defaultId));
   const governed = regimeIs(sellerEntity?.tax_regime, "GOVERNED");

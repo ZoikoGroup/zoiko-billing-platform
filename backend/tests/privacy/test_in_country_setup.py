@@ -130,3 +130,12 @@ def test_the_products_page_sends_people_to_the_setup_for_the_service_code(j, cli
     j["db"].commit()
     row = product_tax_codes.suggest(j["db"], j["org"].id, [p.id])["items"][0]
     assert row["suggested_code"] is None and "service code (SAC)" in row["note"]
+
+
+def test_the_country_summary_works_for_an_indian_company(j, client_for):
+    eid = add_company(j, client_for)
+    set_up(j, client_for, eid)
+    s = detail(j, client_for, eid)["summary"]
+    assert s["registration"]["country_code"] == "IN" and s["tiles"]["sale_types"] == 4 and s["complete"] is False
+    labels = [x["label"] for x in s["do_next"]]
+    assert "The registration certificate is not on file" in labels and "No customer in India yet" in labels

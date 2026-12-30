@@ -412,7 +412,7 @@ export default function WriteOffDetailPage() {
       )}
 
       {approving && (
-        <DecisionReasonDialog title={`Approve writing off ${formatDisplayCurrency(writeOff.amount, "—", currency)}?`} confirmLabel="Approve write-off"
+        <DecisionReasonDialog title={`Approve writing off ${formatDisplayCurrency(writeOff.amount, "—", currency)}?`} confirmLabel="Approve write-off" help={{ action: "approve", type: "write_off", ids: [writeOff.id] }}
           message="This reduces the customer's outstanding balance and cannot be undone from here."
           onClose={() => setApproving(false)}
           onConfirm={(reason) => { setApproving(false); handleAction("approve", () => writeOffApi.approve(writeOff.id, reason)); }} />

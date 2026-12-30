@@ -1,3 +1,4 @@
+import SmartReason from "../../../components/SmartReason";
 import { useCallback, useEffect, useId, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 
@@ -95,6 +96,7 @@ export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCre
                      aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
                      onChange={(e) => { setReason(e.target.value); setPreview(null); }} />
               <ReasonTemplates debit country={country} number={data.invoice_number} value={reason} onPick={(t) => { setReason(t); setPreview(null); }} />
+              <SmartReason ask={{ action: "request", type: "debit_note" }} value={reason} onPick={(t) => { setReason(t); setPreview(null); }} />
             </Field>
 
             {preview && (

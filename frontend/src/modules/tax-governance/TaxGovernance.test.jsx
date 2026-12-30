@@ -179,7 +179,7 @@ describe("registrations and legal bases (T3)", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "GB" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "4" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: "GB123456789" } });
-    fireEvent.change(within(dialog).getByLabelText(/^Valid from/), { target: { value: "2025-01-01" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Effective date of registration/), { target: { value: "2025-01-01" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add registration" }));
     await waitFor(() => expect(svc.createRegistration).toHaveBeenCalledWith({
       seller_entity_id: 10, country_code: "GB", tax_type_id: 4, registration_number: "GB123456789", valid_from: "2025-01-01" }));
@@ -203,7 +203,7 @@ describe("registrations and legal bases (T3)", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Seller entity/), { target: { value: "10" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "4" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: "123" } });
-    fireEvent.change(within(dialog).getByLabelText(/^Valid from/), { target: { value: "2025-01-01" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Effective date of registration/), { target: { value: "2025-01-01" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add registration" }));
     await waitFor(() => expect(svc.createRegistration).toHaveBeenCalledWith({
       seller_entity_id: 10, country_code: "CA", subdivision_code: "CA-ON", tax_type_id: 4, registration_number: "123", valid_from: "2025-01-01" }));

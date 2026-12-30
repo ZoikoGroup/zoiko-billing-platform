@@ -270,7 +270,7 @@ Click **Check and add**, read the summary, then **Add company**.
 | Address | A warning on the invoice page; it can still be issued | **Blocked** at issue |
 | Contact email or phone | Not blocked, marked "(optional)". The PDF prints without them | The same: not blocked |
 
-- [ ] **Org Admin**, ABN: enter the test ABN and a "Registered from" date. **Finance Approver:** approve it in **Approvals**.
+- [ ] **Org Admin**, ABN: enter the test ABN and a "Effective date of registration". **Finance Approver:** approve it in **Approvals**.
   - The organization must have its Finance Approver **before** the ABN is recorded.
   - Before that release, an ABN could be saved here without the Finance Approver's step and was then shown as "No tenant check
     (recorded while the organization had no Finance Approver)", although there was one. The cause was a rollout switch that was

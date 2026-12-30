@@ -10,6 +10,7 @@ import { useCurrency } from '../utils/CurrencyContext';
 import { auditApi } from '../../../service/billingService';
 import { Spinner as SharedSpinner, ErrorState as SharedErrorState, EmptyState as SharedEmptyState, StatusBadge as SharedStatusBadge } from '../../../components/billing-shared';
 import { DataTable } from "../../../components/billing-ui";
+import { PriceSettingWarning, TaxFacts, useProductTaxInfo } from "./ProductTaxFacts";
 
 const PRODUCT_STATUS_BADGE_OPTIONS = [
   { value: 'active', label: 'active', color: 'bg-green-100 text-green-700' },
@@ -67,6 +68,7 @@ export default function ProductProfilePage() {
   const navigate = useNavigate();
 
   const [product, setProduct] = useState(null);
+  const taxInfo = useProductTaxInfo(product);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
@@ -264,6 +266,8 @@ export default function ProductProfilePage() {
         <ArrowLeft size={16} /> Back to Products
       </button>
 
+      <PriceSettingWarning product={product} info={taxInfo} />
+
       {/* ── KPI Cards ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
         <div className="bg-white rounded-3xl border border-slate-200 p-5 min-w-0">
@@ -385,8 +389,7 @@ export default function ProductProfilePage() {
           <div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-lg font-semibold text-slate-900 mb-4">Tax & Cost</h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-              <div><p className="text-xs text-slate-500 uppercase tracking-wider">Tax Rate</p><p className="text-sm font-medium text-slate-900 mt-1">{product.tax_percentage ? `${product.tax_percentage}%` : '0%'}</p></div>
-              <div><p className="text-xs text-slate-500 uppercase tracking-wider">Tax Inclusive</p><p className="text-sm font-medium text-slate-900 mt-1">{product.tax_inclusive ? 'Yes' : 'No'}</p></div>
+              <TaxFacts product={product} info={taxInfo} />
               <div><p className="text-xs text-slate-500 uppercase tracking-wider">Cost Price</p><p className="text-sm font-medium text-slate-900 mt-1">{formatDisplayCurrency(product.cost_price || 0, product.currency)}</p></div>
               <div><p className="text-xs text-slate-500 uppercase tracking-wider">Margin</p><p className="text-sm font-medium text-slate-900 mt-1">
                 {(() => {
@@ -412,8 +415,7 @@ export default function ProductProfilePage() {
             <div><p className="text-xs text-slate-500 uppercase tracking-wider">Preferred Currency</p><p className="text-sm font-medium text-slate-900 mt-1">{product.currency || baseCurrency}</p></div>
             <div><p className="text-xs text-slate-500 uppercase tracking-wider">Billing Frequency</p><p className="text-sm font-medium text-slate-900 mt-1 capitalize">{FREQ_LABELS[product.billing_frequency] || product.billing_frequency || '—'}</p></div>
             <div><p className="text-xs text-slate-500 uppercase tracking-wider">Default Discount</p><p className="text-sm font-medium text-slate-900 mt-1">{product.default_discount ? `${product.default_discount}%` : 'No discount'}</p></div>
-            <div><p className="text-xs text-slate-500 uppercase tracking-wider">Tax Rate</p><p className="text-sm font-medium text-slate-900 mt-1">{product.tax_percentage ? `${product.tax_percentage}%` : '0%'}</p></div>
-            <div><p className="text-xs text-slate-500 uppercase tracking-wider">Tax Inclusive</p><p className="text-sm font-medium text-slate-900 mt-1">{product.tax_inclusive ? 'Yes' : 'No'}</p></div>
+            <TaxFacts product={product} info={taxInfo} />
           </div>
           {product.invoice_description && (
             <div className="mt-4 pt-4 border-t border-slate-100">

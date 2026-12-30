@@ -132,7 +132,7 @@ async function sha256Hex(file) {
 }
 
 /** kind: registrations | legal-bases | exemption-certificates | manual-resolutions */
-export function EvidenceUpload({ kind, id, onDone, label = "Evidence document" }) {
+export function EvidenceUpload({ kind, id, onDone, label = "Evidence document", later = "Attached once; it can't be replaced." }) {
   const inputId = useId();
   const [file, setFile] = useState(null);
   const [error, setError] = useState(null);
@@ -155,7 +155,7 @@ export function EvidenceUpload({ kind, id, onDone, label = "Evidence document" }
   return (
     <form onSubmit={submit} className="space-y-2" aria-label={`Upload ${label.toLowerCase()}`}>
       <InlineError message={error} />
-      <Field label={label} htmlFor={inputId} hint="PDF, PNG or JPEG, up to 5 MB. Attached once; it can't be replaced.">
+      <Field label={label} htmlFor={inputId} hint={`PDF, PNG or JPEG, up to 5 MB. ${later}`}>
         <input id={inputId} type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
                className="block w-full text-sm"
                onChange={(e) => { const f = e.target.files?.[0] || null; setFile(f); setError(f ? evidenceProblem(f) : null); }} />
@@ -194,7 +194,7 @@ export function useConfirm() {
  * step-up is handled the same way as the platform console if the backend
  * ever asks for it.
  */
-export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone, withdrawRoles = ["org_admin", "billing_admin"], noun = "proposal", zoikoApproval = false }) {
+export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone, withdrawRoles = ["org_admin", "billing_admin"], noun = "proposal", helpType = null, zoikoApproval = false }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [rejecting, setRejecting] = useState(false);
@@ -243,7 +243,7 @@ export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone
             () => act(`withdraw-${record.id}`, () => withdraw(record.id))) },
       ]} />
       {confirm.dialog}
-      <ReasonModal open={approving} title={`Approve this ${noun}`} submitLabel="Approve" busy={false} error={null} minLength={DECISION_REASON_MIN}
+      <ReasonModal open={approving} title={`Approve this ${noun}`} submitLabel="Approve" busy={false} error={null} minLength={DECISION_REASON_MIN} help={helpType ? { action: "approve", type: helpType, ids: [record.id] } : null}
                    description="Approving is a legal tax decision recorded under your name. It takes effect straight away and cannot be undone here; to reverse it you would have to propose a change."
                    onCancel={() => setApproving(false)}
                    onSubmit={(reason) => { setApproving(false);

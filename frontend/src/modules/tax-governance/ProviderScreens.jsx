@@ -263,7 +263,7 @@ function ConnectionCard({ c, user, nameOf, onChanged, onCredential }) {
             onClick: () => setRejectingResume(true) },
         ]} />
       </div>
-      <DecisionBar user={user} record={c} proposerId={c.proposed_by} noun="provider connection"
+      <DecisionBar user={user} record={c} proposerId={c.proposed_by} noun="provider connection" helpType="provider_connection"
                    decide={decideProviderConnection} withdraw={withdrawProviderConnection} onDone={onChanged} />
       <ModeChange c={c} user={user} nameOf={nameOf} onChanged={onChanged} />
       <TenantEvidenceExport user={user} kind="provider_connection" id={c.id} />

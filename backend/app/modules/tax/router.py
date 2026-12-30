@@ -85,6 +85,7 @@ from app.modules.tax.tenant_tax_service import (
 from app.modules.billing.utils.pdf_response import pdf_response as _pdf_response
 from app.modules.tax.legal_entity_service import LegalEntityService
 from app.modules.tax.schemas import (
+    CheckedNameRequest,
     SellerLegalEntityCreate,
     SellerLegalEntityListResponse,
     SellerLegalEntityResponse,
@@ -210,6 +211,16 @@ class NumberingUpdate(_PydBase):
     invoice_series_code: Optional[str] = Field(None, max_length=8)
     credit_note_series_code: Optional[str] = Field(None, max_length=8)
     numbering_period: Optional[str] = Field(None, max_length=24)
+
+
+@router.post("/legal-entities/{entity_id}/use-checked-name", response_model=SellerLegalEntityResponse,
+             summary="Use the legal name as HMRC or ABN Lookup shows it (item 327); audited, issued invoices never change",
+             dependencies=[Depends(get_current_org_admin)])
+def use_checked_name(entity_id: int, data: CheckedNameRequest, db: Session = Depends(get_db),
+                     organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax import number_check
+
+    return number_check.use_checked_name(db, organization_id, current_user.id, entity_id, name=data.name)
 
 
 @router.get("/legal-entities/{entity_id}/numbering", summary="A seller's numbering rules (per seller, series and period)",
@@ -623,6 +634,33 @@ def _evidence_routes(kind: str, path: str, view):
     router.add_api_route(f"/{path}/{{record_id}}/evidence", download, methods=["GET"],
                          dependencies=[Depends(get_tax_evidence_reader)],
                          summary=f"Download the {kind.replace('_', ' ')} evidence document")
+
+
+@router.post("/registrations/{registration_id}/certificate/replace", dependencies=[Depends(get_current_billing_admin)],
+             summary="Replace the certificate with a reason (item 325). The old file is kept; the audit log names both")
+async def replace_certificate(registration_id: int, file: UploadFile = File(...), reason: str = Form(..., max_length=500),
+                              sha256: Optional[str] = Form(None, max_length=64), db: Session = Depends(get_db),
+                              organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.config import settings
+    from app.modules.tax import registration_certificate
+
+    content = await file.read(settings.TAX_EVIDENCE_MAX_BYTES + 1)
+    return view_registration(registration_certificate.replace(
+        db, organization_id, current_user.id, registration_id, content=content, media_type=file.content_type or "", filename=file.filename,
+        reason=reason, expected_sha256=sha256))
+
+
+@router.get("/registrations/{registration_id}/certificates/{version}", dependencies=[Depends(get_tax_evidence_reader)],
+            summary="Download one version of the certificate, the replaced ones too")
+def download_certificate(registration_id: int, version: int, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from fastapi.responses import Response
+
+    from app.modules.tax import registration_certificate
+
+    stored = registration_certificate.version_file(db, organization_id, registration_id, version)
+    return Response(content=stored.content, media_type=stored.media_type, headers={
+        "X-Content-SHA256": stored.sha256, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f'attachment; filename="certificate-{registration_id}-v{version}"'})
 
 
 @router.get("/legal-bases", summary="List legal bases for collecting without registration")
@@ -2478,11 +2516,11 @@ class CountrySetupBulk(_CSModel):
 
 @router.get("/country-setup/countries", summary="Countries this setup offers, with their status")
 def country_setup_countries(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
-    from app.modules.tax import country_setup
+    from app.modules.tax import country_setup, country_summary
 
-    seen = country_setup.progress(db, organization_id)
-    return {"items": [{**c, "progress": seen["countries"].get(c["country"])} for c in country_setup.list_countries(db)],
-            "resume": seen["resume"]}
+    seen, rows = country_setup.progress(db, organization_id), country_setup.list_countries(db)
+    return {"items": [{**c, "progress": seen["countries"].get(c["country"])} for c in rows], "resume": seen["resume"],
+            "others": country_summary.other_countries(db, organization_id, rows, seen["countries"])}
 
 
 @router.get("/country-setup/companies", summary="Setup progress of every company, the same seven steps as Set up a country")
@@ -2534,9 +2572,10 @@ def country_setup_ask_to_open(data: CountrySetupAsk, db: Session = Depends(get_d
 @router.get("/country-setup/{country}", summary="Setup progress for one country and company")
 def country_setup_detail(country: str, seller_entity_id: Optional[int] = Query(None), db: Session = Depends(get_db),
                          organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    from app.modules.tax import country_setup
+    from app.modules.tax import country_setup, country_summary
 
-    return country_setup.detail(db, organization_id, country, seller_entity_id, current_user)
+    found = country_setup.detail(db, organization_id, country, seller_entity_id, current_user)
+    return {**found, "summary": country_summary.build(db, organization_id, found)}
 
 
 @router.post("/country-setup/{country}/registration", summary="Record the company's tax number (step 3)",
