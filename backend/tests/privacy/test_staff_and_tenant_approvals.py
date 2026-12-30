@@ -314,7 +314,10 @@ def test_a_company_that_has_billed_nothing_is_not_shown_as_finished(client_for, 
                                                       country_code="GB", address_line1="2 High Street", city="Leeds", postal_code="L1 1AA")
     s = _steps(client_for(two["admin"]), two, new)
     assert s["products"]["total"] == 0 and s["products"]["missing"] == 0 and s["products"]["done"] is False
-    assert s["products"]["others"]["missing"] >= 3 and s["customers"]["done"] is False
+    assert s["products"]["others"]["missing"] >= 3
+    # The customers step follows the country's customers (item 214): the fixture's UK ones are confirmed, whoever bills them.
+    here = s["customers"]["here"]
+    assert here["total"] > 0 and here["missing"] == 0 and s["customers"]["done"] is True
 
 
 # ── 60: a Finance Approver makes nothing and never decides their own work ───────────────────────────────────────

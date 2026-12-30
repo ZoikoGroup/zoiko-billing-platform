@@ -239,13 +239,19 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
 
 
 def sale_types_waiting(db: Session, organization_id: int, entity_id: int, effective: date) -> list:
-    """Ids of this company's sale-type requests that are waiting for a decision and would be in force on `effective`."""
+    """Ids of this company's sale-type requests that are waiting for a decision and would be in force on `effective`. Only the ones
+    whose approval would make the company ready: without a published rule pack (or an own rate, or a provider) behind them, more
+    than the decision is missing."""
     from app.modules.tax.enums import TenantApprovalStatus
     from app.modules.tax.models import EntityTaxActivation as Act
 
+    from app.modules.tax.tenant_tax_service import CALCULATING_MODES, TenantTaxService
+
+    svc = TenantTaxService(db)
     return [a.id for a in db.query(Act).filter(Act.organization_id == organization_id, Act.seller_entity_id == entity_id,
                                                Act.status == TenantApprovalStatus.PROPOSED, Act.effective_from <= effective).order_by(Act.id)
-            if a.tenant_check_state != "rejected" and (a.effective_to is None or a.effective_to > effective)]
+            if a.tenant_check_state != "rejected" and (a.effective_to is None or a.effective_to > effective)
+            and a.mode in CALCULATING_MODES and svc.governed_backing_problem(a) is None]
 
 
 def _renews_with(db: Session, organization_id: int, sub, entity) -> bool:
