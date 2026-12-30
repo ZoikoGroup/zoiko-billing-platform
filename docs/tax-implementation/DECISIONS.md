@@ -217,7 +217,19 @@ Open question 2 of PR #242.
 
 ## DEC-2026-12-29-IN-B5: India rule pack version 2 (29 Dec 2026)
 
-**Status: OPEN, DRAFT.** Engineering prepared this; nothing here is decided. Pack: `IN-GST-DOMESTIC-SERVICES` version 2, `rule_packs/in_gst_v2.py`. Page numbers are PDF pages.
+**Status: DECIDED by the Tax Lead on 30 December 2026, DRAFT.** An Indian chartered accountant must confirm it before any real Indian invoice. Pack: `IN-GST-DOMESTIC-SERVICES` version 2, `rule_packs/in_gst_v2.py`. Page numbers are PDF pages.
+
+| # | Decision | Where it is |
+| --- | --- | --- |
+| 1 | Place of supply of a buyer with a GSTIN: reading B, the State of the GSTIN, only when that GSTIN is verified. Not verified: held. Supply address in another State: the GSTIN's State is used, with a review flag on the invoice | In the pack. Cases 015, 016, 017. A person records the check of the GSTIN in Customer tax evidence. The flag is on the invoice page in the app, not on the customer's PDF |
+| 2 | Rounding stays at 2 decimals per line. s 170 is about amounts payable, not invoice lines | In the pack, as before. Cases 013, 014 |
+| 3 | No Indian pilot company yet. Sales within a State stay held until there is one and its State's SGST notification is captured | IN-GAP-13. Case 005 has no expected value |
+| 4 | The app's refusal of an unknown permission is not bypassed. Originals stay private; the app stores the citation and hash only. No India rate is staged before a legal check of the permission wording | IN-GAP-17. **Open point:** the app's evidence step stores the whole PDF, not only its hash, and a rate needs that step. So no Indian source is captured yet either |
+| 5 | India is added to "Set up a country", in a separate pull request | Not built yet (IN-GAP-20) |
+| 6 | The rates start on the date of the newest notification held that confirms the rate, not on 1 July 2017. An earlier tax date is refused | 22 September 2025. Case 018. See the note under question 6 |
+| 7 | Separate pull request, merged before any real Indian company: title "Tax Invoice"; the rule 46 and rule 53(1A) items; no issue without the seller's GSTIN | Built, for Indian companies on automatic GST (IN-GAP-19, IN-GAP-21) |
+
+The questions as they were put to the Tax Lead follow, for the record.
 
 **Question 1. Place of supply for a buyer with a GSTIN.** IGST Act s 12(2), IN-01g p.10:
 
@@ -229,16 +241,16 @@ Open question 2 of PR #242.
 
 Later amendments held (IN-01c, IN-01d, IN-01e, IN-01f) change s 12(8) only, not s 12(2).
 
-| | Reading A: supply address (today) | Reading B: registered location |
+| | Reading A: supply address (not chosen) | Reading B: registered location (chosen) |
 | --- | --- | --- |
 | Rule | The service location, else the billing address, for every buyer | A buyer with a GSTIN: the State of the GSTIN. Any other buyer: the supply address |
 | Closest text | s 2(14)(b) and (c), when the service is received somewhere else than the registered place | s 12(2)(a) with s 2(14)(a) |
-| Cases 015A, 015B: seller and address in Chandigarh, GSTIN in Karnataka | CGST 90.00 + UTGST 90.00 | IGST 180.00 |
-| Cases 016A, 016B: seller and GSTIN in Chandigarh, address in Karnataka | IGST 180.00 | CGST 90.00 + UTGST 90.00 |
+| Case 015: seller and address in Chandigarh, GSTIN in Karnataka | CGST 90.00 + UTGST 90.00 | IGST 180.00 |
+| Case 016: seller and GSTIN in Chandigarh, address in Karnataka | IGST 180.00 | CGST 90.00 + UTGST 90.00 |
 | All other cases | Same result | Same result |
-| Held | Nothing extra | GSTINs in more than one State, or an unverified GSTIN in another State than the address |
+| Held | Nothing extra | GSTINs in more than one State, or a GSTIN that is not verified |
 
-The total is the same in these examples; which tax is charged is not. The choice is one line, `REGISTERED_BUYER_PLACE_OF_SUPPLY`. It is set to reading A, today's behaviour. The four cases can't be signed until one reading is chosen.
+The total is the same in these examples; which tax is charged is not. Reading A is no longer in the pack.
 
 **Question 2. Rounding.** CGST Act s 170, IN-01a p.119: "The amount of tax, interest, penalty, fine or any other sum payable ... under the provisions of this Act shall be rounded off to the nearest rupee". FORM GST INV-01, IN-15 p.14: "Amount of IGST payable per item (rounded off to 2 decimals)". The pack rounds each tax on each line to 2 decimals, half up, as version 1 does. Does s 170 apply to the invoice, or only to what the seller pays? Cases 013 and 014 show today's rounding.
 
@@ -249,5 +261,7 @@ The total is the same in these examples; which tax is charged is not. The choice
 **Question 5. Setup screen.** India is "Not available yet" in "Set up a country" and absent from Pilot readiness. Should it be added before the pilot? The separate tax pages work without it for one Indian company; a second one can't get its own number series there (IN-GAP-20). Engineering recommends adding it.
 
 **Question 6. Rate start date.** The proposal is 1 July 2017 (IN-04, IN-09 and IN-10, p.14). The amendments of 2017 to 2024 are not held, so an unbroken rate since then is not shown.
+
+Note on decision 6: the date used is that of 15/2025, "with effect from the 22nd day of September, 2025" (IN-04-amend-2, IN-09-amend-2 and IN-10-amend-2, p.1). It is the newest amendment held that touches serial 21(ii), but it replaces only the **description** of that item (p.5). It does not print the 9% or 18% again, and it does not touch serial 22 (Heading 9984). The rates themselves are printed only in the 2017 notifications (IN-04, IN-09, IN-10, p.9). 06/2026, from 1 November 2026, touches neither serial.
 
 **Question 7. Invoice and credit note layout.** The rehearsal of 30 December 2026 shows that the Indian PDFs leave out items of rules 46 and 53(1A), and that nothing blocks an invoice without the seller's GSTIN (IN-GAP-19, IN-GAP-21). Engineering recommends a separate pull request for both before any real Indian company, the way Australia got its Tax Invoice. Is "Invoice" an acceptable title, or must it say "Tax Invoice"?
