@@ -5,8 +5,8 @@ automatic tax through the API; AU2, in the same organization, stays on manual ta
 Australian company. The registry, rate, rule pack v3 and markets are set up as in docs/tax/AU_PRODUCTION_SETUP.md, with the
 real rule pack. Runs on PostgreSQL, every test on its own copy of the database.
 
-A test marked `later(n)` checks something item n still has to build. It is a strict expected failure: once that item is
-merged the test passes, the run says so, and the mark has to go. All names, numbers and addresses are made up."""
+A test marked `finding(n)` shows a finding that is not fixed yet. It is a strict expected failure: once it is fixed the test
+passes, the run says so, and the mark has to go. All names, numbers and addresses are made up."""
 import re
 from datetime import timedelta
 from decimal import Decimal
@@ -15,6 +15,7 @@ import pytest
 
 from app.modules.auth.models import PlatformRole, User, UserPlatformRole, UserRole
 from app.modules.billing.models import CreditNote, Invoice, InvoiceStatus, Product
+from app.modules.billing.services import printed_address
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.tax import tenant_migration as tm
 from app.modules.tax.enums import EntityTaxRegime, TaxQuoteStatus
@@ -56,10 +57,6 @@ CUSTOMERS = {
 UNCONFIRMED = r"not confirmed|no confirmed country"
 ABROAD = r"\bNZ is not in|New Zealand"
 TERRITORY = r"external territory"
-
-
-def later(item, what):
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"item {item}: {what}")
 
 
 def finding(number, what):
@@ -443,17 +440,15 @@ def test_4_an_address_without_a_country_cannot_be_confirmed(w):
     assert row["result"] == "error" and "country" in row["message"].lower(), row
 
 
-@later(270, "the reason names the country, in plain words, and says that nothing was sent")
 def test_4_the_auckland_reason_names_new_zealand_and_says_nothing_was_sent(w):
     inv_id, _ = draft(w, w.customer("Test customer Auckland 2 Ltd"))
     message = refused(w, inv_id)
     assert "New Zealand" in message and "Nothing was sent" in message and "NOT_DETERMINED" not in message, message
 
 
-@finding(3, "a customer without a country gets the words of an unconfirmed address, which cannot be confirmed without a country")
 def test_4_a_missing_country_has_its_own_reason(w):
     missing, unconfirmed = (refused(w, draft(w, w.customer(f"Test customer {n}"))[0]) for n in ("No country", "Unconfirmed"))
-    assert missing != unconfirmed, missing
+    assert missing != unconfirmed and "address has no country" in missing and "nobody has confirmed" in unconfirmed, (missing, unconfirmed)
 
 
 # ── 5. imported customers ────────────────────────────────────────────────────────────────────────────────────────
@@ -481,9 +476,7 @@ def test_5_an_imported_new_zealand_customer_is_never_invoiced_with_a_guessed_gst
     held(w, inv_id, q, f"{UNCONFIRMED}|{ABROAD}")
 
 
-@pytest.mark.parametrize("country", [
-    pytest.param("NZ", marks=later(274, "the import fills in the tax address")),
-    pytest.param("NF", marks=later("274/263", "the import fills in the tax address, and Norfolk Island is a territory of Australia"))])
+@pytest.mark.parametrize("country", ["NZ", "NF"])
 def test_5_an_imported_customer_is_held_for_the_same_reason_as_one_typed_by_hand(w, country):
     _, _, by_hand, reason = IMPORTS[country]
     typed = held(w, *draft(w, w.customer(by_hand)), reason)
@@ -574,10 +567,11 @@ def one_clean_address(text):
         assert len(re.findall("sydney", rest, re.I)) == 1 and not re.search(r",\s*,", rest), rest
 
 
-@pytest.mark.parametrize("document", [
-    pytest.param(d, marks=later(275, "the printed address has no repeated town and no doubled comma")) for d in ("invoice", "adjustment note", "email")])
-def test_8_the_sellers_town_is_printed_once(w, document):
-    """As typed in production: the town and a comma at the end of the street, and the town again in its own field."""
+@pytest.mark.parametrize("document", ["invoice", "adjustment note", "email"])
+def test_8_the_sellers_town_is_printed_once(w, document, monkeypatch):
+    """As typed in production: the town and a comma at the end of the street, and the town again in its own field. Documents from before
+    TIDY_FROM keep the address they were issued with, so the test moves that day to yesterday."""
+    monkeypatch.setattr(printed_address, "TIDY_FROM", TODAY - timedelta(days=1))
     ok(w.as_("admin").patch(f"{T}/legal-entities/{w.company('AU1').id}", json={"address_line1": "1 George Street, Sydney,", "city": "sydney"}))
     inv_id = issued(w)
     text = (w.mails[-1].text if document == "email" else download(w, "invoices", inv_id) if document == "invoice"
@@ -591,7 +585,6 @@ def test_8_the_sellers_address_typed_field_by_field_is_printed_once(w):
         one_clean_address(text)
 
 
-@later(256, "the estimate gives the heading the PDF will have")
 def test_8_the_preview_gets_the_heading_of_the_pdf(w):
     c = w.customer("Test customer Melbourne Ltd")
     e = ok(w.as_("admin").post(f"{T}/invoices/estimate", json={
@@ -601,7 +594,6 @@ def test_8_the_preview_gets_the_heading_of_the_pdf(w):
     assert e.get("document_title") == "Tax Invoice" and "Tax Invoice" in download(w, "invoices", issued(w))
 
 
-@later(258, "the email uses the name on the PDF")
 def test_8_the_credit_note_email_says_adjustment_note(w):
     note = credited(w, issued(w))
     w.mails.clear()

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 // Testing round of 30 Dec 2026: the invoice preview of an Australian company on automatic GST, with the server's estimate.
-// An `it.fails` test is an expected failure: it turns red as soon as the item it names is merged. Make it a plain `it` then.
 
 const estimateInvoice = vi.fn();
 vi.mock("../../../service/billingService", () => ({ governedTaxApi: { estimateInvoice: (...a) => estimateInvoice(...a) } }));
@@ -36,7 +35,7 @@ describe("Invoice preview of an Australian company on automatic GST", () => {
     expect(screen.queryByText("AMAZONS")).toBeNull();
   });
 
-  it.fails("item 256: has the heading of the PDF, Tax Invoice", async () => {
+  it("has the heading of the PDF, Tax Invoice", async () => {
     render(<Preview />);
     await screen.findByText("Test AU Pty Ltd");
     await vi.waitFor(() => expect(headings()).toContain("TAX INVOICE"), { timeout: 1500 });
