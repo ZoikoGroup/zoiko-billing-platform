@@ -278,7 +278,7 @@ One "SaaS plan", INR 1,000.00. Don't type any tax.
 | (h) | Taxable value, **rate** and amount of the tax | Printed: 1,000.00, 18%, IGST 180.00 |
 | (i) | Signature | The same statement. For the accountant: does the waiver cover credit notes? |
 
-- [ ] **Debit note:** make one for the Chandigarh or Karnataka invoice. It prints the same place of supply as its invoice.
+- [ ] **Debit note:** make one for the Chandigarh or Karnataka invoice. It prints the same place of supply as its invoice, and "This is a computer-generated document issued electronically".
 
 ### 6d. Held cases
 

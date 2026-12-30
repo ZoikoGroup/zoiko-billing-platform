@@ -237,12 +237,15 @@ Open question 2 of PR #242.
 | 9 | A private copy of each source in the app's database is accepted: internal evidence, access-controlled, never published, redistributed or put in the repository. Recorded as "Internal evidence copy, not redistributed". Legal confirms the wording before any India rate is approved in production | The choice "Restricted: internal evidence copy, not redistributed" in Capture evidence. This replaces "citation and hash only" in decision 4 |
 | 10 | In place of the signature, the invoice and the credit note print "This is a computer-generated document issued electronically" | For Indian companies on automatic GST. The accountant confirms rule 46(q) and whether the waiver covers credit notes, rule 53(1A)(i) |
 | 11 | A debit note prints the place of supply. Issue is blocked when the State in the seller's GSTIN isn't the company's own State | For Indian companies on automatic GST |
+| 12 | A complete chain of amendments is enough to release Heading 9984. Conditions, for each of CGST, IGST and UTGST: the chain runs from the July 2018 replacement of serial 22 to the newest notification held; every link is captured as a restricted internal copy with its hash; each link names the one before it. The start date is 22 September 2025, as for serial 21(ii). E-books (5%) stay held | Not met yet, so 9984 stays held: the CGST chain is complete, the IGST and UTGST chains are not (IN-GAP-16) |
+| 13 | A debit note prints the statement of decision 10 too, for the same rule 53(1A) reason | For Indian companies on automatic GST. `test_a_debit_note_prints_the_place_of_supply` |
 
 **Questions for the Indian chartered accountant**
 
-1. The decisions 1 to 11 above.
+1. The decisions 1 to 13 above.
 2. Does the statement in decision 10 satisfy rule 46(q) for an electronic invoice?
 3. Does that waiver also cover credit notes and debit notes, rule 53(1A)(i)?
+4. No current consolidated text of the rate notifications was found. Is a complete chain of amendments, each naming the one before it, enough to establish the current rate (decision 12)?
 
 The questions as they were put to the Tax Lead follow, for the record.
 

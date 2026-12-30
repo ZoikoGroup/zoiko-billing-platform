@@ -153,6 +153,13 @@ def invoice_facts(db: Optional[Session], invoice) -> Optional[IndiaFacts]:
     return facts
 
 
+def debit_note_statements(db: Optional[Session], debit_note) -> List[str]:
+    """The text in place of the signature, rule 53(1A)(i); nothing for a company that is not on automatic Indian GST."""
+    if governed_seller(db, getattr(debit_note, "organization_id", None), debit_note) is None:
+        return []
+    return [ELECTRONIC]
+
+
 def debit_note_meta(db: Optional[Session], debit_note) -> List[tuple]:
     """The place of supply of the invoice a debit note adds to; nothing for a company that is not on automatic Indian GST."""
     from app.modules.billing.services.uk_vat_document import _original_invoice

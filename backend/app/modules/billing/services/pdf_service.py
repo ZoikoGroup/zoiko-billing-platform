@@ -2093,7 +2093,7 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
         ("Status", status_label),
         ("Against Invoice", _against_invoice(db, debit_note) or invoice_number or "-"),
     ]
-    tax_split, einvoice, item_rows = [], None, []
+    tax_split, einvoice, item_rows, statements = [], None, [], []
     if db is not None:
         from app.modules.billing.debit_note_models import DebitNoteTaxLine
         from app.modules.tax import document_statutory as statutory
@@ -2112,9 +2112,10 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
             item_rows.append((l.description or "Additional charge", "1", l.taxable_base, tax, l.taxable_base + tax))
         tax_split = statutory.debit_note_tax_split(db, org_id, debit_note.id)
         einvoice = statutory.einvoice_facts(db, org_id, "debit_note", debit_note.id)
-        from app.modules.billing.services.in_gst_document import debit_note_meta
+        from app.modules.billing.services.in_gst_document import debit_note_meta, debit_note_statements
 
         detail_rows += debit_note_meta(db, debit_note)          # India, automatic GST only
+        statements = debit_note_statements(db, debit_note)      # the same
     seller_ids, buyer_ids = _identifier_lines(db, debit_note, customer, org_config)
     if not item_rows:
         item_rows = [(debit_note.reason or "Debit note", "1", debit_note.subtotal, debit_note.tax_amount, debit_note.total_amount)]
@@ -2147,6 +2148,7 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
         footer_text=getattr(org_config, "invoice_footer", None),
         tax_split=tax_split,
         einvoice=einvoice,
+        uk_statements=statements or None,
     )
 
 

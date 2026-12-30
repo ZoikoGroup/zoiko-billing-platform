@@ -256,6 +256,7 @@ def test_a_debit_note_prints_the_place_of_supply(j, client_for, live):
     j["db"].commit()
     text = " ".join(_text(generate_debit_note_pdf(j["db"].get(DebitNote, note.id), customer, _cfg(j), db=j["db"])).split())
     assert "Debit Note" in text and "Place of supply Karnataka (29)" in text and "IGST" in text and "118.00" in text
+    assert text.count(ELECTRONIC) == 1 and "Authorized Signatory" not in text     # rule 53(1A)(i), as on the credit note
 
 
 def test_the_held_cases(j, client_for, live):
