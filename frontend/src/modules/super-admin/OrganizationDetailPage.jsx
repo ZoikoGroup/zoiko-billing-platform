@@ -23,6 +23,7 @@ import {
   transitionOrganizationLifecycle,
   getCommercialAccountTrialStatus,
 } from "../../service/commercialService";
+import InviteFirstAdmin from "./InviteFirstAdmin";
 import DeleteOrganizationModal, { canDeleteOrganization } from "./DeleteOrganizationModal";
 import { PageHeader, DataTable, Modal, Field, Select, Button } from "../../components/billing-ui";
 import { StatusBadge, ErrorState, PageSkeleton, EmptyState, SuccessMessage } from "../../components/billing-shared";
@@ -604,6 +605,7 @@ export default function OrganizationDetailPage() {
                 <p className="text-xs text-slate-500">No organization administrators.</p>
               )}
             </div>
+            <InviteFirstAdmin organizationId={organizationId} orgName={orgName} administrators={overview.administrators || []} onChanged={() => load({ silent: true })} />
           </SectionCard>
 
           <SectionCard icon={LifeBuoy} title="Support Access History" subtitle="Privileged grants against this tenant">

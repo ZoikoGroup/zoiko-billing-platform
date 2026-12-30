@@ -503,7 +503,7 @@ export function toggleSectionIn(choice, section, pathname, search, sections) {
 }
 
 // Item 277: on a page that belongs to no section (Approvals, My actions, ...) the menu opens the section this person had open
-// last, on this device; an Org Admin who never opened one sees Invoicing. Still one open section at a time.
+// last, on this device; an Org Admin who never opened one sees Customers. Still one open section at a time.
 const LAST_SECTION_KEY = "zoiko_sidebar_section";
 const readLastSection = (role) => { try { return window.localStorage.getItem(`${LAST_SECTION_KEY}:${role}`); } catch { return null; } };
 const writeLastSection = (role, label) => { try { window.localStorage.setItem(`${LAST_SECTION_KEY}:${role}`, label || ""); } catch { /* not remembered */ } };
@@ -833,7 +833,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 
   const ownSection = routeSectionLabel(accordionSections, pathname, search);
   useEffect(() => { if (ownSection) writeLastSection(role, ownSection); }, [role, ownSection, currentRoute]);
-  const lastSection = ownSection ? null : readLastSection(role) ?? (role === "org_admin" ? "Invoicing" : null);
+  const lastSection = ownSection ? null : readLastSection(role) ?? (role === "org_admin" ? "Customers" : null);
   // On a page without a section, the remembered one counts as this page's choice until the person makes another.
   const withLast = (choice) => (choice?.route === currentRoute || !lastSection ? choice : { label: lastSection, route: currentRoute });
 

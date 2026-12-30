@@ -11,21 +11,21 @@ beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
 describe("item 277: a page without a section keeps the menu useful", () => {
-  it("an Org Admin sees Invoicing open on Approvals, then whatever was open last", () => {
+  it("an Org Admin sees Customers open on Approvals, then whatever was open last", () => {
     show("org_admin", "/billing/approvals");
-    expect(open()).toEqual(["Invoicing"]);
+    expect(open()).toEqual(["Customers"]);
     fireEvent.click(screen.getByRole("button", { name: "Products" }));
     expect(open()).toEqual(["Products"]);
     cleanup(); show("org_admin", "/billing/approvals");
     expect(open()).toEqual(["Products"]);
-    cleanup(); show("org_admin", "/billing/customers");                      // the page's own section, which is now the last one
-    expect(open()).toEqual(["Customers"]);
+    cleanup(); show("org_admin", "/billing/invoices");                      // the page's own section, which is now the last one
+    expect(open()).toEqual(["Invoicing"]);
     cleanup(); show("org_admin", "/billing/approvals");
-    expect(open()).toEqual(["Customers"]);
+    expect(open()).toEqual(["Invoicing"]);
   });
   it("closing it stays closed", () => {
     show("org_admin", "/billing/approvals");
-    fireEvent.click(screen.getByRole("button", { name: "Invoicing" }));
+    fireEvent.click(screen.getByRole("button", { name: "Customers" }));
     expect(open()).toEqual([]);
     cleanup(); show("org_admin", "/billing/approvals");
     expect(open()).toEqual([]);

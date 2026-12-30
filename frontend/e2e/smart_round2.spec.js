@@ -28,6 +28,15 @@ const VIEWS = [
   { name: "247-248-products", path: "/billing/products", who: ORG, sizes: LIST },
   { name: "248-customers", path: "/billing/customers", who: ORG, sizes: LIST },
   { name: "249-new-invoice", unlimited: true, path: "/billing/invoices", who: ORG, sizes: TWO, open: async (p) => { await button(p, /(New|Create|Add) invoice/i).click(); } },
+  // items 260 to 277: on a copy of the demo data with a governed Australian company, two of its customers and a held draft
+  { name: "260-261-new-customer", path: "/billing/customers", who: ORG, sizes: TWO, unlimited: true, open: async (p) => { await button(p, /(New|Add|Create) customer/i).click(); } },
+  { name: "267-dashboard", path: "/billing", who: ORG, sizes: TWO },
+  { name: "268-272-customer-edit", path: "/billing/customers/7", who: ORG, sizes: TWO, open: async (p) => { await button(p, /^Edit/).click(); await settle(p, 500); await p.getByLabel(/Billing (street )?address/i).first().or(p.getByText("Billing Address").first()).first().scrollIntoViewIfNeeded(); } },
+  { name: "270-273-held-invoice", path: "/billing/invoices/4", who: ORG, sizes: TWO },
+  { name: "271-274-setup-customers", path: `${GOV}country-setup?country=AU&entity=3`, who: ORG, sizes: TWO, open: async (p) => { const s = p.getByTestId("setup-step-6"); const b = s.getByRole("button").first(); if ((await b.getAttribute("aria-expanded")) === "false") await b.click(); await settle(p, 400); await s.evaluate((e) => e.scrollIntoView({ block: "start" })); } },
+  ...(NEW ? [{ name: "273-confirm-address", path: "/billing/invoices/4", who: ORG, sizes: TWO, open: async (p) => { await button(p, "Confirm the address").click(); } }] : []),
+  ...["empty", "list"].flatMap((s) => [[ORG, "org-admin"], [u("finance"), "finance-approver"]].map(([who, r]) => ({ name: `277-approvals-${s}-${r}`, path: "/billing/approvals", who, sizes: TWO, nothingWaits: s === "empty" }))),
+  { name: "277-approvals-decided", path: "/billing/approvals?tab=decided", who: ORG, sizes: TWO },
   { name: "251-next-step", path: `${GOV}country-setup?country=AU&entity=3`, who: ORG, sizes: TWO },
 ];
 
@@ -40,6 +49,11 @@ for (const view of VIEWS) {
       await loginAs(ctx, view.who);
       const page = await ctx.newPage();
       // the demo organization has no plan: without its limit the page behaves as on an unlimited plan, so the form can be shown
+      // nothing waits: the same answer of the server without its waiting items (the decided ones stay)
+      if (view.nothingWaits) await page.route(/\/api\/v1\/approvals(\?.*)?$/, async (r) => {
+        const answer = await r.fetch(); const body = await answer.json();
+        await r.fulfill({ response: answer, json: { ...body, items: [], counts: { ...body.counts, total: 0, mine: 0 }, waiting_for_zoiko: { ...body.waiting_for_zoiko, count: 0, items: [] } } });
+      });
       if (view.unlimited) await page.route("**/plan-limits*", (r) => r.abort());
       for (let tries = 0; tries < 3; tries += 1) {
         await page.goto(`${WEB}${view.path}`);

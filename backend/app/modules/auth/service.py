@@ -767,6 +767,7 @@ def register_enterprise(
         "user": admin,
         "payment_token": payment_token,
         "start_mode": "paid" if pay_now else "trial",
+        "trial_ends_at": subscription.trial_ends_at if subscription is not None and subscription.status == CommercialSubscriptionStatus.TRIALING else None,
     }
 
 

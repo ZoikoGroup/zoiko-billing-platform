@@ -11,13 +11,15 @@ import {
   Users,
 } from "lucide-react";
 
+import { formatDisplayDate } from "../utils/billing-helpers";
+
 export default function RegistrationSuccessPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const orgName = location.state?.organizationName ?? "Your Organization";
   const email = location.state?.email ?? "";
   const isTrial = location.state?.startMode === "trial";
-  const trialDays = location.state?.trialDays ?? 14;
+  const trialEndsAt = location.state?.trialEndsAt ?? null;            // from the server: only a trial that is attached has it
 
   useEffect(() => {
     if (!location.state?.organizationName) {
@@ -127,9 +129,14 @@ export default function RegistrationSuccessPage() {
             </div>
           </div>
 
-          {isTrial && (
+          {isTrial && trialEndsAt && (
             <p className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-center text-sm text-emerald-800">
-              Your {trialDays}-day Essentials trial has started. Upgrade or pay any time from Zoiko Subscription.
+              Your free Essentials trial has started and runs until {formatDisplayDate(trialEndsAt)}. Upgrade or pay any time from Zoiko Subscription.
+            </p>
+          )}
+          {isTrial && !trialEndsAt && (
+            <p role="status" className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-center text-sm text-amber-950">
+              Your account is ready, but the free trial could not be started yet. Zoiko has been told. After you sign in, you can start it from Zoiko Subscription.
             </p>
           )}
 
