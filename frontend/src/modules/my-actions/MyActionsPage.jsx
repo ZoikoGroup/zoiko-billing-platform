@@ -1,4 +1,4 @@
-import { useLocation, Link } from "react-router-dom";
+import { useLocation, Link, Navigate } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Clock, ListChecks, ShieldCheck } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { EmptyState, PageHeader, Skeleton } from "../../components/billing-ui";
@@ -38,11 +38,12 @@ export function ActionRow({ row, primary }) {
 export default function MyActionsPage() {
   const { role } = useAuth();
   const { key } = useLocation();
-  const { items, mine, ready, error, reload } = useMyActions(role, key);
+  const { items, mine, ready, error, reload } = useMyActions(role === "finance_approver" ? null : role, key);
+  if (role === "finance_approver") return <Navigate to="/billing/my-work" replace />;            // their home has all of it (item 294)
   return (
     <div className="space-y-5" data-testid="my-actions">
       <PageHeader title="My actions" description={ready ? (mine ? `${mine} ${mine === 1 ? "thing needs" : "things need"} you.` : "Nothing needs you right now.") : "Everything you can decide or must do next."} />
-      {["org_admin", "finance_approver"].includes(role) ? (
+      {role === "org_admin" ? (
         <p className="-mt-3 text-sm text-slate-700">Only what is yours to do next, from every area. <Link to="/billing/approvals" className="font-semibold text-blue-800 underline">Approvals</Link> lists every request and what was decided.</p>
       ) : null}
       {error ? (

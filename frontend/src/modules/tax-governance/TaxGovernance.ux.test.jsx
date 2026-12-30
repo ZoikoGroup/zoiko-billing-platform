@@ -2,7 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { current, svc, approver } = vi.hoisted(() => ({
+const { current, svc, approver, setup } = vi.hoisted(() => ({
+  setup: { companies: vi.fn(), row: (o = {}) => ({ entity_id: 1, name: "Acme Ltd", country: "GB", country_name: "United Kingdom", governed: false, done: 1, total: 7,
+    next: { label: "Add the tax registration", button: "Add registration", waits_for: "you", mine: true, advice: "", link: "/billing/tax/governance/country-setup?country=GB&entity=1&step=registration" },
+    steps: Array.from({ length: 7 }, (_, i) => ({ n: i + 1, key: `s${i}`, label: `Step ${i + 1}`, state: i && !o.governed ? "todo" : "done", who: "Org Admin" })), ...o }) },
   approver: { status: vi.fn() },
   current: { user: { id: 1, role: "org_admin", organization_id: 5 } },
   svc: { listLegalEntities: vi.fn(), getRegimeEligibility: vi.fn(), listPeople: vi.fn(), listRegistrations: vi.fn(), listActivations: vi.fn(), listRegimeChanges: vi.fn(), getFailedCalculationsReport: vi.fn(), getHeldInvoicesReport: vi.fn(), getLiabilityReport: vi.fn(), listFinanceApprovals: vi.fn() },
@@ -10,6 +13,8 @@ const { current, svc, approver } = vi.hoisted(() => ({
 vi.mock("../../service/userManagementService", async (importOriginal) => ({ ...(await importOriginal()), getApproverStatus: (...a) => approver.status(...a) }));
 vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
 vi.mock("./governanceService", async (importOriginal) => ({ ...(await importOriginal()), ...Object.fromEntries(Object.keys(svc).map((k) => [k, (...a) => svc[k](...a)])) }));
+
+vi.mock("./companySetupService", () => ({ getCompaniesSetup: () => setup.companies() }));
 
 import { axe } from "../../test/a11y";
 import TaxGovernancePage from "./TaxGovernancePage";
@@ -25,6 +30,7 @@ const mount = (section) => render(
   </MemoryRouter>);
 
 beforeEach(() => {
+  setup.companies.mockResolvedValue({ items: [setup.row(), { ...setup.row(), entity_id: 2 }] });
   svc.listLegalEntities.mockResolvedValue({ items: [ent()], next_cursor: null });
   svc.getRegimeEligibility.mockResolvedValue({ would_qualify: false, unmet_conditions: ["No active registration"], effective_activations: [] });
   svc.listPeople.mockResolvedValue({ items: [], next_cursor: null });
@@ -127,23 +133,13 @@ describe("Overview company cards", () => {
     expect(await screen.findByTestId("regime-pill")).toHaveTextContent("Governed tax");
   });
 
-  it("the one primary button is the action of the first step that is not done", async () => {
+  it("steps that can't be read are said once, with Retry, never shown as to do", async () => {
+    setup.companies.mockRejectedValueOnce(new Error("boom"));
     mount("overview");
-    const card = await screen.findByTestId("company-1");
-    expect(await within(card).findByRole("link", { name: /Add registration/ })).toHaveAttribute("href", "/billing/tax/governance/registrations");
-    expect(within(card).getAllByRole("link")).toHaveLength(1);
-    cleanup();
-    svc.listRegistrations.mockResolvedValue({ items: [{ id: 1, status: "ACTIVE" }], next_cursor: null });
-    mount("overview");
-    const card2 = await screen.findByTestId("company-1");
-    expect(await within(card2).findByRole("link", { name: /Request activation/ })).toBeInTheDocument();
-  });
-
-  it("an unreadable step is shown as Couldn't check, not as to do", async () => {
-    svc.listRegistrations.mockRejectedValue(new Error("boom"));
-    mount("overview");
-    const card = await screen.findByTestId("company-1");
-    await waitFor(() => expect(within(card).getByText("Couldn't check")).toBeInTheDocument());
+    const alert = await screen.findByText(/The setup steps could not be loaded/);
+    expect(screen.queryByRole("list", { name: /Setup steps/ })).toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("list", { name: /Setup steps for Acme Ltd/ })).toBeInTheDocument();
   });
 
   it("shows the empty state with an Add a company link when there are no companies", async () => {
@@ -154,37 +150,26 @@ describe("Overview company cards", () => {
   });
 });
 
-describe("Step track logic", () => {
-  it("normal first-time flow: step 1 Done, step 2 is your turn, the rest are to do, none Done after a gap", async () => {
+describe("Setup guide on a company (item 300)", () => {
+  it("shows the seven steps of Set up a country, with the next one marked and its button", async () => {
     mount("overview");
     const card = await screen.findByTestId("company-1");
     const track = await within(card).findByRole("list", { name: /Setup steps for Acme Ltd/ });
-    const states = within(track).getAllByRole("listitem").map((li) => li.getAttribute("data-state"));
-    expect(states).toEqual(["done", "next", "todo", "todo", "todo"]);
-    expect(within(card).getByText("Your turn")).toBeInTheDocument();
+    expect(within(track).getAllByRole("listitem").map((li) => li.getAttribute("data-state"))).toEqual(["done", "next", "todo", "todo", "todo", "todo", "todo"]);
+    expect(within(card).getByRole("link", { name: "Add registration" })).toHaveAttribute("href", expect.stringContaining("/country-setup?country=GB"));
     expect(within(card).queryByTestId("pending-1")).toBeNull();
   });
 
-  it("a later step is never Done after an earlier one that is not (an approved activation without a registration)", async () => {
-    svc.listActivations.mockResolvedValue({ items: [{ id: 1, status: "APPROVED" }], next_cursor: null });
-    mount("overview");
-    const card = await screen.findByTestId("company-1");
-    const track = await within(card).findByRole("list", { name: /Setup steps for Acme Ltd/ });
-    const states = within(track).getAllByRole("listitem").map((li) => li.getAttribute("data-state"));
-    expect(states.indexOf("done", states.findIndex((x) => x !== "done"))).toBe(-1);
-  });
-
-  it("already governed with a new activation waiting: all five steps Done and a separate notice with View request", async () => {
+  it("already governed with a new activation waiting: a separate notice with View request", async () => {
     svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "governed" })], next_cursor: null });
+    setup.companies.mockResolvedValue({ items: [setup.row({ governed: true, done: 7, next: null })] });
     svc.listActivations.mockResolvedValue({ items: [{ id: 9, status: "PROPOSED" }], next_cursor: null });
     mount("overview");
     const card = await screen.findByTestId("company-1");
     const notice = await within(card).findByTestId("pending-1");
     expect(notice).toHaveTextContent("Governed tax is on · a new change is waiting for Zoiko");
     expect(within(notice).getByRole("link", { name: /View request/ })).toHaveAttribute("href", "/billing/tax/governance/activations");
-    const track = within(card).getByRole("list", { name: /Setup steps for Acme Ltd/ });
-    const states = within(track).getAllByRole("listitem").map((li) => li.getAttribute("data-state"));
-    expect(states).toEqual(["done", "done", "done", "done", "done"]);
+    expect(within(card).getByText("7 of 7 steps done")).toBeInTheDocument();
   });
 
   it("already governed with a regime change waiting: the notice points at the Regime page", async () => {
@@ -199,11 +184,12 @@ describe("Step track logic", () => {
     expect(within(card).queryByText("Governed tax is on for this company.")).toBeNull();
   });
 
-  it("governed with nothing waiting: five Done and no notice", async () => {
+  it("governed with nothing waiting: all done and no notice", async () => {
     svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "governed" })], next_cursor: null });
+    setup.companies.mockResolvedValue({ items: [setup.row({ governed: true, done: 7, next: null })] });
     mount("overview");
     const card = await screen.findByTestId("company-1");
-    await waitFor(() => expect(within(card).getByText("Governed tax is on for this company.")).toBeInTheDocument());
+    expect(await within(card).findByText("Everything is set up for this company.")).toBeInTheDocument();
     expect(within(card).queryByTestId("pending-1")).toBeNull();
   });
 });
@@ -286,6 +272,7 @@ describe("Overview seller entity title", () => {
 
   it("an incomplete default entity is 'Primary entity' with a Default pill, a Details missing badge and a Complete details button; the name is not a link", async () => {
     svc.listLegalEntities.mockResolvedValue({ items: [ent({ legal_name: "NA", country_code: "NA" })], next_cursor: null });
+    setup.companies.mockResolvedValue({ items: [setup.row({ steps: null, next: null, country_name: null })] });     // no country: no steps yet
     mount("overview");
     expect(await screen.findByText("Primary entity")).toBeInTheDocument();
     expect(screen.getByTestId("default-pill")).toBeInTheDocument();

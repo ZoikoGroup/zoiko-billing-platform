@@ -298,6 +298,9 @@ app.include_router(public_assistant_router, prefix="/api")
 # Billing is mounted at /billing (root), exactly like the ZoikoOne main
 # platform — the billing frontend (modules/billing) calls /billing/* paths.
 app.include_router(billing_router)
+from app.modules.billing.routers.logo_router import public_router as public_logo_router, router as logo_router
+app.include_router(logo_router)
+app.include_router(public_logo_router)
 # ZB-TAX-ARCH-001 tax domain (legal entities now; registry/quotes in later phases).
 app.include_router(tax_domain_router)
 # ZB-TAX-ARCH-001 Phase 1 global reference registry: non-tenant reads + role-gated pipeline.

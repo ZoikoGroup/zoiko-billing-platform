@@ -1,4 +1,6 @@
 import { useInRouterContext, useNavigate } from "react-router-dom";
+import { getStoredUser } from "../../../api/client";
+import { mayFollowLink } from "../../../config/roles";
 import { KpiRing, KpiSparkline } from "../../../components/kpi-visuals";
 import { ArrowUpRight, Check, TrendingDown, TrendingUp } from "lucide-react";
 
@@ -75,7 +77,7 @@ export function KpiCard({
   tooltip, progress, spark, trend, valueClassName = "", testId, featured = false, period,
 }) {
   const navigate = useSafeNavigate();
-  const handle = onClick || (to ? () => navigate(to) : undefined);
+  const handle = onClick || (to && mayFollowLink(getStoredUser()?.role, to) ? () => navigate(to) : undefined);
   const interactive = Boolean(handle);
   const full = exact ?? (typeof value === "string" || typeof value === "number" ? String(value) : "");
   const pct = progress == null ? null : Math.max(0, Math.min(100, Number(progress) || 0));
@@ -103,7 +105,7 @@ export function KpiCard({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="kpi-label min-w-0 text-[11px] font-semibold uppercase leading-snug tracking-wider line-clamp-2" title={label}>{label}</p>
+            <p className="kpi-label min-w-0 text-[11px] font-semibold uppercase leading-snug tracking-wider line-clamp-3 sm:line-clamp-2" title={label}>{label}</p>
             {period && <p className="kpi-sub mt-0.5 text-[11px] leading-snug" data-testid="kpi-period">{period}</p>}
           </div>
           {active ? (
@@ -135,7 +137,7 @@ export function KpiCard({
                   {trend.direction === "down" ? <TrendingDown size={11} /> : <TrendingUp size={11} />}{trend.value}
                 </span>
               )}
-              {hint && <p className="kpi-sub min-w-0 truncate text-xs" title={typeof hint === "string" ? hint : undefined}>{hint}</p>}
+              {hint && <p className="kpi-sub min-w-0 text-xs wrap-anywhere sm:truncate" title={typeof hint === "string" ? hint : undefined}>{hint}</p>}
             </div>
             {interactive && (
               <ArrowUpRight aria-hidden="true" size={15} className="kpi-sub shrink-0 -translate-x-1 translate-y-1 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100" />

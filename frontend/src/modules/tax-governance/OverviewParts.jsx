@@ -3,11 +3,12 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, CheckCircle2, HelpCircle, Info, ShieldCheck } from "lucide-react";
 
 import { Button, EmptyState, Modal, StatCard, StatusPill } from "../../components/billing-ui";
-import { StepTrack } from "../../components/saas-ui";
+import { mayEditBilling } from "../../components/EditorOnly";
 import { getApproverStatus } from "../../service/userManagementService";
 import { placeName } from "../../utils/addressHelp";
 import { regimeIs } from "./regime";
-import { pendingChange, setupSteps, trackSteps } from "./SetupStepper";
+import CompanySetup from "./CompanySetup";
+import { pendingChange } from "./setupProgress";
 import { introFor } from "../approvals/ApprovalsPage";
 import { firstSentence } from "../approvals/approvalsUi";
 import { getFailedCalculationsReport, getHeldInvoicesReport, getLiabilityReport, listFinanceApprovals } from "./governanceService";
@@ -151,16 +152,12 @@ export function KpiStrip({ entities, entitiesLoading, user }) {
 
 // ── company card ────────────────────────────────────────────────────────
 
-const ACTION_LABEL = { "Complete entity details": "Complete details", "See activation status": "View request", "See the request": "View request" };
-
-export function CompanyCard({ entity, name, incomplete, progress, eligibility }) {
-  const steps = progress ? setupSteps(entity, { incomplete, progress }) : null;
-  const done = steps ? steps.filter((s) => s.state === "done").length : 0;
-  const nextStep = steps?.find((s) => s.state !== "done");
-  const primary = steps?.find((s) => s.action);
+/** `setup` = this company's row of the setup guide (item 300); `open` = its requests with Zoiko. */
+export function CompanyCard({ entity, name, incomplete, setup, open, eligibility }) {
   const country = String(entity.country_code ?? "").trim().toUpperCase();
   const hid = `regime-help-${entity.id}`;
-  const pending = pendingChange(entity, progress);
+  const pending = pendingChange(entity, open);
+  // The country is on the tile; the name and this line do not repeat it.
   const sub = incomplete ? "Company details needed" : regimeIs(entity.tax_regime, "GOVERNED") ? "Invoices use governed tax" : "Invoices use your manual tax rates";
   return (
     <li className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900" data-testid={`company-${entity.id}`}>
@@ -182,43 +179,18 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
         </div>
       </div>
 
-      {steps ? (
-        <div className="mt-4 space-y-4">
-          <div>
-            <div className="h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`Setup progress for ${name}`} aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-valuetext={`${done} of ${steps.length} steps done`}>
-              <div className="h-full rounded-full bg-emerald-600" style={{ width: `${(done / steps.length) * 100}%` }} />
-            </div>
-            <p className="mt-1 text-[13px] font-medium text-slate-700 dark:text-slate-200">{done} of {steps.length} steps done</p>
-          </div>
-          <StepTrack steps={trackSteps(steps)} orientation="horizontal" label={`Setup steps for ${name}`} />
-          {pending ? (
-            <div role="status" data-testid={`pending-${entity.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-              <p className="text-sm font-medium text-amber-900">Governed tax is on · a new change is waiting for Zoiko</p>
-              <Link to={pending.to} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
-                View request <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-            </div>
-          ) : null}
-          {/* With a change waiting, the amber notice above already says governed tax is on: no second line saying it again. */}
-          {nextStep || primary || !pending ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
-            <p className="min-w-0 text-sm text-slate-800 dark:text-slate-100" data-testid={`next-${entity.id}`}>
-              {nextStep ? <><span className="font-semibold">Next:</span> {nextStep.state === "waiting" ? `Waiting for ${nextStep.who}.` : nextStep.state === "unknown" ? "We couldn't check this step yet." : nextStep.hint}</> : pending ? null : "Governed tax is on for this company."}
-            </p>
-            {primary ? (
-              <Link to={primary.to} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
-                {ACTION_LABEL[primary.action] || primary.action} <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-            ) : null}
-          </div>
-          ) : null}
+      {pending ? (
+        <div role="status" data-testid={`pending-${entity.id}`} className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <p className="text-sm font-medium text-amber-900">Governed tax is on · a new change is waiting for Zoiko</p>
+          <Link to={pending.to} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+            View request <ArrowRight size={15} aria-hidden="true" />
+          </Link>
         </div>
-      ) : (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-700 dark:text-slate-300">Checking setup…</p>
-          {incomplete ? <Link to={`${BASE}/entities`} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Complete details <ArrowRight size={15} aria-hidden="true" /></Link> : null}
-        </div>
-      )}
+      ) : null}
+      <CompanySetup row={setup} name={name} />
+      {incomplete && mayEditBilling() && !setup?.next?.mine ? (
+        <Link to={`${BASE}/entities`} className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Complete details <ArrowRight size={15} aria-hidden="true" /></Link>
+      ) : null}
 
       {eligibility && !eligibility.would_qualify && eligibility.unmet_conditions?.length ? (
         <details className="mt-3 text-sm">

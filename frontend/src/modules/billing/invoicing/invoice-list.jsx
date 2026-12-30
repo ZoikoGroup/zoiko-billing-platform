@@ -18,7 +18,7 @@ import { useDropUrlParam } from "../utils/useListUrlFilters";
 import useColumnChoice, { ColumnPicker } from "../utils/useColumnChoice";
 import { InvoiceCreditCell } from "./credit-note-ui";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
-import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
+import EditorOnly, { IfMayOpen, mayEditBilling } from "../../../components/EditorOnly";
 
 
 const ITEMS_PER_PAGE = 15;
@@ -361,9 +361,9 @@ export default function InvoicingPage() {
           icon={Receipt}
           actions={
             <>
-              <Button variant="secondary" icon={BarChart3} onClick={() => navigate("/billing/invoices/dashboard")}>
+              <IfMayOpen href="/billing/invoices/dashboard"><Button variant="secondary" icon={BarChart3} onClick={() => navigate("/billing/invoices/dashboard")}>
                 Dashboard
-              </Button>
+              </Button></IfMayOpen>
               <EditorOnly><Button variant="primary" icon={Plus} onClick={() => navigate("/billing/invoices/create")}>
                 Create Invoice
               </Button></EditorOnly>

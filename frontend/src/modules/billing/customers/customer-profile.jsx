@@ -162,7 +162,7 @@ function InlineEditField({ label, value, editing, onChange, type = 'text', requi
     return (
       <div>
         <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">{label}</p>
-        <p className="text-sm text-slate-900 mt-0.5">{value || '—'}</p>
+        <p className="text-sm text-slate-900 mt-0.5">{value && value !== '—' ? value : 'Not set'}</p>
       </div>
     );
   }
@@ -1222,16 +1222,16 @@ export default function CustomerProfilePage() {
                 const avgInvoice = invoices.length > 0 ? invoices.reduce((s, i) => s + Number(i.total || i.amount || 0), 0) / invoices.length : 0;
                 const totalPmts = payments.length;
                 const successfulPmts = payments.filter((p) => p.status === 'cleared').length;
-                const successRate = totalPmts > 0 ? (successfulPmts / totalPmts * 100).toFixed(0) : '—';
+                const successRate = totalPmts > 0 ? (successfulPmts / totalPmts * 100).toFixed(0) : 'None yet';
                 return (
                   <div className="space-y-2 text-xs">
                     <div className="flex justify-between"><span className="text-slate-500">Invoices This Year</span><span className="font-medium text-slate-800">{invThisYear.length}</span></div>
                     <div className="flex justify-between"><span className="text-slate-500">Payments This Year</span><span className="font-medium text-slate-800">{pmtThisYear.length}</span></div>
                     <div className="flex justify-between"><span className="text-slate-500">Revenue This Year</span><span className="font-medium text-emerald-700">{formatDisplayCurrency(revenueThisYear, baseCurrency)}</span></div>
                     <div className="flex justify-between"><span className="text-slate-500">Avg Invoice Value</span><span className="font-medium text-slate-800">{formatDisplayCurrency(avgInvoice, baseCurrency)}</span></div>
-                    <div className="flex justify-between"><span className="text-slate-500">Payment Success Rate</span><span className="font-medium text-slate-800">{successRate}{successRate !== '—' ? '%' : ''}</span></div>
-                    <div className="flex justify-between"><span className="text-slate-500">Last Invoice</span><span className="font-medium text-slate-800">{invoices.length > 0 ? formatDisplayDate(invoices[0]?.issue_date || invoices[0]?.created_at) : '—'}</span></div>
-                    <div className="flex justify-between"><span className="text-slate-500">Last Payment</span><span className="font-medium text-slate-800">{payments.length > 0 ? formatDisplayDate(payments[0]?.payment_date || payments[0]?.created_at) : '—'}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">Payment Success Rate</span><span className="font-medium text-slate-800">{successRate}{successRate !== 'None yet' ? '%' : ''}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">Last Invoice</span><span className="font-medium text-slate-800">{invoices.length > 0 ? formatDisplayDate(invoices[0]?.issue_date || invoices[0]?.created_at) : 'None yet'}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">Last Payment</span><span className="font-medium text-slate-800">{payments.length > 0 ? formatDisplayDate(payments[0]?.payment_date || payments[0]?.created_at) : 'None yet'}</span></div>
                   </div>
                 );
               })()}
@@ -1319,11 +1319,11 @@ export default function CustomerProfilePage() {
                 </div>
                 <div className="bg-slate-50 rounded-lg p-4">
                   <p className="text-[10px] font-medium text-slate-500 uppercase">Last Invoice Date</p>
-                  <p className="text-sm font-bold text-slate-800 mt-1">{invoices.length > 0 ? formatDisplayDate(invoices[0]?.issue_date || invoices[0]?.created_at) : '—'}</p>
+                  <p className="text-sm font-bold text-slate-800 mt-1">{invoices.length > 0 ? formatDisplayDate(invoices[0]?.issue_date || invoices[0]?.created_at) : 'None yet'}</p>
                 </div>
                 <div className="bg-slate-50 rounded-lg p-4">
                   <p className="text-[10px] font-medium text-slate-500 uppercase">Last Payment Date</p>
-                  <p className="text-sm font-bold text-slate-800 mt-1">{payments.length > 0 ? formatDisplayDate(payments[0]?.payment_date || payments[0]?.created_at) : '—'}</p>
+                  <p className="text-sm font-bold text-slate-800 mt-1">{payments.length > 0 ? formatDisplayDate(payments[0]?.payment_date || payments[0]?.created_at) : 'None yet'}</p>
                 </div>
               </div>
             )}
@@ -1609,7 +1609,7 @@ export default function CustomerProfilePage() {
                 </div>
                 <div className="bg-slate-50 rounded-lg p-4">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Updated</p>
-                  <p className="text-sm font-semibold text-slate-900 mt-1">{formatDisplayDate(customer?.updated_at || customer?.updatedAt)}</p>
+                  <p className="text-sm font-semibold text-slate-900 mt-1">{customer?.updated_at || customer?.updatedAt ? formatDisplayDate(customer.updated_at || customer.updatedAt) : 'Not yet'}</p>
                 </div>
                 <div className="bg-slate-50 rounded-lg p-4">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Invoices</p>
@@ -1632,7 +1632,7 @@ export default function CustomerProfilePage() {
                     onChange={(v) => setEditForm({ ...editForm, notes: v.target.value })}
                     className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 ) : (
-                  <p className="text-sm text-slate-600 whitespace-pre-wrap">{customer?.notes || '—'}</p>
+                  <p className="text-sm text-slate-600 whitespace-pre-wrap">{customer?.notes || 'No notes'}</p>
                 )}
               </div>
             )}
@@ -1931,9 +1931,9 @@ export default function CustomerProfilePage() {
                   return s + Math.round((parseInstant(p.payment_date) - parseInstant(inv.issue_date)) / (1000 * 60 * 60 * 24));
                 }
                 return s;
-              }, 0) / Math.min(payments.length, invoices.length)) : '—';
-              const creditUsed = customer?.credit_limit > 0 ? ((customer.outstanding_balance || 0) / customer.credit_limit * 100).toFixed(0) : '—';
-              const availableCredit = customer?.credit_limit > 0 ? Math.max(0, Number(customer.credit_limit) - Number(customer.outstanding_balance || 0)) : '—';
+              }, 0) / Math.min(payments.length, invoices.length)) : 'No data';
+              const creditUsed = customer?.credit_limit > 0 ? ((customer.outstanding_balance || 0) / customer.credit_limit * 100).toFixed(0) : 'No data';
+              const availableCredit = customer?.credit_limit > 0 ? Math.max(0, Number(customer.credit_limit) - Number(customer.outstanding_balance || 0)) : 'No data';
               return (
                 <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
                   <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Outstanding</p><p className="text-sm font-bold text-amber-600 mt-0.5 truncate" title={formatDisplayCurrency(totalOutstanding, baseCurrency)}>{formatDisplayCurrency(totalOutstanding, baseCurrency)}</p></div>
@@ -1941,10 +1941,10 @@ export default function CustomerProfilePage() {
                   <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Overdue</p><p className="text-sm font-bold text-red-600 mt-0.5 truncate" title={formatDisplayCurrency(totalOverdue, baseCurrency)}>{formatDisplayCurrency(totalOverdue, baseCurrency)}</p></div>
                   <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Draft</p><p className="text-sm font-bold text-slate-600 mt-0.5 truncate" title={formatDisplayCurrency(totalDraft, baseCurrency)}>{formatDisplayCurrency(totalDraft, baseCurrency)}</p></div>
                   <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Cancelled</p><p className="text-sm font-bold text-slate-500 mt-0.5 truncate" title={formatDisplayCurrency(totalCancelled, baseCurrency)}>{formatDisplayCurrency(totalCancelled, baseCurrency)}</p></div>
-                  <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Avg Payment Days</p><p className="text-sm font-bold text-slate-800 mt-0.5 whitespace-nowrap">{avgPaymentDays !== '—' ? `${avgPaymentDays} days` : '—'}</p></div>
+                  <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Avg Payment Days</p><p className="text-sm font-bold text-slate-800 mt-0.5 whitespace-nowrap">{avgPaymentDays !== 'No data' ? `${avgPaymentDays} days` : 'No data'}</p></div>
                   <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Credit Limit</p><p className="text-sm font-bold text-slate-800 mt-0.5 truncate" title={formatDisplayCurrency(customer?.credit_limit || 0, baseCurrency)}>{formatDisplayCurrency(customer?.credit_limit || 0, baseCurrency)}</p></div>
-                  <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Credit Used</p><p className="text-sm font-bold text-slate-800 mt-0.5 whitespace-nowrap">{creditUsed !== '—' ? `${creditUsed}%` : '—'}</p></div>
-                  <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Available Credit</p><p className="text-sm font-bold text-emerald-700 mt-0.5 truncate" title={availableCredit !== '—' ? formatDisplayCurrency(availableCredit, baseCurrency) : '—'}>{availableCredit !== '—' ? formatDisplayCurrency(availableCredit, baseCurrency) : '—'}</p></div>
+                  <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Credit Used</p><p className="text-sm font-bold text-slate-800 mt-0.5 whitespace-nowrap">{creditUsed !== 'No data' ? `${creditUsed}%` : 'No data'}</p></div>
+                  <div className="bg-slate-50 rounded-lg p-4"><p className="text-[10px] font-medium text-slate-500 uppercase">Available Credit</p><p className="text-sm font-bold text-emerald-700 mt-0.5 truncate" title={availableCredit !== 'No data' ? formatDisplayCurrency(availableCredit, baseCurrency) : 'No data'}>{availableCredit !== 'No data' ? formatDisplayCurrency(availableCredit, baseCurrency) : 'No data'}</p></div>
                 </div>
               );
             })()}

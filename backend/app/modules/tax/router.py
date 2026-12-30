@@ -2485,6 +2485,14 @@ def country_setup_countries(db: Session = Depends(get_db), organization_id: int 
             "resume": seen["resume"]}
 
 
+@router.get("/country-setup/companies", summary="Setup progress of every company, the same seven steps as Set up a country")
+def country_setup_companies(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                            current_user=Depends(get_current_user)):
+    from app.modules.tax import country_setup
+
+    return country_setup.companies_progress(db, organization_id, current_user)
+
+
 @router.get("/country-setup/tax-codes", summary="Published tax codes a person may choose for a product")
 def country_setup_tax_codes(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
     from app.modules.tax import country_setup

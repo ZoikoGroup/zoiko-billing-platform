@@ -1,9 +1,12 @@
 import NoAccessNotice from "./NoAccessNotice";
+import ReadOnlyNote from "./ReadOnlyNote";
 import MfaOffBanner from "./MfaOffBanner";
 import { useMfaSettings } from "../service/mfaSettings";
 import { useId, useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
 import useApprovalCounts from "../hooks/useApprovalCounts";
+import useWaitingTitle from "../hooks/useWaitingTitle";
+import { FINANCE_APPROVER_NAV } from "./financeApproverNav";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import DisplayNameDialog from "./DisplayNameDialog";
@@ -63,7 +66,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import useCapabilities from "../hooks/useCapabilities";
 import { loadGlobalBillingConfig, subscribeBillingConfigInvalidation } from "../service/billingConfigCache";
-import { FINANCE_APPROVER_ALLOWED_PREFIXES, ROLE_LABELS, financeApproverMayOpen, platformRolesOf, hasAnyPlatformRole } from "../config/roles";
+import { ROLE_LABELS, platformRolesOf, hasAnyPlatformRole } from "../config/roles";
 import useCockpitStatus from "../hooks/useCockpitStatus";
 import useIsDesktopViewport from "../hooks/useIsDesktopViewport";
 import TopBar from "./TopBar";
@@ -394,31 +397,7 @@ export const FOOTER_NAV_ITEMS = [
 export const APPROVALS_NAV_ITEM = { label: "Approvals", href: "/billing/approvals", icon: ClipboardCheck, badge: true, hint: "Every request and decision" };
 // Period close and approval limits, shown only while the server says the person may use them.
 export const MY_ACTIONS_NAV_ITEM = { label: "My actions", href: "/billing/my-actions", icon: ListChecks, hint: "What you do next" };
-export const FINANCE_CONTROLS_NAV_ITEM = { label: "Finance controls", href: "/billing/finance/period-close", icon: Scale };
-
-// A Finance Approver sees only what they can use: the inbox, finance controls, invoices / customers / notes to read, the
-// money screens they review, and the tax reports and approvals. Everything that creates or edits is not in their menu
-// (the server refuses it anyway). Matched by the start of the link.
-export const FINANCE_APPROVER_NAV_ALLOWED = FINANCE_APPROVER_ALLOWED_PREFIXES;
-
-export function financeApproverSections(sections) {
-  const allowed = (href) => Boolean(href) && financeApproverMayOpen(href);   // the same rule as the route guard
-  return sections
-    .map((section) => (section.children ? { ...section, children: section.children.filter((c) => allowed(c.href)) } : section))
-    .filter((section) => !section.children || section.children.length > 0);
-}
-
-// The Finance Approver has accounting export and payout reconciliation (15 Dec 2026), not Stripe connect.
-export const FINANCE_FOOTER_NAV_ITEMS = [
-  {
-    label: "Payments & Integrations",
-    icon: Landmark,
-    children: [
-      { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
-      { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
-    ],
-  },
-];
+export const FINANCE_CONTROLS_NAV_ITEM = { label: "Finance controls", href: "/billing/finance/period-close", icon: Scale, match: ["/billing/finance"] };
 
 function isActive(href, pathname, search = "") {
   if (!href) return false;
@@ -829,17 +808,20 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
     : section));
 
   const finance = role === "finance_approver";
-  const sectionsForRole = finance ? financeApproverSections(visibleSections) : visibleSections;
+  // A Finance Approver has a menu of their own (item 295), as short lists without anything to open first.
+  const financeNav = finance ? filterNavByFeatures(FINANCE_APPROVER_NAV, featureConfig) : null;
+  const sectionsForRole = finance ? [] : visibleSections;
   const showApprovals = can("approvals.view");
-  const showFinanceControls = can("period_close.view") || can("approval_threshold.propose") || can("approval_threshold.decide");
+  const showFinanceControls = !finance && (can("period_close.view") || can("approval_threshold.propose") || can("approval_threshold.decide"));
   const { total: approvalsWaiting } = useApprovalCounts(showApprovals && !locked);
+  useWaitingTitle(finance && !locked, approvalsWaiting, pathname);
 
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");
 
   const showWorkspace = role === "billing_admin";
   const showOrgNav = role === "org_admin";
 
-  const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : role === "finance_approver" ? FINANCE_FOOTER_NAV_ITEMS : [];
+  const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : [];
   // Footer groups (Payments & Integrations) take part in the same single-expand accordion as the sections.
   const accordionSections = [...sectionsForRole, ...visibleFooter.filter((item) => item.children)];
 
@@ -847,7 +829,8 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   // approvals, workspace, every section, footer), so no page lights up two items or the wrong one.
   const currentHref = pickCurrent([
     ...(showOrgNav ? visibleTop : []),
-    ...(showApprovals ? [MY_ACTIONS_NAV_ITEM, APPROVALS_NAV_ITEM] : []),
+    ...(finance ? financeNav.flatMap((g) => g.children) : []),
+    ...(showApprovals && !finance ? [MY_ACTIONS_NAV_ITEM, APPROVALS_NAV_ITEM] : []),
     ...(showFinanceControls ? [FINANCE_CONTROLS_NAV_ITEM] : []),
     ...(showWorkspace ? WORKSPACE_NAV_ITEMS : []),
     ...sectionsForRole.flatMap((section) => section.children || [section]),
@@ -926,7 +909,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
         <div className="flex flex-col gap-2">
           {/* Below lg the top bar, with the same logo, sits right above the drawer (BUG-27). */}
           <Link
-            to={role === "org_admin" ? "/organization-admin/dashboard" : showWorkspace ? "/billing/workspace/dashboard" : "/billing"}
+            to={role === "org_admin" ? "/organization-admin/dashboard" : showWorkspace ? "/billing/workspace/dashboard" : finance ? "/billing/my-work" : "/billing"}
             onClick={onNavigate}
             className="hidden w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm lg:inline-flex"
           >
@@ -965,8 +948,18 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           </div>
         ) : null}
 
-        {showApprovals || showFinanceControls ? (
-          <div className={`${finance ? "mb-4" : "mb-6"} space-y-1.5`} data-testid="finance-nav">
+        {finance ? financeNav.map((group) => (
+          <div key={group.label || "work"} role="group" aria-label={group.label || "My work and approvals"} data-testid={group.label ? undefined : "finance-nav"} className="space-y-0.5">
+            {group.label ? <p aria-hidden="true" className="px-3 pt-2 pb-1 text-[11px] font-bold uppercase tracking-[0.2em] text-[#94A3B8]">{group.label}</p> : null}
+            {group.children.map((item) => (
+              <MenuItem key={item.href} item={item} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate}
+                sectionStyle={!group.label} badgeCount={approvalsWaiting} />
+            ))}
+          </div>
+        )) : null}
+
+        {!finance && (showApprovals || showFinanceControls) ? (
+          <div className="mb-6 space-y-1.5" data-testid="finance-nav">
             {showApprovals ? (
               <MenuItem item={MY_ACTIONS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
             ) : null}
@@ -1006,7 +999,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
             Navigation
             <ChevronDown className={`h-3.5 w-3.5 transition-transform ${groupOpen ? "" : "-rotate-90"}`} aria-hidden="true" />
           </button>
-        ) : (
+        ) : finance ? null : (
           <p className="mb-1 px-4 pt-2 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
             {showWorkspace ? "Billing" : "Navigation"}
           </p>
@@ -1334,6 +1327,7 @@ export default function BillingShell({ children }) {
             {/* Super-admin page headers all take the sidebar's navy. */}
             <NoAccessNotice />
             <MfaOffBanner role={role} path={shellPath} />
+            <ReadOnlyNote role={role} path={shellPath} />
             {role === "super_admin" && staffMfaRequired && authUser?.is_verified === false && authUser?.mfa_enrolment_required !== true ? (
               <p role="status" data-testid="mfa-prompt" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                 Your account has no MFA yet. <Link to="/auth/mfa-required" className="font-semibold underline">Set up MFA now</Link>; you can keep working until you do.
@@ -1357,7 +1351,8 @@ export default function BillingShell({ children }) {
                 )}
               </Suspense>
             </PageHeaderAccentContext.Provider>
-            {lock.locked || lock.checking ? null : <NextStepPanel role={role} open={nextStepOpen} onOpen={setNextStepOpen} />}
+            {/* A Finance Approver has My work, its badge and the tab title for this (item 294). */}
+            {lock.locked || lock.checking || role === "finance_approver" ? null : <NextStepPanel role={role} open={nextStepOpen} onOpen={setNextStepOpen} />}
           </div>
         </main>
 

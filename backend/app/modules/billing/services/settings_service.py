@@ -706,6 +706,9 @@ class BillingConfigurationService:
             )
             if data.get("timezone"):
                 self._mirror_timezone(organization_id, updated_by, data["timezone"])
+            if "logo_url" in data or "invoice_logo_url" in data:
+                from app.modules.billing.services import logo_service
+                logo_service.drop_unused(self.db, organization_id, updated_by, config)
             from app.core import cache_service
             cache_service.invalidate_billing_config(organization_id)
             logger.info("Billing configuration updated successfully for organization_id=%s", organization_id)
@@ -760,6 +763,8 @@ class BillingConfigurationService:
                 organization_id, updated_by, BillingAuditAction.UPDATE,
                 "BillingConfiguration", config.id, new_values={"reset": True},
             )
+            from app.modules.billing.services import logo_service
+            logo_service.drop_unused(self.db, organization_id, updated_by, config)
             from app.core import cache_service
             cache_service.invalidate_billing_config(organization_id)
             logger.info("Billing configuration reset successfully for organization_id=%s, config_id=%s", organization_id, config.id)

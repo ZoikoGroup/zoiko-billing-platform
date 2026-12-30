@@ -18,7 +18,7 @@ import { REFUND_IN_FLIGHT_STATUSES, REFUND_FAILED_OR_CANCELLED_STATUSES } from "
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 
 import { currencyStep, currencyMin, currencyPlaceholder } from "../../../utils/currency";
-import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
+import EditorOnly, { IfMayOpen, mayEditBilling } from "../../../components/EditorOnly";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -536,7 +536,7 @@ export default function RefundsPage() {
           primaryLabel={mayEditBilling() ? "New Refund" : undefined}
           onPrimary={openCreateModal}
         >
-          <Button variant="secondary" onClick={() => navigate("/billing/refunds/dashboard")}>Dashboard</Button>
+          <IfMayOpen href="/billing/refunds/dashboard"><Button variant="secondary" onClick={() => navigate("/billing/refunds/dashboard")}>Dashboard</Button></IfMayOpen>
         </ListToolbar>
 
         {showFilters && (

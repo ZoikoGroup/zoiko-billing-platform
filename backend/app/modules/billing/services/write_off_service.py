@@ -307,7 +307,8 @@ class WriteOffService:
         write_off.approved_by = updated_by
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.APPROVED.value, updated_by, reason)
-        self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "WriteOff", write_off_id)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "WriteOff", write_off_id,
+                       new_values={"requested_by": write_off.created_by, "approved_by": updated_by, "reason": reason})
         self._notify_decided(organization_id, write_off, True, reason)
         return write_off
 
@@ -335,7 +336,8 @@ class WriteOffService:
         write_off.cancellation_reason = f"Rejected by the Finance Approver: {reason.strip()}"
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.CANCELLED.value, updated_by, reason)
-        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "WriteOff", write_off_id)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "WriteOff", write_off_id,
+                       new_values={"requested_by": write_off.created_by, "rejected_by": updated_by, "reason": reason})
         self._notify_decided(organization_id, write_off, False, reason)
         return write_off
 

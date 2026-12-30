@@ -141,6 +141,18 @@ def test_credit_note_approve_and_reject(world):
     assert inbox.counts(inbox.collect(world["db"], world["org"].id))["credit"] == 0
 
 
+def test_one_audit_row_names_who_asked_who_decided_and_why(world):
+    """Item 308: credit note, refund and write-off, approved: exactly one row each, with both people and the reason."""
+    from app.modules.billing.models import BillingAuditLog
+    for kind, make, entity in (("credit_note", _credit_note, "CreditNote"), ("refund", _refund, "Refund"), ("write_off", _write_off, "WriteOff")):
+        item = make(world)
+        inbox.decide(world["db"], world["org"].id, world["approver"], kind, item.id, approve=True, reason="Checked against the order")
+        rows = [r for r in world["db"].query(BillingAuditLog).filter_by(entity_type=entity, entity_id=item.id) if str(getattr(r.action, "value", r.action)).lower() == "approve"]
+        assert len(rows) == 1, kind
+        assert rows[0].actor_id == rows[0].new_values["approved_by"] != rows[0].new_values["requested_by"] == item.created_by, kind
+        assert rows[0].new_values["reason"] == "Checked against the order"
+
+
 def test_refund_and_write_off_approve_and_reject(world):
     r1, r2, w1, w2 = _refund(world, number="RF-A"), _refund(world, number="RF-B"), _write_off(world, number="WO-A"), _write_off(world, number="WO-B")
     d = world["db"]

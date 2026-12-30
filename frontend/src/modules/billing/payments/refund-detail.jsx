@@ -222,16 +222,16 @@ export default function RefundDetailPage() {
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Method</p>
-                <p className="mt-1 text-sm font-semibold text-slate-900">{refund.refund_method ? refund.refund_method.replace(/_/g, " ") : "—"}</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{refund.refund_method ? refund.refund_method.replace(/_/g, " ") : "Not chosen"}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Reference #</p>
-                <p className="mt-1 text-sm font-semibold text-slate-900">{refund.reference_number || refund.gateway_refund_id || "—"}</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{refund.reference_number || refund.gateway_refund_id || "None yet"}</p>
               </div>
             </div>
             <div className="mt-3 rounded-lg bg-slate-50 p-4">
               <p className="text-xs font-medium text-slate-500">Reason</p>
-              <p className="mt-1 text-sm font-medium text-slate-900">{refund.reason || "—"}</p>
+              <p className="mt-1 text-sm font-medium text-slate-900">{refund.reason || "Not given"}</p>
             </div>
             {refund.status === "failed" && refund.failure_reason && (
               <div className="mt-3 rounded-lg bg-red-50 p-4">

@@ -7,6 +7,7 @@ import { Save, RefreshCw, AlertCircle, CheckCircle, Check, Settings2,
   ArrowRight, Zap, Mail, Eye, Server, Hash, DollarSign,
   Thermometer, FileJson, Gauge, CalendarRange, Coins, CalendarClock } from "lucide-react"
 import { settingsApi } from "../../../service/billingService";
+import LogoField from "../utils/LogoField";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { setOrgClock } from "../utils/DateRangeContext";
 import {
@@ -1289,6 +1290,13 @@ export default function BillingSettingsPage() {
     }
   };
 
+  // An uploaded or removed logo is already saved (item 312): it is not an unsaved change of this page.
+  const logoSaved = (field, url) => {
+    invalidateGlobalBillingConfig();
+    setForm((f) => ({ ...f, [field]: url }));
+    setOriginal((o) => (o ? { ...o, [field]: url } : o));
+  };
+
   const parseApiErrorField = (errStr) => {
     if (typeof errStr !== "string") return null;
     const parts = errStr.split(":");
@@ -1756,8 +1764,8 @@ export default function BillingSettingsPage() {
                 <Input id="billing_phone" ariaLabel="Billing Phone" type="tel" placeholder="+1 555 010 0000" value={form.billing_phone} onChange={phoneInput((e) => update("billing_phone", e.target.value))}
                   onBlur={() => { const problem = billingPhoneProblem(); if (problem) setFieldErrors((prev) => ({ ...prev, billing_phone: problem })); }} />
               </Field>
-              <Field id="logo_url" label="Logo URL" description="Public link to a PNG or JPG logo (https://). Used on invoices, quotes and emails." error={fieldErrors.logo_url}>
-                <div className="flex items-center gap-3">
+              <Field id="logo_url" label="Logo URL" description="Upload the picture, or paste a public https:// link to it. Used on invoices, quotes, emails and the public invoice page." error={fieldErrors.logo_url}>
+                <LogoField kind="company" value={form.logo_url} onSaved={(url) => logoSaved("logo_url", url)}><div className="flex items-center gap-3">
                   <div className="min-w-0 flex-1">
                     <Input id="logo_url" ariaLabel="Logo URL" type="url" placeholder="https://example.com/logo.png" value={form.logo_url} onChange={(e) => update("logo_url", e.target.value)} />
                   </div>
@@ -1765,7 +1773,7 @@ export default function BillingSettingsPage() {
                     <img src={form.logo_url} alt="Logo preview" className="h-10 w-16 shrink-0 rounded-md border border-slate-200 bg-white object-contain p-1"
                       onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} onLoad={(e) => { e.currentTarget.style.visibility = "visible"; }} />
                   )}
-                </div>
+                </div></LogoField>
               </Field>
             </div>
           </Card>
@@ -2010,7 +2018,9 @@ export default function BillingSettingsPage() {
             <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
               <Field id="invoice_logo_url" label="Invoice Logo (optional)" error={fieldErrors.invoice_logo_url}
                 description="Only if invoices need a different logo. Leave empty to use the company logo from General.">
-                <Input id="invoice_logo_url" type="url" value={form.invoice_logo_url} onChange={(e) => update("invoice_logo_url", e.target.value)} ariaLabel="Invoice logo URL" placeholder="https://example.com/invoice-logo.png" />
+                <LogoField kind="invoice" value={form.invoice_logo_url} onSaved={(url) => logoSaved("invoice_logo_url", url)}>
+                  <Input id="invoice_logo_url" type="url" value={form.invoice_logo_url} onChange={(e) => update("invoice_logo_url", e.target.value)} ariaLabel="Invoice logo URL" placeholder="https://example.com/invoice-logo.png" />
+                </LogoField>
               </Field>
               <Field id="invoice_watermark" label="Watermark (optional)"
                 description="Typed text prints on EVERY invoice, whatever its status, on the PDF and the public page (e.g. COPY). Leave empty to show DRAFT, PAID or VOID automatically; an issued invoice then has no watermark.">
