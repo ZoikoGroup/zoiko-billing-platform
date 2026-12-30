@@ -39,6 +39,43 @@ def _by_hand(said) -> Optional[dict]:
     return said if isinstance(said, dict) and said.get("source") == "recorded by a person" else None
 
 
+#: A check recorded while a NEW registration waits for approval (item 326) is a request of its own. It lies beside the registration's
+#: own change in pending_changes, under this key, and stays there with its outcome: nothing is deleted.
+BESIDE = "number_check"
+
+
+def beside(row: EntityTaxRegistration) -> Optional[dict]:
+    """{"state": "waiting" | "approved" | "rejected" | "registration_rejected", "changes", "by", "at", "decided_by", "decided_at", "reason"}"""
+    return (row.pending_changes or {}).get(BESIDE)
+
+
+def own_changes(row: EntityTaxRegistration) -> dict:
+    """What waits for the registration itself, without the check beside it."""
+    return {k: v for k, v in (row.pending_changes or {}).items() if k != BESIDE}
+
+
+def with_beside(row: EntityTaxRegistration, changes: Optional[dict]) -> Optional[dict]:
+    """The registration's own change replaced; the check beside it stays."""
+    kept = beside(row)
+    return {**(changes or {}), **({BESIDE: kept} if kept else {})} or None
+
+
+def waiting_check(row: EntityTaxRegistration) -> Optional[dict]:
+    kept = beside(row)
+    return kept if kept and kept["state"] == "waiting" else None
+
+
+def _newest(row: EntityTaxRegistration) -> Optional[dict]:
+    """What the newest check showed: the one waiting beside, the one waiting as a change, or the approved one.
+    The check of a registration that was turned down counts only until there is a newer one."""
+    kept = beside(row) or {}
+    aside = _by_hand((kept.get("changes") or {}).get("verification_response"))
+    if aside and kept["state"] == "waiting":
+        return aside
+    return (_by_hand((row.pending_changes or {}).get("verification_response")) or _by_hand(row.verification_response)
+            or (aside if kept.get("state") == "registration_rejected" else None))
+
+
 def _address_differs(country: str, shown: str, entity: SellerLegalEntity) -> bool:
     """HMRC shows the full address; ABN Lookup shows only the state and postcode. Only what the company has recorded is compared."""
     joined = "".join(_words(shown))
@@ -57,7 +94,7 @@ def advice(row: EntityTaxRegistration, entity: Optional[SellerLegalEntity]) -> l
     country = _country(row)
     if country not in PLACES or entity is None:
         return []
-    said = _by_hand((row.pending_changes or {}).get("verification_response")) or _by_hand(row.verification_response)
+    said = _newest(row)
     if said is None:
         return ["No number check recorded yet"]
     place, name, address, out = SHORT[country], said.get("name"), said.get("address"), []
@@ -131,22 +168,85 @@ def record(db: Session, organization_id: int, actor, registration_id: int, *, ch
         if others is None:
             raise ForbiddenException("You are the only Finance Approver, so nobody could approve your record. Ask an Org Admin to "
                                      "record the check; you then approve it.")
-    if row.check_state == "pending":
-        raise BadRequestException("This registration is waiting for the Finance Approver. Record the check after they decide.")
+    if waiting_check(row) is not None:
+        raise BadRequestException("A check of this number is already waiting for the Finance Approver.")
+    new_registration = row.status == RegistrationStatus.PENDING
+    if new_registration and row.check_state == "rejected":
+        raise BadRequestException("This registration was turned down. Record the number again first.")
+    if row.check_state == "pending" and not new_registration:
+        raise BadRequestException("A change to this registration is waiting for the Finance Approver. Record the check after they decide.")
     stored = store_evidence_file(db, organization_id, actor.id, content=content, media_type=media_type, filename=filename)
     method, place = PLACES[country]
-    return TenantTaxService(db).update_registration(
-        organization_id, actor.id, registration_id, verification_status=RESULTS[result], verification_method=method,
-        verified_at=datetime.combine(checked_on, time(12), tzinfo=timezone.utc),
+    changes = dict(
+        verification_status=RESULTS[result], verification_method=method, verified_at=datetime.combine(checked_on, time(12), tzinfo=timezone.utc),
         verification_response={"source": "recorded by a person", "place": place, "checked_on": checked_on.isoformat(), "result": result, "name": name or None,
                                "address": address or None, "evidence_file_id": stored.id, "filename": stored.filename, "sha256": stored.sha256})
+    if row.check_state == "pending":
+        return _ask_beside(db, organization_id, actor.id, row, changes)
+    return TenantTaxService(db).update_registration(organization_id, actor.id, registration_id, **changes)
+
+
+def _ask_beside(db: Session, organization_id: int, actor_id: int, row: EntityTaxRegistration, changes: dict) -> EntityTaxRegistration:
+    """The registration still waits, so the check becomes a second request for the Finance Approver, with its own decision."""
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.tax.tenant_tax_service import TenantTaxService, _plain
+
+    svc = TenantTaxService(db)
+    row.pending_changes = {**own_changes(row), BESIDE: {"state": "waiting", "changes": {k: _plain(v) for k, v in changes.items()},
+                                                       "by": actor_id, "at": datetime.now(timezone.utc).isoformat()}}
+    db.flush()
+    said = changes["verification_response"]
+    svc._log(organization_id, actor_id, BillingAuditAction.UPDATE, "EntityTaxRegistration", row.id, new_values={
+        "held_for_finance_approver": [BESIDE], "number_check": {k: said[k] for k in ("place", "checked_on", "result", "filename", "sha256")}})
+    svc._notify_requested(organization_id, actor_id, "Check of a tax number", "EntityTaxNumberCheck", row.id)
+    db.commit()
+    return row
+
+
+def decide(db: Session, organization_id: int, approver_id: int, registration_id: int, *, approve: bool, reason: Optional[str],
+           confirm_self: bool = False) -> EntityTaxRegistration:
+    """The Finance Approver's decision on the check alone; the registration's own request is not touched. Never the person who
+    recorded the check, nor the one who recorded the registration."""
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.tax.decision_reason import require_decision_reason
+    from app.modules.tax.tenant_tax_service import TenantTaxService, _restore
+
+    row, svc = _row(db, organization_id, registration_id), TenantTaxService(db)
+    asked = waiting_check(row)
+    if asked is None:
+        raise BadRequestException("No number check is waiting for a decision.")
+    if approver_id in (asked["by"], row.created_by):
+        from app.modules.tax.approval_fallback import self_gate
+
+        self_gate(db, organization_id, approver_id, confirm=confirm_self, approve=approve, entity_type="EntityTaxRegistration", entity_id=row.id,
+                  refusal="You recorded this check or this registration; a different user must approve or reject it.")
+    reason = require_decision_reason(reason, approve)
+    if approve:
+        for key, value in _restore(asked["changes"]).items():
+            setattr(row, key, value)
+    outcome = "approved" if approve else "rejected"
+    row.pending_changes = {**own_changes(row), BESIDE: {**asked, "state": outcome, "decided_by": approver_id, "reason": reason,
+                                                       "decided_at": datetime.now(timezone.utc).isoformat()}}
+    db.flush()
+    svc._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT, "EntityTaxRegistration", row.id,
+             new_values={BESIDE: outcome, "number_check_by_role": svc._role_of(approver_id), "reason": reason})
+    svc._notify_decided(organization_id, asked["by"], "Check of a tax number", approve, reason, "EntityTaxNumberCheck", row.id)
+    db.commit()
+    return row
+
+
+def view_beside(row: EntityTaxRegistration) -> Optional[dict]:
+    """The check beside a registration, in the words of a screen, while it is not yet the registration's own check."""
+    kept = beside(row)
+    said = _by_hand(kept["changes"].get("verification_response")) if kept and kept["state"] != "approved" else None
+    return None if said is None else {**{k: said.get(k) for k in ("place", "checked_on", "result", "name", "address", "filename")},
+                                      "state": kept["state"], "recorded_by": kept["by"], "recorded_at": kept["at"], "reason": kept.get("reason")}
 
 
 def evidence(db: Session, organization_id: int, registration_id: int) -> TaxEvidenceFile:
     """The screenshot or PDF of the newest check, waiting or approved."""
     row = _row(db, organization_id, registration_id)
-    said = (row.pending_changes or {}).get("verification_response") if row.check_state == "pending" else None
-    said = said or row.verification_response or {}
+    said = _newest(row) or row.verification_response or {}
     stored = db.query(TaxEvidenceFile).filter(TaxEvidenceFile.id == said.get("evidence_file_id"), TaxEvidenceFile.organization_id == organization_id).first() \
         if isinstance(said, dict) and said.get("evidence_file_id") else None
     if stored is None:

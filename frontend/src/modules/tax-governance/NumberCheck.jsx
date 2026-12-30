@@ -42,16 +42,26 @@ export function CheckForm({ registration, onClose, onDone }) {
   );
 }
 
+const words = (c, place) => `${c.place || place} on ${shortDate(c.checked_on)}: ${RESULTS.find((x) => x.value === c.result)?.label.toLowerCase()}${c.name ? `, ${c.name}` : ""}${c.address ? `, ${c.address}` : ""}. File: ${c.filename}`;
+// Item 326: a check recorded while the new registration waited has its own decision, and stays as history when nothing came of it.
+const BESIDE = { waiting: "This check waits for your Finance Approver, separately from the registration.", rejected: "Your Finance Approver rejected this check. It is kept as history.",
+  registration_rejected: "The registration was rejected. This check is kept as history." };
+
 export default function NumberCheck({ registration: r, canRecord, onDone }) {
   const [open, setOpen] = useState(false);
   const place = placeOf(r);
   if (!place) return null;
   const c = r.number_check;
+  const beside = r.number_check_beside;
+  // A new registration that waits can be checked meanwhile; a waiting change, a waiting check or a rejected registration can't.
+  const isNew = r.status === "PENDING";
+  const mayRecord = beside?.state !== "waiting" && (isNew ? r.check_state !== "rejected" : r.check_state !== "pending");
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid={`number-check-${r.id}`}>
-      {c ? <p className={STRONG}>Checked at {c.place || place} on {shortDate(c.checked_on)}: {RESULTS.find((x) => x.value === c.result)?.label.toLowerCase()}{c.name ? `, ${c.name}` : ""}{c.address ? `, ${c.address}` : ""}. File: {c.filename}</p>
-        : <p className={MUTED}>No check at {place} is recorded.</p>}
-      {canRecord && r.check_state !== "pending" && <Button size="sm" onClick={() => setOpen(true)}>{c ? "Record a new check" : "Record a check"}</Button>}
+      {c ? <p className={STRONG}>Checked at {words(c, place)}</p>
+        : beside ? null : <p className={MUTED}>No check at {place} is recorded.</p>}
+      {beside && <p className={STRONG}>Looked up at {words(beside, place)} <span className="font-medium text-amber-900 dark:text-amber-200">{BESIDE[beside.state]}</span></p>}
+      {canRecord && mayRecord && <Button size="sm" onClick={() => setOpen(true)}>{c ? "Record a new check" : "Record a check"}</Button>}
       {open && <CheckForm registration={r} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone(); }} />}
     </div>
   );

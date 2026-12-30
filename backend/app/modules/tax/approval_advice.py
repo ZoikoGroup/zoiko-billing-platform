@@ -42,6 +42,7 @@ _TEMPLATE_RE = re.compile("^(?:" + "|".join(re.escape(t.strip().rstrip(":")).rep
 #: Requests that are not one document: what makes them worth a closer look, always.
 _WIDER = {
     "registration": "It changes a tax registration, so it affects every later invoice that uses it.",
+    "number_check": "It records the number as checked, which people rely on later.",
     "activation": "It starts automatic tax for a kind of sale.",
     "product_classification": "It changes the tax on every later invoice for this product.",
     "product_tax_codes": "It changes the tax on every later invoice for these products.",

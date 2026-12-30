@@ -13,6 +13,7 @@ _GROUPS = {
     "credit_note": (0, "credit_notes", "Credit notes"), "refund": (1, "refunds", "Refunds"), "write_off": (2, "write_offs", "Write-offs"),
     "debit_note": (3, "debit_notes", "Debit notes and tax adjustments"), "tax_adjustment": (3, "debit_notes", "Debit notes and tax adjustments"),
     "registration": (5, "registrations", "Tax registrations and number checks"),
+    "number_check": (5, "registrations", "Tax registrations and number checks"),
     "period_close": (6, "period", "Period close and approval limits"), "approval_threshold": (6, "period", "Period close and approval limits"),
     "export_setup": (7, "export", "Accounting export setup"),
 }

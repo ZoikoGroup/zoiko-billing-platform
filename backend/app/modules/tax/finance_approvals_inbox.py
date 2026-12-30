@@ -29,13 +29,13 @@ TAB_LABELS = {"tax": "Tax registrations, activations & product tax codes", "cred
               "debit": "Debit notes & tax adjustments", "export": "Accounting export setup & corrections",
               "period": "Period close & approval limits"}
 #: item type -> tab
-TYPE_TAB = {"registration": "tax", "activation": "tax", "credit_note": "credit", "refund": "credit", "write_off": "credit",
+TYPE_TAB = {"registration": "tax", "number_check": "tax", "activation": "tax", "credit_note": "credit", "refund": "credit", "write_off": "credit",
             "debit_note": "debit", "tax_adjustment": "debit", "export_setup": "export", "period_close": "period",
             "approval_threshold": "period",
             "product_classification": "tax", "product_tax_codes": "tax", "regime_migration": "tax", "pseudonym_key": "tax",
             **{t: "tax" for t in inbox_tax_requests.TYPES}}
 #: Decisions that need a reason of at least DECISION_REASON_MIN characters both ways (items 75 and 97)
-REASON_TYPES = ("registration", "activation", "product_classification", "product_tax_codes", "credit_note", "refund", "write_off", "debit_note",
+REASON_TYPES = ("registration", "number_check", "activation", "product_classification", "product_tax_codes", "credit_note", "refund", "write_off", "debit_note",
                 "tax_adjustment", "regime_migration", "manual_resolution")
 HELD_KINDS = ("debit_note", "tax_adjustment", "export_setup")
 EXPORT_SETUP_LINK = "/organization-admin/accounting-export"             # the screen, not the API path
@@ -198,11 +198,15 @@ def collect(db: Session, organization_id: int) -> list[dict]:
     for r in db.query(EntityTaxRegistration).filter(EntityTaxRegistration.organization_id == organization_id,
                                                     EntityTaxRegistration.check_state == "pending").order_by(EntityTaxRegistration.id):
         v = view_registration(r)
-        changes = r.pending_changes or {}
+        changes = number_check.own_changes(r)
         new_record = r.status.name == "PENDING" and set(changes) <= {"status"}
         diff = ([{"field": "Registration", "old": None, "new": f"New, status {changes.get('status', 'ACTIVE')}"}] if new_record else
                 _number_check_diff(changes) or
                 [{"field": k.replace("_", " "), "old": _plain(v.get(k)), "new": changes[k]} for k in sorted(changes)])
+        if new_record and (seen := v["number_check_beside"] or v["number_check"]):       # item 326: on this card too, with its own decision
+            said = ", ".join(x["new"] for x in _number_check_diff({"verification_response": {**seen, "source": "recorded by a person"}})[:-1])
+            diff = diff + [{"field": "Number check", "old": None, "new": said + {
+                "waiting": " (waits for its own decision)", "rejected": " (rejected)"}.get(seen.get("state"), " (approved)")}]
         if v["certificates"]:                                     # part of the version: swapped while under review = look again
             newest = v["certificates"][-1]
             diff = diff + [{"field": "Certificate", "old": None, "new": (newest["filename"] or "attached")
@@ -215,6 +219,21 @@ def collect(db: Session, organization_id: int) -> list[dict]:
             "The registration stays as it is until you approve.",
             consequence="Approving makes this registration effective for tax. Rejecting leaves it not effective."))
         items[-1]["number_check"] = number_check.advice(r, db.get(SellerLegalEntity, r.seller_entity_id))  # item 326: flags in approval_advice
+
+    # A number check recorded while the new registration waited: a request of its own (item 326)
+    for r in db.query(EntityTaxRegistration).filter(EntityTaxRegistration.organization_id == organization_id,
+                                                    EntityTaxRegistration.pending_changes.isnot(None)).order_by(EntityTaxRegistration.id):
+        asked = number_check.waiting_check(r)
+        if asked is None:
+            continue
+        v = view_registration(r)
+        items.append(_item(
+            "number_check", r.id, "Check of a tax number",
+            f"{v['jurisdiction_code'] or v['country_code'] or ''} {v['tax_type'] or ''} {v['registration_number']}".strip(),
+            asked["by"], asked["at"], "/billing/tax/governance/registrations", diff=_number_check_diff(asked["changes"]),
+            impact="The registration has its own request: this decides only the check.",
+            consequence="Approving records the number as checked, with this result. Rejecting keeps it as history only."))
+        items[-1]["number_check"] = number_check.advice(r, db.get(SellerLegalEntity, r.seller_entity_id))
 
     # Activations: step 1 of 2 (Zoiko's tax approver decides after this)
     for a in db.query(EntityTaxActivation).filter(
@@ -381,6 +400,15 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
                             r.check_proposed_by or r.created_by, r.created_at, r.check_state, r.checked_by, r.checked_at,
                             r.check_reason, "/billing/tax/governance/registrations"))
 
+    for r in db.query(EntityTaxRegistration).filter(EntityTaxRegistration.organization_id == org, EntityTaxRegistration.pending_changes.isnot(None)):
+        c = number_check.beside(r)
+        if c is None or c["state"] not in DECIDED_STATUSES:
+            continue
+        v = view_registration(r)
+        out.append(_decided("number_check", r.id, "Check of a tax number",
+                            f"{v['jurisdiction_code'] or v['country_code'] or ''} {v['tax_type'] or ''} {v['registration_number']}".strip(),
+                            c["by"], c["at"], c["state"], c["decided_by"], c["decided_at"], c["reason"], "/billing/tax/governance/registrations"))
+
     for a in db.query(EntityTaxActivation).filter(EntityTaxActivation.organization_id == org,
                                                   EntityTaxActivation.tenant_check_state.in_(DECIDED_STATUSES)):
         v = view_activation(a)
@@ -537,7 +565,7 @@ def _model_of(item_type: str):
     from app.modules.tax.tenant_migration import TenantRegimeMigration
 
     return {"regime_migration": TenantRegimeMigration, "pseudonym_key": TaxPseudonymKeyRecord,
-            "registration": EntityTaxRegistration, "activation": EntityTaxActivation,
+            "registration": EntityTaxRegistration, "number_check": EntityTaxRegistration, "activation": EntityTaxActivation,
             "product_classification": ProductTaxClassification, "product_tax_codes": BillingAuditLog, "credit_note": CreditNote, "refund": Refund,
             "write_off": WriteOff, "debit_note": FinanceApprovalRequest, "tax_adjustment": FinanceApprovalRequest,
             "export_setup": FinanceApprovalRequest, "period_close": TenantPeriodClose, "approval_threshold": ApprovalLimit}[item_type]
@@ -579,6 +607,8 @@ def decide(db: Session, organization_id: int, approver, item_type: str, item_id:
     if item_type == "registration":
         TenantTaxService(db).decide_registration_check(organization_id, uid, item_id, approve=approve, reason=reason,
                                                           confirm_self=confirm_self)
+    elif item_type == "number_check":
+        number_check.decide(db, organization_id, uid, item_id, approve=approve, reason=reason, confirm_self=confirm_self)
     elif item_type == "activation":
         TenantTaxService(db).decide_activation_check(organization_id, uid, item_id, approve=approve, reason=reason)
     elif item_type == "product_classification":

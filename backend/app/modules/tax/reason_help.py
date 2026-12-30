@@ -92,7 +92,7 @@ def _item_facts(db: Session, organization_id: int, item: dict) -> str:
         m = db.get(TenantRegimeMigration, item["id"])
         return f"{move_facts(db, organization_id, m.seller_entity_id, (m.readiness or {}).get('dry_run'))}, from {_day(m.effective_date)}"
     out = [_low(item["title"])]
-    if kind == "registration":
+    if kind in ("registration", "number_check"):
         r = db.get(EntityTaxRegistration, item["id"])
         out.append(f"{r.country_code or ''} number ••••{r.registration_number_last4 or ''}".strip())
         out.append("certificate attached" if r.evidence_file_id else "no certificate attached")

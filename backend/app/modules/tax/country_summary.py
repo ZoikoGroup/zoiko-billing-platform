@@ -140,7 +140,8 @@ def _check(reg) -> dict:
     said = number_check._by_hand(reg.verification_response) if reg is not None else None
     if said is not None:
         return {"state": "checked", "place": place, "on": said.get("checked_on"), "result": said.get("result")}
-    waiting = number_check._by_hand((reg.pending_changes or {}).get("verification_response")) if reg is not None else None
+    beside = number_check.waiting_check(reg) if reg is not None else None          # item 326: recorded while the registration waits
+    waiting = number_check._by_hand(((beside or {}).get("changes") or reg.pending_changes or {}).get("verification_response")) if reg is not None else None
     return {"state": "waiting" if waiting else "none", "place": place, "on": (waiting or {}).get("checked_on"), "result": None}
 
 

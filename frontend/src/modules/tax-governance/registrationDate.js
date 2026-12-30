@@ -8,7 +8,7 @@ export const EFFECTIVE_DATE_HINT = "The day the registration started, as printed
 export const CHECK_DAY_WARNING = "This looks like the date you checked the number, not the registration date";
 
 const today = () => new Date().toISOString().slice(0, 10);
-const checkedOn = (r) => [r?.number_check?.checked_on, r?.pending_changes?.verification_response?.checked_on];
+const checkedOn = (r) => [r?.number_check?.checked_on, r?.number_check_beside?.checked_on, r?.pending_changes?.verification_response?.checked_on];
 
 /** True when `date` is the day of a recorded number check, or today: a new number is usually looked up the day it is typed. */
 export function looksLikeCheckDay(date, registrations = [], now = today()) {
