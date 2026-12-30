@@ -811,8 +811,8 @@ class InvoiceService:
         return inv
 
     def tax_invoice_warning(self, inv: Invoice) -> Optional[str]:
-        """What an Australian tax invoice is missing, for the invoice page. None for every other seller, and once the
-        invoice is paid or cancelled."""
+        """What an Australian tax invoice, or an Indian draft that needs an e-invoice, is missing, for the invoice page. None for
+        every other seller, and once the invoice is paid or cancelled."""
         from app.modules.billing.services import au_gst_document as au
 
         if inv.status in (InvoiceStatus.PAID, InvoiceStatus.CANCELLED):
@@ -820,10 +820,22 @@ class InvoiceService:
         message, blocks = au.issue_check(self.db, inv.organization_id, inv, inv.customer,
                                          self.config_service.get_configuration(inv.organization_id))
         if message is None:
-            return None
+            return self._einvoice_details_warning(inv)
         if inv.status != InvoiceStatus.DRAFT:
             return message + "."
         return message + (". It can't be issued until this is fixed." if blocks else ". You can still issue it.")
+
+    def _einvoice_details_warning(self, inv: Invoice) -> Optional[str]:
+        """India, only with the tenant flag india_einvoice_inv01_v12 on (default OFF)."""
+        if inv.status != InvoiceStatus.DRAFT or not self._is_governed(inv):
+            return None
+        from app.modules.tax.einvoice_service import EInvoiceService
+
+        found = EInvoiceService(self.db).details_warning(inv.organization_id, inv)
+        if found is None:
+            return None
+        message, blocks = found
+        return message + (" It can't be issued until this is fixed." if blocks else " You can still issue it.")
 
     def get_by_number(self, organization_id: int, number: str) -> Optional[Invoice]:
         return self.repo.get_by_number(organization_id, number)

@@ -42,7 +42,7 @@ ASKABLE = ("tenant_regime_migration",)
 #: Item 232: one switch per country; "Approve standard sale-type requests by policy".
 POLICY_APPROVAL = "tax_policy_approval."
 INHERIT = "inherit"
-INDIA_FLAGS = ("india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice")
+INDIA_FLAGS = ("india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice", "india_einvoice_inv01_v12")
 
 
 class RolloutFlag(Base):
@@ -154,6 +154,8 @@ def _build_registry() -> dict:
     for code, name in (("GB", "United Kingdom"), ("AU", "Australia")):
         reg[POLICY_APPROVAL + code] = dict(label=f"Approve standard sale-type requests by policy: {name}", kind="tax_policy",
                                            modes=ONOFF, default="off")
+    reg["india_einvoice_inv01_v12"] = dict(label="India: build the complete e-invoice form (FORM GST INV-01, 05/2026-CT). Nothing is sent: live e-invoicing has its own switch",
+                                           kind="india", modes=ONOFF, default="off")
     return reg
 
 

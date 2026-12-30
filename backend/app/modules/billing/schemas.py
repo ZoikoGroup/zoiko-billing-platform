@@ -2547,7 +2547,7 @@ class InvoiceResponse(BaseModel):
     credit_notes: List[Dict[str, Any]] = []    # every credit note that is not voided: [{id, credit_note_number, status, total_amount}]
     creditable_amount: Optional[Decimal] = None  # what can still be credited
     seller_country: Optional[str] = None       # how its dates are written
-    tax_invoice_warning: Optional[str] = None  # Australia: what the tax invoice is missing; set only when one is opened
+    tax_invoice_warning: Optional[str] = None  # Australia, and India e-invoices: what is missing; set only when one is opened
     invoice_number: str
     invoice_type: InvoiceType
     status: InvoiceStatus
