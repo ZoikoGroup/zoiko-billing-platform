@@ -20,8 +20,7 @@ it("253 and 254: a status is a chip with an explanation, the country is a name, 
   expect(chip.className).toMatch(/emerald|green/);
   expect(screen.getByText("Legacy manual").parentElement).toHaveAttribute("title", expect.stringContaining("you enter yourself"));
   const card = screen.getByText(/AU1 — Zed Pty Ltd/).closest("li");
-  expect(within(card).getByText("Australia")).toBeInTheDocument();
-  expect(within(card).getByText("New South Wales")).toBeInTheDocument();
+  expect(within(card).getByText("Australia · New South Wales")).toBeInTheDocument();
   expect(screen.queryByText("AU-NSW")).toBeNull();
 });
 

@@ -18,7 +18,14 @@ const territory = (cc, code) => (cc === "AU" ? AU_TERRITORIES.find((t) => t.valu
 export const companyStatesFor = (cc) => (cc === "GB" ? UK_NATIONS : STATE_COUNTRIES.includes(cc) ? subdivisionOptions(cc) : []);
 /** The states of a customer's address: Australia's external territories are at the end of the list. */
 export const statesFor = (cc) => (cc === "AU" ? [...companyStatesFor(cc), ...AU_TERRITORIES] : companyStatesFor(cc));
-export const stateName = (cc, code) => statesFor(cc).find((s) => s.value === code)?.label || code || "";
+/** "England" for ENG, and also for a code saved with its country ("GB-ENG"). */
+export const stateName = (cc, code) => {
+  const text = String(code || "").trim();
+  const bare = text.toUpperCase().replace(new RegExp(`^${cc || "-"}-`), "");
+  return statesFor(cc).find((s) => s.value === bare)?.label || text;
+};
+/** Item 314: "United Kingdom · England". */
+export const placeName = (cc, code) => [countryName(cc) || cc, stateName(cc, code)].filter(Boolean).join(" · ");
 
 const POSTCODE = {
   AU: /\b(\d{4})\b(?!.*\b\d{4}\b)/,
@@ -53,6 +60,36 @@ export const postcodeLooksRight = (postcode, cc) => {
   if (!pc || !POSTCODE[cc]) return true;
   return new RegExp(`^${{ AU: "\\d{4}", GB: "[A-Za-z]{1,2}\\d[A-Za-z\\d]?\\s*\\d[A-Za-z]{2}", IN: "[1-9]\\d{2}\\s?\\d{3}" }[cc]}$`).test(pc);
 };
+
+/** "w1w5pf" -> "W1W 5PF". Only a UK postcode has one right spacing; an unfinished one gets its capitals. */
+export function formatPostcode(value, cc) {
+  const text = String(value ?? "");
+  if (cc !== "GB") return text;
+  const m = text.toUpperCase().replace(/[\s-]+/g, "").match(/^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]{2})$/);
+  return m ? `${m[1]} ${m[2]}` : text.toUpperCase().trimStart();
+}
+/** Props of a postcode field (item 313): tidied as you type, with the cursor kept in its place, and when the field is left. */
+export const postcodeField = (value, cc, onValue) => ({
+  value,
+  onChange: (event) => {
+    const el = event.target;
+    const tidy = formatPostcode(el.value, cc);
+    if (tidy !== el.value) {
+      const before = el.value.slice(0, el.selectionStart ?? el.value.length);
+      let caret = tidy.length;
+      if (before.length < el.value.length) {
+        const letters = before.replace(/\s/g, "").length;
+        for (caret = 0; caret < tidy.length && tidy.slice(0, caret).replace(/\s/g, "").length < letters;) caret += 1;
+      }
+      el.value = tidy;
+      el.setSelectionRange?.(caret, caret);
+    }
+    onValue(tidy);
+  },
+  onBlur: () => { const tidy = formatPostcode(value, cc).trim(); if (cc === "GB" && tidy !== (value ?? "")) onValue(tidy); },
+});
+/** "" or the warning about a postcode that isn't one of the country. It never stops a save. */
+export const postcodeWarning = (postcode, cc) => (postcodeLooksRight(postcode, cc) ? "" : `${String(postcode).trim()} doesn't look like a postcode of ${countryName(cc)}. Check it.`);
 
 /** The state whose name or code this text is, or null. */
 export function stateNamed(text, cc) {
@@ -111,7 +148,7 @@ export function splitAddress(text, cc) {
   }
   const line1 = before.join(", ");
   if (!line1) return null;
-  return { line1, city: city || "", subdivision_code: state, postal_code: found.toUpperCase(), country_code: country };
+  return { line1, city: city || "", subdivision_code: state, postal_code: formatPostcode(found.toUpperCase(), country), country_code: country };
 }
 
 const list = (codes, cc) => codes.map((c) => stateName(cc, c)).join(" or ");
@@ -141,9 +178,7 @@ export function addressNotes({ line1, city, subdivision_code: state, postal_code
       fix: company || state === island.value ? (mismatch && !company ? { label: `Use postcode ${island.postcode}`, patch: { postal_code: island.postcode } } : null)
         : { label: `Use ${island.name}`, patch: { subdivision_code: island.value } } });
   }
-  if (!postcodeLooksRight(postcode, cc)) {
-    out.push({ key: "postcode", kind: "warning", message: `${postcode} doesn't look like a postcode of ${countryName(cc)}. Check it.`, fix: null });
-  }
+  if (postcodeWarning(postcode, cc)) out.push({ key: "postcode", kind: "warning", message: postcodeWarning(postcode, cc), fix: null });
   const cityState = TOWN_AND_STATE.includes(String(city || "").trim().toLowerCase()) ? null : stateNamed(city, cc);
   if (cityState) {
     out.push({ key: "town", kind: "warning", message: `"${city.trim()}" is a ${cc === "GB" ? "nation" : "state"}, not a town or city.`,

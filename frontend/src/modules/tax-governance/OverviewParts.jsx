@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, HelpCircle, Info, ShieldCheck 
 import { Button, EmptyState, Modal, StatCard, StatusPill } from "../../components/billing-ui";
 import { StepTrack } from "../../components/saas-ui";
 import { getApproverStatus } from "../../service/userManagementService";
+import { placeName } from "../../utils/addressHelp";
 import { regimeIs } from "./regime";
 import { pendingChange, setupSteps, trackSteps } from "./SetupStepper";
 import { introFor } from "../approvals/ApprovalsPage";
@@ -160,7 +161,6 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
   const country = String(entity.country_code ?? "").trim().toUpperCase();
   const hid = `regime-help-${entity.id}`;
   const pending = pendingChange(entity, progress);
-  // The country is on the tile; the name and this line do not repeat it.
   const sub = incomplete ? "Company details needed" : regimeIs(entity.tax_regime, "GOVERNED") ? "Invoices use governed tax" : "Invoices use your manual tax rates";
   return (
     <li className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900" data-testid={`company-${entity.id}`}>
@@ -172,6 +172,7 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
               <span>{name}</span>
               {entity.is_default ? <StatusPill tone="neutral" data-testid="default-pill">Default</StatusPill> : null}
             </h3>
+            {country && country !== "NA" ? <p className="text-[13px] font-medium text-slate-700 dark:text-slate-200">{placeName(country, entity.subdivision_code)}</p> : null}
             <p className="text-[13px] text-slate-600 dark:text-slate-300">{sub}</p>
           </div>
         </div>

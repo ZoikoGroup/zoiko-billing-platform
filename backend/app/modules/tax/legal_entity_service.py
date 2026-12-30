@@ -293,6 +293,12 @@ class LegalEntityService:
                 f"Cannot change {', '.join(sorted(locked))} on an entity that has issued invoices; "
                 "doing so would re-attribute historical tax obligations. Register a new legal entity instead."
             )
+        if {"primary_tax_id", "primary_tax_id_type"} & changed.keys():
+            from app.modules.tax import number_fill
+
+            number_fill.refuse_change(number_fill.from_registration(entity))
+        if "entity_code" in changed and self.has_issued_invoices(entity_id, organization_id):
+            raise BadRequestException("This company has issued invoices, so its code can't change.")     # item 318
         if "entity_code" in changed and self._query(organization_id).filter(
             SellerLegalEntity.entity_code == changed["entity_code"], SellerLegalEntity.id != entity_id,
         ).first():

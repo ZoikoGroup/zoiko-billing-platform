@@ -221,6 +221,8 @@ class OrganizationDetail(BaseModel):
     # Editable via PUT /organizations/me; returned so the edit form can show
     # (and not blank out) the saved values.
     tax_no: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
+    tax_no_from_registration: bool = False         # item 319: read-only here
+    tax_registration_waiting: bool = False
     registration_number: Optional[str] = None
     billing_classification: Optional[BillingClassification] = None
     billing_source: Optional[BillingSource] = None

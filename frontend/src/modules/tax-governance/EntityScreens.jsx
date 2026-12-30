@@ -8,7 +8,7 @@ import {
 } from "../tax-control-center/shared";
 import AddressAssist, { Suggest } from "./AddressAssist";
 import { countryName, suggestedTimezone } from "../../utils/geo";
-import { emailProblem, nextShortCode, possibleDuplicate, stateName, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
+import { emailProblem, nextShortCode, placeName, possibleDuplicate, postcodeField, stateName, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
 import { phoneProblem } from "../../utils/phone-rules";
 import { LocationFields } from "./GeoFields";
 import India2027Notice from "./IndiaNotice";
@@ -127,6 +127,9 @@ const ENTITY_FIELDS = ["entity_code", "legal_name", "country_code", "subdivision
                        "address_line1", "city", "postal_code", "primary_tax_id", "contact_email", "contact_phone"];
 const CONTACT_FIELDS = ["contact_email", "contact_phone"];      // optional; can be emptied again
 
+/** Item 319: typed once, in the registration. */
+export const FromRegistration = () => <span className="ml-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">From registration</span>;
+
 function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   const base = useId();
   const [form, setForm] = useState({});
@@ -194,10 +197,10 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   };
   const textField = (f) => (
     <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")} error={fieldErrors[f]}>
-      <input id={`${base}-${f}`} autoComplete="off" className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
+      <input id={`${base}-${f}`} autoComplete="off" className={FORM_CONTROL_CLASS}
              placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
              required={!existing && (f === "entity_code" || f === "legal_name")}
-             onChange={(e) => setForm((v) => ({ ...v, [f]: e.target.value }))} />
+             {...(f === "postal_code" ? postcodeField(form[f] ?? "", country, (v) => set({ [f]: v })) : { value: form[f] ?? "", onChange: (e) => set({ [f]: e.target.value }) })} />
       {notes[f]}
     </Field>
   );
@@ -231,7 +234,13 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
         {["address_line1", "city", "postal_code"].map((f) => textField(f))}
         <AddressAssist company className="sm:col-span-2" towns={towns} address={{ line1: form.address_line1, city: form.city, subdivision_code: form.subdivision_code, postal_code: form.postal_code, country_code: country }}
           onApply={({ line1, country_code: _cc, ...patch }) => set(line1 === undefined ? patch : { address_line1: line1, ...patch })} />
-        {["primary_tax_id", ...CONTACT_FIELDS].map((f) => textField(f))}
+        {existing?.tax_id_from_registration ? (
+          <Field label={labels.primary_tax_id} htmlFor={`${base}-primary_tax_id`}>
+            <input id={`${base}-primary_tax_id`} readOnly className={`${FORM_CONTROL_CLASS} bg-slate-50`} value={existing.primary_tax_id || ""} aria-describedby={`${base}-from-reg`} />
+            <span id={`${base}-from-reg`} className="mt-1 block text-xs text-slate-600 dark:text-slate-300"><FromRegistration /> To change it, record a new registration in Tax governance.</span>
+          </Field>
+        ) : textField("primary_tax_id")}
+        {CONTACT_FIELDS.map((f) => textField(f))}
         <p className="text-xs text-slate-600 dark:text-slate-300 sm:col-span-2">
           The contact email and phone are printed on this company's invoices, quotations and emails. If they are empty, none are
           printed for a further company. The default company on manual tax prints the contact details from Billing settings.
@@ -319,9 +328,8 @@ export function EntitiesScreen({ user }) {
               <TaxStatusBadge status={e.tax_regime} />
             </div>
             <DefinitionList rows={[
-              ["Country", countryName(e.country_code) || e.country_code || null],
-              ...(e.subdivision_code ? [["State", stateName(e.country_code, e.subdivision_code)]] : []),
-              ["Timezone", e.timezone || <NoTimezone entity={e} admin={admin} busy={busy === `tz-${e.id}`} onUse={saveTimezone} />], ["Primary tax ID", e.primary_tax_id],
+              ["Country", placeName(e.country_code, e.subdivision_code) || null],
+              ["Timezone", e.timezone || <NoTimezone entity={e} admin={admin} busy={busy === `tz-${e.id}`} onUse={saveTimezone} />], ["Primary tax ID", e.tax_id_from_registration ? <span key="t">{e.primary_tax_id} <FromRegistration /></span> : e.primary_tax_id],
               ...(e.country_code === "IN" ? [["Aggregate turnover", { upto_5cr: "Up to Rs 5 crore", above_5cr: "More than Rs 5 crore" }[e.aggregate_turnover_band] || "Not set"]] : []),
               ["Default issuing entity", <span key="d">{e.is_default ? "Yes" : "No"}{e.is_default ? <span className={`block text-xs font-normal ${MUTED}`}>{defaultHelp(issuing)}</span> : null}</span>],
             ]} />
