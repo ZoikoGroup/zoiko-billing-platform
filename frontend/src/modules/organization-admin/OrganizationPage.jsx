@@ -34,12 +34,12 @@ const styles = `
     --glass-border: #E5E7EB;
     --ink:#0F172A;
     --ink-soft:#374151;
-    --ink-faint:#9CA3AF;
+    --ink-faint:#5B6B80;
     --primary:#2563EB;
     --primary-deep:#1D4ED8;
     --primary-soft: rgba(37,99,235,0.08);
     --accent:#60A5FA;
-    --success:#059669;
+    --success:#047857;
     --success-soft:rgba(5,150,105,0.10);
     --danger:#DC2626;
     --danger-soft:#FEF2F2;
@@ -401,7 +401,7 @@ const styles = `
 `;
 
 const STATUS_STYLES = {
-  active: { bg: "rgba(5,150,105,0.10)", color: "#059669", border: "rgba(5,150,105,0.22)" },
+  active: { bg: "rgba(5,150,105,0.10)", color: "#047857", border: "rgba(5,150,105,0.22)" },
   deactivated: { bg: "#F3F4F6", color: "#374151", border: "#E5E7EB" },
 };
 
@@ -417,10 +417,10 @@ function StatusPill({ status }) {
 }
 
 const STRIPE_STATUS_STYLES = {
-  pending_onboarding:    { bg: "rgba(37,99,235,0.10)", color: "#2563EB", border: "rgba(37,99,235,0.22)" },
+  pending_onboarding:    { bg: "rgba(37,99,235,0.10)", color: "#1D4ED8", border: "rgba(37,99,235,0.22)" },
   onboarding_incomplete: { bg: "rgba(245,158,11,0.10)", color: "#B45309", border: "rgba(245,158,11,0.25)" },
   action_required:       { bg: "rgba(245,158,11,0.12)", color: "#B45309", border: "rgba(245,158,11,0.3)" },
-  active:                { bg: "rgba(5,150,105,0.10)", color: "#059669", border: "rgba(5,150,105,0.22)" },
+  active:                { bg: "rgba(5,150,105,0.10)", color: "#047857", border: "rgba(5,150,105,0.22)" },
   restricted:            { bg: "rgba(220,38,38,0.10)", color: "#DC2626", border: "rgba(220,38,38,0.22)" },
   disabled:              { bg: "#F3F4F6", color: "#374151", border: "#E5E7EB" },
   disconnected:          { bg: "#F3F4F6", color: "#6B7280", border: "#E5E7EB" },
@@ -562,8 +562,8 @@ const IndustryField = ({ value, onChange, custom, setCustom }) => {
   const selectValue = custom ? OTHER_OPTION : value || "";
   return (
     <div className="form-field">
-      <label htmlFor="org-edit-industry">Industry</label>
-      <select id="org-edit-industry" value={selectValue}
+      <div className="label-line"><label htmlFor="org-edit-industry">Industry</label>{!value && <NotSet id="org-edit-industry-empty" />}</div>
+      <select id="org-edit-industry" value={selectValue} aria-describedby={value ? undefined : "org-edit-industry-empty"}
         onChange={(e) => {
           const v = e.target.value;
           if (v === OTHER_OPTION) { setCustom(true); onChange(inList ? "" : value || ""); }

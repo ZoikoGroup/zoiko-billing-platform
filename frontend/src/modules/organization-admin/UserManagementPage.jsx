@@ -49,8 +49,8 @@ const LINE = "#E5E7EB";
 const STATUS_STYLES = {
   active: { bg: "#D1FAE5", color: "#047857", label: "Active" },
   invited: { bg: "#EDE9FE", color: "#7C3AED", label: "Invited" },
-  inactive: { bg: "#F1F5F9", color: "#64748B", label: "Deactivated" },
-  revoked: { bg: "#F1F5F9", color: "#64748B", label: "Invite revoked" },
+  inactive: { bg: "#F1F5F9", color: "#475569", label: "Deactivated" },
+  revoked: { bg: "#F1F5F9", color: "#475569", label: "Invite revoked" },
 };
 
 const STATUS_FILTERS = [

@@ -123,7 +123,7 @@ export default function DebitNoteDetailPage() {
         <div className="space-y-3">
           {actionError && <p role="alert" className="text-sm text-red-800">{actionError}</p>}
           <label className="block text-sm font-medium text-slate-800" htmlFor="debit-void-reason">Reason (required, at least {DECISION_REASON_MIN} characters)</label>
-          <input id="debit-void-reason" className="block w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <input id="debit-void-reason" className="block w-full rounded-xl border border-slate-200 bg-white text-slate-900 px-3 py-2.5 text-sm" value={reason} onChange={(e) => setReason(e.target.value)} />
           <SmartReason ask={voiding ? { action: "void", type: "debit_note", ids: [note.id] } : null} value={reason} onPick={setReason} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setVoiding(false)} disabled={busy === "void"}>Cancel</Button>

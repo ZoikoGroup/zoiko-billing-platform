@@ -102,8 +102,8 @@ export default function OrgAdmins({ organizationId, orgName, administrators = []
         <div key={h.previous.id} data-testid="org-admin-handover" className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
           <p className="font-semibold">Suggested next step</p>
           <p className="mt-1 break-words">{nameOf(h.new)} has logged in and takes over from {nameOf(h.previous)}.</p>
-          <Button className="mt-2 h-auto! whitespace-normal! text-left" size="sm" icon={UserMinus} loading={busy === h.previous.id} onClick={() => setLeaving(h)}>
-            <span className="wrap-anywhere">Deactivate previous Org Admin ({nameOf(h.previous)}, {h.previous.email})</span>
+          <Button className="mt-2 h-auto! whitespace-normal! text-left" size="sm" loading={busy === h.previous.id} onClick={() => setLeaving(h)}>
+            <UserMinus size={16} className="shrink-0" aria-hidden="true" /> <span className="wrap-anywhere">Deactivate previous Org Admin ({nameOf(h.previous)}, {h.previous.email})</span>
           </Button>
         </div>
       ))}

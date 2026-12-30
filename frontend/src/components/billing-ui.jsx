@@ -1716,7 +1716,7 @@ export function Field({ label, htmlFor, required, error, hint, children, classNa
       {label && (
         <label htmlFor={htmlFor} className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
           {label}
-          {required && <span className="ml-0.5 text-red-500">*</span>}
+          {required && <span className="ml-0.5 text-red-600">*</span>}
         </label>
       )}
       {children}
@@ -1829,7 +1829,7 @@ export function useActiveSection(scrollRef) {
 export function RequiredNote({ className = "" }) {
   return (
     <p className={`text-xs text-slate-600 ${className}`}>
-      <span className="text-red-500">*</span> Required
+      <span className="text-red-600">*</span> Required
     </p>
   );
 }

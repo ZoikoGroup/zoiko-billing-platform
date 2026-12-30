@@ -313,7 +313,7 @@ export default function CreditNoteDetailPage() {
           <Button variant="danger" icon={Ban} loading={busy === "void"} onClick={async () => { setDialog(null); if (await run("void", () => creditNoteApi.void(cn.id, voidReason.trim() || undefined))) setDone({ title: `${number} was voided.`, text: "Nothing is credited." }); }}>Void credit note</Button></>}>
         <p className="mb-4 text-sm text-slate-700">Are you sure you want to void <strong>{number}</strong>? This cannot be undone.</p>
         <label htmlFor={`${whyId}-v`} className="block text-sm font-medium text-slate-800">Reason (optional)</label>
-        <textarea id={`${whyId}-v`} value={voidReason} onChange={(e) => setVoidReason(e.target.value)} rows={2} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+        <textarea id={`${whyId}-v`} value={voidReason} onChange={(e) => setVoidReason(e.target.value)} rows={2} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm" />
         <SmartReason ask={dialog === "void" ? { action: "void", type: "credit_note", ids: [cn.id] } : null} value={voidReason} onPick={setVoidReason} />
       </Modal>
     </>

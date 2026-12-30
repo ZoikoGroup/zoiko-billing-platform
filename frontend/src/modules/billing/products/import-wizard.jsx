@@ -98,11 +98,11 @@ function StepBar({ current }) {
               <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-300
                 ${done ? "bg-brand-600 text-white shadow-lg shadow-brand-200"
                        : active ? "bg-brand-600 text-white ring-4 ring-brand-200"
-                                : "bg-slate-100 text-slate-500"}`}>
+                                : "bg-slate-100 text-slate-600"}`}>
                 {done ? <CheckCircle size={18} /> : step.id}
               </div>
               <span className={`mt-1 text-xs font-medium whitespace-nowrap
-                ${active ? "text-brand-700" : done ? "text-brand-500" : "text-slate-500"}`}>
+                ${active ? "text-brand-700" : done ? "text-brand-600" : "text-slate-600"}`}>
                 {step.label}
               </span>
             </div>

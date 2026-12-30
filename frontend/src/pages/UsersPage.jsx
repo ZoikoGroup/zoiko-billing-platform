@@ -105,7 +105,7 @@ function ReasonModal({ open, onClose, title, icon, description, busy, error, sub
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
         </Field>
         {confirmText && (
@@ -223,7 +223,7 @@ function OrgSelect({ id, value, onChange, organizations, allowNone = false }) {
         required={!allowNone}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
+        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
       >
         <option value="">Select organization…</option>
         {allowNone && <option value="__none__">— No organization —</option>}
@@ -852,19 +852,19 @@ function InviteUserModal({ organizations, onClose, onInvited }) {
           </Field>
         </div>
         <Field label="Email" htmlFor="invite-email" required>
-          <input id="invite-email" type="email" required value={form.email} onChange={(e) => { set("email")(e); inUse.clear(); setFreed(null); }} onBlur={() => { setEmailChecked(true); inUse.check(form.email); }} aria-invalid={emailProblem ? true : undefined} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+          <input id="invite-email" type="email" required value={form.email} onChange={(e) => { set("email")(e); inUse.clear(); setFreed(null); }} onBlur={() => { setEmailChecked(true); inUse.check(form.email); }} aria-invalid={emailProblem ? true : undefined} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
           <EmailFieldError id="invite-email-error" problem={emailProblem} onUse={(v) => { setValue("email", v); inUse.check(v); }} />
           <EmailInUse key={inUse.use?.account?.id} use={inUse.use} organizationId={form.organization_id} onReleased={(email) => { inUse.clear(); setFreed(email); }} />
           {freed && <p role="status" className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-950">{freed} is free now. You can send the invite.</p>}
         </Field>
         <Field label="Phone" htmlFor="invite-phone" error={phoneError} hint={PHONE_HINT}>
-          <input id="invite-phone" type="tel" aria-invalid={phoneError ? true : undefined} value={form.phone} onChange={phoneInput(set("phone"))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+          <input id="invite-phone" type="tel" aria-invalid={phoneError ? true : undefined} value={form.phone} onChange={phoneInput(set("phone"))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
         </Field>
         <Field label="First name" htmlFor="invite-first" error={firstNameError}>
-          <input id="invite-first" value={form.first_name} onChange={set("first_name")} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+          <input id="invite-first" value={form.first_name} onChange={set("first_name")} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
         </Field>
         <Field label="Last name" htmlFor="invite-last" error={lastNameError}>
-          <input id="invite-last" value={form.last_name} onChange={set("last_name")} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+          <input id="invite-last" value={form.last_name} onChange={set("last_name")} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
         </Field>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 sm:col-span-2">
           Role: <strong>Organization Admin</strong>. Segregation of duties: Super Admins create org admins platform-wide; billing,
