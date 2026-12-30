@@ -18,6 +18,8 @@ MISSING_GSTIN = ("Add a valid GSTIN for the company that issues this invoice, in
                  "invoice must show the seller's GSTIN")
 WRONG_GSTIN = ("The GSTIN of the company that issues this invoice is not the one in its approved GST registration for the tax "
                "date. Correct the company's GSTIN, or its registration, before issuing")
+#: Tax Lead, 30 Dec 2026: in place of the signature (rule 46(q), rule 53(1A)(i)); an Indian CA confirms it, also for credit notes.
+ELECTRONIC = "This is a computer-generated document issued electronically"
 #: Settings that would hide something rule 46 asks for (tax, SAC) or call GST by another name do not apply here.
 DISPLAY = {"tax_label": "GST", "show_tax_breakdown": True, "hide_tax_column": False, "show_discount": True, "show_shipping": True,
            "template": "standard", "pdf_template": "standard"}
@@ -74,15 +76,29 @@ def governed_seller(db: Optional[Session], organization_id: Optional[int], docum
     return entity
 
 
+def _other_state(gstin: str, entity) -> Optional[str]:
+    """The first 2 digits of a GSTIN are its State. The message names both States, never the GSTIN."""
+    from app.modules.tax.india_gst import state_code
+
+    own = state_code(entity.subdivision_code)
+    if own is not None and own == gstin[:2]:
+        return None
+    return (f"The company's GSTIN is registered in {state_text(gstin[:2]) or 'another State'}, but the company's State is "
+            f"{state_text(own) or 'not filled in'}. Correct the GSTIN or the State in Tax governance > Legal entities before issuing")
+
+
 def issue_problem(db: Optional[Session], organization_id: int, invoice) -> Optional[str]:
-    """Rule 46(a) before issue: the seller's GSTIN is there, and it is the one registered on the tax date (the UK and Australia
-    do the same with their numbers). None when nothing is wrong or the company is not on automatic Indian GST."""
+    """Rule 46(a) before issue: the seller's GSTIN is there, it belongs to the company's own State, and it is the one registered
+    on the tax date (the UK and Australia do the same with their numbers). None when nothing is wrong or the company is not on automatic Indian GST."""
     entity = governed_seller(db, organization_id, invoice)
     if entity is None:
         return None
     own = _gstin(entity.primary_tax_id)
     if own is None:
         return MISSING_GSTIN
+    problem = _other_state(own, entity)
+    if problem:
+        return problem
     from app.modules.tax.enums import RegistrationStatus
     from app.modules.tax.models import EntityTaxRegistration as Reg
     from app.modules.tax.registry_models import TaxJurisdiction
@@ -135,6 +151,18 @@ def invoice_facts(db: Optional[Session], invoice) -> Optional[IndiaFacts]:
     if not facts.buyer_gstin:
         facts.buyer_state = state_text(recorded.get("buyer_state"))
     return facts
+
+
+def debit_note_meta(db: Optional[Session], debit_note) -> List[tuple]:
+    """The place of supply of the invoice a debit note adds to; nothing for a company that is not on automatic Indian GST."""
+    from app.modules.billing.services.uk_vat_document import _original_invoice
+
+    organization_id = getattr(debit_note, "organization_id", None)
+    if governed_seller(db, organization_id, debit_note) is None:
+        return []
+    original = _original_invoice(db, organization_id, debit_note.invoice_id)
+    facts = invoice_facts(db, original) if original is not None else None
+    return facts.meta[:1] if facts is not None and facts.place_of_supply else []
 
 
 @dataclass

@@ -10,7 +10,7 @@ import pytest
 from app.config import settings
 from app.modules.auth.models import PlatformRole
 from app.modules.billing.models import CreditNote, Invoice, InvoiceStatus
-from app.modules.billing.services.pdf_service import generate_credit_note_pdf, generate_invoice_pdf
+from app.modules.billing.services.pdf_service import generate_credit_note_pdf, generate_debit_note_pdf, generate_invoice_pdf
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.tax.india_gst import gstin_check_char
 from app.modules.tax.models import EntityTaxRegistration, SellerLegalEntity
@@ -29,9 +29,12 @@ D = Decimal
 WHY = {"reason": "checked and agreed"}
 
 
-def made_up_gstin(state):
+ELECTRONIC = "This is a computer-generated document issued electronically"
+
+
+def made_up_gstin(state, pan="AAAAA0000A"):
     """Made up for the test organization: a State code, an invented PAN, and the right check character."""
-    first = f"{state}AAAAA0000A1Z"
+    first = f"{state}{pan}1Z"
     return first + gstin_check_char(first)
 
 
@@ -170,6 +173,7 @@ def test_an_invoice_and_its_credit_note(j, client_for, live, name, state, pin):
     for item in ("Credit Note", made_up_gstin("04"), f"GSTIN: {made_up_gstin(number)}", inv.invoice_number, PLACE[state], "18%",
                  "INR 1,000.00", *SPLIT[state]):
         assert item in credit, item
+    assert ELECTRONIC in invoice and ELECTRONIC in credit and "Authorized Signatory" not in invoice
     assert "State:" not in invoice and "State:" not in credit                       # only an unregistered buyer's
     assert "VAT" not in invoice and "VAT" not in credit
     assert ("IGST" in invoice) == ("IGST" in credit) == (state == "KA")
@@ -214,17 +218,44 @@ def test_a_typed_gst_number_that_nobody_recorded_as_evidence_is_held(j, client_f
     assert "GSTIN is not verified" in _held(j, client_for, inv_id)
 
 
-@pytest.mark.parametrize("number,why", [(None, "Add a valid GSTIN"), ("29", "is not the one in its approved GST registration")])
-def test_no_invoice_is_issued_without_the_sellers_own_gstin(j, client_for, live, number, why):
+@pytest.mark.parametrize("own,why", [
+    (None, "Add a valid GSTIN"), (made_up_gstin("04", "BBBBB1111B"), "is not the one in its approved GST registration"),
+    (made_up_gstin("29"), "GSTIN is registered in Karnataka (29), but the company's State is Chandigarh (04)")])
+def test_no_invoice_is_issued_without_the_sellers_own_gstin(j, client_for, live, own, why):
     maker, customer = client_for(j["maker"]), buyer(j, client_for, "Mysuru Buyer", "KA", "570001")
-    j["db"].get(SellerLegalEntity, live["eid"]).primary_tax_id = made_up_gstin(number) if number else None
+    j["db"].get(SellerLegalEntity, live["eid"]).primary_tax_id = own
     j["db"].commit()
     inv_id = new_invoice(j, maker, live["eid"], customer, live["saas"], currency="INR", price="1000")
     assert save(maker, inv_id)["quote"]["status"] == "QUOTED"
     r = maker.post(f"{INV}/{inv_id}/finalize")
-    assert r.status_code == 400 and why in r.text
+    assert r.status_code == 400 and why in r.text and (own is None or own not in r.text)
     j["db"].expire_all()
     assert j["db"].get(Invoice, inv_id).status == InvoiceStatus.DRAFT
+
+
+def test_the_company_state_must_match_its_registered_gstin(j, client_for, live):
+    """The GSTIN and its registration agree; only the company's own State was changed. Tax would have used that State."""
+    maker, customer = client_for(j["maker"]), buyer(j, client_for, "Mysuru Buyer", "KA", "570001")
+    j["db"].get(SellerLegalEntity, live["eid"]).subdivision_code = "MH"
+    j["db"].commit()
+    inv_id = new_invoice(j, maker, live["eid"], customer, live["saas"], currency="INR", price="1000")
+    save(maker, inv_id)
+    r = maker.post(f"{INV}/{inv_id}/finalize")
+    assert r.status_code == 400 and "registered in Chandigarh (04), but the company's State is Maharashtra (27)" in r.text
+
+
+def test_a_debit_note_prints_the_place_of_supply(j, client_for, live):
+    from app.modules.billing.debit_note_models import DebitNote
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    customer = buyer(j, client_for, "Two Place Buyer", "CH", "160022")             # GSTIN's State decides, as on the invoice
+    gstin(j, client_for, customer, "29")
+    inv = issue(j, client_for, live, customer)
+    note = GovernedDebitService(j["db"]).create(j["org"].id, j["maker"].id, inv.id, reason="Extra users added",
+                                                lines=[{"invoice_item_id": inv.items[0].id, "net_amount": "100.00"}])
+    j["db"].commit()
+    text = " ".join(_text(generate_debit_note_pdf(j["db"].get(DebitNote, note.id), customer, _cfg(j), db=j["db"])).split())
+    assert "Debit Note" in text and "Place of supply Karnataka (29)" in text and "IGST" in text and "118.00" in text
 
 
 def test_the_held_cases(j, client_for, live):
@@ -236,6 +267,7 @@ def test_the_held_cases(j, client_for, live):
     assert "tax address is not confirmed" in held(buyer(j, client_for, "No Address Buyer"))
     ka = buyer(j, client_for, "Mysuru Buyer", "KA", "570001")
     assert "HSN_SAC_MISSING" in held(ka, product(j, client_for, "NOSAC", None))
+    assert "no current rate is confirmed for service code 998431" in held(ka, product(j, client_for, "ONLINE", "998431"))
     assert "priced in USD, not INR" in held(ka, currency="USD")
     ok(client_for(j["checker"]).put(f"{T}/customers/{ka.id}/india-sez", json={"is_sez": True}))
     assert "SEZ unit" in held(ka)

@@ -866,6 +866,7 @@ def _build_invoice_document(
     discount_percentage: Any = None,
     round_off: Any = None,
     extra_meta: Optional[List[tuple]] = None,
+    signature_text: Optional[str] = None,
 ) -> bytes:
     """Render an invoice PDF matching the on-screen React preview design:
     purple accent, status pill, Code/HSN item table, Indian amount-in-words,
@@ -1201,6 +1202,8 @@ def _build_invoice_document(
             [p("Authorized Signatory", sig_caption_style)],
         ], colWidths=[55 * mm], hAlign="RIGHT"),
     ]], colWidths=[112 * mm, 55 * mm])
+    if signature_text:                                    # India: a statement instead of the signature line
+        sig = Table([[p(signature_text, sig_caption_style)]], colWidths=[167 * mm])
     sig.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -1839,6 +1842,7 @@ def _build_invoice_pdf_with_prefs(v: dict) -> bytes:
         tax_split=v["tax_split"],
         einvoice=v["einvoice"],
         extra_meta=v["india"].meta if v["india"] is not None else None,
+        signature_text=v["in_gst_document"].ELECTRONIC if v["india"] is not None else None,
         **_uk_invoice_kwargs(v["uk"], invoice),
     )
 
@@ -1930,13 +1934,16 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
 
 def _in_credit_note_kwargs(india, credit_note, currency: str) -> dict:
     """Rule 53(1A)(h): "value of taxable supply of goods or services, rate of tax and the amount of the tax credited"."""
+    from app.modules.billing.services.in_gst_document import ELECTRONIC
+
     rows = [(r.description, r.quantity, r.rate_label, _fmt_money(r.net, currency), _fmt_money(r.vat, currency),
              _fmt_money(r.total, currency)) for r in india.rows]
     return {"uk_table": (["Description", "Qty", "GST rate", "Taxable value", "GST", "Total"], rows, [51, 25, 18, 28, 24, 24]),
             "uk_totals": [("Taxable value credited", _fmt_money(credit_note.subtotal, currency)),
                           *_split_rows(india.split, currency),
                           ("GST credited", _fmt_money(credit_note.tax_amount or 0, currency)),
-                          ("Total credited", _fmt_money(credit_note.total_amount, currency))]}
+                          ("Total credited", _fmt_money(credit_note.total_amount, currency))],
+            "uk_statements": [ELECTRONIC]}
 
 
 def _customer_note(credit_note, reason_required: bool = False) -> Optional[str]:
@@ -2101,6 +2108,9 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
             item_rows.append((l.description or "Additional charge", "1", l.taxable_base, tax, l.taxable_base + tax))
         tax_split = statutory.debit_note_tax_split(db, org_id, debit_note.id)
         einvoice = statutory.einvoice_facts(db, org_id, "debit_note", debit_note.id)
+        from app.modules.billing.services.in_gst_document import debit_note_meta
+
+        detail_rows += debit_note_meta(db, debit_note)          # India, automatic GST only
     seller_ids, buyer_ids = _identifier_lines(db, debit_note, customer, org_config)
     if not item_rows:
         item_rows = [(debit_note.reason or "Debit note", "1", debit_note.subtotal, debit_note.tax_amount, debit_note.total_amount)]
