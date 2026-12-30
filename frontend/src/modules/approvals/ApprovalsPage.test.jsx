@@ -6,6 +6,8 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 vi.mock("../../service/approvalsService", () => ({
   listApprovals: vi.fn(), listApprovalHistory: vi.fn(), approveItem: vi.fn(), rejectItem: vi.fn(),
 }));
+const getFile = vi.hoisted(() => vi.fn());
+vi.mock("../../service/api", async (orig) => { const real = await orig(); return { ...real, api: { ...real.api, get: getFile } }; });
 const who = { role: "finance_approver", id: 99 };
 vi.mock("../../context/AuthContext", () => ({ useAuth: () => ({ role: who.role, user: { id: who.id, role: who.role } }) }));
 vi.mock("../../api/client", () => ({ getStoredUser: () => ({ role: who.role, id: who.id }) }));
@@ -456,7 +458,7 @@ describe("item 57: what is waiting for Zoiko", () => {
     { key: "regime_change:4", type: "regime_change", id: 4, title: "Tax regime change", summary: "From manual to governed", created_by: "Nora Lind", created_at: "2026-12-28T11:00:00Z", note: null, link: "/billing/tax/governance/regime" }] };
 
   it("shows the real count, each request, and which one went straight to Zoiko", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, waiting_for_zoiko: zoiko, other_tax_approvals: { count: 0, link: "/billing/tax/governance/overview" } });
+    listApprovals.mockResolvedValue({ items: [], counts: {}, waiting_for_zoiko: zoiko });
     renderPage();
     const row = await screen.findByTestId("other-tax-approvals");
     expect(within(row).getByRole("heading", { name: "Waiting for Zoiko: 2 tax setup requests" })).toBeInTheDocument();
@@ -468,23 +470,71 @@ describe("item 57: what is waiting for Zoiko", () => {
     expect(screen.getByTestId("waiting-badge")).toHaveTextContent("0 waiting for you");       // Zoiko's queue is never added to yours
   });
 
-  it("says zero when nothing waits, and approvals your organization decides stay apart", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, waiting_for_zoiko: { count: 0, items: [], link: "/a" }, other_tax_approvals: { count: 1, destination: "Tax governance", link: "/b" } });
+  it("says zero when nothing waits", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, waiting_for_zoiko: { count: 0, items: [], link: "/a" } });
     renderPage();
-    const row = await screen.findByTestId("other-tax-approvals");
-    expect(row).toHaveTextContent("Waiting for Zoiko: 0 tax setup requests");
-    expect(row).toHaveTextContent("1 other tax approval for your organization to decide.");
-    expect(within(row).getByRole("link", { name: "Open Tax governance" })).toHaveAttribute("href", "/b");
+    expect(await screen.findByTestId("other-tax-approvals")).toHaveTextContent("Waiting for Zoiko: 0 tax setup requests");
   });
 
-  it("no count when the API gives none; no row when the API gives no link", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, other_tax_approvals: { label: "x", link: "/billing/tax/governance/overview" } });
-    const { unmount } = renderPage();
-    expect((await screen.findByTestId("other-tax-approvals")).textContent).not.toMatch(/\d/);
-    unmount();
+  it("no row when the API gives none", async () => {
     listApprovals.mockResolvedValue({ items: [], counts: {} });
     renderPage();
     await screen.findByText("You're all caught up");
     expect(screen.queryByTestId("other-tax-approvals")).toBeNull();
+  });
+});
+
+describe("item 234: provider, test run, correction and location requests are decided here", () => {
+  const show = async (over) => {
+    listApprovals.mockResolvedValue({ items: [item({ id: 7, tab: "tax", amount: null, currency: null, link: "/billing/tax/governance/providers", ...over })], counts: {} });
+    approveItem.mockResolvedValue({}); rejectItem.mockResolvedValue({});
+    renderPage();
+    return openDrawer(over.title);
+  };
+  const WHY = "Checked against the contract";
+
+  it("a change of mode asks for the authenticator code, and for no override reason", async () => {
+    const drawer = await show({ key: "provider_mode_change:7", type: "provider_mode_change", title: "Change how a tax provider is used", version: "v1", needs_mfa: true });
+    await userEvent.click(within(drawer).getByRole("button", { name: /^Approve/ }));
+    const dialog = screen.getByRole("dialog", { name: /^Approve/ });
+    expect(within(dialog).queryByLabelText(/override reason/i)).toBeNull();
+    await userEvent.type(within(dialog).getByLabelText(/^Reason/), WHY);
+    expect(within(dialog).getByRole("button", { name: "Approve" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Authenticator code"), "123456");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("provider_mode_change", 7, { version: "v1", reason: WHY, code: "123456" }));
+  });
+
+  it("a close over discrepancies still needs both the override reason and the code", async () => {
+    const drawer = await show({ key: "period_close:7", type: "period_close", tab: "period", title: "Close period 2026-11", needs_mfa: true });
+    await userEvent.click(within(drawer).getByRole("button", { name: /^Approve/ }));
+    const dialog = screen.getByRole("dialog", { name: /^Approve/ });
+    await userEvent.type(within(dialog).getByLabelText(/^Reason/), WHY);
+    await userEvent.type(within(dialog).getByLabelText("Authenticator code"), "123456");
+    expect(within(dialog).getByRole("button", { name: "Approve" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText(/override reason/i), "The bank confirmed the difference");
+    expect(within(dialog).getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("a rejection needs a reason and no code", async () => {
+    const drawer = await show({ key: "provider_mode_change:7", type: "provider_mode_change", title: "Change how a tax provider is used", version: "v1", needs_mfa: true });
+    await userEvent.click(within(drawer).getByRole("button", { name: /^Reject/ }));
+    const dialog = screen.getByRole("dialog", { name: /^Reject/ });
+    expect(within(dialog).queryByLabelText("Authenticator code")).toBeNull();
+    await userEvent.type(within(dialog).getByLabelText(/^Reason/), WHY);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(rejectItem).toHaveBeenCalledWith("provider_mode_change", 7, WHY, "v1"));
+  });
+
+  it("the evidence of a tax location is read from the same panel; without it the panel says so", async () => {
+    getFile.mockResolvedValue(new Blob(["x"], { type: "application/pdf" }));
+    URL.createObjectURL = vi.fn(() => "blob:doc"); URL.revokeObjectURL = vi.fn();
+    const url = "/api/v1/tax/manual-resolutions/7/evidence";
+    const drawer = await show({ key: "manual_resolution:7", type: "manual_resolution", title: "Tax location set by hand", evidence_url: url });
+    await userEvent.click(within(drawer).getByRole("button", { name: "Download the evidence document" }));
+    await waitFor(() => expect(getFile).toHaveBeenCalledWith(url, { responseType: "blob" }));
+    getFile.mockRejectedValue(new Error("Not available"));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Download the evidence document" }));
+    expect(await within(drawer).findByText("Not available")).toBeInTheDocument();
   });
 });

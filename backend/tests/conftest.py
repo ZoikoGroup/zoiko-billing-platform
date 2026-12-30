@@ -413,6 +413,36 @@ def approve_as_org_admin(db, grant, note=None):
     return PrivilegedAccessService(db).tenant_approve_grant(admin, grant.organization_id, grant.id, note=note)
 
 
+def approve_registration(reg):
+    """A recorded tax registration waits for the organization's Finance Approver when there is one (item 212). This lets them
+    approve it, through the real decision, so a test can start from a registration that is in force. Returns the registration."""
+    from sqlalchemy.orm import object_session
+
+    from app.modules.auth.models import User, UserRole
+    from app.modules.tax.tenant_tax_service import TenantTaxService
+
+    if reg.check_state != "pending":
+        return reg
+    db = object_session(reg)
+    checker = db.query(User).filter(User.organization_id == reg.organization_id, User.role == UserRole.FINANCE_APPROVER,
+                                    User.is_active.is_(True), User.id != reg.created_by).order_by(User.id).first()
+    return TenantTaxService(db).decide_registration_check(reg.organization_id, checker.id, reg.id, approve=True,
+                                                          reason="checked against the certificate")
+
+
+@pytest.fixture(autouse=True)
+def _india_worlds_start_with_a_registration_in_force(request, monkeypatch):
+    """The India suites (owned by the India work, not edited here) record the seller's GSTIN in an organization that has a Finance
+    Approver and then test the e-invoice. Since item 212 that registration waits, so it is approved here, through the real decision."""
+    module = request.module
+    if not (module.__name__.rpartition(".")[2].startswith("test_tax_india") or hasattr(module, "india")):      # "india": their fixture
+        return
+    from app.modules.tax.tenant_tax_service import TenantTaxService
+
+    record = TenantTaxService.create_registration
+    monkeypatch.setattr(TenantTaxService, "create_registration", lambda self, *a, **k: approve_registration(record(self, *a, **k)))
+
+
 def make_customer(db, organization_id, code="CUST1", currency="USD", email="customer@example.com"):
     customer = BillingCustomer(
         organization_id=organization_id,

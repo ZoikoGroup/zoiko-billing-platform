@@ -58,6 +58,23 @@ const VIEWS = [
     await seller.selectOption(await seller.locator("option").filter({ hasText: "Test AU" }).first().getAttribute("value")).catch(() => {});
     await top(seller); } },
   { name: "228-finance-approvals", path: "/billing/approvals", who: FA, sizes: ALL },
+  ...(NEW ? [
+    { name: "211-legal-entity-check", path: "/billing/tax/governance/entities", who: ORG, sizes: TWO, open: async (p) => {
+      await button(p, "Add entity").click();
+      await dialog(p).getByLabel("Entity code").fill("UK2");
+      await dialog(p).getByLabel("Legal name").fill("Example Two Ltd");
+      await dialog(p).getByRole("combobox", { name: "Country" }).fill("United Kingdom");
+      await p.getByRole("option", { name: /United Kingdom/ }).first().click();
+      for (const [label, value] of [["Street address", "10 Example Street"], ["Town or city", "London"], ["Postcode", "EC1A 1AA"], ["Contact email (optional)", "billing@two.example.com"]]) await dialog(p).getByLabel(label).fill(value);
+      await dialog(p).getByRole("button", { name: "Check and add" }).click();
+      await p.getByTestId("entity-summary").waitFor();
+    } },
+    { name: "234-mode-change-decision", path: "/billing/approvals", who: FA, sizes: TWO, open: async (p) => {
+      await button(p, /^Review Change how a tax provider is used/).click();
+      await p.getByTestId("review-drawer").getByRole("button", { name: /^Approve/ }).click();
+    } },
+    { name: "234-tax-location", path: "/billing/approvals", who: FA, sizes: TWO, open: (p) => button(p, /^Review Tax location set by hand/).click() },
+  ] : []),
   { name: "231-tenant-approvals", path: "/super-admin/tax-approvals", who: TENANT, sizes: ALL },
   { name: "233-rollout", path: "/super-admin/rollout-controls", who: ADMIN2, sizes: ALL, full: true },
   { name: "229-pilot-company", path: "/super-admin/pilot-readiness", who: PUBLISHER, sizes: TWO, open: async (p) => { await button(p, "Australia").click(); await settle(p); }, full: true },

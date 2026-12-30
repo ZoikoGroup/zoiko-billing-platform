@@ -334,7 +334,7 @@ def test_a_finance_approver_cannot_create_billing_documents(db_session, client_f
 
 def test_a_finance_approver_never_approves_or_rejects_what_they_made(db_session, client_for, w, monkeypatch):
     """Someone who made a request in another role and is a Finance Approver now is still its maker."""
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce", "tax_registration.checker": "enforce"})
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce"})
     fa, org, cust = w["checker"], w["org"].id, w["customer"].id
     base = dict(organization_id=org, customer_id=cust, currency="GBP", reason="x", created_by=fa.id, is_active=True)
     cn = CreditNote(credit_note_number="CN-9", credit_note_type="adjustment", status=CreditNoteStatus.DRAFT, subtotal=Decimal("1"),

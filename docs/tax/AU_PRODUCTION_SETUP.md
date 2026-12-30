@@ -265,7 +265,9 @@ Click **Check and add**, read the summary, then **Add company**.
   - The organization must have its Finance Approver **before** the ABN is recorded.
   - Before that release, an ABN could be saved here without the Finance Approver's step and was then shown as "No tenant check
     (recorded while the organization had no Finance Approver)", although there was one. The cause was a rollout switch that was
-    off (item 212). Now an ABN recorded on this page always waits for the Finance Approver when there is one. An ABN that was
+    off (item 212). That switch is gone. Now an ABN waits for the Finance Approver whenever the organization has one, whether it
+    is recorded on this page or in Tax governance > **Registrations**, and so does any change to it. An organization without a
+    Finance Approver works as before: the ABN is used at once and is marked "No tenant check". An ABN that was
     recorded earlier keeps its record and says "No tenant check (the Finance Approver check for tax numbers was not switched
     on when this was recorded)".
 - [ ] **Org Admin**, What you sell: tick **all four** sale types, set the start date to today or earlier, and click
@@ -352,6 +354,15 @@ Click **Check and add**, read the summary, then **Add company**.
   GST** opens it again the same way. It reopens only what the pause closed: a sale type that was suspended separately stays
   suspended, and the card names it.
 - **Wrong and published:** don't edit it. Stop, tell the Tax Lead, and don't issue Australian invoices until it is settled.
+
+## Decided on 30 December 2026, for the pilot
+
+1. **Tax numbers (item 212):** always wait for the organization's Finance Approver when there is one, on every screen.
+2. **Notices for Zoiko staff (item 222):** the live count and the links in **My actions** are enough for the pilot. No notice is
+   stored under the bell. *Follow-up after the pilot:* stored notices for staff need a database migration, because a notice must
+   belong to an organization today (`InAppNotification.organization_id` can't be empty).
+3. **Approval by policy (item 232):** stays **off** for both countries. It is decided after the pilot. Until then a person
+   approves every sale type.
 
 ## Decided by the Tax Lead, 28 December 2026
 

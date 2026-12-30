@@ -2,7 +2,6 @@
 import pytest
 
 import app.core.role_alignment as ra  # noqa: F401
-from app.config import settings
 from app.core.exceptions import ForbiddenException
 from app.modules.auth.models import UserRole
 from app.modules.tax.tenant_tax_service import TenantTaxService
@@ -10,9 +9,8 @@ from tests.test_tax_phase2_policy import registration, w  # noqa: F401
 
 
 @pytest.fixture()
-def held(w, monkeypatch):
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_registration.checker": "enforce"})
-    return registration(w)
+def held(w):
+    return registration(w, held=True)
 
 
 def test_a_user_moved_to_finance_approver_cannot_approve_the_registration_they_created(w, held):
@@ -34,9 +32,8 @@ def test_a_different_finance_approver_still_can(w, held):
     assert done.check_state == "approved"
 
 
-def test_approving_one_change_does_not_stop_the_same_approver_approving_the_next(w, monkeypatch):
+def test_approving_one_change_does_not_stop_the_same_approver_approving_the_next(w):
     existing = registration(w)
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_registration.checker": "enforce"})
     svc = TenantTaxService(w["db"])
     from app.modules.tax.enums import RegistrationStatus
     from datetime import date

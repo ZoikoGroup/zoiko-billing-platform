@@ -9,7 +9,7 @@ from app.config import settings
 from tests.test_finance_checker import _fa, _issued
 from tests.test_tax_phase3a_governed import w as gw  # noqa: F401
 
-CHECKER_ACTIONS = ("tax_registration.checker", "tax_activation.checker", "debit_note.approval", "tax_adjustment.approval",
+CHECKER_ACTIONS = ("tax_activation.checker", "debit_note.approval", "tax_adjustment.approval",
                    "export_setup.approval")
 
 
@@ -36,15 +36,18 @@ def test_tax_result_is_identical_before_and_after_the_checker_rules_are_enforced
     assert json.loads(fingerprint_before)["components"]      # a real tax amount was compared, not two empty results
 
 
-def test_registrations_recorded_before_the_switch_stay_effective(gw, monkeypatch):
+def test_a_registration_recorded_before_there_was_a_finance_approver_stays_effective(gw):
+    """Item 212: only what is recorded or changed from now on waits. The label says that nobody in the organization checked it."""
     from datetime import date
 
-    from app.modules.tax.models import EntityTaxRegistration
+    from app.modules.tax.tenant_approvals import registration_approved_by
     from app.modules.tax.tenant_tax_service import TenantTaxService
 
+    _fa(gw, active=False)
+    reg = TenantTaxService(gw["db"]).create_registration(
+        gw["org"].id, gw["maker"].id, seller_entity_id=gw["entity"].id, jurisdiction_id=gw["gb"].id, tax_type_id=gw["vat"].id,
+        registration_number="GB-EARLIER", valid_from=date(2020, 1, 1))
     _fa(gw)
-    regs = gw["db"].query(EntityTaxRegistration).filter(EntityTaxRegistration.organization_id == gw["org"].id).all()
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {a: "enforce" for a in CHECKER_ACTIONS})
-    for r in regs:
-        assert r.check_state is None and r.status.name == "ACTIVE"
-        assert TenantTaxService.registration_valid_on(r, date(2026, 6, 1)) == []
+    assert reg.check_state is None and reg.status.name == "ACTIVE"
+    assert TenantTaxService.registration_valid_on(reg, date(2026, 6, 1)) == []
+    assert registration_approved_by(reg)["how"] == "no_check" and "No tenant check" in registration_approved_by(reg)["label"]

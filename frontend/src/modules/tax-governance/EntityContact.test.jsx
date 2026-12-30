@@ -3,8 +3,8 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // Item 87: a company's own contact email and phone can be set and emptied again on Tax > Legal entities.
-const m = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn() }));
-vi.mock("./governanceService", async (orig) => ({ ...(await orig()), listLegalEntities: m.list, updateLegalEntity: m.update }));
+const m = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn(), create: vi.fn() }));
+vi.mock("./governanceService", async (orig) => ({ ...(await orig()), listLegalEntities: m.list, updateLegalEntity: m.update, createLegalEntity: m.create }));
 import { EntitiesScreen } from "./EntityScreens";
 
 const UK1 = { id: 2, entity_code: "UK1", legal_name: "Zoiko Test UK Ltd", country_code: "GB", timezone: "Europe/London", address_line1: "10 Example Street",
@@ -53,5 +53,51 @@ describe("help while a company is added (items 204 to 211)", () => {
     fireEvent.change(box(/Contact email/), { target: { value: "nobody" } });
     expect(box(/Contact email/).closest("div").parentElement).toHaveTextContent(/email/i);
     for (const b of screen.getAllByRole("button", { name: "Add entity", hidden: true })) expect(b).toBeEnabled();
+  });
+});
+
+describe("the check before a company is added (item 211)", () => {
+  const openAdd = async () => {
+    m.list.mockResolvedValue({ items: [UK1], next_cursor: null });
+    render(<MemoryRouter><EntitiesScreen user={{ role: "org_admin" }} /></MemoryRouter>);
+    await screen.findAllByText(/Zoiko Test UK Ltd/);
+    fireEvent.click(screen.getByRole("button", { name: "Add entity" }));
+    fireEvent.change(await screen.findByLabelText(/Entity code/), { target: { value: "UK2" } });
+    fireEvent.change(screen.getByLabelText(/Legal name/), { target: { value: "Example Two Ltd" } });
+    fireEvent.change(screen.getByLabelText(/Contact email/), { target: { value: "billing@two.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check and add" }));
+    return screen.findByRole("dialog", { name: "Check the new company" });
+  };
+  beforeEach(() => { vi.clearAllMocks(); m.create.mockResolvedValue({ id: 9 }); });
+
+  it("shows what will be saved first, and nothing is saved until it is confirmed", async () => {
+    await openAdd();
+    const text = screen.getByTestId("entity-summary").textContent;
+    for (const part of ["Example Two Ltd", "UK2", "billing@two.example.com"]) expect(text).toContain(part);
+    expect(text).not.toContain("Postcode");                       // only what was filled in
+    expect(m.create).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Add entity" }).at(-1));
+    await waitFor(() => expect(m.create).toHaveBeenCalledWith({ entity_code: "UK2", legal_name: "Example Two Ltd", contact_email: "billing@two.example.com" }));
+  });
+
+  it("goes back to the fields with everything still filled in", async () => {
+    await openAdd();
+    fireEvent.click(screen.getByRole("button", { name: "Change something" }));
+    expect(await screen.findByLabelText(/Legal name/)).toHaveValue("Example Two Ltd");
+    expect(screen.queryByTestId("entity-summary")).toBeNull();
+    expect(m.create).not.toHaveBeenCalled();
+  });
+
+  it("a refusal by the server returns to the fields and says why", async () => {
+    m.create.mockRejectedValue(new Error("Entity code UK2 is already used."));
+    await openAdd();
+    fireEvent.click(screen.getAllByRole("button", { name: "Add entity" }).at(-1));
+    expect(await screen.findByLabelText(/Legal name/)).toHaveValue("Example Two Ltd");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("an existing company is saved at once, as before", async () => {
+    await openForm(UK1);
+    expect(screen.queryByRole("button", { name: "Check and add" })).toBeNull();
   });
 });

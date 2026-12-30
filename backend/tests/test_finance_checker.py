@@ -30,50 +30,45 @@ def mode(monkeypatch, action, value):
 
 # ── registrations ──
 
-def test_off_creates_an_active_registration_as_today(w, monkeypatch, counted):
-    reg = registration(w)
-    assert reg.status == RegistrationStatus.ACTIVE and reg.check_state is None and counted == []
+def test_a_new_registration_waits_whatever_the_old_switch_says(w, monkeypatch, counted):
+    """There is no switch any more (30 Dec 2026): a leftover "off" in the settings changes nothing."""
+    from app.core import rollout
+
+    assert "tax_registration.checker" not in rollout.REGISTRY
+    for left_over in ({}, {"tax_registration.checker": "off"}, {"tax_registration.checker": "audit"}):
+        monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", left_over)
+        reg = registration(w, held=True)
+        assert reg.status == RegistrationStatus.PENDING and reg.check_state == "pending"
+    assert counted == []
 
 
-def test_audit_changes_nothing_and_counts_a_would_hold(w, monkeypatch, counted):
-    mode(monkeypatch, "tax_registration.checker", "audit")
-    reg = registration(w)
-    assert reg.status == RegistrationStatus.ACTIVE and reg.check_state is None
-    assert counted == [(w["org"].id, "tax_registration.checker", "hold")]
-
-
-def test_enforce_holds_a_new_registration_as_pending_and_not_effective(w, monkeypatch):
-    mode(monkeypatch, "tax_registration.checker", "enforce")
-    reg = registration(w)
+def test_a_new_registration_is_held_as_pending_and_not_effective(w, monkeypatch):
+    reg = registration(w, held=True)
     assert reg.status == RegistrationStatus.PENDING and reg.check_state == "pending"
     assert TenantTaxService.registration_valid_on(reg, date(2026, 6, 1)) == ["registration %d is PENDING" % reg.id]
     assert view_registration(reg)["check_state"] == "pending"
 
 
-def test_enforce_without_a_finance_approver_is_todays_flow(w, monkeypatch, counted):
-    mode(monkeypatch, "tax_registration.checker", "enforce")
+def test_without_a_finance_approver_is_todays_flow(w, monkeypatch, counted):
     reg = registration(w, org="other", entity="other_entity")
     assert reg.status == RegistrationStatus.ACTIVE and reg.check_state is None and counted == []
 
 
 def test_finance_approver_approves_and_the_registration_becomes_effective(w, monkeypatch):
-    mode(monkeypatch, "tax_registration.checker", "enforce")
-    reg = registration(w)
+    reg = registration(w, held=True)
     done = TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["approver"].id, reg.id, approve=True, reason="checked by a second person")
     assert done.status == RegistrationStatus.ACTIVE and done.check_state == "approved" and done.checked_by == w["approver"].id
     assert done.pending_changes is None
 
 
 def test_the_proposer_cannot_approve_their_own_registration(w, monkeypatch):
-    mode(monkeypatch, "tax_registration.checker", "enforce")
-    reg = registration(w)
+    reg = registration(w, held=True)
     with pytest.raises(ForbiddenException):
         TenantTaxService(w["db"]).decide_registration_check(w["org"].id, w["proposer"].id, reg.id, approve=True, reason="checked by a second person")
 
 
 def test_rejection_needs_a_reason_and_keeps_the_registration_not_effective(w, monkeypatch):
-    mode(monkeypatch, "tax_registration.checker", "enforce")
-    reg = registration(w)
+    reg = registration(w, held=True)
     svc = TenantTaxService(w["db"])
     with pytest.raises(BadRequestException):
         svc.decide_registration_check(w["org"].id, w["approver"].id, reg.id, approve=False)
@@ -84,8 +79,7 @@ def test_rejection_needs_a_reason_and_keeps_the_registration_not_effective(w, mo
 
 
 def test_a_change_to_an_existing_registration_waits_and_the_registration_stays_effective(w, monkeypatch):
-    existing = registration(w)                                   # created before the switch: stays effective
-    mode(monkeypatch, "tax_registration.checker", "enforce")
+    existing = registration(w)                                   # in force
     svc = TenantTaxService(w["db"])
     held = svc.update_registration(w["org"].id, w["proposer"].id, existing.id, valid_to=date(2027, 1, 1),
                                    status=RegistrationStatus.SUSPENDED)
@@ -99,7 +93,6 @@ def test_a_change_to_an_existing_registration_waits_and_the_registration_stays_e
 
 def test_a_rejected_change_leaves_the_registration_as_it_was(w, monkeypatch):
     existing = registration(w)
-    mode(monkeypatch, "tax_registration.checker", "enforce")
     svc = TenantTaxService(w["db"])
     svc.update_registration(w["org"].id, w["proposer"].id, existing.id, status=RegistrationStatus.DEREGISTERED)
     done = svc.decide_registration_check(w["org"].id, w["approver"].id, existing.id, approve=False, reason="not yet, checked twice")
@@ -107,8 +100,7 @@ def test_a_rejected_change_leaves_the_registration_as_it_was(w, monkeypatch):
 
 
 def test_another_tenants_registration_cannot_be_decided(w, monkeypatch):
-    mode(monkeypatch, "tax_registration.checker", "enforce")
-    reg = registration(w)
+    reg = registration(w, held=True)
     from app.core.exceptions import NotFoundException
 
     with pytest.raises(NotFoundException):

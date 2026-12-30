@@ -43,6 +43,7 @@ from app.modules.tax.provider_issuance import (
     idempotency_key,
 )
 from app.modules.tax.provider_models import TaxJobHeartbeat, TaxProviderCircuit, TaxProviderOutbox
+from tests.conftest import approve_registration
 from tests.test_tax_phase3a_governed import TAX_DATE, build_world, draft, finalize, invoice_service, quote
 
 
@@ -514,9 +515,9 @@ def second_tenant(w, code):
     from app.modules.tax.provider_contract import ProviderMode
 
     tenant = TenantTaxService(db)
-    reg = tenant.create_registration(org.id, t["maker"].id, seller_entity_id=entity.id, jurisdiction_id=w["gb"].id,
+    reg = approve_registration(tenant.create_registration(org.id, t["maker"].id, seller_entity_id=entity.id, jurisdiction_id=w["gb"].id,
                                      tax_type_id=w["vat"].id, registration_number=f"GB-{code}",
-                                     valid_from=date(2020, 1, 1))
+                                     valid_from=date(2020, 1, 1)))
     connections = ProviderConnectionService(db)
     conn = connections.propose(org.id, t["maker"].id, seller_entity_id=entity.id, provider_name="fake-provider",
                                environment=ProviderEnvironment.SANDBOX, mode=ProviderMode.COMMIT)

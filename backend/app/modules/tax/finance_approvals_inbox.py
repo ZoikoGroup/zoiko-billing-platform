@@ -18,6 +18,7 @@ from app.core.exceptions import BadRequestException, ConflictException, NotFound
 from app.modules.auth.models import User
 from app.modules.billing.models import BillingCustomer, CreditNote, CreditNoteStatus, Refund, RefundStatus, WriteOff, WriteOffStatus
 from app.modules.tax.decision_reason import DECISION_REASON_MIN
+from app.modules.tax import inbox_tax_requests
 from app.modules.tax.enums import TenantApprovalStatus
 from app.modules.tax.finance_approvals import KIND_LABEL as HELD_LABEL, FinanceApprovalRequest
 from app.modules.tax.models import EntityTaxActivation, EntityTaxRegistration
@@ -31,10 +32,11 @@ TAB_LABELS = {"tax": "Tax registrations, activations & product tax codes", "cred
 TYPE_TAB = {"registration": "tax", "activation": "tax", "credit_note": "credit", "refund": "credit", "write_off": "credit",
             "debit_note": "debit", "tax_adjustment": "debit", "export_setup": "export", "period_close": "period",
             "approval_threshold": "period",
-            "product_classification": "tax", "regime_migration": "tax", "pseudonym_key": "tax"}
+            "product_classification": "tax", "regime_migration": "tax", "pseudonym_key": "tax",
+            **{t: "tax" for t in inbox_tax_requests.TYPES}}
 #: Decisions that need a reason of at least DECISION_REASON_MIN characters both ways (items 75 and 97)
 REASON_TYPES = ("registration", "activation", "product_classification", "credit_note", "refund", "write_off", "debit_note",
-                "tax_adjustment", "regime_migration")
+                "tax_adjustment", "regime_migration", "manual_resolution")
 HELD_KINDS = ("debit_note", "tax_adjustment", "export_setup")
 EXPORT_SETUP_LINK = "/organization-admin/accounting-export"             # the screen, not the API path
 
@@ -226,6 +228,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         items[-1]["warning"] = approval_warning(c)
 
     items += _moves(db, organization_id) + _pseudonym_keys(db, organization_id)
+    items += inbox_tax_requests.items(db, organization_id, _item, _customer)
 
     for c in db.query(CreditNote).filter(CreditNote.organization_id == organization_id, CreditNote.is_active == True,  # noqa: E712
                                          CreditNote.status == CreditNoteStatus.DRAFT).order_by(CreditNote.id):
@@ -370,6 +373,8 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
                             k.created_at, "rejected" if k.status == TenantApprovalStatus.REJECTED else "approved", k.approved_by,
                             k.approved_at, None, "/billing/tax/governance/overview"))
 
+    out += inbox_tax_requests.decided(db, org, _decided, _customer)
+
     # Period close: every decision is in the row's history (a close and later a reopen are two decisions).
     for row in db.query(TenantPeriodClose).filter(TenantPeriodClose.organization_id == org):
         for n, e in enumerate(row.history or []):
@@ -401,25 +406,6 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
         i["created_by"] = names.get(i["created_by_id"])
         i["decided_by"] = names.get(i["decided_by_id"])
     return out
-
-
-def other_tax_approvals(db: Session, organization_id: int) -> dict:
-    """What a Finance Approver decides on its own screen and not in this inbox, because it needs that screen's evidence or a code:
-    tax provider connections, a test run next to manual tax, corrections of old records and hand-set tax locations. Shown as a
-    link with a count, never added to the inbox total. (Customer-reference keys are in the inbox since item 234.)"""
-    from app.modules.tax.enums import ConnectionStatus
-    from app.modules.tax.models import TaxManualResolutionRequest
-    from app.modules.tax.provider_models import TaxProviderConnection as Conn
-    from app.modules.tax.remediation_models import TaxRemediationBatch
-    from app.modules.tax.shadow_models import TaxShadowEnrolment
-
-    n = db.query(Conn).filter(Conn.organization_id == organization_id,
-                              (Conn.status == ConnectionStatus.PROPOSED) | Conn.mode_change_to.isnot(None)
-                              | Conn.resume_requested_by.isnot(None)).count()
-    n += sum(db.query(M).filter(M.organization_id == organization_id, M.status == TenantApprovalStatus.PROPOSED).count()
-             for M in (TaxShadowEnrolment, TaxRemediationBatch, TaxManualResolutionRequest))
-    return {"count": n, "label": "Other tax approvals", "link": "/billing/tax/governance/overview",
-            "destination": "Tax governance"}
 
 
 def waiting_for_zoiko(db: Session, organization_id: int) -> dict:
@@ -507,6 +493,8 @@ def _model_of(item_type: str):
     from app.modules.tax.approval_thresholds import ApprovalLimit
     from app.modules.tax.tenant_period_close import TenantPeriodClose
 
+    if item_type in inbox_tax_requests.TYPES:
+        return inbox_tax_requests.model_of(item_type)
     from app.modules.tax.models import ProductTaxClassification, TaxPseudonymKeyRecord
     from app.modules.tax.tenant_migration import TenantRegimeMigration
 
@@ -567,6 +555,9 @@ def decide(db: Session, organization_id: int, approver, item_type: str, item_id:
         from app.modules.tax.pseudonym import PseudonymKeyService
 
         PseudonymKeyService(db).decide(organization_id, uid, item_id, approve=approve, reason=reason)
+    elif item_type in inbox_tax_requests.TYPES:
+        inbox_tax_requests.decide(db, organization_id, approver, item_type, item_id, approve=approve, reason=reason, code=code,
+                                  recovery_code=recovery_code)
     elif item_type == "credit_note":
         from app.modules.billing.services.credit_note_service import CreditNoteService
 

@@ -67,7 +67,7 @@ from app.modules.tax.rule_packs import AuGstDomesticServices, UkVatDomesticServi
 from app.modules.tax.tenant_tax_service import TenantTaxService
 from tests.market_gates import draft_market
 from tests.pack_signatures import sign_all_fixtures
-from tests.conftest import make_customer, make_invoice, make_invoice_item, make_organization
+from tests.conftest import approve_registration, make_customer, make_invoice, make_invoice_item, make_organization
 
 GATES = {g.name: {"status": "PASSED", "evidence_ref": f"EV-{g.name}"} for g in MarketGate}
 TAX_DATE = date(2026, 6, 1)
@@ -156,11 +156,11 @@ def _market(w, country, tz, tax_type, authority_code, component_code, ref, rate,
 
 def _activate(w, entity, market, registration_valid_to=None):
     tenant = TenantTaxService(w["db"])
-    reg = tenant.create_registration(w["org"].id, w["maker"].id, seller_entity_id=entity.id,
+    reg = approve_registration(tenant.create_registration(w["org"].id, w["maker"].id, seller_entity_id=entity.id,
                                      jurisdiction_id=market["jurisdiction"].id, tax_type_id=market["tax_type"].id,
                                      registration_number={"AU": "51824753556"}.get(       # an ABN: invoices are checked against it
                                          market["jurisdiction"].code, f"{market['jurisdiction'].code}-REG"),
-                                     valid_from=date(2020, 1, 1), valid_to=registration_valid_to)
+                                     valid_from=date(2020, 1, 1), valid_to=registration_valid_to))
     for cls in SERVICES:
         act = tenant.propose_activation(w["org"].id, w["maker"].id, seller_entity_id=entity.id,
                                         jurisdiction_id=market["jurisdiction"].id, tax_type_id=market["tax_type"].id,
@@ -525,7 +525,7 @@ def test_arch_t14_expired_registration_blocks_issue_and_raises_an_exception(uk):
     w, db = uk, uk["db"]
     inv = draft(w, [(w["svc"], 100, 1)])
     assert quote(w, inv).status == TaxQuoteStatus.QUOTED
-    TenantTaxService(db).update_registration(w["org"].id, w["admin"].id, w["uk_reg"].id, valid_to=date(2026, 5, 1))
+    approve_registration(TenantTaxService(db).update_registration(w["org"].id, w["admin"].id, w["uk_reg"].id, valid_to=date(2026, 5, 1)))
     db.commit()
 
     summary = TaxExceptionService(db).invoice_tax_summary(w["org"].id, inv.id)

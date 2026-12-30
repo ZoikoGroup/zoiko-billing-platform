@@ -52,7 +52,6 @@ def list_approvals(tab: Optional[str] = Query(None), mine: bool = Query(False, d
     shown = [i for i in items if (tab in (None, "", "all") or i["tab"] == tab) and (not mine or i["created_by_id"] == viewer.id)]
     counts = {**approvals_inbox.counts(items), "mine": sum(1 for i in items if i["created_by_id"] == viewer.id)}
     return {"items": approvals_inbox.view_for(shown, viewer, db, organization_id), "counts": counts,
-            "other_tax_approvals": approvals_inbox.other_tax_approvals(db, organization_id),
             "waiting_for_zoiko": approvals_inbox.waiting_for_zoiko(db, organization_id),
             "fallback_banner": approval_fallback.banner_for(db, organization_id, viewer, items),
             "approver_situation": approval_fallback.situation_for(db, organization_id, viewer),
@@ -97,7 +96,8 @@ def _decide(approve: bool):
                                        override_reason=body.override_reason, code=body.code, recovery_code=body.recovery_code)
             return {"key": f"period_close:{item_id}", "state": "approved" if approve else "rejected"}
         return approvals_inbox.decide(db, organization_id, approver, item_type, item_id, approve=approve, reason=body.reason,
-                                      version=body.version, confirm_self=body.confirm_self_approval)
+                                      version=body.version, confirm_self=body.confirm_self_approval, code=body.code,
+                                      recovery_code=body.recovery_code)
     return handler
 
 

@@ -106,7 +106,6 @@ _ROLE_ACTIONS = {                    # label text is shared with the Role alignm
     "legal_basis.propose": "Propose or withdraw a tax legal basis",
 }
 _APPROVAL_ACTIONS = {
-    "tax_registration.checker": "New or changed registration waits for the Finance Approver",
     "tax_activation.checker": "Activation request waits for the Finance Approver",
     "debit_note.approval": "Debit note waits for the Finance Approver",
     "tax_adjustment.approval": "Tax adjustment waits for the Finance Approver",

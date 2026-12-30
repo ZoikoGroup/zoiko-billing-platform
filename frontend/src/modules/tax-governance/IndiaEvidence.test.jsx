@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -62,6 +62,20 @@ describe("India evidence", () => {
     fireEvent.click(yes);
     await waitFor(() => expect(svc.setCustomerSez).toHaveBeenCalledWith(9, true));
     expect(await screen.findByText(/INDIA_SEZ_RULES_NOT_APPROVED/)).toBeInTheDocument();
+  });
+
+  it("an answer given before the saved one has loaded stays on the screen", async () => {
+    current.user = ADMIN;
+    let loaded;
+    svc.getCustomerSez.mockReturnValue(new Promise((resolve) => { loaded = resolve; }));
+    renderAt("customers");
+    fireEvent.click(await screen.findByRole("button", { name: "Search" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Acme India" }));
+    fireEvent.click(await screen.findByLabelText("Yes"));
+    await screen.findByText(/INDIA_SEZ_RULES_NOT_APPROVED/);
+    await act(async () => loaded({ customer_id: 9, is_sez: null }));
+    expect(screen.getByText(/INDIA_SEZ_RULES_NOT_APPROVED/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Yes")).toBeChecked();
   });
 
   it("does not show the SEZ question for a customer without an Indian address", async () => {

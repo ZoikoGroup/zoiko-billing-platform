@@ -120,7 +120,7 @@ describe("Rollout controls: intro, badges, groups, merged Summary tab", () => {
   });
 
   it("every registry rule lands in a named group except the deliberate 'Other' ones", () => {
-    const keys = ["stripe_connect.manage", "stripe_webhook.replay", "provider_credentials.manage", "accounting_export.use", "payout_reconciliation.manage", "tax_registration.write", "tax_activation.propose", "customer.hard_delete", "product.bulk_delete", "invoice.bulk_delete_drafts", "legal_basis.propose", "tax_registration.checker", "tax_activation.checker", "debit_note.approval", "tax_adjustment.approval", "export_setup.approval", "org_users.last_admin_guard", "tenant_period_close", "approval_threshold.apply", "tenant_regime_migration", "india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice", "india_einvoice_inv01_v12"];
+    const keys = ["stripe_connect.manage", "stripe_webhook.replay", "provider_credentials.manage", "accounting_export.use", "payout_reconciliation.manage", "tax_registration.write", "tax_activation.propose", "customer.hard_delete", "product.bulk_delete", "invoice.bulk_delete_drafts", "legal_basis.propose", "tax_activation.checker", "debit_note.approval", "tax_adjustment.approval", "export_setup.approval", "org_users.last_admin_guard", "tenant_period_close", "approval_threshold.apply", "tenant_regime_migration", "india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice", "india_einvoice_inv01_v12"];
     const groups = groupFlags(keys.map((k) => f(k)));
     expect(groups.flatMap((g) => g.items).length).toBe(keys.length);
     expect(groups.find((g) => g.name === "Other").items.map((x) => x.key).sort()).toEqual(["accounting_export.use", "org_users.last_admin_guard", "tenant_period_close"]);

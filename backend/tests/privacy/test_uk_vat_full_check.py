@@ -102,7 +102,7 @@ def _patch(mp):
     mp.setattr(EntitlementEnforcementService, "assert_within_limit", lambda *a, **k: None)   # no plans in the test database
     mp.setattr(settings, "TENANT_REGIME_MIGRATION", True)
     mp.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)                            # MFA: covered elsewhere
-    mp.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce", "tax_registration.checker": "enforce"})
+    mp.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce"})
 
 
 class World:

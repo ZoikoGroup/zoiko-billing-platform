@@ -18,7 +18,7 @@ Where: **Super Admin > Rollout controls** (`/super-admin/rollout-controls`). Rep
 Changes take effect within about 10 seconds, without a restart.
 
 ## Flags on the screen
-Role alignment actions; approvals (`tax_registration.checker`, `tax_activation.checker`, `debit_note.approval`, `tax_adjustment.approval`, `export_setup.approval`, `org_users.last_admin_guard`); `tenant_period_close`; `approval_threshold.apply`; `zoikosuite.outbox_recording` (record effects in the outbox; nothing is sent); `tenant_regime_migration` (the legacy-to-governed move, see LEGACY_TAX_PHASE_OUT.md). Certification flags keep their own screen (Certification modes); this screen lists them and links there.
+Role alignment actions; approvals (`tax_activation.checker`, `debit_note.approval`, `tax_adjustment.approval`, `export_setup.approval`, `org_users.last_admin_guard`); `tenant_period_close`; `approval_threshold.apply`; `zoikosuite.outbox_recording` (record effects in the outbox; nothing is sent); `tenant_regime_migration` (the legacy-to-governed move, see LEGACY_TAX_PHASE_OUT.md). Certification flags keep their own screen (Certification modes); this screen lists them and links there.
 
 ## Moving a flag: off, then audit, then enforce
 1. **Audit.** Nothing is blocked. The card shows the would-refuse / would-hold count for the last 7, 30 or 90 days, globally and per tenant. Read it for a full cycle.

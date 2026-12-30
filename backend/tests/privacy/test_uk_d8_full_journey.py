@@ -50,8 +50,7 @@ def j(b5_world, db_session, monkeypatch):
     """The B5 world (GB registry, rates, sources, digital tax codes, market open) plus the people of the journey."""
     monkeypatch.setattr(settings, "TENANT_REGIME_MIGRATION", True)
     monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)      # MFA step-up: covered elsewhere
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce",
-                                                           "tax_registration.checker": "enforce"})
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce"})
     w = b5_world
     w["tta"] = make_super_admin(db_session, "tta@d8.example", PlatformRole.TENANT_TAX_APPROVER)
     return w

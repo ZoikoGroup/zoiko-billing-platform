@@ -26,7 +26,7 @@ from tests.test_tax_phase2_policy import _user, registration, w  # noqa: F401
 
 @pytest.fixture()
 def world(w, monkeypatch):
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_registration.checker": "enforce"})
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {})
     db = w["db"]
     w["admin"] = _user(db, "admin@p2a.example", UserRole.ORG_ADMIN, w["org"].id)
     w["fa2"] = _user(db, "checker2@p2a.example", UserRole.FINANCE_APPROVER, w["org"].id)
@@ -73,7 +73,7 @@ def _held(world, kind, org="org", creator="proposer"):
 
 @pytest.fixture()
 def full(world):
-    reg = registration(world)
+    reg = registration(world, held=True)
     return {"reg": reg, "cn": _credit_note(world), "rf": _refund(world), "wo": _write_off(world),
             "debit": _held(world, "debit_note"), "adj": _held(world, "tax_adjustment"), "exp": _held(world, "export_setup")}
 
@@ -103,10 +103,8 @@ def test_items_carry_what_who_when_amount_link_and_the_consequence(world, full):
     assert by_type["export_setup"]["diff"]
 
 
-def test_a_change_to_an_existing_registration_shows_old_and_new(world, monkeypatch):
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {})
-    existing = registration(world)                                           # effective before the checker rule
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_registration.checker": "enforce"})
+def test_a_change_to_an_existing_registration_shows_old_and_new(world):
+    existing = registration(world)                                           # in force
     TenantTaxService(world["db"]).update_registration(world["org"].id, world["proposer"].id, existing.id,
                                                       valid_to=date(2027, 1, 1))
     item = [i for i in inbox.collect(world["db"], world["org"].id) if i["type"] == "registration"][0]
@@ -158,11 +156,11 @@ def test_refund_and_write_off_approve_and_reject(world):
 
 
 def test_registration_approve_and_reject_through_the_inbox(world):
-    reg = registration(world)
+    reg = registration(world, held=True)
     inbox.decide(world["db"], world["org"].id, world["approver"], "registration", reg.id, approve=True, reason="Checked and agreed")
     world["db"].refresh(reg)
     assert reg.check_state == "approved" and reg.status.name == "ACTIVE"
-    bad = registration(world)
+    bad = registration(world, held=True)
     inbox.decide(world["db"], world["org"].id, world["approver"], "registration", bad.id, approve=False, reason="Number wrong")
     world["db"].refresh(bad)
     assert bad.check_state == "rejected" and bad.status.name == "PENDING"
@@ -236,7 +234,7 @@ def test_the_maker_is_told_the_decision_with_the_reason(world):
 
 
 def test_registration_credit_note_refund_and_write_off_notify_too(world):
-    reg = registration(world)
+    reg = registration(world, held=True)
     assert _notes(world, world["approver"], "approval_requested")
     rf = _refund(world)
     from app.modules.billing.services.refund_service import RefundService
@@ -263,7 +261,6 @@ def test_a_pseudonym_key_waits_in_this_organizations_inbox_and_is_decided_there(
                                      status=TenantApprovalStatus.PROPOSED, proposed_by=world["proposer"].id,
                                      created_at=datetime(2026, 12, 1)))
     db.commit()
-    assert inbox.other_tax_approvals(db, world["org"].id)["count"] == 0
     items = inbox.collect(db, world["org"].id)
     assert [i["type"] for i in items] == ["pseudonym_key"]
     inbox.decide(db, world["org"].id, world["approver"], "pseudonym_key", items[0]["id"], approve=True, reason="Checked and agreed")

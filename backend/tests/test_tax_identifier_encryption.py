@@ -20,7 +20,7 @@ from app.modules.tax.context_builder import build_tax_context
 from app.modules.tax.models import CustomerTaxId, EntityTaxRegistration, TaxReviewItem
 from app.modules.tax.review_service import TaxReviewService
 from app.modules.tax.tenant_tax_service import TenantTaxService, view_registration
-from tests.conftest import make_customer, make_invoice
+from tests.conftest import approve_registration, make_customer, make_invoice
 from tests.test_tax_phase2_policy import w  # noqa: F401  (fixture)
 
 RAW = " gb 123-456.789 "
@@ -34,9 +34,9 @@ def _tax_id(w, value=RAW, org="org", customer=None):
 
 
 def _registration(w, number=REG, org="org", entity="entity", valid_to=None):
-    return TenantTaxService(w["db"]).create_registration(
+    return approve_registration(TenantTaxService(w["db"]).create_registration(
         w[org].id, w["proposer"].id, seller_entity_id=w[entity].id, jurisdiction_id=w["gb"].id,
-        tax_type_id=w["vat"].id, registration_number=number, valid_from=date(2020, 1, 1), valid_to=valid_to)
+        tax_type_id=w["vat"].id, registration_number=number, valid_from=date(2020, 1, 1), valid_to=valid_to))
 
 
 def _stored(db, table, column, row_id):
