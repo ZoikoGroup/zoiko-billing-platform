@@ -125,7 +125,7 @@ class ClassificationService:
             # 4-digit SAC (78/2020-CT, IN-11): the product screen accepts it only when the tenant flag is enforce; the calculation then
             # checks the seller entity's turnover band, and Zoiko sends 6 digits on e-invoices.
             four = rollout.effective(self.db, SAC_FLAG, organization_id)[0] == "enforce"
-            problem = check_hsn_sac(hsn_sac_code, code.supply_category == SupplyCategory.SERVICES, allow_four_digit_service=four)
+            problem = check_hsn_sac(hsn_sac_code, code.supply_category in (SupplyCategory.SERVICES, SupplyCategory.DIGITAL), allow_four_digit_service=four)
             if problem:
                 extra = f" {SAC_RULE_TEXT}" if problem == "SAC_INVALID" else ""
                 raise BadRequestException(f"The HSN/SAC code is not well-formed for this supply ({problem}).{extra}")

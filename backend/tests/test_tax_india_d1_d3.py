@@ -169,6 +169,22 @@ def test_classification_four_digit_sac_only_when_the_tenant_flag_is_enforce(w): 
     assert _propose(w, "9983").hsn_sac_code == "9983"
 
 
+def test_a_digital_service_takes_a_sac_and_goods_do_not(w):                                # noqa: F811
+    """The rule pack reads a SAC on digital services, so the product screen has to accept one (30 Dec 2026)."""
+    from tests.test_tax_phase3b_packs import active_code_set
+
+    db = w["db"]
+    by_category = {c.supply_category.name: c.id for c in active_code_set(db).codes}
+    propose = lambda category, code: ClassificationService(db).propose(                      # noqa: E731
+        w["org"].id, w["maker"].id, product_id=w["svc_product"].id, tax_code_id=by_category[category], hsn_sac_code=code)
+    assert propose("DIGITAL", "998314").hsn_sac_code == "998314"
+    with pytest.raises(BadRequestException, match="SAC_INVALID"):
+        propose("DIGITAL", "85171300")
+    if "GOODS" in by_category:
+        with pytest.raises(BadRequestException, match="HSN_INVALID"):
+            propose("GOODS", "998314")
+
+
 # ── D3: e-invoice payloads always keep 6 digits ──────────────────────────────────────────────────────────────────
 
 def _einvoice_world(w, sac, monkeypatch=None):                                            # noqa: F811
