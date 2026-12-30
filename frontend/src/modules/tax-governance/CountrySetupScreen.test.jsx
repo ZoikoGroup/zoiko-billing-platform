@@ -292,6 +292,16 @@ describe("Set up a country: existing companies (D-UKD-11, D-UKD-12)", () => {
     await waitFor(() => expect(m.numbering).toHaveBeenCalledWith(7, { invoice_series_code: "UK2", credit_note_series_code: "UK2C" }));
   });
 
+  it.each([[false, true], [true, false]])("288: says when the series is used (applies: %s)", async (applies, shown) => {
+    const d = detail();
+    d.steps.review.numbering = { invoice_series: "AU2", credit_note_series: "AU2C", example: "AU2/2026/00001", can_change: true, applies, clash_with: [], message: null };
+    m.detail.mockResolvedValue(d);
+    renderScreen();
+    await chooseUk();
+    const box = await screen.findByTestId("setup-numbering");
+    expect(box.textContent.includes("This series is used once automatic GST/VAT is on. Until then, invoices use the organization's series.")).toBe(shown);
+  });
+
   it("without a clash the example number is shown and the switch request is offered", async () => {
     const d = detail();
     d.steps.review.numbering = { invoice_series: "INV", credit_note_series: "CN", example: "INV/2026/00001", can_change: true,

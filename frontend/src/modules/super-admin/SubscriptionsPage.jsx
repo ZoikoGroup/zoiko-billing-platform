@@ -60,6 +60,24 @@ const PLAN_CHANGE_STATUSES = new Set([
 const TERMINAL_TARGETS = new Set(["cancelled", "expired"]);
 const TRIAL_COLUMN_STATUSES = new Set(["pending", "trialing", "trial_recovery", "suspended"]);
 
+// A complimentary subscription owes nothing, so it can't be past due (281). The server refuses it too.
+const allowedTransitions = (row) =>
+  (TRANSITIONS[row.status] || []).filter((s) => !(row.is_complimentary && s === "past_due"));
+
+// 280: organizations marked Demo, Sandbox or QA (Organization > Classification) are not customers; they are listed after them.
+const TEST_CLASSIFICATIONS = new Set(["demo", "sandbox", "qa_automation"]);
+const isTestOrganization = (org) => TEST_CLASSIFICATIONS.has(org.billing_classification);
+
+function OrganizationOption({ org }) {
+  const open = org.current_subscription;                 // create_subscription rejects an account with an open subscription
+  return (
+    <option value={org.organization_id} disabled={Boolean(open)}>
+      {org.organization_name} ({org.organization_code})
+      {open ? ` — already on ${open.plan_code} (${statusLabel(open.status)})` : ""}
+    </option>
+  );
+}
+
 const EMPTY_FORM = { organization_id: "", plan_id: "", status: "pending", billing: "invoice", complimentary_reason: "" };
 
 const statusLabel = (status) => STATUS_OPTIONS.find((o) => o.value === status)?.label || displayValue(status);
@@ -431,7 +449,7 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
         label: "Actions",
         width: 320,
         render: (row) => {
-          const allowed = TRANSITIONS[row.status] || [];
+          const allowed = allowedTransitions(row);
           const canChangePlan = PLAN_CHANGE_STATUSES.has(row.status);
           if (allowed.length === 0 && !canChangePlan) {
             return <span className="text-xs text-slate-500">Ended — kept as history</span>;
@@ -629,17 +647,12 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
               className={FORM_CONTROL_CLASS}
             >
               <option value="">{optionsLoading ? "Loading organizations…" : "Select organization…"}</option>
-              {orgs.map((org) => {
-                // create_subscription rejects an account that already has an
-                // open subscription.
-                const open = org.current_subscription;
-                return (
-                  <option key={org.organization_id} value={org.organization_id} disabled={Boolean(open)}>
-                    {org.organization_name} ({org.organization_code})
-                    {open ? ` — already on ${open.plan_code} (${statusLabel(open.status)})` : ""}
-                  </option>
-                );
-              })}
+              {orgs.filter((o) => !isTestOrganization(o)).map((org) => <OrganizationOption key={org.organization_id} org={org} />)}
+              {orgs.some(isTestOrganization) && (
+                <optgroup label="Test organizations">
+                  {orgs.filter(isTestOrganization).map((org) => <OrganizationOption key={org.organization_id} org={org} />)}
+                </optgroup>
+              )}
             </select>
           </Field>
           <Field label="Plan" htmlFor="cs-plan" required>

@@ -81,7 +81,7 @@ from app.modules.super_admin.privileged_access_service import PrivilegedAccessSe
 from app.modules.super_admin.saas_reporting_service import SaasReportingService
 from app.modules.super_admin.schemas import SaasReportingResponse
 from app.modules.super_admin.telemetry_service import TelemetryService
-from app.modules.super_admin.user_admin_service import UserAdminService
+from app.modules.super_admin.user_admin_service import RELEASED_ACCOUNT, UserAdminService, is_released
 from app.modules.super_admin import metric_dictionary
 from app.modules.super_admin.search_service import GlobalSearchService
 from app.modules.super_admin.launch_readiness_service import LaunchReadinessService
@@ -167,6 +167,7 @@ from app.modules.super_admin.schemas import (
     TenantHealthOverviewResponse,
     UserMembershipChangeRequest,
     UserRoleChangeRequest,
+    ReleaseEmailRequest,
     UserStatusChangeRequest,
     BillingCommandKpis,
     BillingSparklines,
@@ -264,6 +265,7 @@ def list_platform_users(
     organization_id: int = Query(None),
     is_active: bool | None = Query(None),
     derived_status: str | None = None,  # active | invited | suspended
+    tenant_only: bool = Query(False),   # every role except Zoiko staff
     current_user=Depends(get_current_super_admin),
     db: Session = Depends(get_db),
 ):
@@ -293,6 +295,8 @@ def list_platform_users(
         )
     if role:
         query = query.filter(User.role == role)
+    if tenant_only:
+        query = query.filter(User.role != UserRole.SUPER_ADMIN)
     if organization_id:
         query = query.filter(User.organization_id == organization_id)
     if is_active is not None:
@@ -349,6 +353,7 @@ def list_platform_users(
                 platform_role=(u.platform_role.value if u.platform_role else None) if u.role == UserRole.SUPER_ADMIN else None,
                 platform_roles=sorted(r.value for r in u.platform_roles) if u.role == UserRole.SUPER_ADMIN else [],
                 derived_status=user_admin.derived_status(u),
+                email_released=is_released(u),
                 password_state=password_states.get(u.id),
                 last_login_at=u.last_login_at,
                 subscription_status=sub.status if sub else None,
@@ -398,6 +403,19 @@ def set_user_status(
         data.is_active,
     )
     return {"message": f"User {'activated' if data.is_active else 'deactivated'}."}
+
+
+@router.post("/users/{user_id}/release-email", response_model=SuccessResponse, summary="Free the email a deactivated tenant account holds")
+def release_user_email(
+    user_id: int,
+    data: ReleaseEmailRequest,
+    current_user=Depends(get_current_super_admin),
+    db: Session = Depends(get_db),
+):
+    user, freed = UserAdminService(db).release_email(actor=current_user, user_id=user_id, reason=data.reason)
+    db.commit()
+    logger.info("Super admin %s released the email of user %s", current_user.email, user.id)
+    return {"message": f"{freed} is free. It can now be invited to any organization."}
 
 
 @router.post("/users/invite", response_model=SuperAdminUserResponse)
@@ -842,6 +860,9 @@ def admin_reset_password(
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
         raise NotFoundException("User", "id")
+    if is_released(user):
+        from app.core.exceptions import BadRequestException
+        raise BadRequestException(RELEASED_ACCOUNT)
 
     raw_token, _, token_row = auth_service._issue_action_token_row(
         db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id

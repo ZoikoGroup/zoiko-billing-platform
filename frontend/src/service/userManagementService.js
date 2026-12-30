@@ -14,4 +14,6 @@ export const updateUser = (id, data) => api.put(`/api/auth/admin/users/${id}`, d
 
 export const deactivateUser = (id) => api.delete(`/api/auth/admin/users/${id}`);
 
+export const revokeInvite = (id) => api.post(`/api/auth/admin/users/${id}/revoke-invite`);
+
 export const resendInvite = (id) => api.post(`/api/auth/admin/users/${id}/resend-invite`);

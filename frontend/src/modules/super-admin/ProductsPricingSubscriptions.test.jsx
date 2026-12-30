@@ -92,6 +92,30 @@ describe("SubscriptionsPage", () => {
     expect(screen.queryByText(/unable to load subscriptions/i)).not.toBeInTheDocument();
   });
 
+  it("281: a complimentary subscription cannot be marked past due", async () => {
+    commercial.listCommercialSubscriptions.mockResolvedValue({
+      subscriptions: [sub({ id: 1, organization_name: "Free Ltd", is_complimentary: true }), sub({ id: 2, organization_name: "Paying Ltd" })], total: 2 });
+    render(<SubscriptionsPage embedded />);
+    await screen.findByText("Free Ltd");
+    const actions = (name) => within(within(rowOf(name)).getByRole("combobox", { name: /status change/i })).getAllByRole("option").map((o) => o.textContent);
+    expect(actions("Free Ltd")).not.toContain("Mark Past Due");
+    expect(actions("Free Ltd")).toContain("Suspend");
+    expect(actions("Paying Ltd")).toContain("Mark Past Due");
+  });
+
+  it("280: the organization picker lists test organizations after the real ones, in their own group", async () => {
+    const org = (id, name, billing_classification) => ({ organization_id: id, organization_name: name, organization_code: `C${id}`, billing_classification });
+    commercial.listCommercialSubscriptions.mockResolvedValue({ subscriptions: [], total: 0 });
+    commercial.listCommercialAccounts.mockResolvedValue({ total: 4, accounts: [org(1, "Probe", "qa_automation"), org(2, "Real One", "commercial_standalone"),
+      org(3, "Sales demo", "demo"), org(4, "Real Two", "pilot_non_billable")] });
+    render(<SubscriptionsPage embedded />);
+    fireEvent.click((await screen.findAllByRole("button", { name: /create subscription/i }))[0]);
+    const group = await screen.findByRole("group", { name: "Test organizations" });
+    expect(within(group).getAllByRole("option").map((o) => o.textContent.trim())).toEqual(["Probe (C1)", "Sales demo (C3)"]);
+    const all = within(screen.getByLabelText(/^Organization/)).getAllByRole("option").map((o) => o.textContent.trim());
+    expect(all.slice(1)).toEqual(["Real One (C2)", "Real Two (C4)", "Probe (C1)", "Sales demo (C3)"]);
+  });
+
   it("sends the status filter to the backend and resets to page 1", async () => {
     commercial.listCommercialSubscriptions.mockResolvedValue({ subscriptions: [], total: 0 });
     render(<SubscriptionsPage embedded />);

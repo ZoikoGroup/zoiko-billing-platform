@@ -35,7 +35,6 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.core.exceptions import (
-    AlreadyExistsException,
     BadRequestException,
     ForbiddenException,
     NotFoundException,
@@ -171,7 +170,7 @@ class TestOrgAdminCreatesTenantRoles:
     def test_duplicate_email_is_rejected(self, db_session, org_a):
         actor = _make_user(db_session, org_a, UserRole.ORG_ADMIN, "admin@orga.com")
         _make_user(db_session, org_a, UserRole.BILLING_ADMIN, "existing@orga.com")
-        with pytest.raises(AlreadyExistsException):
+        with pytest.raises(BadRequestException, match="already in your organization"):          # item 286
             create_user(
                 UserCreateRequest(email="existing@orga.com", first_name="X", last_name="Y", role=UserRole.BILLING_ADMIN),
                 current_user=actor, db=db_session,

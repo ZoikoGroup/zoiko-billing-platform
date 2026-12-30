@@ -136,6 +136,27 @@ def test_backfill_is_never_retroactive_and_invoices_one_period(db_session):
         )
 
 
+def test_281_a_complimentary_subscription_is_never_past_due(db_session):
+    plan, _ = _plan_with_published_version(db_session, "PSFREE", price_amount=149)
+    subs = []
+    for code, free in (("PSF1", True), ("PSF2", False)):
+        org, account = _org(db_session, code)
+        sub = CommercialSubscriptionService(db_session).create_subscription(account.id, plan, status=CommercialSubscriptionStatus.ACTIVE)
+        sub.is_complimentary = free
+        db_session.commit()
+        subs.append(sub)
+    free, paying = subs
+    to = lambda status: CommercialSubscriptionStatusUpdate(status=status)  # noqa: E731
+    with pytest.raises(BadRequestException, match="owes nothing"):
+        set_commercial_subscription_status(free.id, to(CommercialSubscriptionStatus.PAST_DUE), current_user=ADMIN, db=db_session)
+    db_session.expire_all()
+    assert free.status == CommercialSubscriptionStatus.ACTIVE
+    set_commercial_subscription_status(paying.id, to(CommercialSubscriptionStatus.PAST_DUE), current_user=ADMIN, db=db_session)
+    assert paying.status == CommercialSubscriptionStatus.PAST_DUE
+    set_commercial_subscription_status(free.id, to(CommercialSubscriptionStatus.SUSPENDED), current_user=ADMIN, db=db_session)
+    assert free.status == CommercialSubscriptionStatus.SUSPENDED
+
+
 def test_backfill_complimentary_requires_a_reason(db_session):
     org, account, sub = _legacy_active_without_period(db_session, "PSBC")
     with pytest.raises(ValidationError):

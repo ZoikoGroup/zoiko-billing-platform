@@ -4,7 +4,10 @@ import { useMfaSettings } from "../service/mfaSettings";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
 import useApprovalCounts from "../hooks/useApprovalCounts";
+import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import DisplayNameDialog from "./DisplayNameDialog";
+import MyProfileDialog from "./MyProfileDialog";
 import {
   X,
   ChevronDown,
@@ -359,6 +362,7 @@ const TOP_NAV_ITEMS = [
   // Notifications has no item of its own for an Org Admin (the bell opens it): the Dashboard is the nearest.
   { label: "Dashboard", href: "/organization-admin/dashboard", icon: LayoutDashboard, orgAdminOnly: true, match: ["/organization-admin/notifications"] },
   { label: "My Organization", href: "/organization-admin/organization", icon: Building2, orgAdminOnly: true },
+  { label: "User Management", href: "/organization-admin/users", icon: UserCog, orgAdminOnly: true },
   { label: "Zoiko Subscription", href: "/billing/workspace/zoiko-subscription", icon: CreditCard, orgAdminOnly: true },
 ];
 
@@ -374,7 +378,6 @@ const WORKSPACE_NAV_ITEMS = [
 ];
 
 export const FOOTER_NAV_ITEMS = [
-  { label: "User Management", href: "/organization-admin/users", icon: UserCog },
   {
     label: "Payments & Integrations",
     icon: Landmark,
@@ -730,6 +733,17 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
   const navigate = useNavigate();
   const roleLabel = ROLE_LABELS[role] || ROLE_LABELS[user?.role] || "";
   const name = labelOf(user) || roleLabel || "Account";
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const accountRef = useRef(null);
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const away = (e) => { if (e.type === "keydown" ? e.key === "Escape" : !accountRef.current?.contains(e.target)) setMenuOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", away);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", away); };
+  }, [menuOpen]);
+  const menuItem = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100";
 
   const handleSignOut = () => {
     onNavigate?.();
@@ -741,7 +755,19 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
   return (
     <div data-testid="sidebar-footer" className="shrink-0 border-t border-white/10 pt-4 max-lg:pt-2">
       <div className={collapsed ? undefined : "max-lg:flex max-lg:items-center max-lg:gap-1"}>
-      <div className={`flex items-center gap-3 rounded-xl px-1 py-1.5 ${collapsed ? "justify-center" : "max-lg:min-w-0 max-lg:flex-1 max-lg:gap-2 max-lg:px-0"}`}
+      <div ref={accountRef} className={`relative ${collapsed ? "" : "max-lg:min-w-0 max-lg:flex-1"}`}>
+      {menuOpen ? (
+        <div role="menu" aria-label="Account" className="absolute bottom-full left-0 z-50 mb-2 w-48 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg">
+          <button type="button" role="menuitem" className={menuItem} onClick={() => { setMenuOpen(false); setProfileOpen(true); }}>
+            <UserCog size={16} aria-hidden="true" /> {role === "super_admin" ? "Change display name" : "My profile"}
+          </button>
+          <button type="button" role="menuitem" className={`${menuItem} text-red-600`} onClick={handleSignOut}>
+            <LogOut size={16} aria-hidden="true" /> Sign out
+          </button>
+        </div>
+      ) : null}
+      <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={`${name}: open your account menu`} onClick={() => setMenuOpen((v) => !v)}
+        className={`flex w-full items-center gap-3 rounded-xl px-1 py-1.5 text-left transition-colors hover:bg-white/5 ${collapsed ? "justify-center" : "max-lg:gap-2 max-lg:px-0"}`}
         title={collapsed ? `${name}${roleLabel ? ` — ${roleLabel}` : ""}` : undefined}>
         <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-500/20 text-sm font-bold text-brand-300">
           {initialsOf(user)}
@@ -752,7 +778,10 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
             {roleLabel ? <p className="truncate text-[11px] font-medium text-[#94A3B8]">{roleLabel}</p> : null}
           </div>
         )}
+      </button>
       </div>
+      {profileOpen ? createPortal(role === "super_admin" ? <DisplayNameDialog open onClose={() => setProfileOpen(false)} />
+        : <MyProfileDialog open onClose={() => setProfileOpen(false)} />, document.body) : null}
 
       <button
         type="button"
