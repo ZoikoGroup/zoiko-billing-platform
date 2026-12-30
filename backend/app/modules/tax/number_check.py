@@ -18,6 +18,8 @@ from app.modules.tax.models import EntityTaxRegistration, SellerLegalEntity, Tax
 PLACES = {"GB": ("MANUAL_HMRC", "HMRC: check a UK VAT number"), "AU": ("MANUAL_ABN_LOOKUP", "ABN Lookup")}
 METHODS = {method: place for method, place in PLACES.values()}
 SHORT = {"GB": "HMRC", "AU": "ABN Lookup"}
+#: Where the person looks the number up (item 341): the authority's own public page.
+CHECKERS = {"GB": "https://www.gov.uk/check-uk-vat-number", "AU": "https://abr.business.gov.au/"}
 RESULTS = {"valid": VerificationStatus.VERIFIED, "not_valid": VerificationStatus.NOT_VALID, "review": VerificationStatus.REVIEW_REQUIRED}
 
 
@@ -76,6 +78,16 @@ def _newest(row: EntityTaxRegistration) -> Optional[dict]:
             or (aside if kept.get("state") == "registration_rejected" else None))
 
 
+def newest(row: EntityTaxRegistration) -> Optional[dict]:
+    return _newest(row)
+
+
+def is_waiting(row: EntityTaxRegistration) -> bool:
+    """A check by hand that the Finance Approver has not decided yet."""
+    return waiting_check(row) is not None or (row.check_state == "pending"
+                                              and _by_hand((row.pending_changes or {}).get("verification_response")) is not None)
+
+
 def _address_differs(country: str, shown: str, entity: SellerLegalEntity) -> bool:
     """HMRC shows the full address; ABN Lookup shows only the state and postcode. Only what the company has recorded is compared."""
     joined = "".join(_words(shown))
@@ -106,9 +118,48 @@ def advice(row: EntityTaxRegistration, entity: Optional[SellerLegalEntity]) -> l
     return out
 
 
-def name_as_checked(entity: SellerLegalEntity) -> Optional[dict]:
-    """Item 327: the name the newest approved check shows, when it is the company's name in another spelling or case.
-    A clearly different name is not offered: that is for a person to look into, not to copy."""
+def in_words(row: EntityTaxRegistration, entity: Optional[SellerLegalEntity]) -> Optional[str]:
+    """Item 341, a reason the approver may use: "HMRC check on 30 Dec 2026: valid; name and address match the company record."
+    From the check that waits. Neither the name nor the address is repeated."""
+    from app.modules.tax.reason_help import _iso_day
+
+    said, country = _newest(row), _country(row)
+    if said is None or entity is None or country not in PLACES or not is_waiting(row):
+        return None
+    result = {"valid": "valid", "not_valid": "not valid", "review": "unclear"}.get(said.get("result"), "unclear")
+    name, address = said.get("name"), said.get("address")
+    given = {"name": name and _words(name) == _words(entity.legal_name), "address": address and not _address_differs(country, address, entity)}
+    given = {k: bool(v) for k, v in given.items() if said.get(k)}
+    same, other = [k for k, ok in given.items() if ok], [k for k, ok in given.items() if not ok]
+    parts = ([f"{' and '.join(same)} {'match' if len(same) > 1 else 'matches'} the company record"] if same else []) \
+        + ([f"the {' and '.join(other)} {'differ' if len(other) > 1 else 'differs'}{'' if same else ' from the company record'}"] if other else [])
+    return f"{SHORT[country]} check on {_iso_day(said['checked_on'])}: {result}" + (f"; {', but '.join(parts)}" if parts else "") + "."
+
+
+def expected(db: Session, organization_id: int, registration_id: int) -> dict:
+    """Item 341: what the app already knows, for the form that records a check. The full number is for the "open the checker and copy the
+    number" button: only the people who may record a check get it, one registration at a time."""
+    from app.modules.tax.country_setup import check_number
+
+    row = _row(db, organization_id, registration_id)
+    country = _country(row)
+    if country not in PLACES:
+        raise BadRequestException("A check by hand is recorded for UK VAT numbers and Australian ABNs only.")
+    e = db.query(SellerLegalEntity).filter(SellerLegalEntity.id == row.seller_entity_id, SellerLegalEntity.organization_id == organization_id).first()
+    try:
+        number = check_number(country, row.registration_number or "")
+    except BadRequestException:
+        number = (row.registration_number or "").strip()
+    state = (e.subdivision_code or "").split("-")[-1] if e is not None else ""
+    parts = [] if e is None else [state, e.postal_code] if country == "AU" else [e.address_line1, e.address_line2, e.city, e.postal_code]
+    return {"country": country, "place": SHORT[country], "checker_url": CHECKERS[country], "number": number, "name": e.legal_name if e is not None else "",
+            "address": (" " if country == "AU" else ", ").join(p.strip() for p in parts if (p or "").strip()),
+            "postcode": (e.postal_code or "") if e is not None else "", "state": state if country == "AU" else "",
+            "needed": [] if e is None or country == "AU" else [p for p in (e.address_line1, e.city) if (p or "").strip()]}
+
+
+def _approved_check(entity: SellerLegalEntity) -> Optional[dict]:
+    """What the newest approved and valid check by hand showed for this company, or None."""
     db = object_session(entity)
     if db is None or entity.country_code not in PLACES:
         return None
@@ -116,9 +167,15 @@ def name_as_checked(entity: SellerLegalEntity) -> Optional[dict]:
         EntityTaxRegistration.organization_id == entity.organization_id, EntityTaxRegistration.seller_entity_id == entity.id,
         EntityTaxRegistration.status == RegistrationStatus.ACTIVE).order_by(EntityTaxRegistration.id)
         if _country(r) == entity.country_code) if s and s.get("result") == "valid" and s.get("name")]
-    if not checks:
+    return max(checks, key=lambda s: s.get("checked_on") or "") if checks else None
+
+
+def name_as_checked(entity: SellerLegalEntity) -> Optional[dict]:
+    """Item 327: the name the newest approved check shows, when it is the company's name in another spelling or case.
+    A clearly different name is not offered: that is for a person to look into, not to copy."""
+    said = _approved_check(entity)
+    if said is None:
         return None
-    said = max(checks, key=lambda s: s.get("checked_on") or "")
     ours, theirs = " ".join(_words(entity.legal_name)), " ".join(_words(said["name"]))
     if said["name"] == entity.legal_name or (ours != theirs and SequenceMatcher(None, ours, theirs).ratio() < 0.8):
         return None
@@ -135,6 +192,43 @@ def use_checked_name(db: Session, organization_id: int, actor_id: int, entity_id
         raise BadRequestException("The name offered here has changed. Reload the page and look again.")
     return service.update_entity(entity_id, organization_id, actor_id, legal_name=name,
                                  audit_note=f"The name as {offer['place']} shows it, from the number check of {offer['checked_on']}")
+
+
+def address_as_checked(entity: SellerLegalEntity) -> Optional[dict]:
+    """Item 342: the address the newest approved HMRC check shows, when the company's own is another one. ABN Lookup shows no street,
+    so there is nothing to copy from it."""
+    said = _approved_check(entity) if entity.country_code == "GB" else None
+    if said is None or not said.get("address") or not _address_differs("GB", said["address"], entity):
+        return None
+    from app.modules.tax.reason_help import _iso_day
+
+    ours = ", ".join(filter(None, (entity.address_line1, entity.address_line2, entity.city, entity.postal_code)))
+    day = _iso_day(said["checked_on"])
+    return {"address": said["address"], "ours": ours or None, "place": SHORT["GB"], "checked_on": said["checked_on"],
+            "reason": f"Changed to the address HMRC shows for our VAT number, checked on {day}."}
+
+
+def use_checked_address(db: Session, organization_id: int, actor_id: int, entity_id: int, *, shown: str, reason: str, expected_version: int,
+                        address_line1: str, address_line2: Optional[str], city: str, postal_code: str) -> SellerLegalEntity:
+    """A person looked at the address, field by field, and saves it with a reason: the normal edit of the company, with its audit row.
+    `shown` is what the screen offered, so a newer check can't slip in unseen, and the fields must still be that address."""
+    from app.modules.tax.decision_reason import DECISION_REASON_MIN
+    from app.modules.tax.legal_entity_service import LegalEntityService
+
+    service, reason = LegalEntityService(db), (reason or "").strip()
+    offer = address_as_checked(service.get_entity(entity_id, organization_id))
+    if offer is None or offer["address"] != shown:
+        raise BadRequestException("The address offered here has changed. Reload the page and look again.")
+    if len(reason) < DECISION_REASON_MIN:
+        raise BadRequestException(f"Say why the address changes (at least {DECISION_REASON_MIN} characters).")
+    new = {"address_line1": address_line1.strip(), "address_line2": (address_line2 or "").strip() or None, "city": city.strip(), "postal_code": postal_code.strip()}
+    if not (new["address_line1"] and new["city"] and new["postal_code"]):
+        raise BadRequestException("Fill in the street, the town or city and the postcode.")
+    seen = set(_words(shown))
+    if _address_differs("GB", shown, SellerLegalEntity(country_code="GB", **new)) or any(w not in seen for w in _words(new["address_line2"])):
+        raise BadRequestException("This is no longer the address HMRC shows. To save another address, use Edit on the company.")
+    return service.update_entity(entity_id, organization_id, actor_id, expected_version=expected_version,
+                                 audit_note=f"{reason} (The address as HMRC shows it, from the number check of {offer['checked_on']})", **new)
 
 
 def _row(db: Session, organization_id: int, registration_id: int) -> EntityTaxRegistration:

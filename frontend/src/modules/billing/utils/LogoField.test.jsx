@@ -3,7 +3,9 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../service/api", () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+vi.mock("../../../utils/logoLoads", () => ({ pictureLoads: vi.fn() }));
 import { api } from "../../../service/api";
+import { pictureLoads } from "../../../utils/logoLoads";
 import LogoField from "./LogoField";
 import { isUploadedLogo } from "../../../service/logoService";
 
@@ -14,7 +16,7 @@ const Page = ({ start = "", kind = "company" }) => {
 };
 const file = (size = 10) => new File([new Uint8Array(size)], "logo.png", { type: "image/png" });
 const choose = (f) => fireEvent.change(screen.getByLabelText(/Choose a/), { target: { files: [f] } });
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); pictureLoads.mockResolvedValue(true); });
 afterEach(cleanup);
 
 it("only a logo address on the app's or the API's domain counts as uploaded (item 330)", () => {
@@ -49,9 +51,19 @@ describe("a logo as a file (item 312)", () => {
     expect(await screen.findByRole("img", { name: "Your logo" })).toHaveAttribute("src", OURS);
     expect(api.post.mock.calls[0][0]).toBe("/api/v1/logos/company");
     expect(api.post.mock.calls[0][1].get("file").name).toBe("logo.png");
-    expect(screen.getByRole("status")).toHaveTextContent("We cut off the empty space around it.");
+    expect(await screen.findByRole("status")).toHaveTextContent("We cut off the empty space around it.");
     expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Logo URL")).toBeNull();                       // the long address is not for reading
+  });
+
+  it("says so when the saved picture does not load from its public address (item 345)", async () => {
+    pictureLoads.mockResolvedValue(false);
+    api.post.mockResolvedValue({ url: OURS, trimmed: true });
+    render(<Page />);
+    choose(file());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saved, but the picture can't be shown right now. Tell Zoiko support.");
+    expect(pictureLoads).toHaveBeenCalledWith(OURS);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("removes it and the link field is back", async () => {

@@ -158,8 +158,7 @@ def _moves(db: Session, organization_id: int) -> list[dict]:
             m.requested_by, m.requested_at, "/billing/tax/governance/country-setup",
             diff=[{"field": "Tax on new invoices", "old": "Entered by hand", "new": "Worked out by Zoiko's approved rules"},
                   {"field": "Starts on", "old": None, "new": _day(m.effective_date)}, {"field": "Reason given", "old": None, "new": m.reason}]
-            + ([{"field": "Test on recent invoices", "old": None, "new": f"{dry['checked']} checked, {dry['differ']} with a different tax, "
-                 f"{dry['not_determined']} could not be worked out"}] if dry else [])
+            + ([{"field": "Test on recent invoices", "old": None, "new": tm.dry_run_words(dry)}] if dry else [])
             + ([{"field": "Still to finish", "old": None, "new": "; ".join(warn)}] if warn else []),
             impact="Issued invoices never change.",
             consequence="Approving passes it to Zoiko's Tenant Tax Approver (step 2). Rejecting returns it to the person who asked."))

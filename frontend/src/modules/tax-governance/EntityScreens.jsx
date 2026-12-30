@@ -7,6 +7,8 @@ import { Button, EmptyState, Field, Skeleton, FORM_CONTROL_CLASS, FormGrid, Form
 import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
+import CheckedAddress from "./CheckedAddress";
+import { ReadyPanel, useReadyToInvoice } from "./ReadyToInvoice";
 import AddressAssist, { Suggest } from "./AddressAssist";
 import { countryName, suggestedTimezone } from "../../utils/geo";
 import { emailProblem, nextShortCode, placeName, possibleDuplicate, postcodeField, stateName, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
@@ -295,6 +297,7 @@ export function EntitiesScreen({ user }) {
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [issuing, setIssuing] = useState(null);
+  const ready = useReadyToInvoice(reload);
   useEffect(() => {
     let on = true;
     getIssuingCompany().then((r) => on && setIssuing(r)).catch(() => {});       // only help: the list works without it
@@ -347,6 +350,7 @@ export function EntitiesScreen({ user }) {
                 {admin && <Button size="sm" loading={busy === `name-${e.id}`} onClick={() => takeCheckedName(e)}>Use the name as {e.name_as_checked.place} shows it</Button>}
               </div>
             )}
+            <CheckedAddress entity={e} admin={admin} onDone={() => setReload((n) => n + 1)} />
             <DefinitionList rows={[
               ["Country", placeName(e.country_code, e.subdivision_code) || null],
               ["Timezone", e.timezone || <NoTimezone entity={e} admin={admin} busy={busy === `tz-${e.id}`} onUse={saveTimezone} />], ["Primary tax ID", e.tax_id_from_registration ? <span key="t">{e.primary_tax_id} <FromRegistration /></span> : e.primary_tax_id],
@@ -359,6 +363,7 @@ export function EntitiesScreen({ user }) {
                 {!e.is_default && <Button size="sm" loading={busy === e.id} onClick={() => makeDefault(e)}>Make default</Button>}
               </div>
             )}
+            {(ready.items || []).filter((i) => i.entity_id === e.id).map((i) => <div key={i.entity_id} className="mt-3"><ReadyPanel item={i} folded={i.ready} /></div>)}
           </li>
         ))}
       </ul>

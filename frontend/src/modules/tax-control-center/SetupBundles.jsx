@@ -1,3 +1,4 @@
+import { dryRunText } from "../tax-governance/dryRun";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "../../components/billing-ui";
@@ -80,7 +81,7 @@ export function SetupBundle({ bundle, focused, busy, onDecide, detailsOf }) {
         </section>
         <section>
           <h4 className={`text-xs font-bold uppercase tracking-wide ${STRONG}`}>Dry run on recent invoices</h4>
-          <p className="mt-1 text-xs">{d ? `${d.checked} checked, ${d.differ} would differ, ${d.not_determined} not determined.` : "Shown when the move is part of the setup."}</p>
+          <p className="mt-1 text-xs">{d ? dryRunText(d, `${d.checked} checked, ${d.differ} would differ, ${d.not_determined} not determined.`) : "Shown when the move is part of the setup."}</p>
         </section>
       </div>
       {bundle.note && <p className={`mt-2 text-xs ${MUTED}`}>{bundle.note}</p>}

@@ -99,7 +99,7 @@ def explain(db: Session, organization_id: int, invoice, quote, code: Optional[st
         if main == "BUYER_COUNTRY_MISSING":
             reason = _not_confirmed(db, invoice)
         if kind:
-            fix = {"kind": kind, "label": label, "link": f"{setup}&step=products" if kind == PRODUCT and setup else None}
+            fix = {"kind": kind, "label": label, "link": f"{setup}&step=5" if kind == PRODUCT and setup else None}
     elif abroad:
         reason, fix = abroad, {"kind": ADDRESS, "label": "Check the customer's address", "link": None}
     elif code in ACTIVATION_FACTS or set(codes) & ACTIVATION_FACTS:

@@ -882,6 +882,16 @@ def _certificates(row: EntityTaxRegistration) -> list:
     return history(db, row) if db is not None else []
 
 
+def _date_confirmed(row: EntityTaxRegistration):
+    """When a person compared the start date with the certificate on file (item 340), or None."""
+    from sqlalchemy.orm import object_session
+
+    from app.modules.tax.registration_date import confirmed_at
+
+    db = object_session(row) if row.evidence_file_id else None
+    return confirmed_at(db, row) if db is not None else None
+
+
 def view_registration(row: EntityTaxRegistration) -> dict:
     return {
         "id": row.id, "seller_entity_id": row.seller_entity_id, "jurisdiction_id": row.jurisdiction_id,
@@ -894,6 +904,7 @@ def view_registration(row: EntityTaxRegistration) -> dict:
         "number_check": _number_check(row),
         "verification_expires_at": row.verification_expires_at, "evidence_ref": row.evidence_ref,
         "evidence_attached": row.evidence_file_id is not None, "certificates": _certificates(row),
+        "date_confirmed_at": _date_confirmed(row),
         "notes": row.notes, "created_by": row.created_by, "created_at": row.created_at,
         "number_check_beside": number_check.view_beside(row),
         "check_state": row.check_state, "pending_changes": number_check.own_changes(row) or None,

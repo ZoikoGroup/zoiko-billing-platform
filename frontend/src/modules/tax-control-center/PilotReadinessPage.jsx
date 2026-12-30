@@ -10,6 +10,7 @@ import { CERTIFICATION_READERS, RELEASE_SIGNATORY, TAX_PUBLISHER, canReadCertifi
 import GoNoGo from "./GoNoGo";
 import PauseDrill from "./PauseDrill";
 import PilotCompanies from "./PilotCompanies";
+import PilotLogos from "./PilotLogos";
 import { getFilingPreview, getPilotReconciliations, getPilotTenants, getReadiness, tickTenantTest } from "./pilotService";
 import { CountryFlag, InlineError, MUTED, PANEL, STRONG, TaxStatusBadge, countryName, formatShortDate, formatShortDateTime } from "./shared";
 
@@ -185,6 +186,7 @@ export default function PilotReadinessPage() {
       )}
       <PilotCompanies key={`pilots-${country}`} pilots={tenants.filter((t) => !t.country || t.country === country)} scopes={data?.items || []} place={countryName(COUNTRIES.find((c) => c.key === country).code)}
         roles={roles} me={user.id} focus={params.get("pilot")} onChanged={() => setReload((n) => n + 1)} />
+      <PilotLogos logos={data?.logos} />
       <section className={PANEL} aria-label="Daily reconciliation">
         <h2 className={`text-base font-semibold ${STRONG}`}>Daily reconciliation</h2>
         {recs.length === 0 ? <p className={MUTED}>No reconciliation has run. It runs only for scopes that have pilot tenants.</p> : (

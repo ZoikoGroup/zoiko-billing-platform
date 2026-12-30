@@ -11,6 +11,7 @@ import {
   cancelMigration, decideMigration, getMigrationReadiness, listMigrations, requestMigration, rollBackMigration, runMigrationDryRun,
 } from "./governanceService";
 import { actionsChanged, sentTo } from "../../service/myActionsService";
+import { dryRunText } from "./dryRun";
 import { regimeIs } from "./regime";
 
 // Legacy -> governed tax for one seller (17 Dec 2026). Lives on the Regime screen; hidden until the rollout flag is on for the
@@ -88,8 +89,8 @@ export default function MigrationPanel({ entity, user, onChanged }) {
           )}
           {dry && (
             <div className="mt-3 text-sm" data-testid="dry-run">
-              <p className={STRONG}>{dry.summary.checked} recent invoice(s) checked: {dry.summary.differ} differ, {dry.summary.not_determined} not determined. {dry.note}</p>
-              <table className="mt-1 w-full text-xs">
+              <p className={STRONG}>{dryRunText(dry.summary, `${dry.summary.checked} recent invoice(s) checked: ${dry.summary.differ} differ, ${dry.summary.not_determined} not determined.`)} {dry.note}</p>
+              {dry.invoices.length > 0 && <table className="mt-1 w-full text-xs">
                 <caption className="sr-only">Governed tax against what was issued</caption>
                 <thead><tr className="text-left"><th>Invoice</th><th>Issued tax</th><th>Governed tax</th><th>Result</th></tr></thead>
                 <tbody>{dry.invoices.map((r) => (
@@ -97,7 +98,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
                     <td>{r.invoice_number}</td><td>{r.legacy_tax} {r.currency}</td><td>{r.governed_tax ?? "Not determined"}</td>
                     <td>{r.not_determined ? r.reason : r.differs ? `Differs by ${r.difference}` : "Same"}</td>
                   </tr>))}</tbody>
-              </table>
+              </table>}
               {dry.renewals?.length > 0 && <p className={`mt-1 text-xs ${MUTED}`}>{dry.renewals.length} subscription(s) renew soon. {dry.renewals[0].note}</p>}
             </div>
           )}

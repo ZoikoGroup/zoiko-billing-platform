@@ -293,6 +293,16 @@ def clash_message(clash: list) -> str:
 
 # ── dry run: nothing is saved ────────────────────────────────────────────────────────────────────────────────────
 
+NOTHING_TO_COMPARE = "No invoices yet, so there's nothing to compare. Moving now is safe."
+
+
+def dry_run_words(dry: dict) -> str:
+    """The result of a dry run in one sentence. A bare 0 says nothing, so an empty one says why (item 344)."""
+    if not dry["checked"]:
+        return NOTHING_TO_COMPARE
+    return f"{dry['checked']} checked, {dry['differ']} with a different tax, {dry['not_determined']} could not be worked out"
+
+
 def dry_run(db: Session, organization_id: int, entity_id: int, actor, *, limit: int = 10, determination=None) -> dict:
     """Quotes the last N issued invoices with governed tax inside a savepoint that is always rolled back, and compares
     with what was issued. Lists NOT DETERMINED cases. Saves nothing: no quote, no audit row, no regime change."""

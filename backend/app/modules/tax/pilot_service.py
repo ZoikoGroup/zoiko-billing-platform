@@ -298,7 +298,23 @@ def readiness(db: Session, country: str) -> dict:
                       "the two pilot signatures.",
             "no_scope": None if items else f"No {country} scope is registered yet.",
             # UK Part D, D5: the country launch checklist (read-only; approves nothing)
-            "launch": explain(db, launch)}
+            "launch": explain(db, launch), "logos": pilot_logos(db, country)}
+
+
+def pilot_logos(db: Session, country: str) -> list:
+    """Item 345, a row per pilot company of this country: the public address of its uploaded logo, which the page then loads itself.
+    That address is already on every invoice. A link the company typed to another website is not passed on: staff never open it from here."""
+    from app.core.logo_address import token_of
+    from app.modules.billing.models import BillingConfiguration
+
+    names = {r["organization_id"]: r["organization_name"] for s in _pilot_scopes(db, country) for r in list_pilot_tenants(db, s.id, named=True)}
+    out = []
+    for org, name in sorted(names.items()):
+        c = db.query(BillingConfiguration).filter(BillingConfiguration.organization_id == org).first()
+        url = ((c.invoice_logo_url or c.logo_url or "") if c is not None else "").strip()
+        ours = bool(url) and token_of(url) is not None
+        out.append({"organization_id": org, "organization_name": name, "kind": "uploaded" if ours else "link" if url else "none", "url": url if ours else None})
+    return out
 
 
 def _country_launch(db: Session, country: str):
