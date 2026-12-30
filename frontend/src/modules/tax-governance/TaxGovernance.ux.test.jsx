@@ -201,7 +201,7 @@ describe("Overview KPI strip", () => {
     svc.getLiabilityReport.mockResolvedValue({ rows: [], by_currency: { GBP: { tax_collected: "120.50", tax_credited: "0", net_liability: "120.50" } } });
     mount("overview");
     const strip = await screen.findByTestId("kpi-strip");
-    expect(within(strip).getByText("0 of 1")).toBeInTheDocument();
+    expect(await within(strip).findByText("0 of 1")).toBeInTheDocument();       // the cards load one by one
     expect(await within(strip).findByText("3")).toBeInTheDocument();
     expect(await within(strip).findByText("£120.50")).toBeInTheDocument();
     const held = within(strip).getByTestId("kpi-held");
