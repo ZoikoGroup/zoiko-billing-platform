@@ -4,10 +4,11 @@ import { AlertTriangle, Plus } from "lucide-react";
 import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
-  GATES, GATE_STATUSES, MODES, SUPPLY_LABELS, TRANSACTION_CLASSES, TRANSACTION_CLASS_LABELS, copiedGates, emptyGates, evidenceProblem, gateCount, gateExample, gateProblems,
+  GATES, GATE_STATUSES, MODES, SUPPLY_LABELS, TRANSACTION_CLASSES, TRANSACTION_CLASS_LABELS, copiedGates, emptyGates, listClassLabel, listModeLabel, evidenceProblem, gateCount, gateTextProblem, gateExample, gateProblems,
   mandatoryGates, shortClassLabel,
 } from "./gates";
 import MarketPauseCard from "./MarketPauseCard";
+import { CodeHash } from "./RulePackDetail";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
 import {
@@ -16,15 +17,17 @@ import {
 } from "./taxRegistryService";
 import {
   CountryFlag, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
-  TaxTable, ValidationList, VersionTimeline, apiEnum, countryName, humanize, useApprovalVerdict, useCursorList, usePeopleNames, useReferenceList,
-  ShowWithdrawn, WithdrawnNote, useStepUp, useSuccessToast, useWithdraw, errorNode, CountryCell, countryOfJurisdiction } from "./shared";
+  TaxTable, ValidationList, VersionTimeline, apiEnum, countryName, humanize, statusText, useApprovalVerdict, useCursorList, usePeopleNames, useReferenceList,
+  HideClosed, WithdrawnNote, useStepUp, useSuccessToast, useWithdraw, errorNode, CountryCell, countryOfJurisdiction } from "./shared";
 import {
   ACTION_HELP, FIELD_HELP, GuideBar, GuidedField, GuideLayout, LAST_CHANGE, REJECT_START, STEP_CARDS, needsMyAction, plainError,
   useActions, useCountryChoice, useListTools, useOpenFromLink, versionDone, withHelp,
 } from "./guide";
 import { plainProblems } from "./plainText";
 import { InsertReference, ownReference, useGateReferences } from "./gateReferences";
+import { marketItem } from "./itemLabels";
 import { MarketDuties, MarketPartWarning } from "./separation";
+import { MarketBatch, marketGroups } from "./MarketBatch";
 
 import { platformRolesOf } from "../../config/roles";
 /* P6 Market availability: jurisdiction × tax type × transaction class -> the
@@ -51,7 +54,7 @@ const NEXT = [
 ];
 const AFTER = {
   ACTIVE: "Nothing: it is live.", SCHEDULED: "Nothing: it goes live by itself at the scheduled time.", SUPERSEDED: "Nothing: a newer version replaced it.",
-  ROLLED_BACK: "Nothing: it was rolled back.", REJECTED: "Nothing: it was rejected. Draft a new version if needed.",
+  ROLLED_BACK: "Nothing: it was rolled back.", REJECTED: "Nothing: it was rejected. Draft a corrected copy if it is still needed.",
   WITHDRAWN: "Nothing: it was withdrawn. Draft a new version if needed.",
 };
 const VERSION_DONE = versionDone("market_availability");
@@ -157,6 +160,8 @@ export function GateEditor({ mode, gates, onChange, existing = null, country }) 
         const entry = gates[g.key] || {};
         const base = `gate-${g.key}`;
         const evidence = evidenceProblem(g, entry);
+        const text = gateTextProblem(g, entry, existing?.id);                // item 178
+        const wrongRef = evidence || (text?.field === "evidence_ref" ? text.text : null), wrongNotes = text?.field === "notes" ? text.text : null;
         const others = problems[g.key].filter((p) => p !== evidence);
         return (
           <div key={g.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
@@ -168,17 +173,20 @@ export function GateEditor({ mode, gates, onChange, existing = null, country }) 
                 <Select id={`${base}-status`} value={entry.status} onChange={(v) => update(g.key, "status", v)}
                         options={opts(GATE_STATUSES)} placeholder="" />
               </GuidedField>
-              <GuidedField label="Evidence ref" htmlFor={`${base}-ev`} help={FIELD_HELP.gate_evidence} error={evidence} className="lg:col-span-2">
+              <GuidedField label="Evidence ref" htmlFor={`${base}-ev`} help={FIELD_HELP.gate_evidence} error={wrongRef} className="lg:col-span-2">
                 <input autoComplete="off" id={`${base}-ev`} className={FORM_CONTROL_CLASS} value={entry.evidence_ref || ""} placeholder={gateExample(g, country)}
-                       aria-invalid={evidence ? true : undefined}
+                       aria-invalid={wrongRef ? true : undefined}
                        onChange={(e) => update(g.key, "evidence_ref", e.target.value)} maxLength={1000} />
                 <InsertReference gate={g} refs={refs} existing={existing} value={entry.evidence_ref} onPick={(v) => update(g.key, "evidence_ref", v)} />
               </GuidedField>
-              <GuidedField label="Notes" htmlFor={`${base}-notes`} className="sm:col-span-2 lg:col-span-3">
-                <input autoComplete="off" id={`${base}-notes`} className={FORM_CONTROL_CLASS} value={entry.notes || ""}
+              <GuidedField label="Notes" htmlFor={`${base}-notes`} error={wrongNotes} className="sm:col-span-2 lg:col-span-3">
+                <input autoComplete="off" id={`${base}-notes`} aria-invalid={wrongNotes ? true : undefined} className={FORM_CONTROL_CLASS} value={entry.notes || ""}
                        onChange={(e) => update(g.key, "notes", e.target.value)} />
               </GuidedField>
             </FormGrid>
+            {g.no === "07" && !existing && (
+              <p className={`mt-2 text-xs ${MUTED}`}>Leave this gate empty for now. It names this market&apos;s own number, which the market gets when the draft is saved.</p>
+            )}
             {others.length > 0 && (
               <ul className="mt-2 list-disc pl-5 text-xs text-amber-900 dark:text-amber-200" aria-label={`Gate ${g.no} problems`}>
                 {others.map((p) => <li key={p}>{p}</li>)}
@@ -217,26 +225,33 @@ function CopyGates({ markets, onCopy }) {
   );
 }
 
-const CLOSED = ["REJECTED", "WITHDRAWN"];
+/** Decided against or replaced: out of the list until asked for (item 183). */
+const CLOSED = ["REJECTED", "WITHDRAWN", "SUPERSEDED", "ROLLED_BACK"];
+const isClosed = (v) => CLOSED.includes(v.status);
 
-function AvailabilityFormModal({ open, existing, markets = [], onClose, onDone }) {
-  const jurisdictions = useAllJurisdictions(open && !existing);
-  const taxTypes = useReferenceList(listTaxTypes, open && !existing);
+/** `copyOf`: a rejected version to start a new draft from (item 181). Nothing links the two, and the old one is not touched. */
+function AvailabilityFormModal({ open, existing, copyOf, markets = [], onClose, onDone }) {
+  const jurisdictions = useAllJurisdictions(open && !existing && !copyOf);
+  const taxTypes = useReferenceList(listTaxTypes, open && !existing && !copyOf);
   const base = useId();
   const blank = { jurisdiction_id: "", tax_type_id: "", transaction_class: "B2B_SERVICES", mode: "REFERENCE_ONLY",
                   tenant_config_permitted: false, notes: "", gates: emptyGates() };
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const place = existing?.jurisdiction_id ?? form.jurisdiction_id;
-  const siblings = markets.filter((m) => m.id !== existing?.id && place && String(m.jurisdiction_id) === String(place) && !CLOSED.includes(m.status)
+  const fixed = existing || copyOf;                         // whose country, tax and class these are
+  const place = fixed?.jurisdiction_id ?? form.jurisdiction_id;
+  const siblings = markets.filter((m) => m.id !== existing?.id && place && String(m.jurisdiction_id) === String(place) && !["REJECTED", "WITHDRAWN"].includes(m.status)
     && GATES.some((g) => m.gates?.[g.key]?.evidence_ref));
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setForm(existing ? { ...blank, ...existing, gates: { ...emptyGates(), ...(existing.gates || {}) }, notes: existing.notes || "" } : blank);
+    setForm(existing ? { ...blank, ...existing, gates: { ...emptyGates(), ...(existing.gates || {}) }, notes: existing.notes || "" }
+      : copyOf ? { ...blank, jurisdiction_id: copyOf.jurisdiction_id, tax_type_id: copyOf.tax_type_id, transaction_class: copyOf.transaction_class, mode: copyOf.mode,
+                   tenant_config_permitted: Boolean(copyOf.tenant_config_permitted), gates: copiedGates(copyOf.gates) }
+        : blank);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing]);
+  }, [open, existing, copyOf]);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e }));
 
   const submit = async () => {
@@ -244,6 +259,12 @@ function AvailabilityFormModal({ open, existing, markets = [], onClose, onDone }
     if (wrong.length) {
       setError(`Correct the evidence ref of gate ${wrong.map((g) => g.no).join(", ")} first.`);
       document.getElementById(`gate-${wrong[0].key}-ev`)?.focus();
+      return;
+    }
+    const left = GATES.map((g) => [g, gateTextProblem(g, form.gates[g.key], existing?.id)]).filter(([, p]) => p);
+    if (left.length) {
+      setError(`Correct gate ${left.map(([g]) => g.no).join(", ")} first: ${left[0][1].text}`);
+      document.getElementById(`gate-${left[0][0].key}-${left[0][1].field === "notes" ? "notes" : "ev"}`)?.focus();
       return;
     }
     setBusy(true);
@@ -268,21 +289,28 @@ function AvailabilityFormModal({ open, existing, markets = [], onClose, onDone }
 
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} size="lg" icon={Plus}
-               title={existing ? `Amend availability #${existing.id}` : "Draft market availability"}
+               title={existing ? `Amend availability #${existing.id}` : copyOf ? `Draft a corrected copy of #${copyOf.id}` : "Draft market availability"}
                submitLabel={existing ? "Save changes" : "Save draft"}
                description="A draft changes nothing until it is validated, approved by a second person and published.">
+      {copyOf && (
+        <div data-testid="copy-of" className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-800 dark:bg-blue-950">
+          <p className={`font-semibold ${STRONG}`}>Copied from {marketItem(copyOf)}</p>
+          {copyOf.rejection_reason && <p className={`break-words ${STRONG}`}>Why it was rejected: {copyOf.rejection_reason}</p>}
+          <p className={MUTED}>Correct what the reason says, then save. Gate 07 is empty: the new draft gets its own number. #{copyOf.id} stays rejected.</p>
+        </div>
+      )}
       <FormGrid>
         <GuidedField label="Jurisdiction" htmlFor={`${base}-j`} required help="The country, or the state or province, whose tax this is.">
-          {existing ? (
-            <input autoComplete="off" id={`${base}-j`} className={FORM_CONTROL_CLASS} value={existing.jurisdiction_code || existing.jurisdiction_id} disabled />
+          {fixed ? (
+            <input autoComplete="off" id={`${base}-j`} className={FORM_CONTROL_CLASS} value={fixed.jurisdiction_code || fixed.jurisdiction_id} disabled />
           ) : (
             <Select id={`${base}-j`} value={form.jurisdiction_id} onChange={set("jurisdiction_id")} required placeholder="Choose…"
                     options={jurisdictions.map((j) => ({ value: j.id, label: `${j.code} — ${j.name}` }))} />
           )}
         </GuidedField>
         <GuidedField label="Tax type" htmlFor={`${base}-t`} required help="The tax, such as VAT or GST.">
-          {existing ? (
-            <input autoComplete="off" id={`${base}-t`} className={FORM_CONTROL_CLASS} value={existing.tax_type || existing.tax_type_id} disabled />
+          {fixed ? (
+            <input autoComplete="off" id={`${base}-t`} className={FORM_CONTROL_CLASS} value={fixed.tax_type || fixed.tax_type_id} disabled />
           ) : (
             <Select id={`${base}-t`} value={form.tax_type_id} onChange={set("tax_type_id")} required placeholder="Choose…"
                     options={taxTypes.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` }))} />
@@ -291,7 +319,7 @@ function AvailabilityFormModal({ open, existing, markets = [], onClose, onDone }
         <GuidedField label="Transaction class" htmlFor={`${base}-c`} required help="What is sold and to whom. Each class is opened separately.">
           <Select id={`${base}-c`} value={form.transaction_class} onChange={set("transaction_class")}
                   options={TRANSACTION_CLASSES.map((v) => ({ value: v, label: TRANSACTION_CLASS_LABELS[v] }))}
-                  placeholder="" disabled={Boolean(existing)} />
+                  placeholder="" disabled={Boolean(fixed)} />
           <ClassSupport jurisdictionId={form.jurisdiction_id} taxTypeId={form.tax_type_id} value={form.transaction_class} />
         </GuidedField>
         <GuidedField label="Mode" htmlFor={`${base}-m`} required help={FIELD_HELP.mode}>
@@ -303,7 +331,7 @@ function AvailabilityFormModal({ open, existing, markets = [], onClose, onDone }
         Tenants may configure their own approved rate here (needs gate 01 PASSED)
       </label>
       <CopyGates key={place || "none"} markets={siblings} onCopy={(m) => setForm((f) => ({ ...f, gates: copiedGates(m.gates) }))} />
-      <GateEditor existing={existing} country={existing?.jurisdiction_code || jurisdictions.find((j) => String(j.id) === String(form.jurisdiction_id))?.code} mode={form.mode} gates={form.gates} onChange={(gates) => setForm((f) => ({ ...f, gates }))} />
+      <GateEditor existing={existing} country={fixed?.jurisdiction_code || jurisdictions.find((j) => String(j.id) === String(form.jurisdiction_id))?.code} mode={form.mode} gates={form.gates} onChange={(gates) => setForm((f) => ({ ...f, gates }))} />
       <GuidedField label="Notes" htmlFor={`${base}-n`}>
         <textarea autoComplete="off" id={`${base}-n`} rows={2} className={FORM_CONTROL_CLASS} value={form.notes} onChange={set("notes")} />
       </GuidedField>
@@ -324,6 +352,27 @@ export function AvailabilityFacts({ version }) {
   );
 }
 
+/** Item 194: a gate's text, wrapped, with each long hash as its first and last 8 characters and a copy button. */
+function GateText({ label, text }) {
+  const parts = String(text).split(/\b([0-9a-f]{40,128})\b/i);
+  return (
+    <p className={`mt-1 break-words text-xs [overflow-wrap:anywhere] ${MUTED}`}>
+      <span className="font-semibold">{label}:</span>{" "}
+      {parts.map((p, i) => (i % 2 ? <CodeHash key={i} hash={p} label={`hash in ${label.toLowerCase()}`} ends /> : p))}
+    </p>
+  );
+}
+
+/** Item 230: the market rests on an older evidence of its source while the newest one has none yet. Information only. */
+export function SourceFallbacks({ version }) {
+  return (version.source_fallbacks || []).map((f) => (
+    <p key={`${f.gate}-${f.message}`} data-testid="source-fallback" className="mt-1 flex items-start gap-1.5 rounded-lg bg-amber-50 p-2 text-xs font-medium text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+      <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">Gate {GATES.find((g) => g.key === f.gate)?.no || f.gate}: {f.message}</span>
+    </p>
+  ));
+}
+
 /** Every launch gate with its evidence. What a reference says is judged only while the version can still be changed. */
 export function GateList({ version }) {
   const problems = useMemo(() => gateProblems(version.mode, version.gates || {},
@@ -334,7 +383,8 @@ export function GateList({ version }) {
       {version.mode === "PROVIDER_APPROVED" && (
         <p className={`mb-2 text-xs ${MUTED}`}>Provider market: gate 05 must be PASSED with evidence (rule G1).</p>
       )}
-      <ul className="space-y-2">
+      <SourceFallbacks version={version} />
+      <ul className="mt-2 space-y-2">
         {GATES.map((g) => {
           const entry = version.gates?.[g.key] || {};
           return (
@@ -343,13 +393,12 @@ export function GateList({ version }) {
                 <span className={`text-sm font-semibold ${STRONG}`}>{g.no} · {g.label}</span>
                 <TaxStatusBadge status={entry.status || "NOT_STARTED"} />
               </div>
-              <p className={`mt-1 text-xs ${MUTED}`}>
-                Evidence: {entry.evidence_ref || "—"}{entry.notes ? ` · Notes: ${entry.notes}` : ""}
-              </p>
+              <GateText label="Evidence" text={entry.evidence_ref || "—"} />
+              {entry.notes && <GateText label="Notes" text={entry.notes} />}
               {(version.gate_warnings || []).filter((w) => w.gate === g.key).map((w) => (
                 <p key={w.message} data-testid={`gate-warning-${g.no}`} className="mt-1 flex items-start gap-1.5 text-xs font-medium text-amber-900 dark:text-amber-200">
                   <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 break-words">This gate {w.message}. {w.refused && EDITABLE.includes(version.status) ? "The market can't be validated until you choose another source with Amend." : "Check it before you go on."}</span>
+                  <span className="min-w-0 break-words">This gate {w.message}. {w.refused && EDITABLE.includes(version.status) ? w.message.startsWith("cites") ? "The market can't be validated until you choose another source with Amend." : "The market can't be validated until you correct this with Amend." : "Check it before you go on."}</span>
                 </p>
               ))}
               {problems[g.key].length > 0 && (
@@ -367,7 +416,7 @@ const GATE_07 = GATES.find((g) => g.no === "07").key;
 /** Nothing written in gate 07 yet, and nobody said it doesn't apply or failed. */
 const gate07Open = (version) => { const g = version.gates?.[GATE_07] || {}; return !g.evidence_ref && ["NOT_STARTED", "PASSED", undefined].includes(g.status); };
 
-function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
+function AvailabilityDetail({ version, user, onChanged, onEdit, onCopy, highlight }) {
   const toast = useSuccessToast();
   const actions = useActions({ onDone: (r) => onChanged(r), done: DONE, toast });
   const { act, asking: reasonFor } = actions;
@@ -390,7 +439,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
     3: version.approved_at && { by: by(version.checker_user_id), at: version.approved_at },
     4: version.published_at && { by: by(version.publisher_user_id), at: version.published_at },
   };
-  const withdraw = useWithdraw({ version, editable: EDITABLE, canWrite, user, noun: "availability version", actions,
+  const withdraw = useWithdraw({ version, item: marketItem(version), editable: EDITABLE, canWrite, user, noun: "availability version", actions,
     onWithdraw: (reason) => act("withdraw", () => availabilityAction(version.id, "withdraw", { reason }), reason) });
 
   return (
@@ -408,6 +457,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
           { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => actions.ask("reject", { text: REJECT_START, mustAdd: true }) },
           { key: "publish", label: "Publish", variant: primary(4), hidden: !canApprove || s !== "APPROVED", reason: fallback,
             onClick: () => setPublishing({}) },
+          { key: "copy", label: "Draft a corrected copy", variant: "primary", hidden: !canWrite || s !== "REJECTED", onClick: onCopy },
           withdraw.action,
         ])} />
       <WithdrawnNote version={version} />
@@ -430,14 +480,14 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
         <VersionTimeline version={version} />
       </div>
       {withdraw.modal}
-      <PublishModal open={Boolean(publishing)} initial={publishing?.form} version={version} noun="availability version" busy={false} error={publishing?.error}
+      <PublishModal item={marketItem(version)} open={Boolean(publishing)} initial={publishing?.form} version={version} noun="availability version" busy={false} error={publishing?.error}
                     onCancel={() => setPublishing(null)}
                     onSubmit={(when, form) => { setPublishing(null);
                       act("publish", () => stepUp.run((body) => availabilityAction(version.id, "publish", { ...when, ...body }))
                         .catch((err) => { setPublishing({ form, error: plainError(err) }); return null; })); }}>
         <MarketPartWarning versionId={version.id} />
       </PublishModal>
-      <ReasonModal {...actions.dialog} busy={false}
+      <ReasonModal {...actions.dialog} item={marketItem(version)} busy={false}
                    minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
                    title={{ reject: "Reject this availability version", approve: "Approve this availability version" }[reasonFor] || "Submit for approval"}
                    description={reasonFor === "approve" ? `Check the mode and every gate on this page first. Approving needs MFA. ${ACTION_HELP.availability.approve}` : ACTION_HELP.availability[reasonFor]}
@@ -456,21 +506,48 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, highlight }) {
   );
 }
 
+/** Item 183: how many versions count per country, and how far they are. Closed ones never count. */
+function CountrySummary({ versions, country }) {
+  const byCountry = new Map();
+  for (const v of versions) {
+    const code = countryOfJurisdiction(v.jurisdiction_code);
+    if (country && code !== country) continue;
+    const statuses = byCountry.get(code) || byCountry.set(code, new Map()).get(code);
+    statuses.set(v.status, (statuses.get(v.status) || 0) + 1);
+  }
+  if (!byCountry.size) return null;
+  return (
+    <ul aria-label="Current versions by country" className="mb-4 flex flex-wrap gap-x-6 gap-y-2">
+      {[...byCountry].sort(([a], [b]) => (countryName(a) || "").localeCompare(countryName(b) || "")).map(([code, statuses]) => {
+        const n = [...statuses.values()].reduce((a, b) => a + b, 0);
+        return (
+          <li key={code} data-testid={`country-summary-${code}`} className={`flex flex-wrap items-center gap-x-2 text-sm ${STRONG}`}>
+            <CountryFlag code={code} /><span className="font-semibold">{countryName(code) || code}</span>
+            <span className={MUTED}>{n} current: {[...statuses].map(([s, k]) => `${k} ${statusText(s).toLowerCase()}`).join(", ")}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export default function MarketAvailabilityScreen({ user }) {
-  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const [hideClosed, setHideClosed] = useState(true);
   const list = useCursorList(({ cursor }) => listMarketAvailability({
-    includeWithdrawn: showWithdrawn, cursor }), [showWithdrawn], { all: true });
+    includeWithdrawn: !hideClosed, cursor }), [hideClosed], { all: true });
+  const current = list.items.filter((v) => !isClosed(v));
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const [saves, setSaves] = useState(0);
+  const [batchNotice, setBatchNotice] = useState(null);
   const [country, setCountry] = useCountryChoice();
   useOpenFromLink(list.items, setOpen);
   const gatesPassed = (r) => { const c = gateCount(r.mode, r.gates); return c.passed / c.required; };
   const tools = useListTools({
-    items: list.items, noun: "versions", country, setCountry, countryOf: (r) => countryOfJurisdiction(r.jurisdiction_code), needsMe: needsMyAction(user),
+    items: hideClosed ? current : list.items, noun: "versions", country, countryCodes: list.items.map((r) => countryOfJurisdiction(r.jurisdiction_code)), setCountry, countryOf: (r) => countryOfJurisdiction(r.jurisdiction_code), needsMe: needsMyAction(user),
     searchText: (r) => `#${r.id} ${r.jurisdiction_code} ${countryName(countryOfJurisdiction(r.jurisdiction_code)) || ""} ${r.tax_type} ${TRANSACTION_CLASS_LABELS[r.transaction_class] || ""} ${r.transaction_class} ${humanize(r.mode)}`,
-    more: <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />,
+    more: <HideClosed checked={hideClosed} onChange={setHideClosed} />,
   });
 
   const columns = [
@@ -480,11 +557,12 @@ export default function MarketAvailabilityScreen({ user }) {
                    sub={r.jurisdiction_code && r.jurisdiction_code !== countryOfJurisdiction(r.jurisdiction_code) ? r.jurisdiction_code : null} />
     ) },
     { key: "market", label: "Market", nowrap: true, sort: "text", sortValue: (r) => `${r.jurisdiction_code} ${r.tax_type}`, render: (r) => `${r.jurisdiction_code} · ${r.tax_type}` },
-    { key: "transaction_class", label: "Class", sort: "text", sortValue: (r) => TRANSACTION_CLASS_LABELS[r.transaction_class] || r.transaction_class, render: (r) => <span className="block min-w-[12rem]"><ClassLabel value={r.transaction_class} /></span> },
-    { key: "mode", label: "Mode", sort: "text", sortValue: (r) => humanize(r.mode), render: (r) => humanize(r.mode) },
+    { key: "transaction_class", label: "Class", sort: "text", sortValue: (r) => TRANSACTION_CLASS_LABELS[r.transaction_class] || r.transaction_class, nowrap: true,
+      render: (r) => <span title={`${TRANSACTION_CLASS_LABELS[r.transaction_class] || humanize(r.transaction_class)} (${r.transaction_class})`}>{listClassLabel(r.transaction_class)}</span> },
+    { key: "mode", label: "Mode", sort: "text", sortValue: (r) => humanize(r.mode), nowrap: true, render: (r) => <span title={humanize(r.mode)}>{listModeLabel(r.mode) || humanize(r.mode)}</span> },
     { key: "gates", label: "Gates passed", sort: "number", sortValue: gatesPassed, render: (r) => gateCount(r.mode, r.gates).text },
     { key: "status", label: "Status", sort: "status", render: (r) => <TaxStatusBadge status={r.status} /> },
-    LAST_CHANGE,
+    { ...LAST_CHANGE, low: true },
   ];
 
   return (
@@ -500,16 +578,24 @@ export default function MarketAvailabilityScreen({ user }) {
                              onClick={() => setForm({ existing: null })}>Draft availability</Button>}
       </div>
       <InlineError message={list.error} />
+      {batchNotice && <p role="status" className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{batchNotice}</p>}
+      {canApproveTaxRegistry(platformRolesOf(user)) && marketGroups(current.filter((v) => v.status === "APPROVED" && !approveBlockedReason(user, v)),
+        { country: (v) => countryOfJurisdiction(v.jurisdiction_code), tax: (v) => `${v.jurisdiction_code} ${v.tax_type}` }).map((g) => (
+        <MarketBatch key={g.key} group={g} actions={["publish"]} waitingWord="are approved and wait to be published" labelOf={marketItem}
+          contentOf={(v) => <><MarketPartWarning versionId={v.id} /><AvailabilityFacts version={v} /><SourceFallbacks version={v} /></>}
+          onDone={(text) => { setBatchNotice(text); list.reload(); }} />
+      ))}
+      <CountrySummary versions={current} country={country} />
       {tools.toolbar}
-      <TaxTable caption="Market availability versions" sortName="availability" columns={columns} rows={tools.rows} onOpen={setOpen} cards
+      <TaxTable dim={isClosed} caption="Market availability versions" sortName="availability" columns={columns} rows={tools.rows} onOpen={setOpen} cards
                 empty={list.loading ? "Loading…" : tools.active ? "No availability versions match these filters." : "No availability versions."} />
       <LoadMore list={list} noun="versions" />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} size="drawer"
                    title={open && <AvailabilityTitle version={open} />} label={open ? availabilityLabel(open) : ""}>
-        {open && <AvailabilityDetail key={open.id} highlight={saves} version={open} user={user} onEdit={() => setForm({ existing: open })}
+        {open && <AvailabilityDetail key={open.id} highlight={saves} version={open} user={user} onEdit={() => setForm({ existing: open })} onCopy={() => setForm({ copyOf: open })}
                                      onChanged={(updated) => { setOpen(updated); list.reload(); }} />}
       </DetailModal>
-      <AvailabilityFormModal open={Boolean(form)} existing={form?.existing} markets={list.items} onClose={() => setForm(null)}
+      <AvailabilityFormModal open={Boolean(form)} existing={form?.existing} copyOf={form?.copyOf} markets={list.items} onClose={() => setForm(null)}
                              onDone={(saved) => { setForm(null); if (saved?.id) { setOpen(saved); setSaves((n) => n + 1); } list.reload(); }} />
     </section>
     </div>

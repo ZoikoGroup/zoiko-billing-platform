@@ -114,7 +114,8 @@ describe("legal entities (T2)", () => {
     fireEvent.focus(state);
     fireEvent.change(state, { target: { value: "telan" } });
     fireEvent.mouseDown(await within(dialog).findByRole("option", { name: /Telang/ }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add entity" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check and add" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Check the new company" })).getByRole("button", { name: "Add entity" }));
     await waitFor(() => expect(svc.createLegalEntity).toHaveBeenCalledWith({
       entity_code: "IN1", legal_name: "Acme India", country_code: "IN", subdivision_code: "TS", timezone: "Asia/Kolkata" }));
   });
@@ -128,9 +129,10 @@ describe("legal entities (T2)", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/^Entity code/), { target: { value: "IN2" } });
     fireEvent.change(within(dialog).getByLabelText(/^Legal name/), { target: { value: "Acme" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add entity" }));
-    expect(await within(dialog).findByText("Use the short code, at most 6 characters.")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/String should/)).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check and add" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Check the new company" })).getByRole("button", { name: "Add entity" }));
+    expect(await screen.findByText("Use the short code, at most 6 characters.")).toBeInTheDocument();
+    expect(screen.queryByText(/String should/)).not.toBeInTheDocument();
   });
 
   it("blocks a state typed without a country, in plain words", async () => {
@@ -152,7 +154,8 @@ describe("legal entities (T2)", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/^Entity code/), { target: { value: "EU" } });
     fireEvent.change(within(dialog).getByLabelText(/^Legal name/), { target: { value: "Acme EU BV" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add entity" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check and add" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Check the new company" })).getByRole("button", { name: "Add entity" }));
     await waitFor(() => expect(svc.createLegalEntity).toHaveBeenCalledWith({ entity_code: "EU", legal_name: "Acme EU BV" }));
     cleanup();
     current.user = BILLING;
@@ -295,7 +298,7 @@ describe("activations (T4)", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "4" } });
     fireEvent.change(within(dialog).getByLabelText(/^Transaction class/), { target: { value: "B2B_SERVICES" } });
     const mode = within(dialog).getByLabelText(/^Mode/);
-    expect(within(mode).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose…", "Native rulepack approved (offered by the platform)"]);
+    expect(within(mode).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose…", "Native rule pack approved (offered by the platform)"]);
     fireEvent.change(mode, { target: { value: "NATIVE_RULEPACK_APPROVED" } });
     fireEvent.change(within(dialog).getByLabelText(/^Effective from/), { target: { value: "2026-01-01" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration/), { target: { value: "30" } });

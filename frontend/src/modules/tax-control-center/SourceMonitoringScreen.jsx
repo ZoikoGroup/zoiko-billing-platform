@@ -195,7 +195,7 @@ function Monitors({ user, monitors, dueCount = 0, reload }) {
         <ButtonHelp items={[reviewer && ["Check now", ACTION_HELP.monitor.check], reviewer && ["Check more often", ACTION_HELP.monitor.raise], reviewer && ["Propose change", ACTION_HELP.monitor.propose],
           decider && ["Approve change", ACTION_HELP.monitor.approve], decider && ["Reject change", ACTION_HELP.monitor.reject]].filter(Boolean)} />
       )}
-      <ReasonModal {...actions.dialog} busy={false} minLength={3} title={rejecting ? `Reject the change to ${rejecting.title}` : "Reject the change"} submitLabel="Reject change"
+      <ReasonModal {...actions.dialog} busy={false} item={rejecting ? `#${rejecting.id} · ${rejecting.title}` : null} minLength={3} title={rejecting ? `Reject the change to ${rejecting.title}` : "Reject the change"} submitLabel="Reject change"
                    description={ACTION_HELP.monitor.reject} onCancel={actions.stopAsking}
                    onSubmit={(reason) => { const key = actions.asking; actions.stopAsking(); act(key, () => decideMonitorChange(Number(key.split("-")[1]), false, { reason }), reason); }} />
       {toast.element}

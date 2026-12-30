@@ -76,7 +76,7 @@ export default function TaxControlCenterPage() {
         icon={FileStack}
         crumbs={[{ label: "Super Admin", href: "/super-admin/dashboard" }, { label: "Tax Control Center" }]}
       />
-      <ScrollRow activeKey={current.key}>
+      <ScrollRow activeKey={current.key} arrows>
       <nav aria-label="Tax Control Center sections" className="flex w-max min-w-full gap-1 rounded-2xl border border-slate-200 bg-slate-50/60 p-1 dark:border-slate-700 dark:bg-slate-900">
         {TAX_SECTIONS.map(({ key, label, icon: Icon }) => (
           <NavLink

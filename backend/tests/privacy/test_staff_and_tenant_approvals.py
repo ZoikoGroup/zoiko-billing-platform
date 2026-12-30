@@ -314,7 +314,10 @@ def test_a_company_that_has_billed_nothing_is_not_shown_as_finished(client_for, 
                                                       country_code="GB", address_line1="2 High Street", city="Leeds", postal_code="L1 1AA")
     s = _steps(client_for(two["admin"]), two, new)
     assert s["products"]["total"] == 0 and s["products"]["missing"] == 0 and s["products"]["done"] is False
-    assert s["products"]["others"]["missing"] >= 3 and s["customers"]["done"] is False
+    assert s["products"]["others"]["missing"] >= 3
+    # The customers step follows the country's customers (item 214): the fixture's UK ones are confirmed, whoever bills them.
+    here = s["customers"]["here"]
+    assert here["total"] > 0 and here["missing"] == 0 and s["customers"]["done"] is True
 
 
 # ── 60: a Finance Approver makes nothing and never decides their own work ───────────────────────────────────────
@@ -331,7 +334,7 @@ def test_a_finance_approver_cannot_create_billing_documents(db_session, client_f
 
 def test_a_finance_approver_never_approves_or_rejects_what_they_made(db_session, client_for, w, monkeypatch):
     """Someone who made a request in another role and is a Finance Approver now is still its maker."""
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce", "tax_registration.checker": "enforce"})
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce"})
     fa, org, cust = w["checker"], w["org"].id, w["customer"].id
     base = dict(organization_id=org, customer_id=cust, currency="GBP", reason="x", created_by=fa.id, is_active=True)
     cn = CreditNote(credit_note_number="CN-9", credit_note_type="adjustment", status=CreditNoteStatus.DRAFT, subtotal=Decimal("1"),

@@ -13,6 +13,7 @@ from app.modules.tax.enums import TenantApprovalStatus, TransactionClass
 from app.modules.tax.models import CustomerTaxAddress, EntityTaxActivation, EntityTaxRegistration, ProductTaxClassification
 from app.modules.tax.policy_service import MarketAvailabilityService
 from app.modules.tax.tenant_tax_service import TenantTaxService
+from tests.market_gates import draft_market
 from tests.conftest import make_customer, make_organization
 from tests.test_tax_phase3b_packs import GATES, NATIVE, UkVatDomesticServices, _user, build_world, publish_pack
 
@@ -23,7 +24,7 @@ DIGITAL = (TransactionClass.B2B_DIGITAL, TransactionClass.B2C_DIGITAL)
 def open_market(w, classes):
     svc = MarketAvailabilityService(w["db"])
     for cls in classes:
-        row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
+        row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
                         tax_type_id=w["gb"]["tax_type"].id, transaction_class=cls, mode=NATIVE, gates=GATES)
         svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
         svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="fixture")
@@ -105,7 +106,8 @@ def test_vat_number_is_format_checked_recorded_once_never_verified_and_shown_mas
     first = client.post(f"{BASE}/GB/registration", json=body)
     assert first.status_code == 200 and first.json()["result"] == "created", first.text
     assert client.post(f"{BASE}/GB/registration", json=body).json() == {"result": "exists",
-                                                                         "registration_id": first.json()["registration_id"]}
+                                                                         "registration_id": first.json()["registration_id"],
+                                                                         "waiting": True}
     rows = db.query(EntityTaxRegistration).filter(EntityTaxRegistration.seller_entity_id == eid).all()
     assert len(rows) == 1 and rows[0].registration_number == "GB123456789"
     step = client.get(f"{BASE}/GB", params={"seller_entity_id": eid}).json()["steps"]["registration"]

@@ -124,13 +124,12 @@ The specs give some actions to fewer roles than the system allowed (Billing Admi
 | Permanently delete customers (`customer.hard_delete`) | Org Admin, Billing Admin | Org Admin only (Billing Admin archives) |
 | Bulk-delete draft invoices (`invoice.bulk_delete_drafts`), bulk-delete products (`product.bulk_delete`) | Org Admin, Billing Admin | Org Admin only |
 
-Already in force for everyone, with no switch: the Finance Approver has accounting export and payout reconciliation (it only adds access), and a customer that has invoices or other billing documents cannot be permanently deleted (archive it instead).
+Already in force for everyone, with no switch: a new or changed registration waits for the Finance Approver whenever the organization has one, on every screen (since 30 Dec 2026, item 212; the `tax_registration.checker` switch was removed). It is stored as PENDING and not used for tax until a Finance Approver other than its maker approves; with a change, the registration stays as it was. Without a Finance Approver it takes effect at once and is marked "No tenant check". Registrations recorded earlier keep their record. Also: the Finance Approver has accounting export and payout reconciliation (it only adds access), and a customer that has invoices or other billing documents cannot be permanently deleted (archive it instead).
 
 **Held actions: the Finance Approver as checker.** These switches never refuse a role; they make the action wait for a second person when the organization has an active Finance Approver. An organization **without** a Finance Approver keeps today's flow in every mode.
 
 | Action (switch name) | Today | After enforce, when the organization has a Finance Approver |
 | --- | --- | --- |
-| New or changed registration (`tax_registration.checker`) | Takes effect when the Org Admin records it | Held (status PENDING, not used for tax) until a Finance Approver other than the proposer approves. A change waits too and the registration stays as it was. Registrations recorded before the switch stay effective. |
 | Activation request (`tax_activation.checker`) | Zoiko's tenant tax approver decides | The Finance Approver approves first (step 1 of 2), then Zoiko's tax approver. If the organization loses its last Finance Approver, today's flow applies. Requests created before the switch are not re-routed. |
 | Debit note (`debit_note.approval`) | Issued by the Billing Admin or Org Admin | Held with no number and no tax effect; issued when a Finance Approver other than the creator approves. Credit notes keep their existing maker-checker. |
 | Tax adjustment, debit kind (`tax_adjustment.approval`) | Issued at once | Same as a debit note |

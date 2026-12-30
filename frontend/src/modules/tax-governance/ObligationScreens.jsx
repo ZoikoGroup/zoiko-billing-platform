@@ -135,6 +135,11 @@ export function ObligationsScreen({ user }) {
               Valid from {shortDate(r.valid_from)}{r.valid_to ? ` to ${shortDate(r.valid_to)}` : ""} · recorded by {nameOf(r.created_by)} · evidence{" "}
               {r.evidence_attached ? "document attached" : r.evidence_ref ? `ref ${r.evidence_ref}` : "none"}
             </p>
+            {r.check_state === "pending" && (
+              <p role="note" className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                {r.status === "PENDING" ? "Waiting for your Finance Approver. It is not used for tax until they approve it." : "A change is waiting for your Finance Approver. Until then the registration stays as it is."}
+              </p>
+            )}
             {r.geo_review && (
               <p role="note" className="text-xs text-amber-900 dark:text-amber-200">
                 Country and state could not be worked out for this registration. Tax is calculated as before; ask your organization admin to check it with Zoiko.
@@ -178,6 +183,7 @@ export function ObligationsScreen({ user }) {
       <LoadMore list={bases} noun="legal bases" />
 
       <SimpleForm open={adding === "registration"} title="Add a registration" submitLabel="Add registration"
+                  description="If your organization has a Finance Approver, the registration waits for them. Without one it is used at once."
                   onClose={() => setAdding(null)}
                   fields={[
                     common[0],

@@ -28,7 +28,7 @@ import { productNameError, PRODUCT_NAME_MAX } from "./product-name";
 import { productPriceError } from "./product-price";
 import { taxRateProblem } from "../tax/tax-helpers";
 import { useSellerEntities } from "../tax/seller-entity-picker";
-import { CompanyField, ManualTaxHeading, TaxCodeField, TaxCodeNotice, requestTaxCode, useProductTaxSetup } from "./ProductTaxFields";
+import { CompanyField, ManualTaxHeading, TaxCodeField, TaxCodeNotice, requestTaxCode, taxNameFor, useProductTaxSetup, withSeller } from "./ProductTaxFields";
 
 const PRODUCT_STATUS_BADGE_OPTIONS = [
   { value: "active", label: "active", color: "bg-green-100 text-green-700" },
@@ -430,7 +430,7 @@ export default function ProductListPage() {
     if (amountError) { setFormError(amountError); setFormLoading(false); return; }
 
     try {
-      const { tax_code_choice: taxCode, ...fields } = newProduct;
+      const { tax_code_choice: taxCode, currency_picked: _picked, ...fields } = newProduct;
       const created = await productApi.create({
         ...fields,
         category_id: newProduct.category_id ? parseInt(newProduct.category_id) : undefined,
@@ -475,7 +475,7 @@ export default function ProductListPage() {
     if (amountError) { setFormError(amountError); setFormLoading(false); return; }
 
     try {
-      const { tax_code_choice: taxCode, ...fields } = editProduct;
+      const { tax_code_choice: taxCode, currency_picked: _picked, ...fields } = editProduct;
       await productApi.update(editProduct.id, {
         ...fields,
         category_id: editProduct.category_id ? parseInt(editProduct.category_id) : null,
@@ -707,7 +707,7 @@ export default function ProductListPage() {
           <div>
             <label htmlFor="product-f-preferred-currency" className="block text-sm font-medium text-slate-700 mb-1">Preferred Currency</label>
             <FullLabelSelect id="product-f-preferred-currency" value={data.currency || baseCurrency}
-              onChange={(e) => setData((p) => ({ ...p, currency: e.target.value }))}
+              onChange={(e) => setData((p) => ({ ...p, currency: e.target.value, currency_picked: true }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               {getCurrencySelectOptions().map((c) => (
                 <option key={c.value} value={c.value}>{c.value}</option>
@@ -743,10 +743,10 @@ export default function ProductListPage() {
 
       {(taxSetup.codes.length > 0 || companies.length > 1) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <TaxCodeField data={data} setData={setData} codes={taxSetup.codes} />
+          <TaxCodeField data={data} setData={setData} codes={taxSetup.codes} taxName={taxNameFor(companies, data.sold_by_entity_id)} />
           <CompanyField id="product-f-sold-by" label="Sold by" entities={companies} value={data.sold_by_entity_id}
-            onChange={(id) => setData((p) => ({ ...p, sold_by_entity_id: id }))}
-            hint="New invoices with this product start on this company. You can change it on the invoice." />
+            onChange={(id) => setData((p) => withSeller(p, companies, id))}
+            hint={`New invoices with this product start on this company. You can change it on the invoice.${data.id ? "" : " The currency follows the company until you choose one."}`} />
         </div>
       )}
 
@@ -789,7 +789,7 @@ export default function ProductListPage() {
             </div>
             {!taxSetup.allGoverned && (
               <div className={taxSetup.anyGoverned ? "space-y-4 rounded-xl border border-slate-200 p-3" : "space-y-4"}>
-                {taxSetup.anyGoverned && <ManualTaxHeading />}
+                {taxSetup.anyGoverned && <ManualTaxHeading taxName={taxNameFor(companies, data.sold_by_entity_id)} />}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="product-tax-rate" className="block text-sm font-medium text-slate-700 mb-1">Tax Rate (%)</label>

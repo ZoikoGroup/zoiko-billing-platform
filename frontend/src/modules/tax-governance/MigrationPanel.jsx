@@ -8,6 +8,7 @@ import { DECISION_REASON_MIN, InlineError, MUTED, STRONG, TaxStatusBadge } from 
 import {
   cancelMigration, decideMigration, getMigrationReadiness, listMigrations, requestMigration, rollBackMigration, runMigrationDryRun,
 } from "./governanceService";
+import { actionsChanged, sentTo } from "../../service/myActionsService";
 import { regimeIs } from "./regime";
 
 // Legacy -> governed tax for one seller (17 Dec 2026). Lives on the Regime screen; hidden until the rollout flag is on for the
@@ -18,7 +19,7 @@ const MARK = { ok: "Ready", blocker: "Fix first", warning: "Check", info: "For y
 const STEP = { REQUESTED: "Waiting for your Finance Approver", APPROVED: "Waiting for Zoiko to confirm", CONFIRMED: "Confirmed; switches on the effective date",
   APPLIED: "Switched to governed tax", REJECTED: "Rejected", ROLLED_BACK: "Rolled back", CANCELLED: "Cancelled" };
 
-export default function MigrationPanel({ entity, user }) {
+export default function MigrationPanel({ entity, user, onChanged }) {
   const id = useId();
   const [state, setState] = useState({ loading: true, enabled: true });
   const [ready, setReady] = useState(null);
@@ -27,6 +28,7 @@ export default function MigrationPanel({ entity, user }) {
   const [date, setDate] = useState("");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
+  const [self, setSelf] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -46,11 +48,15 @@ export default function MigrationPanel({ entity, user }) {
 
   const act = async (fn, okText) => {
     setBusy(true); setError(null); setNotice(null);
-    try { await fn(); setNotice(okText); setNote(""); await load(); }
+    try { await fn(); setNotice(okText); setNote(""); setSelf(false); await load(); actionsChanged(); return true; }
     catch (err) { setError(err?.message || err?.detail || "That could not be done."); }
     finally { setBusy(false); }
   };
 
+  /** Item 227: who may decide this request. The server says so for this person, and refuses the rest whatever is shown here. */
+  const mayDecide = (m) => m.status === "REQUESTED" && canDecide && m.can_decide !== false;
+  const decide = (m, yes) => act(() => decideMigration(m.id, yes, { reason: note.trim(), ...(m.needs_confirmation ? { confirm_self_approval: self } : {}) }), yes ? "Approved. Zoiko confirms next." : "Rejected.")
+    .then((ok) => ok && onChanged?.());
   if (state.loading || !state.enabled) return null;
   if (regimeIs(entity.tax_regime, "GOVERNED") && items.length === 0) return null;
   const open = items.some((m) => ["REQUESTED", "APPROVED", "CONFIRMED"].includes(m.status));
@@ -93,13 +99,16 @@ export default function MigrationPanel({ entity, user }) {
               {dry.renewals?.length > 0 && <p className={`mt-1 text-xs ${MUTED}`}>{dry.renewals.length} subscription(s) renew soon. {dry.renewals[0].note}</p>}
             </div>
           )}
+          {isAdmin && !open && ready.sale_types_waiting?.length > 0 && (
+            <p className="mt-3 text-sm text-slate-700" data-testid="move-with-sale-types">Your sale types are still waiting for Zoiko. You can ask for the move now, and Zoiko decides them together.</p>
+          )}
           {isAdmin && !open && (
-            <form className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr]" onSubmit={(e) => { e.preventDefault(); act(() => requestMigration({ seller_entity_id: entity.id, effective_date: date, reason: reason.trim() }), "Request sent to your Finance Approver."); }}>
+            <form className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr]" onSubmit={(e) => { e.preventDefault(); act(() => requestMigration({ seller_entity_id: entity.id, effective_date: date, reason: reason.trim() }), "Request sent. The line below says who decides it.").then((ok) => { if (!ok) return; onChanged?.(); listMigrations(entity.id).then((r) => sentTo(user?.role, `regime_migration:${(r.items || []).find((x) => x.status === "REQUESTED")?.id}`)).then((r) => { if (r?.text) setNotice(`Request sent. ${r.text}.`); }).catch(() => {}); }); }}>
               <div><label htmlFor={`${id}-d`} className="block text-xs font-medium">Effective date</label>
                 <DateInput id={`${id}-d`} value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
               <div><label htmlFor={`${id}-r`} className="block text-xs font-medium">Reason</label>
                 <input id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
-              <ReasonButton type="submit" size="sm" loading={busy} reason={!ready.ready ? 'Fix the items marked "Fix first" first.' : !date ? "Choose an effective date first." : reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Request the move</ReasonButton>
+              <ReasonButton type="submit" size="sm" loading={busy} reason={!(ready.can_request ?? ready.ready) ? 'Fix the items marked "Fix first" first.' : !date ? "Choose an effective date first." : reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Request the move</ReasonButton>
             </form>
           )}
         </>
@@ -114,16 +123,23 @@ export default function MigrationPanel({ entity, user }) {
                 <TaxStatusBadge status={m.status} />
               </div>
               <p className={`text-xs ${MUTED}`}>{m.reason}{m.approval_route === "single_user_self" ? " · approved by the only admin" : ""}{m.decision_reason ? ` · ${m.decision_reason}` : ""}</p>
-              {m.status === "REQUESTED" && canDecide && (
+              {m.waits_for && !mayDecide(m) && (
+                <p className="mt-1 text-sm font-medium text-amber-900" data-testid="move-waits-for">Waiting for: {m.waits_for.text}
+                  {m.waits_for.advice ? <span className="block text-xs font-normal text-slate-700">{m.waits_for.advice}</span> : null}</p>
+              )}
+              {mayDecide(m) && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <input aria-label="Reason for this decision" value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Reason (at least ${DECISION_REASON_MIN} characters)`} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1 text-xs" />
-                  <Button size="sm" disabled={busy || note.trim().length < DECISION_REASON_MIN} onClick={() => act(() => decideMigration(m.id, true, { reason: note.trim() }), "Approved. Zoiko confirms next.")}>Approve</Button>
-                  <Button size="sm" variant="secondary" disabled={busy || note.trim().length < DECISION_REASON_MIN} onClick={() => act(() => decideMigration(m.id, false, { reason: note.trim() }), "Rejected.")}>Reject</Button>
+                  <Button size="sm" disabled={busy || note.trim().length < DECISION_REASON_MIN || (m.needs_confirmation && !self)} onClick={() => decide(m, true)}>Approve</Button>
+                  <Button size="sm" variant="secondary" disabled={busy || note.trim().length < DECISION_REASON_MIN} onClick={() => decide(m, false)}>Reject</Button>
+                  {m.needs_confirmation && (
+                    <label className="flex w-full items-center gap-2 text-xs"><input type="checkbox" checked={self} onChange={(e) => setSelf(e.target.checked)} /> I am the only admin and approve my own request.</label>
+                  )}
                   {note.trim().length < DECISION_REASON_MIN && <p data-testid="disabled-reason" className="w-full text-xs font-medium text-slate-700">Type a reason of at least {DECISION_REASON_MIN} characters to approve or reject.</p>}
                 </div>
               )}
               {isAdmin && ["REQUESTED", "APPROVED", "CONFIRMED"].includes(m.status) && (
-                <Button size="sm" variant="secondary" className="mt-2" disabled={busy} onClick={() => act(() => cancelMigration(m.id, note.trim().length >= 5 ? note : "Cancelled by the requester"), "Cancelled.")}>Cancel the request</Button>
+                <Button size="sm" variant="secondary" className="mt-2" disabled={busy} onClick={() => act(() => cancelMigration(m.id, note.trim().length >= 5 ? note : "Cancelled by the requester"), "Cancelled.").then((ok) => ok && onChanged?.())}>Cancel the request</Button>
               )}
               {m.status === "APPLIED" && m.rollback && (
                 m.rollback.can ? (isAdmin && (

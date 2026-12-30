@@ -23,7 +23,8 @@ test("1. Org Admin adds a legal entity, a registration and sees the activation r
   // the country is a searchable picker (f632a569): type to search, then choose the name from the list
   await entityDialog.getByRole("combobox", { name: "Country" }).fill("Germany");
   await page.getByRole("option", { name: /Germany/ }).first().click();
-  await entityDialog.getByRole("button", { name: "Add entity" }).click();
+  await entityDialog.getByRole("button", { name: "Check and add" }).click();
+  await page.getByRole("dialog", { name: "Check the new company" }).getByRole("button", { name: "Add entity" }).click();
   await expect(page.getByText(`${ENTITY_CODE} — E2E Demo GmbH`)).toBeVisible();
 
   // registration

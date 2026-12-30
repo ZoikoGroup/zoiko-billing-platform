@@ -29,6 +29,7 @@ from app.modules.tax.models import EntityTaxRegistration, SellerLegalEntity
 from app.modules.tax.quote_models import TaxQuote
 from app.modules.tax.registry_seed import seed_registry
 from tests import test_au_production_setup as setup
+from tests.market_gates import draft_market
 from tests._db_guard import is_local_database_url
 from tests.conftest import make_organization
 from tests.privacy.conftest import make_super_admin
@@ -628,7 +629,7 @@ def test_t28_suspending_the_australian_market_stops_new_invoices_and_nothing_els
     checker = au.db.query(User).filter_by(email="market.publisher@example.com").one()
     svc = MarketAvailabilityService(au.db)
     for name in SALE_TYPES:
-        row = svc.draft(actor_id=maker.id, jurisdiction_id=au.db.query(TaxJurisdiction).filter_by(code="AU").one().id,
+        row = draft_market(svc, actor_id=maker.id, jurisdiction_id=au.db.query(TaxJurisdiction).filter_by(code="AU").one().id,
                         tax_type_id=au.db.query(TaxTypeDefinition).filter_by(code="GST").one().id,
                         transaction_class=TransactionClass[name], mode=TaxOperatingMode.SUSPENDED, gates=None)
         svc.validate(actor_id=maker.id, version_id=row.id)

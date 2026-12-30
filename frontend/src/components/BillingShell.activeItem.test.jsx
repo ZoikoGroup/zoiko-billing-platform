@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -33,6 +33,7 @@ const ORG_STRIPE = "/organization-admin/stripe-onboarding";
 // route (as in the route table) -> the sidebar link that must be current. An array lists the accepted links when a role
 // does not have the first one (e.g. the Stripe callback is "Stripe" for a Billing Admin and the Payment List for others).
 const BILLING_EXPECTED = {
+  [`${B}/my-actions`]: `${B}/my-actions`,
   [B]: B, [`${B}/reports`]: `${B}/reports`, [`${B}/reports/forecast`]: `${B}/reports/forecast`, [`${B}/settings`]: `${B}/settings`,
   [`${B}/customers`]: `${B}/customers`, [`${B}/customers/dashboard`]: `${B}/customers/dashboard`, [`${B}/customers/:id`]: `${B}/customers`,
   [`${B}/customers/billing-history`]: `${B}/customers/billing-history`, [`${B}/customers/reports`]: `${B}/customers/reports`,
@@ -85,6 +86,7 @@ const ORG_ADMIN_EXPECTED = {
 const SA = "/super-admin";
 const HUB = `${SA}/command-center`;
 const SUPER_ADMIN_EXPECTED = {
+  "/super-admin/my-actions": "/super-admin/my-actions",
   [`${SA}/command-center`]: HUB, [`${SA}/dashboard`]: `${SA}/dashboard`,
   [`${SA}/organizations`]: `${SA}/organizations`, [`${SA}/organizations/:organizationId`]: `${SA}/organizations`,
   [`${SA}/plan-management`]: `${SA}/plan-management`, [`${SA}/users`]: `${SA}/users`, [`${SA}/platform/lifecycle`]: `${SA}/organizations`,
@@ -279,5 +281,26 @@ describe("Tax sidebar: every item highlights on its own page (aria-current)", ()
     ["/billing/tax/settings", "Settings"],
   ])("%s highlights only %s", (path, label) => {
     expect(labelOfCurrent(path)).toEqual([label]);
+  });
+});
+
+// Item 201 (29 Dec 2026): the Super Admin menu scrolls on its own, with headings that can be read and found by a screen reader.
+describe("the Super Admin sidebar", () => {
+  it("scrolls by itself, has section headings, and brings the current page into view", () => {
+    auth.user = { id: 1, email: "a@x.test", platform_role: undefined };
+    const seen = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) { seen.push([this.getAttribute("href"), options.block]); };
+    try {
+      render(<MemoryRouter initialEntries={["/super-admin/email-templates"]}><SuperAdminSidebarContent onNavigate={() => {}} cockpit={{ openIncidents: 0, killSwitchEnabled: false }} collapsed={false} onToggleCollapsed={() => {}} /></MemoryRouter>);
+    } finally { Element.prototype.scrollIntoView = before; }
+    const nav = screen.getByRole("navigation", { name: "Super Admin navigation" });
+    expect(nav.className).toMatch(/overflow-y-auto/);
+    expect(nav.className).toMatch(/min-h-0/);
+    const headings = [...nav.querySelectorAll("h2")];
+    expect(headings.length).toBeGreaterThan(3);
+    headings.forEach((h) => expect(h.className).toContain("text-[#CBD5E1]"));
+    expect(seen).toEqual([["/super-admin/email-templates", "nearest"]]);
+    cleanup();
   });
 });

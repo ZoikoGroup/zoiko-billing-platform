@@ -194,10 +194,10 @@ describe("approvals inbox", () => {
       .mockImplementationOnce(() => page([inboxItem({ id: 1, title: "First" })], "c1"))
       .mockImplementationOnce(() => page([inboxItem({ id: 2, title: "Second" })], null));
     renderAt("/super-admin/tax/inbox");
-    expect(await screen.findByText("First")).toBeInTheDocument();
-    expect(await screen.findByText("Second")).toBeInTheDocument();
+    expect(await screen.findByText(/ · First$/)).toBeInTheDocument();
+    expect(await screen.findByText(/ · Second$/)).toBeInTheDocument();
     expect(svc.listApprovalsInbox.mock.calls[1][0]).toMatchObject({ cursor: "c1" });
-    expect(screen.getByText("First")).toBeInTheDocument();                  // appended, not replaced
+    expect(screen.getByText(/ · First$/)).toBeInTheDocument();                  // appended, not replaced
     await waitFor(() => expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument());
   });
 
@@ -654,7 +654,7 @@ describe("names and pickers (G-5a-1, G-5a-3)", () => {
   it("shows the submitter's name and role in the inbox, not a user id", async () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ submitted_by: 9 })]));
     renderAt("/super-admin/tax/inbox");
-    expect(await screen.findByText(/Mara Maker \(mara@tax\.example\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Mara Maker, /)).toHaveAttribute("title", "Mara Maker (mara@tax.example)");   // the address on hover (item 202)
     expect(screen.queryByText(/user #9/)).not.toBeInTheDocument();
   });
 
@@ -924,7 +924,7 @@ describe("scheduled activation", () => {
     svc.approveInboxItem.mockResolvedValue({ id: 4, status: "APPROVED" });
     renderAt("/super-admin/tax/inbox");
     expect(await screen.findByText("Reason: law postponed")).toBeInTheDocument();
-    expect(screen.getByText(/Activation cancellations #4/)).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-row-title")).toHaveTextContent("#4 · Cancel the scheduled activation");
     const confirm = await confirmStep(await reviewFirst());
     fireEvent.click(within(confirm).getByLabelText("I checked what this changes"));
     fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
@@ -1021,7 +1021,7 @@ describe("emergency rollback", () => {
       title: "SEV1 rollback of rule pack GB-VAT-DOMESTIC-SERVICES v2 (restore version 20)", reason: "wrong rate" })]));
     svc.approveInboxItem.mockResolvedValue({ id: 4, status: "APPROVED" });
     renderAt("/super-admin/tax/inbox");
-    expect(await screen.findByText(/Emergency rollbacks #4/)).toBeInTheDocument();
+    expect(await screen.findByTestId("inbox-row-title")).toHaveTextContent("#4 · SEV1 rollback");
     const confirm = await confirmStep(await reviewFirst());
     fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
     expect(svc.approveInboxItem).not.toHaveBeenCalled();                      // not without the tick box

@@ -31,7 +31,7 @@ def _iso(value) -> Optional[str]:
 
 
 def _words(code) -> str:
-    return str(code or "").replace("_", " ").lower()
+    return str(code or "").replace("_", " ").lower().replace("rulepack", "rule pack")
 
 
 def _long_date(value) -> str:
@@ -81,7 +81,13 @@ def _versions(db: Session, user, model, kind: str, title) -> list:
     from app.modules.super_admin.models import ApprovalRequest
 
     items = []
-    for row in db.query(model).filter(model.status == PlatformVersionStatus.IN_APPROVAL).all():
+    rows = db.query(model).filter(model.status == PlatformVersionStatus.IN_APPROVAL).all()
+    register = None
+    if kind == "market_availability" and rows:
+        from app.modules.tax.gate_sources import GateSources
+
+        register = GateSources(db)
+    for row in rows:
         request = db.get(ApprovalRequest, row.approval_request_id) if row.approval_request_id else None
         can, why = _verdict(user, {row.maker_user_id, row.created_by_user_id} - {None})
         facts = {}
@@ -92,6 +98,8 @@ def _versions(db: Session, user, model, kind: str, title) -> list:
 
             why = signoff_problem(db, row, "Approve")
             can = why is None
+        if register is not None:                             # item 182: shown, never decided here
+            facts.update(gate_warnings=register.findings(row), gate_07=_gate_07(row))
         items.append({
             "kind": kind, "id": row.id, "title": title(row),
             "submitted_by": row.maker_user_id, "submitted_at": _iso(row.submitted_at),
@@ -99,6 +107,14 @@ def _versions(db: Session, user, model, kind: str, title) -> list:
             **_contents(db, kind, row), **facts,
         })
     return items
+
+
+def _gate_07(row) -> dict:
+    """What gate 07 says, so that a wrong market number shows without opening the gates."""
+    from app.modules.tax.enums import MarketGate
+
+    entry = (row.gates or {}).get(MarketGate.AVAILABILITY_REGISTRY_UPDATED.name) or {}
+    return {"status": str(entry.get("status") or "NOT_STARTED").upper(), "evidence_ref": entry.get("evidence_ref") or None}
 
 
 def _short(codes: list, most: int = 6) -> str:

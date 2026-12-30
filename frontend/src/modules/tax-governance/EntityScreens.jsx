@@ -6,6 +6,10 @@ import { Button, EmptyState, Field, Skeleton, FORM_CONTROL_CLASS, FormGrid, Form
 import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
+import AddressAssist, { Suggest } from "./AddressAssist";
+import { countryName } from "../../utils/geo";
+import { emailProblem, nextShortCode, possibleDuplicate, stateName, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
+import { phoneProblem } from "../../utils/phone-rules";
 import { LocationFields } from "./GeoFields";
 import India2027Notice from "./IndiaNotice";
 import MigrationPanel from "./MigrationPanel";
@@ -122,15 +126,16 @@ const ENTITY_FIELDS = ["entity_code", "legal_name", "country_code", "subdivision
                        "address_line1", "city", "postal_code", "primary_tax_id", "contact_email", "contact_phone"];
 const CONTACT_FIELDS = ["contact_email", "contact_phone"];      // optional; can be emptied again
 
-function EntityFormModal({ open, existing, onClose, onDone }) {
+function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   const base = useId();
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [checking, setChecking] = useState(false);              // item 211: a new company is read once more before it is added
   useEffect(() => {
     if (open) {
-      setError(null); setFieldErrors({});
+      setError(null); setFieldErrors({}); setChecking(false);
       setForm({ ...Object.fromEntries(ENTITY_FIELDS.map((f) => [f, f === "primary_tax_id" ? "" : (existing?.[f] ?? "")])), aggregate_turnover_band: existing?.aggregate_turnover_band || "unknown" });
     }
   }, [open, existing]);
@@ -140,6 +145,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
     const problems = Object.fromEntries(Object.entries(locationProblems(form)).filter(([k]) => !existing || form[k] !== existing[k]));
     setFieldErrors(problems);
     if (Object.keys(problems).length) { setError("Check the highlighted fields."); return; }
+    if (!existing && !checking) { setChecking(true); return; }
     setBusy(true);
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
     CONTACT_FIELDS.forEach((f) => { if (existing?.[f] && !String(form[f] ?? "").trim()) body[f] = null; });
@@ -149,6 +155,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
         : await createLegalEntity(body));
     } catch (err) {
       const { _form, ...perField } = plainFieldErrors(err);
+      setChecking(false);                                       // back to the fields: the message names what to change
       setFieldErrors(perField);
       setError(_form || (Object.keys(perField).length ? "Check the highlighted fields." : "Couldn't save the entity."));
     } finally {
@@ -157,26 +164,71 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
   };
   const set = (patch) => setForm((v) => ({ ...v, ...patch }));
   const labels = { entity_code: "Entity code", legal_name: "Legal name", country_code: "Country",
-                   subdivision_code: "State / province", timezone: "Timezone", address_line1: "Address",
-                   city: "City", postal_code: "Postal code", primary_tax_id: "Primary tax ID",
+                   subdivision_code: "State / province", timezone: "Timezone", address_line1: "Street address",
+                   city: "Town or city", postal_code: "Postcode", primary_tax_id: "Primary tax ID",
                    contact_email: "Contact email (optional)", contact_phone: "Contact phone (optional)" };
+  // Items 208 to 211: suggestions beside the field; nothing changes until the button is pressed and nothing stops the save.
+  const others = entities.filter((e) => e.id !== existing?.id);
+  const codes = others.map((e) => e.entity_code).filter(Boolean);
+  const country = form.country_code;
+  const codeTaken = codes.some((c) => c.toUpperCase() === String(form.entity_code || "").trim().toUpperCase());
+  const nextCode = country && !existing ? nextShortCode(country, codes) : null;
+  const twin = !existing && possibleDuplicate(form.legal_name || "", others);
+  const fullName = !existing && country ? suggestedLegalName(form.legal_name || "", country) : null;
+  const phoneBad = form.contact_phone && form.contact_phone !== existing?.contact_phone ? phoneProblem(form.contact_phone, { country: countryName(country) }) : null;
+  const prefixed = country ? withCallingCode(form.contact_phone || "", country) : null;
+  const emailBad = emailProblem(form.contact_email);
+  const notes = {
+    legal_name: <>
+      {twin ? <Suggest warn>You already have {twin.legal_name}. Add a second one only if it is another company.</Suggest> : null}
+      {fullName ? <Suggest action={`Use "${fullName}"`} onClick={() => set({ legal_name: fullName })}>Type the name as registered.</Suggest> : null}
+    </>,
+    entity_code: codeTaken ? <Suggest warn action={nextCode ? `Use ${nextCode}` : undefined} onClick={() => set({ entity_code: nextCode })}>This code is already used.</Suggest>
+      : nextCode && !form.entity_code ? <Suggest action={`Use ${nextCode}`} onClick={() => set({ entity_code: nextCode })}>It is part of your invoice numbers.</Suggest> : null,
+    contact_email: emailBad ? <Suggest warn>{emailBad}</Suggest> : null,
+    contact_phone: phoneBad ? <Suggest warn>{phoneBad}</Suggest>
+      : prefixed ? <Suggest action={`Use ${prefixed}`} onClick={() => set({ contact_phone: prefixed })}>Add the country code.</Suggest> : null,
+  };
   const textField = (f) => (
     <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")} error={fieldErrors[f]}>
       <input id={`${base}-${f}`} className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
              placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
              required={!existing && (f === "entity_code" || f === "legal_name")}
              onChange={(e) => setForm((v) => ({ ...v, [f]: e.target.value }))} />
+      {notes[f]}
     </Field>
   );
+  if (open && checking) {
+    const rows = [["Legal name", form.legal_name], ["Entity code", form.entity_code], ["Street address", form.address_line1], ["Town or city", form.city],
+      ["State / province", stateName(country, form.subdivision_code)], ["Postcode", form.postal_code],
+      ["Country", countryName(country)], ["Timezone", form.timezone], ["Primary tax ID", form.primary_tax_id], ["Contact email", form.contact_email],
+      ["Contact phone", form.contact_phone]].filter(([, v]) => String(v || "").trim());
+    return (
+      <FormModal key="check" open onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus} title="Check the new company" submitLabel="Add entity"
+                 description="The name, address and contact details are printed on every invoice of this company.">
+        <dl data-testid="entity-summary" className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[10rem_1fr]">
+          {rows.map(([k, v]) => (
+            <div key={k} className="contents"><dt className="text-slate-600 dark:text-slate-300">{k}</dt>
+              <dd className="mb-1 break-words font-medium text-slate-900 dark:text-slate-50 sm:mb-0">{v}</dd></div>
+          ))}
+        </dl>
+        {twin ? <p className="mt-3 text-sm font-medium text-amber-900 dark:text-amber-200">You already have {twin.legal_name}. Add a second one only if it is another company.</p> : null}
+        <Button className="mt-4" disabled={busy} onClick={() => { setError(null); setChecking(false); }}>Change something</Button>
+      </FormModal>
+    );
+  }
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus}
                title={existing ? `Edit ${existing.entity_code}` : "Add a seller entity"}
-               submitLabel={existing ? "Save changes" : "Add entity"}
+               submitLabel={existing ? "Save changes" : "Check and add"}
                description="The tax regime is changed on the Regime screen, never here.">
       <FormGrid>
         {["entity_code", "legal_name"].map((f) => textField(f))}
         <LocationFields base={base} form={form} set={set} errors={fieldErrors} countryLabel="Country" />
-        {["address_line1", "city", "postal_code", "primary_tax_id", ...CONTACT_FIELDS].map((f) => textField(f))}
+        {["address_line1", "city", "postal_code"].map((f) => textField(f))}
+        <AddressAssist className="sm:col-span-2" address={{ line1: form.address_line1, city: form.city, subdivision_code: form.subdivision_code, postal_code: form.postal_code, country_code: country }}
+          onApply={({ line1, country_code: _cc, ...patch }) => set(line1 === undefined ? patch : { address_line1: line1, ...patch })} />
+        {["primary_tax_id", ...CONTACT_FIELDS].map((f) => textField(f))}
         <p className="text-xs text-slate-600 dark:text-slate-300 sm:col-span-2">
           The contact email and phone are printed on this company's invoices, quotations and emails. If they are empty, none are
           printed for a further company. The default company on manual tax prints the contact details from Billing settings.
@@ -241,7 +293,7 @@ export function EntitiesScreen({ user }) {
           </li>
         ))}
       </ul>
-      <EntityFormModal open={Boolean(form)} existing={form?.existing} onClose={() => setForm(null)}
+      <EntityFormModal open={Boolean(form)} existing={form?.existing} entities={entities} onClose={() => setForm(null)}
                        onDone={() => { setForm(null); setReload((n) => n + 1); }} />
     </section>
   );

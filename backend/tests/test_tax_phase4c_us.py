@@ -45,7 +45,8 @@ from app.modules.tax.provider_issuance import beat_for_tests
 from app.modules.tax.pseudonym import customer_pseudonym
 from app.modules.tax.registry_models import TaxAuthority, TaxComponent, TaxJurisdiction, TaxTypeDefinition
 from app.modules.tax.tenant_tax_service import TenantTaxService
-from tests.conftest import make_customer, make_organization
+from tests.market_gates import draft_market
+from tests.conftest import approve_registration, make_customer, make_organization
 from tests.fixtures.tax_fake_provider import register_fake_provider
 from tests.fixtures.tax_fake_resolver import register_fake_resolver
 from tests.test_tax_phase3a_governed import GATES, TAX_DATE, _user, draft, product
@@ -123,7 +124,7 @@ def build_us(db, code="P4CUS"):
 
     avail = MarketAvailabilityService(db)
     for cls in CLASSES:
-        row = avail.draft(actor_id=w["reviewer"].id, jurisdiction_id=state.id, tax_type_id=tax_types["SALES"].id,
+        row = draft_market(avail, actor_id=w["reviewer"].id, jurisdiction_id=state.id, tax_type_id=tax_types["SALES"].id,
                           transaction_class=cls, mode=TaxOperatingMode.PROVIDER_APPROVED, gates=GATES)
         avail.validate(actor_id=w["reviewer"].id, version_id=row.id)
         avail.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="fixture")
@@ -154,9 +155,9 @@ def build_us(db, code="P4CUS"):
     w["connection"] = conn
 
     tenant = TenantTaxService(db)
-    reg = tenant.create_registration(org.id, w["maker"].id, seller_entity_id=entity.id, jurisdiction_id=state.id,
+    reg = approve_registration(tenant.create_registration(org.id, w["maker"].id, seller_entity_id=entity.id, jurisdiction_id=state.id,
                                      tax_type_id=tax_types["SALES"].id, registration_number="SR-FX-1234",
-                                     valid_from=date(2020, 1, 1))
+                                     valid_from=date(2020, 1, 1)))
     for cls in CLASSES:
         act = tenant.propose_activation(org.id, w["maker"].id, seller_entity_id=entity.id, jurisdiction_id=state.id,
                                         tax_type_id=tax_types["SALES"].id, transaction_class=cls,
@@ -466,11 +467,11 @@ def test_a_us_provider_activation_cannot_be_approved_without_the_key(w, monkeypa
 
     tenant = TenantTaxService(w["db"])
     nv, sales = w["jurisdictions"]["US-NV"], w["tax_types"]["SALES"]
-    reg = tenant.create_registration(w["org"].id, w["maker"].id, seller_entity_id=w["entity"].id,
+    reg = approve_registration(tenant.create_registration(w["org"].id, w["maker"].id, seller_entity_id=w["entity"].id,
                                      jurisdiction_id=nv.id, tax_type_id=sales.id, registration_number="NV-FX-1",
-                                     valid_from=date(2020, 1, 1))
+                                     valid_from=date(2020, 1, 1)))
     avail = MarketAvailabilityService(w["db"])
-    row = avail.draft(actor_id=w["reviewer"].id, jurisdiction_id=nv.id, tax_type_id=sales.id,
+    row = draft_market(avail, actor_id=w["reviewer"].id, jurisdiction_id=nv.id, tax_type_id=sales.id,
                       transaction_class=TransactionClass.B2C_SERVICES, mode=TaxOperatingMode.PROVIDER_APPROVED,
                       gates=GATES)
     avail.validate(actor_id=w["reviewer"].id, version_id=row.id)

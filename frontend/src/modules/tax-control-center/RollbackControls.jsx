@@ -4,6 +4,7 @@ import { Undo2 } from "lucide-react";
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, Select } from "../../components/billing-ui";
 import { canApproveTaxRegistry } from "./access";
 import { decideRollback, listRollbackCandidates, proposeRollback } from "./taxRegistryService";
+import { versionItem } from "./itemLabels";
 import {
   DECISION_REASON_MIN, InlineError, MUTED, OptionalReasonInput, ReasonModal, STRONG, errorNode, optionalReasonBody, usePeopleNames,
 } from "./shared";
@@ -179,7 +180,7 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
       )}
       <ProposeModal open={proposing} kind={kind} version={version} onCancel={() => setProposing(false)}
                     onDone={(r) => { setProposing(false); onChanged({ ...version, rollback: r }); }} />
-      <ReasonModal open={rejecting} busy={false} error={null} minLength={DECISION_REASON_MIN} title="Reject the rollback"
+      <ReasonModal item={versionItem(kind, version)} open={rejecting} busy={false} error={null} minLength={DECISION_REASON_MIN} title="Reject the rollback"
                    description="The version stays active." submitLabel="Reject" onCancel={() => setRejecting(false)}
                    onSubmit={(reason) => { setRejecting(false);
                      run(() => decideRollback(open.id, "reject", { reason }), () => ({ ...version, rollback: null })); }} />

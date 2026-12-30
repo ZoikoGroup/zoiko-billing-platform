@@ -81,6 +81,11 @@ class PolicyActionRequest(_Strict):
 
 # ── Tenant: registrations, legal bases, activations ─────────────────────
 
+class MarketBatchRequest(PolicyActionRequest):
+    """Item 223: several markets of one country, one reason and one code."""
+    ids: List[int] = Field(..., min_length=1, max_length=20)
+
+
 class GoldenTestReport(_Strict):
     suite: str = Field(..., min_length=1, max_length=255)
     commit: str = Field(..., min_length=7, max_length=64)

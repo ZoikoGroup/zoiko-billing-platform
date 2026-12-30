@@ -49,6 +49,34 @@ def retired_ids(db: Session, ids: Iterable[int]) -> set:
     return set(_entries(db, ids, "source_retired"))
 
 
+def revision_in_use(db: Session, handoff_ref: str) -> tuple:
+    """(the revision a reference stands for, whether the reference is registered at all): item 184.
+
+    The newest captured one: a newer row without evidence, such as a duplicate that was retired, neither replaces it nor
+    counts as evidence. A captured revision with its usage rights denied does count, since that is how a source is withdrawn.
+    Without a captured one, the newest that isn't retired. (A captured revision can't be retired, see `retire`.)"""
+    rows = db.query(TaxLegalSourceRevision).filter(TaxLegalSourceRevision.handoff_ref == handoff_ref).order_by(
+        TaxLegalSourceRevision.id.desc()).all()
+    captured = next((r for r in rows if r.evidence_status == EvidenceStatus.CAPTURED), None)
+    if captured is not None or not rows:
+        return captured, bool(rows)
+    gone = retired_ids(db, [r.id for r in rows])
+    return next((r for r in rows if r.id not in gone), None), True
+
+
+def fallback_note(db: Session, handoff_ref: str, source=None) -> Optional[str]:
+    """Item 230: "Using AU-10 rev 20; rev 21 has no captured evidence yet", or None. Display only: which revision counts is
+    decided by `revision_in_use`, and this changes nothing about it."""
+    source = source or revision_in_use(db, handoff_ref)[0]
+    if source is None or source.evidence_status != EvidenceStatus.CAPTURED:
+        return None
+    newer = [r.id for r in db.query(TaxLegalSourceRevision.id).filter(
+        TaxLegalSourceRevision.handoff_ref == handoff_ref, TaxLegalSourceRevision.id > source.id).order_by(TaxLegalSourceRevision.id)]
+    gone = retired_ids(db, newer) if newer else set()
+    left = [i for i in newer if i not in gone]
+    return f"Using {handoff_ref} rev {source.id}; rev {left[-1]} has no captured evidence yet" if left else None
+
+
 def _log(db: Session, actor_id: int, revision_id: int, *, new: dict, metadata: dict, reason: Optional[str] = None) -> None:
     PlatformAuditService(db).log_no_commit(
         actor_id=actor_id, actor_role="super_admin", action=PlatformAuditAction.UPDATE, entity_type=ENTITY,

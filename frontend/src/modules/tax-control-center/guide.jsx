@@ -1,3 +1,4 @@
+import { actionsChanged, sentTo } from "../../service/myActionsService";
 import { createContext, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronDown, HelpCircle, Lock, Search, UserCheck } from "lucide-react";
@@ -97,6 +98,7 @@ export const ACTION_HELP = {
   availability: {
     edit: "Change the mode, gates or notes. It has to be validated again afterwards.",
     validate: VALIDATE, submit: SUBMIT, approve: APPROVE, reject: REJECT, withdraw: WITHDRAW,
+    copy: "Opens a new draft with the same country, class, mode and gates 01 to 06. The rejected version stays as it is.",
     publish: "Makes this the market's setting for every company, now or at the time you choose. Only a new version, a pause or a rollback changes it again.",
   },
   pack: {
@@ -182,6 +184,10 @@ export function useActions({ onDone, done, toast }) {
       await onDone?.(result, key);
       const say = done?.(key, result);
       if (say) toast?.show(...[].concat(say));
+      actionsChanged();
+      // Item 222: who can decide it, by name. Asked after the toast, so a slow or failed answer never delays the result.
+      const item = key === "submit" && Array.isArray(say) && say[1]?.to?.split("?item=")[1];
+      if (item) sentTo("super_admin", item.replace(/-(\d+)$/, ":$1")).then((r) => { if (r?.text) toast?.show(`${say[0]} ${r.text}.`, say[1]); });
       return result;
     } catch (err) {
       if (reason) setAsking({ key, text: reason, error: plainError(err) }); else setError(plainError(err));
@@ -216,7 +222,7 @@ export const versionDone = (kind, more = {}) => (key, result) => {
     approve: `Approved. Next: Publish. ${BY.checker}`,
     reject: "Rejected. The person who submitted it sees your reason. Next: they make a corrected version.",
     publish: status === "SCHEDULED" ? "Scheduled. It goes live by itself at the time you chose." : "Published. It is live. Nothing more to do.",
-    withdraw: "Withdrawn. The record is kept under Show withdrawn.",
+    withdraw: kind === "market_availability" ? "Withdrawn. The record is kept: untick Hide closed to see it." : "Withdrawn. The record is kept under Show withdrawn.",
   }[key];
 };
 
@@ -394,14 +400,16 @@ function Actions({ actions, busyKey, highlight }) {
   const [more, setMore] = useState(false);
   const visible = actions.filter((a) => !a.hidden);
   const main = visible.filter((a) => a.variant === "primary");
-  const rest = visible.filter((a) => a.variant !== "primary");
-  if (!phone || rest.length < 2) return <ActionBar actions={[...rest, ...main]} busyKey={busyKey} fill={phone} highlight={highlight} />;
+  // Item 195: the secondary buttons, then Reject in red, then the one main button at the end; all the same size.
+  const others = visible.filter((a) => a.variant !== "primary");
+  const rest = [...others.filter((a) => a.key !== "reject"), ...others.filter((a) => a.key === "reject")];
+  if (!phone || rest.length < 2) return <ActionBar actions={[...rest, ...main]} busyKey={busyKey} fill={phone} highlight={highlight} footer />;
   return (
     <div className="space-y-2">
-      {more && <div id="more-actions"><ActionBar actions={rest} busyKey={busyKey} /></div>}
+      {more && <div id="more-actions"><ActionBar actions={rest} busyKey={busyKey} footer /></div>}
       <div className="flex items-start gap-2">
         <Button size="sm" className="min-h-11 shrink-0" icon={ChevronDown} aria-expanded={more} onClick={() => setMore((v) => !v)}>More actions</Button>
-        {main.length > 0 && <div className="min-w-0 flex-1"><ActionBar actions={main} busyKey={busyKey} fill highlight={highlight} /></div>}
+        {main.length > 0 && <div className="min-w-0 flex-1"><ActionBar actions={main} busyKey={busyKey} fill highlight={highlight} footer /></div>}
       </div>
     </div>
   );

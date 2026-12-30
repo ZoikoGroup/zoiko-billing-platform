@@ -20,6 +20,7 @@ import {
   Tags,
   CreditCard,
   Layers,
+  ListChecks,
   ListFilter,
   Percent,
   DollarSign,
@@ -63,6 +64,7 @@ import { FINANCE_APPROVER_ALLOWED_PREFIXES, ROLE_LABELS, financeApproverMayOpen,
 import useCockpitStatus from "../hooks/useCockpitStatus";
 import useIsDesktopViewport from "../hooks/useIsDesktopViewport";
 import TopBar from "./TopBar";
+import NextStepPanel, { useNextStepOpen } from "../modules/my-actions/NextStepPanel";
 import PrivilegedSessionBanner from "./PrivilegedSessionBanner";
 import TriageStrip from "./TriageStrip";
 import CommandPalette from "./CommandPalette";
@@ -225,6 +227,7 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
   {
     label: "Command Center",
     items: [
+      { label: "My actions", href: "/super-admin/my-actions", icon: ListChecks },
       // The hub opens the governance, tenant-health, notifications and launch-readiness pages (its lenses and bell link).
       { label: "Command Center Hub", href: "/super-admin/command-center", icon: Gauge,
         match: ["/super-admin/governance", "/super-admin/tenant-health", "/super-admin/notifications", "/super-admin/launch-readiness"] },
@@ -387,6 +390,7 @@ export const FOOTER_NAV_ITEMS = [
 // Approvals inbox (16 Dec 2026): the Org Admin sees it, the Finance Approver decides in it. `badge` shows the waiting count.
 export const APPROVALS_NAV_ITEM = { label: "Approvals", href: "/billing/approvals", icon: ClipboardCheck, badge: true };
 // Period close and approval limits, shown only while the server says the person may use them.
+export const MY_ACTIONS_NAV_ITEM = { label: "My actions", href: "/billing/my-actions", icon: ListChecks };
 export const FINANCE_CONTROLS_NAV_ITEM = { label: "Finance controls", href: "/billing/finance/period-close", icon: Scale };
 
 // A Finance Approver sees only what they can use: the inbox, finance controls, invoices / customers / notes to read, the
@@ -580,9 +584,9 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
 // unchanged; this redesign is scoped to super_admin only, see Section 3).
 function FlatSectionLabel({ label }) {
   return (
-    <p className="mb-1.5 mt-4 px-3 text-[10px] font-bold uppercase tracking-[0.22em] text-[#64748B] first:mt-0">
+    <h2 className="mb-1.5 mt-5 border-t border-white/10 px-3 pt-3 text-xs font-bold uppercase tracking-[0.14em] text-[#CBD5E1]">
       {label}
-    </p>
+    </h2>
   );
 }
 
@@ -599,7 +603,7 @@ function FlatNavItem({ href, icon: Icon, label, active, onNavigate, collapsed })
         collapsed ? "justify-center px-2" : "px-3"
       } ${
         active
-          ? "border-brand-500 bg-white/10 text-white"
+          ? "border-brand-400 bg-brand-500/30 text-white"
           : "border-transparent text-[#94A3B8] hover:bg-white/5 hover:text-[#CBD5E1]"
       }`}
     >
@@ -647,7 +651,7 @@ function CockpitLink({ to, icon: Icon, label, badge, badgeVariant, active, onNav
         collapsed ? "justify-center px-2" : "justify-between px-3"
       } ${
         active
-          ? "border-brand-500 bg-white/10 text-white"
+          ? "border-brand-400 bg-brand-500/30 text-white"
           : "border-transparent text-[#94A3B8] hover:bg-white/5 hover:text-[#CBD5E1]"
       }`}
     >
@@ -801,7 +805,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   // approvals, workspace, every section, footer), so no page lights up two items or the wrong one.
   const currentHref = pickCurrent([
     ...(showOrgNav ? visibleTop : []),
-    ...(showApprovals ? [APPROVALS_NAV_ITEM] : []),
+    ...(showApprovals ? [MY_ACTIONS_NAV_ITEM, APPROVALS_NAV_ITEM] : []),
     ...(showFinanceControls ? [FINANCE_CONTROLS_NAV_ITEM] : []),
     ...(showWorkspace ? WORKSPACE_NAV_ITEMS : []),
     ...sectionsForRole.flatMap((section) => section.children || [section]),
@@ -903,6 +907,9 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
         {showApprovals || showFinanceControls ? (
           <div className={`${finance ? "mb-4" : "mb-6"} space-y-1.5`} data-testid="finance-nav">
             {showApprovals ? (
+              <MenuItem item={MY_ACTIONS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
+            ) : null}
+            {showApprovals ? (
               <MenuItem item={APPROVALS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
                 badgeCount={approvalsWaiting} />
             ) : null}
@@ -987,6 +994,12 @@ export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onTog
     SUPER_ADMIN_OVERVIEW_ITEM, ...visibleSuperAdminSections.flatMap((section) => section.items), ...SUPER_ADMIN_OPERATIONS_ITEMS,
   ], pathname, search)?.item.href ?? null;
 
+  // The current page is in view in the menu, however far down it is (item 201).
+  const navRef = useRef(null);
+  useEffect(() => {
+    navRef.current?.querySelector('[data-nav-current="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [currentHref]);
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className={`mb-4 flex shrink-0 items-center gap-3 max-lg:mb-3 ${collapsed ? "justify-center" : "justify-between"}`}>
@@ -1023,8 +1036,8 @@ export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onTog
         </button>
       </div>
 
-      <nav aria-label="Super Admin navigation" className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain pr-1">
-        <div className="cockpit-strip mb-3 space-y-1 border-b border-white/10 pb-4">
+      <nav ref={navRef} aria-label="Super Admin navigation" className="scroll-pb-10 sidebar-nav sidebar-nav-fade flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain pb-8 pr-1.5">
+        <div className="cockpit-strip space-y-1">
           <CockpitLink
             to="/super-admin/dashboard"
             icon={LayoutDashboard}
@@ -1054,7 +1067,7 @@ export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onTog
           </div>
         ))}
 
-        <div className="mt-4 border-t border-white/10 pt-3">
+        <div className={collapsed ? "mt-4 border-t border-white/10 pt-3" : ""}>
           {collapsed ? null : <FlatSectionLabel label="Operations" />}
           <div className="space-y-1">
             <CockpitLink
@@ -1141,6 +1154,7 @@ export default function BillingShell({ children }) {
   const sidebarCollapsed = isSuperAdmin && collapsed;
   // Below lg the sidebar is an off-canvas drawer; at lg+ it is always shown.
   const isDesktopNav = useIsDesktopViewport(1024);
+  const [nextStepOpen, setNextStepOpen] = useNextStepOpen();
   const drawerOpen = sidebarOpen && !isDesktopNav;
   const asideRef = useRef(null);
 
@@ -1227,7 +1241,7 @@ export default function BillingShell({ children }) {
         </aside>
 
         {/* Main billing workspace — flex-1, scrolls independently */}
-        <main className={`flex-1 min-w-0 pt-[65px] ${drawerOpen ? "overflow-y-hidden" : "overflow-y-auto"} ${sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-72"}`}>
+        <main className={`relative flex-1 min-w-0 pt-[65px] ${drawerOpen ? "overflow-y-hidden" : "overflow-y-auto"} ${sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-72"}`}>
           {role === "super_admin" && (
             <>
               <PrivilegedSessionBanner />
@@ -1243,10 +1257,10 @@ export default function BillingShell({ children }) {
               the TopBar; kept so page endings don't shift). */}
           {/* overflow-x: clip avoids turning this element into a scroll container,
               which would prevent sticky page bars from pinning to <main>. */}
-          <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8">
+          <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:has-[[data-testid=next-step-panel]]:pr-[20.5rem]">
             {/* Super-admin page headers all take the sidebar's navy. */}
             <NoAccessNotice />
-            <MfaOffBanner role={role} />
+            <MfaOffBanner role={role} path={shellPath} />
             {role === "super_admin" && staffMfaRequired && authUser?.is_verified === false && authUser?.mfa_enrolment_required !== true ? (
               <p role="status" data-testid="mfa-prompt" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                 Your account has no MFA yet. <Link to="/auth/mfa-required" className="font-semibold underline">Set up MFA now</Link>; you can keep working until you do.
@@ -1270,6 +1284,7 @@ export default function BillingShell({ children }) {
                 )}
               </Suspense>
             </PageHeaderAccentContext.Provider>
+            {lock.locked || lock.checking ? null : <NextStepPanel role={role} open={nextStepOpen} onOpen={setNextStepOpen} />}
           </div>
         </main>
 

@@ -56,6 +56,53 @@ def finance_approver_label(db: Session, organization_id: int) -> str:
     return f"your Finance Approver ({shown})"
 
 
+def waits_for(db: Session, organization_id: int, item_type: str, maker_id: Optional[int], viewer=None) -> dict:
+    """Item 224: who can decide this waiting item, by name and role: {"text", "people", "nobody", "advice"}. The people are the
+    ones `resolve` would let decide, so the screen never names someone the server would refuse. Names only, no emails."""
+    from app.modules.auth.models import User, UserRole
+
+    def people(role):
+        return db.query(User).filter(User.organization_id == organization_id, User.role == role, User.is_active.is_(True)).order_by(User.id).all()
+
+    def out(users, role_word):
+        names = [u.full_name or role_word for u in users]
+        shown = ", ".join(names[:2]) + (f" or {len(names) - 2} more" if len(names) > 2 else "")
+        return {"text": f"{shown} ({role_word})", "people": names, "nobody": False, "advice": None}
+
+    def nobody(text, advice):
+        return {"text": text, "people": [], "nobody": True, "advice": advice}
+
+    approvers = people(UserRole.FINANCE_APPROVER)
+    if approvers:
+        able = [u for u in approvers if u.id != maker_id]
+        return out(able, "Finance Approver") if able else nobody(
+            "nobody yet: the only Finance Approver made this request",
+            "Add a second Finance Approver in Users, or cancel this and let someone else ask.")
+    if item_type not in FALLBACK_TYPES:
+        return nobody("nobody yet: your organization has no Finance Approver", "Add a Finance Approver in Users.")
+    admins = people(UserRole.ORG_ADMIN)
+    able = [u for u in admins if u.id != maker_id]
+    if able:
+        return out(able, "Org Admin")
+    if len(admins) == 1:
+        own = viewer is not None and viewer.id == maker_id
+        return {"text": "you, after confirming (you are the only admin)" if own else out(admins, "Org Admin")["text"],
+                "people": [admins[0].full_name or "Org Admin"], "nobody": False, "advice": None}
+    return nobody("nobody yet: your organization has no active Org Admin", "Ask Zoiko support to restore an Org Admin.")
+
+
+def zoiko_waits(db: Optional[Session] = None, activation=None) -> dict:
+    """A step Zoiko decides, in the organization's own words: the role, never a name or an email (app/core/people.py). For a sale
+    type it also says when nobody at Zoiko may decide it (every approver made its market)."""
+    if db is not None and activation is not None:
+        from app.modules.tax.tenant_approvals import active_approvers, decision_block
+
+        if not any(decision_block(db, "activation", activation, u) is None for u in active_approvers(db)):
+            return {"text": "nobody yet: Zoiko has no Tenant Tax Approver free to decide this", "people": [], "nobody": True,
+                    "advice": "Ask Zoiko support to name a Tenant Tax Approver who did not publish this market."}
+    return {"text": "Zoiko's Tenant Tax Approver", "people": [], "nobody": False, "advice": None}
+
+
 def active_org_admins(db: Session, organization_id: int) -> int:
     from app.modules.auth.models import User, UserRole
 

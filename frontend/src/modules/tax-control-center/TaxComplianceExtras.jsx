@@ -1,4 +1,4 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
 import { PageHeader } from "../../components/billing-ui";
@@ -26,9 +26,10 @@ function Shell({ title, description, children }) {
 
 export function TenantApprovalsPage() {
   const user = getStoredUser();
+  const [params] = useSearchParams();
   if (!user) return <Navigate to="/login" replace />;
   if (!canReadTenantApprovals(platformRolesOf(user))) return <RoleAccessNotice title="Tenant Approvals" roles={TENANT_APPROVAL_READERS} />;
-  return <Shell title="Tenant Approvals" description="Approve or reject organizations' tax activations and regime changes from a redacted view."><TenantApprovalsScreen /></Shell>;
+  return <Shell title="Tenant Approvals" description="Approve or reject organizations' tax activations and regime changes from a redacted view."><TenantApprovalsScreen focus={{ bundle: params.get("bundle"), item: params.get("item"), policy: params.get("policy") }} /></Shell>;
 }
 
 export function ComplianceDashboardPage() {

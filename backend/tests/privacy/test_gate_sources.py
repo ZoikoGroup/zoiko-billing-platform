@@ -14,6 +14,7 @@ from app.modules.tax.policy_models import TaxMarketAvailabilityVersion
 from app.modules.tax.policy_service import MarketAvailabilityService
 from app.modules.tax.registry_models import TaxAuthority, TaxLegalSourceRevision, TaxSourceArtifact
 from app.modules.tax.registry_service import RegistryStateError
+from tests.market_gates import draft_market
 from tests.test_tax_phase3b_packs import GATES, w  # noqa: F401 (fixture)
 
 BASE = "/api/v1/super-admin/tax-registry"
@@ -53,8 +54,7 @@ def market(w):  # noqa: F811
     """A draft whose gates all pass, except for what `gates` changes."""
     def make(mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED, **gates):
         live = w["db"].query(TaxMarketAvailabilityVersion).filter_by(status=PlatformVersionStatus.ACTIVE).first()
-        row = MarketAvailabilityService(w["db"]).draft(
-            actor_id=w["reviewer"].id, jurisdiction_id=live.jurisdiction_id, tax_type_id=live.tax_type_id,
+        row = draft_market(MarketAvailabilityService(w["db"]), actor_id=w["reviewer"].id, jurisdiction_id=live.jurisdiction_id, tax_type_id=live.tax_type_id,
             transaction_class=TransactionClass.B2C_GOODS, mode=mode,
             gates={**GATES, **{g: {"status": "PASSED", "evidence_ref": ref} for g, ref in gates.items()}})
         w["db"].commit()

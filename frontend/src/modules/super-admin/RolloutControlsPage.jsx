@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useId, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ScrollRow } from "../../components/scroll-row";
 import { RoleAlignmentSummary } from "./RoleAlignmentSummary";
+import { SimpleSwitches, WaitingChanges } from "./RolloutSimple";
+import { actionsChanged } from "../../service/myActionsService";
 import { RefreshCw, ShieldAlert } from "lucide-react";
 import {
   confirmRolloutChange, getRolloutConsole, rejectRolloutChange, rolloutBackToAudit, setRolloutFlag, withdrawRolloutChange,
@@ -34,7 +36,7 @@ export const GROUPS = [
   { name: "Tax", keys: ["provider_credentials.manage", "tax_registration.write", "tax_activation.propose", "legal_basis.propose", "tenant_regime_migration",
     "india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice", "india_einvoice_inv01_v12"] },
   { name: "Customers & products", keys: ["customer.hard_delete", "product.bulk_delete", "invoice.bulk_delete_drafts"] },
-  { name: "Finance Approver", keys: ["tax_registration.checker", "tax_activation.checker", "debit_note.approval", "tax_adjustment.approval", "export_setup.approval", "approval_threshold.apply"] },
+  { name: "Finance Approver", keys: ["tax_activation.checker", "debit_note.approval", "tax_adjustment.approval", "export_setup.approval", "approval_threshold.apply"] },
   { name: "Billing", keys: ["billing.discount_before_tax", "billing.contract_subscription_lines"] },
 ];
 export function groupFlags(flags) {
@@ -62,7 +64,7 @@ function Pending({ change, flag, me, canManage, stepUp, onDone, setNotice, setEr
     <li className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid={`pending-${change.id}`}>
       <p>
         Waiting for a second administrator: move {flag.label} to <b>{MODE_LABEL[change.to] || change.to}</b>
-        {change.organization_id ? ` for organization ${change.organization_id}` : " for all tenants"}. Reason: {change.reason}
+        {change.organization_id ? ` for ${change.organization || `organization ${change.organization_id}`}` : " for all tenants"}.{change.requested_by_label ? ` Asked by ${change.requested_by_label}.` : ""} Reason: {change.reason}
       </p>
       {canManage && (mine ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -167,15 +169,21 @@ function FlagCard({ flag, days, orgs, canManage, me, onDone, setNotice, setError
 
 const INTRO = "Off = today's behaviour. Audit = nothing blocked, we only count what would be blocked. Enforce = the rule blocks or holds. Changes need a reason; Enforce needs a second admin.";
 
-/** One page, two tabs (the tab is the address): Rules = /super-admin/rollout-controls, Summary = /super-admin/role-alignment. */
-export default function RolloutControlsPage({ tab = "rules" }) {
+const ADVANCED = "/super-admin/rollout-controls?view=advanced";
+const SIMPLE_INTRO = "Turn a feature on for the organizations that are ready. Nothing changes until a second platform administrator confirms.";
+
+/** One page, three tabs (the tab is the address): Simple = /super-admin/rollout-controls, Advanced = the same with
+ *  ?view=advanced (every rule and mode), Summary = /super-admin/role-alignment. What waits is on top of each (item 220). */
+export default function RolloutControlsPage({ tab: given }) {
+  const [params] = useSearchParams();
+  const tab = given || (params.get("view") === "advanced" ? "rules" : "simple");
   return (
     <div className="space-y-5">
       <PageHeader title="Rollout controls"
-        subtitle="Switch each rule from off to audit to enforce, for all tenants or for one, without a restart." />
+        subtitle="What is switched on, for whom, and what waits for a second administrator." />
       <ScrollRow activeKey={tab} className="border-b border-slate-200">
         <nav aria-label="Rollout controls sections" className="flex min-w-max gap-1">
-          {[["rules", "Rules", "/super-admin/rollout-controls"], ["summary", "Summary", "/super-admin/role-alignment"]].map(([key, label, to]) => (
+          {[["simple", "Simple", "/super-admin/rollout-controls"], ["rules", "Advanced", ADVANCED], ["summary", "Summary", "/super-admin/role-alignment"]].map(([key, label, to]) => (
             <Link key={key} to={to} aria-current={tab === key ? "page" : undefined} data-testid={`tab-${key}`}
               className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold ${tab === key ? "border-blue-700 text-blue-900" : "border-transparent text-slate-700 hover:text-slate-950"}`}>
               {label}
@@ -183,12 +191,28 @@ export default function RolloutControlsPage({ tab = "rules" }) {
           ))}
         </nav>
       </ScrollRow>
-      {tab === "summary" ? <RoleAlignmentSummary /> : <RolloutRules />}
+      {tab === "summary" ? <><SummaryWaiting /><RoleAlignmentSummary /></> : <RolloutRules key={tab} simple={tab === "simple"} />}
     </div>
   );
 }
 
-function RolloutRules() {
+/** What waits, on the Summary tab too. If it can't be read, the summary itself is still shown. */
+function SummaryWaiting() {
+  const [data, setData] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [error, setError] = useState(null);
+  const load = useCallback(() => getRolloutConsole().then(setData).catch(() => {}), []);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <>
+      {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{notice}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{error}</p>}
+      {data && <WaitingChanges data={data} onDone={() => { load(); actionsChanged(); }} setNotice={setNotice} setError={setError} />}
+    </>
+  );
+}
+
+function RolloutRules({ simple }) {
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -204,28 +228,34 @@ function RolloutRules() {
   useEffect(() => { load(); }, [load]);
 
   const canManage = Boolean(data?.can_manage);
+  const done = () => { load(); actionsChanged(); };
   return (
     <div className="space-y-5">
-      <p data-testid="rollout-intro" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{INTRO}</p>
-      <div className="flex flex-wrap items-center gap-3">
+      <p data-testid="rollout-intro" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{simple ? SIMPLE_INTRO : INTRO}</p>
+      {!simple && <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm text-slate-700" htmlFor="ro-days">Counts for</label>
         <select id="ro-days" value={days} onChange={(e) => setDays(Number(e.target.value))} className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm">
           {[7, 30, 90].map((d) => <option key={d} value={d}>Last {d} days</option>)}
         </select>
         <Button variant="secondary" onClick={load}><RefreshCw size={14} /> Refresh</Button>
-      </div>
-      {data && !canManage && <p role="note" className="rounded-lg bg-slate-100 p-3 text-sm text-slate-800">You can see every mode and count here. Only a platform administrator changes them.</p>}
+      </div>}
+      {data && !canManage && <p role="note" className="rounded-lg bg-slate-100 p-3 text-sm text-slate-800">You can see everything here. Only a platform administrator changes them.</p>}
       {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{notice}</p>}
       {error && <ErrorState message={error} onRetry={load} />}
       {loading && !data && <Spinner />}
-      {data && (
+      {data && <WaitingChanges data={data} onDone={done} setNotice={setNotice} setError={setError} />}
+      {data && simple && (
+        <SimpleSwitches data={data} onDone={done} setNotice={setNotice} setError={setError}
+          advancedLink={<Link to={ADVANCED} className="font-medium text-blue-800 underline">Advanced</Link>} />
+      )}
+      {data && !simple && (
         <>
           {groupFlags(data.flags).map((g) => (
             <section key={g.name} aria-labelledby={`grp-${g.name.replace(/\W+/g, "-")}`} data-testid={`group-${g.name}`}>
               <h2 id={`grp-${g.name.replace(/\W+/g, "-")}`} className="mb-2 text-base font-bold text-slate-900">{g.name}</h2>
               <ul className="space-y-3" aria-label={`${g.name} rules`}>
                 {g.items.map((f) => <FlagCard key={f.key} flag={f} days={days} orgs={data.organizations || []} canManage={canManage} me={data.me}
-                  onDone={load} setNotice={setNotice} setError={setError} />)}
+                  onDone={done} setNotice={setNotice} setError={setError} />)}
               </ul>
             </section>
           ))}

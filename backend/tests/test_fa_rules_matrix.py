@@ -67,7 +67,7 @@ def audit_rows(world, entity_type, entity_id, action=None):
 
 def pending_items(world):
     """One pending item of every type, made while the organization has its Finance Approver."""
-    reg = registration(world)
+    reg = registration(world, held=True)
     return {"registration": reg.id, "credit_note": _credit_note(world).id, "refund": _refund(world).id,
             "write_off": _write_off(world).id, "debit_note": _held(world, "debit_note").id,
             "tax_adjustment": _held(world, "tax_adjustment").id, "export_setup": _held(world, "export_setup").id}
@@ -75,14 +75,12 @@ def pending_items(world):
 
 # ── R1 registrations and legal bases: Org Admin makes, FA checks; none = today's flow ──
 
-@pytest.mark.parametrize("mode_", ["off", "audit", "enforce"])
-def test_r1_registration(world, setup, mode_, monkeypatch, counted):
+def test_r1_registration(world, setup, counted):
     apply_setup(world, setup)
-    mode(monkeypatch, "tax_registration.checker", mode_)
-    reg = registration(world)
-    has_fa, held = setup != "none", mode_ == "enforce" and setup != "none"
+    reg = registration(world, held=True)
+    held = setup != "none"                                                             # no switch since item 212
     assert (reg.check_state == "pending") == held and reg.status == (RegistrationStatus.PENDING if held else RegistrationStatus.ACTIVE)
-    assert counted == ([(world["org"].id, "tax_registration.checker", "hold")] if mode_ == "audit" and has_fa else [])
+    assert counted == []
     told = sum(len(_notes(world, fa, "approval_requested")) for fa in (world["approver"], world["fa2"]))
     assert told == (ACTIVE_FAS[setup] if held else 0)                                  # each active FA, never the maker
     assert audit_rows(world, "EntityTaxRegistration", reg.id)                          # every step is audited
@@ -182,9 +180,7 @@ def test_r9_pending_items_stay_pending_and_go_to_whoever_is_left(world, setup):
 # ── R10 edits after submission: the approval is of what the approver saw ──
 
 def test_r10_a_pending_registration_cannot_be_edited_by_its_maker_until_it_is_decided(world, setup):
-    settings.ROLE_ALIGNMENT_MODES = {}
-    existing = registration(world, valid_from=date(2020, 1, 1))                         # effective before the switch
-    settings.ROLE_ALIGNMENT_MODES = {"tax_registration.checker": "enforce"}
+    existing = registration(world, valid_from=date(2020, 1, 1))                         # in force
     svc = TenantTaxService(world["db"])
     svc.update_registration(world["org"].id, world["proposer"].id, existing.id, valid_to=date(2027, 1, 1))
     apply_setup(world, setup)

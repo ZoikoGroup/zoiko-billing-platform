@@ -15,7 +15,7 @@ const { svc, current } = vi.hoisted(() => ({
   current: { user: null },
   svc: Object.fromEntries([
     "getProviderHealth", "providerHealthAction", "getPlatformOvercollection", "getPlatformDuplicates",
-    "listTaxPeople", "listApprovalsInbox", "getReadiness", "listCoverage", "listTaxCodeSets", "lookupReferenceRates",
+    "listTaxPeople", "listApprovalsInbox", "getReadiness", "listCoverage", "listMarketAvailability", "listTaxCodeSets", "lookupReferenceRates",
     "listJurisdictions", "getEvidenceBundle", "listShadowSelections", "chooseShadowSelection", "endShadowSelection",
     "getShadowAggregate", "listRulePacks", "listAnomalyRuns",
   ].map((k) => [k, vi.fn()])),
@@ -179,6 +179,7 @@ describe("P1 overview", () => {
       publishers_with_mfa: 0, reviewers_with_mfa: 1 });
     svc.listApprovalsInbox.mockResolvedValue({ items: [{ kind: "staged_rate", id: 1 }, { kind: "rule_pack", id: 2 }], next_cursor: null });
     svc.listCoverage.mockResolvedValue({ items: [{ state: "SUPPORTED" }, { state: "UNSUPPORTED" }, { state: "UNSUPPORTED" }], next_cursor: null });
+    svc.listMarketAvailability.mockResolvedValue({ items: [], next_cursor: null });
     svc.getProviderHealth.mockResolvedValue(health("SUSPENDED"));
     const { container } = renderAt("/super-admin/tax/overview");
     expect(await screen.findByText(/1 reviewer\(s\), 1 publisher\(s\), 0 publisher\(s\) with MFA/)).toBeInTheDocument();

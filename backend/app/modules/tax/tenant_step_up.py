@@ -45,6 +45,15 @@ class TaxMfaFactorCoolingOff(BadRequestException):
         self.usable_at = usable_at
 
 
+def step_up_needed() -> bool:
+    """Will an approval ask for a code? For the screens only (so they never ask for one that isn't used); the check itself is
+    require_tenant_tax_step_up."""
+    from app.config import step_up_bypass_active
+    from app.modules.auth.mfa_switch import tenant_mfa_enabled
+
+    return bool(tenant_mfa_enabled() and settings.TAX_TENANT_STEP_UP_REQUIRED and not step_up_bypass_active())
+
+
 def require_tenant_tax_step_up(db: Session, user, code: Optional[str] = None,
                                recovery_code: Optional[str] = None) -> str:
     """Returns how the approval was protected: verified | bypassed | not_required.

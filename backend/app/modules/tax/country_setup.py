@@ -23,7 +23,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
-from app.modules.tax.approval_fallback import finance_approver_label
+from app.modules.tax.approval_fallback import waits_for, zoiko_waits
 from app.modules.tax.enums import (
     PlatformVersionStatus, RateVersionStatus, RegistrationStatus, TaxOperatingMode, TenantApprovalStatus,
     TransactionClass,
@@ -36,6 +36,7 @@ COUNTRIES: Dict[str, dict] = {
         "name": "United Kingdom",
         "in_name": "the United Kingdom",
         "tax_type": "VAT",
+        "currency": "GBP",
         "tax_label": "VAT",
         "rule_pack": "GB-VAT-DOMESTIC-SERVICES",
         "number_label": "VAT registration number",
@@ -52,6 +53,7 @@ COUNTRIES: Dict[str, dict] = {
         "name": "Australia",
         "in_name": "Australia",
         "tax_type": "GST",
+        "currency": "AUD",
         "tax_label": "GST",
         "rule_pack": "AU-GST-DOMESTIC-SERVICES",
         "number_label": "Australian business number (ABN)",
@@ -216,12 +218,26 @@ def _masked(number: str) -> str:
     return ("•" * max(len(n) - 4, 0)) + n[-4:]
 
 
+def _refused(reg) -> bool:
+    """A new number the Finance Approver turned down: it never came into force, so it can be recorded again (item 212)."""
+    return reg.status == RegistrationStatus.PENDING and reg.check_state == "rejected"
+
+
+def _refused_registration(db: Session, organization_id: int, entity_id: int, j, t):
+    from app.modules.tax.models import EntityTaxRegistration as Reg
+
+    rows = db.query(Reg).filter(Reg.organization_id == organization_id, Reg.seller_entity_id == entity_id,
+                                Reg.jurisdiction_id == j.id, Reg.tax_type_id == t.id).order_by(Reg.id.desc()).all()
+    return next((r for r in rows if _refused(r)), None)
+
+
 def _registration(db: Session, organization_id: int, entity_id: int, j, t):
     from app.modules.tax.models import EntityTaxRegistration as Reg
 
     rows = db.query(Reg).filter(Reg.organization_id == organization_id, Reg.seller_entity_id == entity_id,
                                 Reg.jurisdiction_id == j.id, Reg.tax_type_id == t.id).order_by(Reg.id.desc()).all()
-    usable = [r for r in rows if r.status in (RegistrationStatus.ACTIVE, RegistrationStatus.PENDING)]
+    usable = [r for r in rows if r.status in (RegistrationStatus.ACTIVE, RegistrationStatus.PENDING)
+              and not _refused(r)]
     return usable[0] if usable else None
 
 
@@ -245,13 +261,14 @@ _ACT_WORD = {TenantApprovalStatus.PROPOSED: "waiting", TenantApprovalStatus.APPR
              TenantApprovalStatus.SUPERSEDED: "replaced"}
 
 
-def _activation_view(a, approver: str = "your Finance Approver") -> dict:
-    waiting_for = None
+def _activation_view(a, db: Optional[Session] = None) -> dict:
+    waiting_for = advice = None
     if a.status == TenantApprovalStatus.PROPOSED:
-        waiting_for = (approver if getattr(a, "tenant_check_state", None) == "pending"
-                       else "Zoiko's tax approver")
+        w = (waits_for(db, a.organization_id, "activation", a.proposed_by)
+             if db is not None and getattr(a, "tenant_check_state", None) == "pending" else zoiko_waits(db, a))
+        waiting_for, advice = w["text"], w["advice"]
     return {"activation_id": a.id, "state": _ACT_WORD.get(a.status, a.status.name.lower()), "waiting_for": waiting_for,
-            "reason": getattr(a, "decision_reason", None) or getattr(a, "rejection_reason", None)}
+            "advice": advice, "reason": getattr(a, "decision_reason", None) or getattr(a, "rejection_reason", None)}
 
 
 THIS, OTHER, NOBODY = "this", "other", "none"
@@ -336,6 +353,29 @@ def _step_done(step: dict) -> bool:
     return step["missing"] == 0 and (step["total"] > 0 or step["others"]["missing"] == 0)
 
 
+_DIGITAL = re.compile(r"\b(saas|software|apps?|cloud|platform|digital|online|web|hosting|hosted|licen[cs]es?|downloads?|e-?books?|api|"
+                      r"streaming)\b", re.IGNORECASE)
+_SERVICE = re.compile(r"\b(consult\w*|advis\w*|advice|support|maintenance|installation|implementation|design|repairs?|cleaning|"
+                      r"onboarding|professional services?)\b", re.IGNORECASE)
+
+
+def suggested_code(product, codes: List[dict]) -> Optional[dict]:
+    """Item 217: the published tax code this product most likely needs, only when exactly one fits: {tax_code_id, code, why}.
+    A suggestion the person accepts and the Finance Approver still approves; nothing is chosen for them."""
+    if getattr(product.product_type, "value", product.product_type) == "good":
+        return None
+    text = " ".join(filter(None, (product.name, product.description)))
+    digital, service = _DIGITAL.search(text), _SERVICE.search(text)
+    if bool(digital) == bool(service):
+        return None
+    word, category = (digital, "DIGITAL") if digital else (service, "SERVICES")
+    fits = [c for c in codes if c["supply_category"] == category]
+    if len(fits) != 1:
+        return None
+    return {"tax_code_id": fits[0]["tax_code_id"], "code": fits[0]["code"], "name": fits[0]["name"],
+            "why": f'"{word[0]}" in its name or description'}
+
+
 def unclassified_products(db: Session, organization_id: int, who: Dict[int, str], limit: int = BULK_LIMIT) -> dict:
     from app.modules.billing.models import Product
     from app.modules.tax.models import ProductTaxClassification as PTC
@@ -345,25 +385,39 @@ def unclassified_products(db: Session, organization_id: int, who: Dict[int, str]
                                   PTC.status.in_(_LIVE_ACT)).order_by(PTC.id).all():
         if c.status == TenantApprovalStatus.APPROVED or c.product_id not in rows:
             rows[c.product_id] = c
-    prods = (db.query(Product.id, Product.name, Product.code).filter(
+    prods = (db.query(Product.id, Product.name, Product.code, Product.currency, Product.product_type, Product.description).filter(
         Product.organization_id == organization_id, Product.is_active.is_(True), Product.deleted_at.is_(None))
         .order_by(Product.name, Product.id).all())
-    approver = finance_approver_label(db, organization_id)
     todo = [p for p in prods if p.id not in rows or rows[p.id].status != TenantApprovalStatus.APPROVED]
+    codes = published_tax_codes(db) if todo else []
     return _split([p.id for p in prods], todo, who, lambda p: {
         "product_id": p.id, "name": p.name, "code": p.code, "state": "waiting" if p.id in rows else "missing",
-        "waiting_for": approver if p.id in rows else None,
+        "currency": p.currency, "suggested_code": None if p.id in rows else suggested_code(p, codes),
+        "waiting_for": (waits_for(db, organization_id, "product_classification", rows[p.id].proposed_by)["text"]
+                        if p.id in rows else None),
         "proposal_id": rows[p.id].id if p.id in rows else None}, limit)
 
 
-def customers_without_tax_address(db: Session, organization_id: int, who: Dict[int, str], limit: int = BULK_LIMIT) -> dict:
+def _customers_done(step: dict) -> bool:
+    """Done when every customer this country needs is confirmed. With none to look at, the earlier rule applies (an empty list
+    never looks finished while somebody in the organization still has no address)."""
+    here = step["here"]
+    return here["missing"] == 0 and (here["total"] > 0 or _step_done(step))
+
+
+#: Where the customer form keeps the separate parts of the billing address (in custom_fields: no column of its own).
+ADDRESS_PARTS = "billing_address_parts"
+
+
+def customers_without_tax_address(db: Session, organization_id: int, who: Dict[int, str], limit: int = BULK_LIMIT,
+                                  country: Optional[str] = None) -> dict:
     """Customers with no structured tax address (CustomerTaxAddress). The billing country typed on a customer is
     shown as a suggestion only: it is never treated as confirmed."""
     from app.modules.billing.models import BillingCustomer as C
     from app.modules.tax.models import CustomerTaxAddress as A
 
-    located = {cid for (cid,) in db.query(A.customer_id).filter(
-        A.organization_id == organization_id, A.superseded_at.is_(None), A.country_code.isnot(None)).all()}
+    located = dict(db.query(A.customer_id, A.country_code).filter(
+        A.organization_id == organization_id, A.superseded_at.is_(None), A.country_code.isnot(None)).all())
     custs = (db.query(C).filter(C.organization_id == organization_id, C.deleted_at.is_(None), C.is_active.is_(True))
              .order_by(C.display_name, C.id).all())
     todo = [c for c in custs if c.id not in located]
@@ -376,15 +430,38 @@ def customers_without_tax_address(db: Session, organization_id: int, who: Dict[i
             code = resolve_country_code(raw) if raw else None
         except Exception:
             code = None
-        # the free-text address is shown to the person as a reminder only; nothing is copied without them
-        return {"country_code": code, "address_text": c.billing_address}
+        # Shown to the person, who confirms it: nothing is copied without them. The separate fields are the ones typed on the
+        # customer form (item 204); a customer saved before that has only the free text.
+        parts = (c.custom_fields or {}).get(ADDRESS_PARTS) if isinstance(c.custom_fields, dict) else None
+        # Parts whose text is no longer the printed address are out of date: the address was changed somewhere else.
+        current = isinstance(parts, dict) and str(parts.get("text") or "").strip() == str(c.billing_address or "").strip()
+        parts = parts if current else {}
+        return {"country_code": code, "address_text": c.billing_address,
+                **{k: parts.get(k) or None for k in ("line1", "city", "subdivision_code", "postal_code")}}
 
-    return _split([c.id for c in custs], todo, who, lambda c: {
-        "customer_id": c.id, "name": c.display_name, "suggested": suggestion(c)}, limit)
+    def view(c):
+        return {"customer_id": c.id, "name": c.display_name, "suggested": suggestion(c)}
+
+    out = _split([c.id for c in custs], todo, who, view, limit)
+    if country is None:
+        return out
+    # Item 214: the ones this country's setup needs, first. In this country and not billed by another company, or billed by this
+    # company and with no country on the customer yet. Everybody else is under "elsewhere": not needed here.
+    code_of = {c.id: located.get(c.id) or suggestion(c)["country_code"] for c in custs}
+
+    def needed(c):
+        return (code_of[c.id] == country and who.get(c.id) != OTHER) or (code_of[c.id] is None and who.get(c.id) == THIS)
+
+    here, elsewhere = [c for c in todo if needed(c)], [c for c in todo if not needed(c)]
+    out["here"] = {"total": sum(1 for c in custs if needed(c)), "missing": len(here), "items": [view(c) for c in here[:limit]]}
+    out["elsewhere"] = {"missing": len(elsewhere),
+                        "items": [{**view(c), "billed_by": who.get(c.id, NOBODY)} for c in elsewhere[:limit]]}
+    return out
 
 
-def detail(db: Session, organization_id: int, country: str, seller_entity_id: Optional[int] = None) -> dict:
+def detail(db: Session, organization_id: int, country: str, seller_entity_id: Optional[int] = None, viewer=None) -> dict:
     """Everything the setup page shows, for one country and (optionally) one company."""
+    from app.core import rollout
     from app.modules.tax import tenant_migration, verification_services as vs
     from app.modules.tax.legal_entity_service import LegalEntityService
 
@@ -394,9 +471,9 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
     if country not in COUNTRIES:
         return out
     cfg = COUNTRIES[country]
-    out["config"] = {k: cfg[k] for k in ("name", "in_name", "tax_label", "number_label", "number_hint", "checker", "sale_types")}
+    out["config"] = {k: cfg[k] for k in ("name", "in_name", "tax_label", "currency", "number_label", "number_hint", "checker", "sale_types")}
     entities = LegalEntityService(db).list_entities(organization_id)
-    out["companies"] = [{"id": e.id, "name": e.display_name or e.legal_name, "legal_name": e.legal_name,
+    out["companies"] = [{"id": e.id, "name": e.display_name or e.legal_name, "legal_name": e.legal_name, "entity_code": e.entity_code,
                          "country_code": e.country_code, "tax_regime": e.tax_regime.name,
                          "has_issued_invoices": LegalEntityService(db).has_issued_invoices(e.id, organization_id)}
                         for e in entities]
@@ -412,12 +489,12 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
                "tax_regime": e.tax_regime.name, "missing_fields": missing_fields, "in_country": in_country}
     out["company"] = company
     reg = _registration(db, organization_id, e.id, j, t) if (j and t) else None
+    refused = _refused_registration(db, organization_id, e.id, j, t) if (j and t) else None
     acts = _activations(db, organization_id, e.id, j, t) if (j and t) else {}
-    approver = finance_approver_label(db, organization_id)
     billed = billed_by(db, organization_id, e)
     products = unclassified_products(db, organization_id, billed["products"])
-    customers = customers_without_tax_address(db, organization_id, billed["customers"])
-    migrations = tenant_migration.list_for(db, organization_id, e.id)
+    customers = customers_without_tax_address(db, organization_id, billed["customers"], country=country)
+    migrations = tenant_migration.list_for(db, organization_id, e.id, viewer)
     latest = migrations[0] if migrations else None
     governed = e.tax_regime.name == "GOVERNED"
     migration_on = tenant_migration.enabled(organization_id)
@@ -430,22 +507,27 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
             "record": None if reg is None else {
                 "registration_id": reg.id, "number": _masked(reg.registration_number),
                 "state": "waiting" if reg.status == RegistrationStatus.PENDING else "recorded",
-                "waiting_for": approver if reg.status == RegistrationStatus.PENDING else None,
+                "waiting_for": (waits_for(db, organization_id, "registration", reg.check_proposed_by or reg.created_by)["text"]
+                                if reg.status == RegistrationStatus.PENDING else None),
                 "valid_from": reg.valid_from.isoformat()},
+            "refused": None if reg is not None or refused is None else {
+                "number": _masked(refused.registration_number), "reason": refused.check_reason},
             "checked_with": None,   # never verified automatically
             "checker_on": vs.is_enabled({"GB": vs.HMRC, "AU": vs.ABN}[country]),
         },
         "sale_types": {
             "done": any(a.status == TenantApprovalStatus.APPROVED for a in acts.values()),
-            "items": [{**s, **(_activation_view(acts[s["key"]], approver) if s["key"] in acts else
-                               {"activation_id": None, "state": "not_requested", "waiting_for": None, "reason": None})}
+            "items": [{**s, **(_activation_view(acts[s["key"]], db) if s["key"] in acts else
+                               {"activation_id": None, "state": "not_requested", "waiting_for": None, "advice": None, "reason": None})}
                       for s in cfg["sale_types"]],
         },
         "products": {"done": _step_done(products), **products},
-        "customers": {"done": _step_done(customers), "warning_only": True, **customers},
+        "customers": {"done": _customers_done(customers), "warning_only": True, **customers},
         "review": {
             "done": governed,
             "migration_enabled": migration_on,
+            # Item 225: the organization can ask Zoiko to open this step, and sees where that request is
+            "opening": rollout.ask_state(db, tenant_migration.FLAG, organization_id) if not migration_on else {"state": "open"},
             "migration": latest,
             "governed": governed,
             "numbering": _numbering(db, organization_id, e),
@@ -453,6 +535,87 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
             "vat_number_missing": bool(reg is not None and reg.status == RegistrationStatus.ACTIVE and not printed),
         },
     }
+    out["left"] = whats_left(out)
+    out["known_towns"] = known_towns(db, organization_id, country)
+    return out
+
+
+def known_towns(db: Session, organization_id: int, country: str) -> List[dict]:
+    """Town and state this organization itself already saved for a postcode of this country (items 206 and 207). A suggestion
+    from its own records: no address list of a post office is copied here."""
+    from app.modules.tax.models import CustomerTaxAddress as A, SellerLegalEntity as E
+
+    seen: Dict[tuple, dict] = {}
+    rows = db.query(E.postal_code, E.city, E.subdivision_code).filter(E.organization_id == organization_id, E.country_code == country).all()
+    rows += db.query(A.postal_code, A.city, A.subdivision_code).filter(
+        A.organization_id == organization_id, A.country_code == country, A.superseded_at.is_(None)).limit(500).all()
+    for pc, city, state in rows:
+        if (pc or "").strip() and (city or "").strip():
+            key = (re.sub(r"\s", "", pc).upper(), city.strip().lower())
+            seen.setdefault(key, {"postal_code": key[0], "city": city.strip(), "subdivision_code": state or None})
+    return list(seen.values())[:200]
+
+
+def whats_left(d: dict) -> List[dict]:
+    """Item 218: only what is still needed for this company, in order. {key, step, label, button, waits_for, advice}: `waits_for`
+    None = the person setting it up does it now; otherwise who it waits for. Built from the same facts the steps show."""
+    cfg, steps, company = d["config"], d["steps"], d["company"]
+    out: List[dict] = []
+
+    def add(key, step, label, button, waits=None, advice=None):
+        out.append({"key": key, "step": step, "label": label, "button": button, "waits_for": waits, "advice": advice})
+
+    def some(n, one, many):
+        return f"{n} {one if n == 1 else many}"
+
+    if not steps["company"]["done"]:
+        add("company", 2, "Complete the company: " + (", ".join(company["missing_fields"]) or "its country"), "Complete the company")
+    reg, rec = steps["registration"], steps["registration"]["record"]
+    if rec is None:
+        add("registration", 3, f"Add the {cfg['number_label']}"
+            + (" again: your Finance Approver turned the last one down" if reg["refused"] else ""), "Add the number")
+    elif rec["state"] == "waiting":
+        add("registration", 3, f"The {cfg['number_label']} is approved", "See the number", rec["waiting_for"])
+    elif not reg["printed_on_invoices"]:
+        add("registration", 3, f"Confirm the {cfg['number_label']}, so invoices print it", "Confirm the number")
+    sales = steps["sale_types"]["items"]
+    waiting = [s for s in sales if s["state"] == "waiting"]
+    if waiting:
+        add("sale_types", 4, f"{some(len(waiting), 'sale type is', 'sale types are')} approved", "See the sale types",
+            waiting[0]["waiting_for"], waiting[0]["advice"])
+    elif not steps["sale_types"]["done"]:
+        add("sale_types", 4, "Choose what you sell and send it for approval", "Choose what you sell")
+    prods = steps["products"]
+    if not prods["done"]:
+        todo = [p for p in prods["items"] if p["state"] == "missing"]
+        held = [p for p in prods["items"] if p["state"] == "waiting"]
+        if todo or not held:
+            add("products", 5, f"Give {some(len(todo), 'product', 'products')} a tax code" if todo
+                else "Give the products this company will sell a tax code", "Choose tax codes")
+        if held:
+            add("products_waiting", 5, f"{some(len(held), 'product tax code is', 'product tax codes are')} approved", "See the products",
+                held[0]["waiting_for"])
+    cust = steps["customers"]
+    if not cust["done"]:
+        n = cust["here"]["missing"]
+        add("customers", 6, f"Confirm the tax address of {some(n, 'customer', 'customers')}" if n
+            else f"Add a customer in {cfg['in_name']}", "Confirm customers" if n else "Add a customer")
+    review = steps["review"]
+    if not review["done"]:
+        m, opening = review["migration"], review["opening"]["state"]
+        if opening in ("asked", "confirming"):
+            add("open", 7, "Automatic tax is opened for your organization", "See step 7",
+                "a platform administrator at Zoiko" if opening == "asked" else "a second platform administrator at Zoiko")
+        elif opening != "open":
+            add("open", 7, "Ask Zoiko to open automatic tax for your organization", "Ask Zoiko to open it")
+        elif m is not None and m["status"] in ("REQUESTED", "APPROVED"):
+            add("move", 7, f"The move to automatic {cfg['tax_label']} is approved", "See the move", m["waits_for"]["text"], m["waits_for"]["advice"])
+        elif m is not None and m["status"] == "CONFIRMED":
+            add("move", 7, f"Automatic {cfg['tax_label']} starts on its start date", "See the move", f"the start date, {m['effective_date']}")
+        elif review["numbering"]["message"]:
+            add("numbering", 7, "Give this company its own invoice number series", "Choose a series")
+        else:
+            add("move", 7, f"Ask for the move to automatic {cfg['tax_label']}", "Review and send")
     return out
 
 
@@ -523,24 +686,37 @@ def record_registration(db: Session, organization_id: int, actor_id: int, countr
                 "and it is different from the one you entered. To change it, end the old registration in Tax governance > "
                 "Registrations and record the new one; your Finance Approver approves it.")
         _fill_printed_number(db, organization_id, actor_id, e, country, number)
-        return {"result": "exists", "registration_id": existing.id}
+        return {"result": "exists", "registration_id": existing.id, "waiting": existing.status == RegistrationStatus.PENDING}
+    refused = _refused_registration(db, organization_id, e.id, j, t)
     row = TenantTaxService(db).create_registration(organization_id, actor_id, seller_entity_id=e.id,
                                                    jurisdiction_id=j.id, tax_type_id=t.id,
                                                    registration_number=number, valid_from=valid_from)
-    _fill_printed_number(db, organization_id, actor_id, e, country, number)
-    return {"result": "created", "registration_id": row.id}
+    _fill_printed_number(db, organization_id, actor_id, e, country, number,
+                         instead_of=refused.registration_number if refused is not None else None)
+    return {"result": "created", "registration_id": row.id, "waiting": row.status == RegistrationStatus.PENDING}
 
 
-def _fill_printed_number(db, organization_id: int, actor_id: int, e, country: str, number: str) -> None:
+def _fill_printed_number(db, organization_id: int, actor_id: int, e, country: str, number: str,
+                         instead_of: Optional[str] = None) -> None:
     """Invoices print the seller's VAT number from the company record (UK Part A). Fill it in only when the company has
-    none: an existing number is never overwritten (D-UKD-5)."""
-    if (e.primary_tax_id or "").strip():
+    none: an existing number is never overwritten (D-UKD-5), except the one the Finance Approver turned down (instead_of)."""
+    printed = (e.primary_tax_id or "").strip()
+    if printed and printed != (instead_of or "").strip():
         return
     from app.modules.tax.legal_entity_service import LegalEntityService
 
     LegalEntityService(db).update_entity(e.id, organization_id, actor_id, primary_tax_id=number,
                                          primary_tax_id_type="ABN" if country == "AU"
                                          else f"{COUNTRIES[country]['tax_label']} Registration Number")
+
+
+def ask_zoiko_to_open(db: Session, organization_id: int, actor, reason: str) -> dict:
+    """Item 225: asks Zoiko to open the move to automatic tax for this organization. It opens nothing: a platform administrator
+    makes the change and a second one confirms it, as before."""
+    from app.core import rollout
+    from app.modules.tax import tenant_migration
+
+    return rollout.ask(db, actor, tenant_migration.FLAG, organization_id, reason)
 
 
 def request_sale_types(db: Session, organization_id: int, actor_id: int, country: str, *, seller_entity_id: int,
@@ -579,7 +755,8 @@ def request_sale_types(db: Session, organization_id: int, actor_id: int, country
                                              tax_type_id=t.id, transaction_class=TransactionClass[key],
                                              mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED,
                                              effective_from=effective_from, registration_id=reg.id)
-            results.append({"sale_type": key, "label": label, "result": "created", "activation_id": row.id})
+            results.append({"sale_type": key, "label": label, "result": "created", "activation_id": row.id,
+                            "state": _ACT_WORD.get(row.status)})
         except Exception as exc:          # per-row result; the others still go ahead
             db.rollback()
             results.append({"sale_type": key, "label": label, "result": "error",

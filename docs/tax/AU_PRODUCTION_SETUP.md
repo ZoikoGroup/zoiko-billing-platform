@@ -21,6 +21,10 @@ check switched on (`backend/tests/test_au_production_setup.py`). Nobody has run 
   period.
 - Every approve, reject and publish needs a reason of at least 10 characters.
 
+**My actions** (the bell list at the top of every page) shows what waits for you, opens it in place, and says who has to decide
+the rest. This page describes the app with the release of items 203 to 235 (29 December 2026). Where the older app differs, it
+says "before that release".
+
 All pages in steps 1 to 5 are under **Super Admin → Tax & Compliance → Tax Control Center**.
 
 ## Before you start
@@ -165,9 +169,18 @@ For each one:
 
 1. **Maker:** click **Draft availability**. Jurisdiction **AU — Australia**, tax type **GST**, the class above, mode
    **Native rulepack approved**. Leave "Tenants may configure their own approved rate here" unticked.
-2. **Maker:** fill in the gates with the table below. Replace the parts in `<…>` with the real numbers from the app.
-3. **Maker:** **Save draft**, **Validate**, then **Submit for approval** with a reason.
-4. **Checker:** open each reference, then **Approve**, then **Publish** → **Publish now**.
+2. **Maker:** fill in gates 01 to 06 with the table below. Replace the parts in `<…>` with the real numbers from the app. Leave
+   gate 07 as it is.
+3. **Maker:** **Save draft**. The market now has its own number: it is in the title of the panel, for example "#9 · AU GST".
+4. **Maker:** fill in gate 07 with that number: click **Mark gate 07 passed with it**, or use **Amend** and type
+   `Market availability #9, AU GST`. Never leave the text `#<number>` in it.
+5. **Maker:** **Validate**, then **Submit for approval** with a reason. The message says who it was sent to.
+6. **Checker:** open each reference. For gate 07, check that the number is this market's own number. Then **Approve**, then
+   **Publish** → **Publish now**. Several markets of one country can be decided on one screen with one reason (Approvals inbox,
+   **Approve or reject together**; Market availability, **Publish together**). Untick a market to leave it out.
+
+**A rejected market is final.** It can't be corrected or sent again. The Maker opens it and clicks **Draft a corrected copy**. The
+copy gets a new number, so gate 07 must be filled in again with the new number.
 
 | Gate | Status | Evidence ref |
 |---|---|---|
@@ -177,7 +190,7 @@ For each one:
 | 04 Golden tests signed off (required) | Passed | `AU-GST-DOMESTIC-SERVICES v3: 9 fixtures signed` |
 | 05 Provider contract, SLA, failure and recovery | Not applicable | Leave empty. **Notes**: "No tax provider is used: Zoiko's own rule pack works out the tax." |
 | 06 UI explains states; audit evidence exportable | Passed | `Evidence export of rule pack #<number>, <date>` (export it from the rule pack's Evidence section first) |
-| 07 Availability registry updated and visible | Passed | `Market availability #<number>, AU GST` (save the draft first to get its number, then **Amend**) |
+| 07 Availability registry updated and visible | Passed, **only after Save draft** | `Market availability #9, AU GST`, with the real number from the panel title instead of 9 |
 
 Mark a gate Passed only if it is true. If the regression shows differences, stop and ask the Tax Lead.
 
@@ -193,11 +206,50 @@ belong to a real business: never use it outside the test organization.
 
 ### 6a. Set the company up
 
-- [ ] **Zoiko:** the switch **"Tenant move from legacy to governed tax"** is on for the test organization
-      (Super Admin → **Rollout controls**). Without it, step 7 of the setup page can't be sent.
-- [ ] **Org Admin:** **Tax overview → Set up a country → Australia**.
-- [ ] **Org Admin**, Company: click **Add a company in Australia**. Use, for example, "Test AU Pty Ltd", short code `AU1`,
-      1 George Street, Sydney 2000, **New South Wales**, then **Add company**.
+**Who does what, and who it waits for next.** One person never does two halves of the same request.
+
+| # | Action | Role | Screen | Waits for next |
+|---|---|---|---|---|
+| 1 | Ask to open the move for the test organization | Platform administrator | Super Admin → Rollout controls | A **different** platform administrator |
+| 2 | Confirm it | The second platform administrator | Rollout controls, "Waiting for a decision" | Org Admin |
+| 3 | Add the company; record the ABN | Org Admin | Set up a country, steps 2 and 3 | Finance Approver (ABN) |
+| 4 | Approve the ABN | Finance Approver | Approvals | Nobody |
+| 5 | Send the four sale types | Org Admin | Set up a country, step 4 | **Zoiko's Tenant Tax Approver** (not the Finance Approver) |
+| 6 | Add the product with its tax code | Org Admin or Billing Admin | Products & Pricing, or step 5 | Finance Approver (tax code) |
+| 7 | Approve the tax code | Finance Approver | Approvals | Nobody |
+| 8 | Add the customer; confirm its address | Org Admin or Billing Admin | Customers, then step 6 | Nobody |
+| 9 | Request the move | Org Admin | Set up a country, step 7 | Finance Approver |
+| 10 | Approve the move | Finance Approver | Approvals | Zoiko's Tenant Tax Approver |
+| 11 | Decide the sale types and the move | Tenant Tax Approver | Super Admin → Tenant Approvals | Nobody: automatic GST is on |
+
+- [ ] **Two platform administrators, before anything else:** open the move for the **test organization only**. Without it, step 7
+      of the setup page can't be sent.
+  - First administrator: Super Admin → **Rollout controls** → **Moving a company to automatic tax** → **Turn on for…**. Tick the
+    test organization only, type a reason, and click **Ask for the second confirmation**. The form names who can confirm.
+  - A **different** platform administrator: the same page, **Waiting for a decision** at the top (also in My actions), then
+    **Confirm**.
+  - The full list is under the **Advanced** tab: Tax → "Tenant move from legacy to governed tax", **Applies to** = the test
+    organization, **New mode** = On, a reason, **Ask for a second confirmation**. The amber box under the same row has the same
+    Confirm. Before that release this was the **Rules** tab, and the box was not on the Summary tab.
+- [ ] **Org Admin:** **Tax overview → Set up a country → Australia**. The page opens at the country and company you used last. To
+      start Australia, open step 1 and pick it, use the country buttons at the top, or go to
+      `…/billing/tax/governance/country-setup?country=AU`. **What's left** at the top lists what still has to be done and who it
+      waits for.
+- [ ] **Org Admin**, Company: click **Add a company in Australia**. Every part of the address has its own field:
+
+| Field | Type |
+|---|---|
+| Legal name | Test AU Pty Ltd |
+| Short code | `AU1` (the page suggests the next free one) |
+| Street address | 1 George Street. **Only the street**: not the town, state or postcode |
+| Town or city | Sydney |
+| State or territory | New South Wales |
+| Postcode | 2000 |
+| Contact email | `au-test@example.com` |
+| Contact phone | `+61 2 0000 0000` |
+
+Click **Check and add**, read the summary, then **Add company**.
+
 - [ ] **Fill in the AU company's legal name, address, ABN, contact email and phone before the first invoice.** The ABN is the
       next step. This is what the app does if something is missing:
 
@@ -210,17 +262,40 @@ belong to a real business: never use it outside the test organization.
 | Contact email or phone | Not blocked, marked "(optional)". The PDF prints without them | The same: not blocked |
 
 - [ ] **Org Admin**, ABN: enter the test ABN and a "Registered from" date. **Finance Approver:** approve it in **Approvals**.
+  - The organization must have its Finance Approver **before** the ABN is recorded.
+  - Before that release, an ABN could be saved here without the Finance Approver's step and was then shown as "No tenant check
+    (recorded while the organization had no Finance Approver)", although there was one. The cause was a rollout switch that was
+    off (item 212). That switch is gone. Now an ABN waits for the Finance Approver whenever the organization has one, whether it
+    is recorded on this page or in Tax governance > **Registrations**, and so does any change to it. An organization without a
+    Finance Approver works as before: the ABN is used at once and is marked "No tenant check". An ABN that was
+    recorded earlier keeps its record and says "No tenant check (the Finance Approver check for tax numbers was not switched
+    on when this was recorded)".
 - [ ] **Org Admin**, What you sell: tick **all four** sale types, set the start date to today or earlier, and click
-      **Send for approval**.
-- [ ] **Finance Approver:** approve each of the four in **Approvals**. This comes first.
-- [ ] **Tenant approver:** approve each of the four in Super Admin → **Tenant Approvals**.
-- [ ] **Billing Admin**, Products: create a product, for example "SaaS plan" at A$100.00, and give it the tax code **DIG-STD**.
-      **Finance Approver:** approve it.
-- [ ] **Billing Admin**, Customers: create a customer with a Melbourne address (Victoria, 3000) and save the confirmed address.
-- [ ] **Org Admin**, Review and send: check the list, set the effective date to **today** and click **Request the move**.
-      A past date is refused. With today's date the switch happens as soon as the Tenant approver confirms. A future
-      date waits for the app's daily job, so it needs the scheduler (`ENABLE_RECURRING_BILLING_SCHEDULER`) to be on.
-- [ ] **Finance Approver:** approve. **Tenant approver:** **Confirm the move** in Tenant Approvals.
+      **Send for approval**. They go **straight to Zoiko's Tenant approver**. The Finance Approver doesn't approve sale types,
+      unless the rollout rule "Activation request waits for the Finance Approver" was switched on for the organization (it is off by
+      default).
+- [ ] **Tenant approver:** decides them in Super Admin → **Tenant Approvals**. It can wait for the move and decide everything on
+      one screen (last approval below). This person must not have drafted, submitted or published any Australian market.
+- [ ] **Org Admin or Billing Admin**, Products: in **Products & Pricing**, create "SaaS plan". Set **Sold by** to Test AU Pty Ltd,
+      **Default Price** 100.00, **Preferred Currency** AUD and **Tax code** DIG-STD. The tax code then waits for the Finance
+      Approver. **Finance Approver:** approve it in **Approvals**.
+- [ ] **Org Admin or Billing Admin**, Customers: first create the customer. Step 6 has **Add a customer in Australia**. Set currency
+      AUD, **Billed by** Test AU Pty Ltd, country Australia, and an address in Melbourne, Victoria, 3000. Then, back in step 6,
+      check the street, town, state and postcode, tick **Confirm** and click **Save confirmed addresses**. **Confirm all** does this
+      for every Australian customer whose address is complete. Leave the customers of other countries alone.
+- [ ] **Org Admin**, Review and send:
+  - If the page says the INV or CN series is used by another company, type the short code as the new series. With `AU1`,
+    invoices are numbered `AU1/2026/00001`.
+  - Click **Run a dry run** and read the result. Nothing is saved.
+  - Set the effective date to **today** and click **Request the move**. A past date is refused. With today's date the switch
+    happens as soon as the Tenant approver confirms. A future date waits for the app's daily job, so it needs the scheduler
+    (`ENABLE_RECURRING_BILLING_SCHEDULER`) to be on.
+  - The person who asked sees "Waiting for: …" and **Cancel the request**, never Approve.
+- [ ] **Finance Approver:** approve the move in **Approvals**. (Before that release it wasn't listed there: the Finance Approver
+      approved it on the Set up a country page, step 7.)
+- [ ] **Tenant approver:** Super Admin → **Tenant Approvals**. The company is one card with its sale types, the move, the readiness
+      checklist and the dry run. Click **Approve all**, or untick a sale type and approve the rest. Each part is recorded
+      separately. A move on its own has **Confirm the move**.
 - [ ] **Result:** the page says "Automatic GST is on".
 
 ### 6b. Invoice
@@ -279,6 +354,15 @@ belong to a real business: never use it outside the test organization.
   GST** opens it again the same way. It reopens only what the pause closed: a sale type that was suspended separately stays
   suspended, and the card names it.
 - **Wrong and published:** don't edit it. Stop, tell the Tax Lead, and don't issue Australian invoices until it is settled.
+
+## Decided on 30 December 2026, for the pilot
+
+1. **Tax numbers (item 212):** always wait for the organization's Finance Approver when there is one, on every screen.
+2. **Notices for Zoiko staff (item 222):** the live count and the links in **My actions** are enough for the pilot. No notice is
+   stored under the bell. *Follow-up after the pilot:* stored notices for staff need a database migration, because a notice must
+   belong to an organization today (`InAppNotification.organization_id` can't be empty).
+3. **Approval by policy (item 232):** stays **off** for both countries. It is decided after the pilot. Until then a person
+   approves every sale type.
 
 ## Decided by the Tax Lead, 28 December 2026
 

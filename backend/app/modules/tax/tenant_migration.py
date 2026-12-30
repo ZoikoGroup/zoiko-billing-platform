@@ -228,9 +228,30 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
         items.append(_item("numbering_series", "Has its own invoice number series", "blocker", len(clash), clash_message(clash),
                            "/billing/tax/governance/country-setup", [c["name"] for c in clash]))
     blockers = [i["key"] for i in items if i["status"] == "blocker"]
+    waiting = sale_types_waiting(db, organization_id, entity.id, effective) if blockers == ["activation_approved"] else []
     return {"seller_entity_id": entity.id, "entity": entity.display_name or entity.legal_name, "current_regime": entity.tax_regime.name,
             "effective_date": effective.isoformat(), "ready": not blockers and entity.tax_regime != EntityTaxRegime.GOVERNED,
-            "blockers": blockers, "items": items}
+            "blockers": blockers, "items": items,
+            # Item 231: the only thing missing is Zoiko's decision on sale types that were already asked for, so the move can be
+            # asked for too and Zoiko decides both on one screen. It is confirmed only when everything is ready.
+            "sale_types_waiting": waiting,
+            "can_request": entity.tax_regime != EntityTaxRegime.GOVERNED and (not blockers or bool(waiting))}
+
+
+def sale_types_waiting(db: Session, organization_id: int, entity_id: int, effective: date) -> list:
+    """Ids of this company's sale-type requests that are waiting for a decision and would be in force on `effective`. Only the ones
+    whose approval would make the company ready: without a published rule pack (or an own rate, or a provider) behind them, more
+    than the decision is missing."""
+    from app.modules.tax.enums import TenantApprovalStatus
+    from app.modules.tax.models import EntityTaxActivation as Act
+
+    from app.modules.tax.tenant_tax_service import CALCULATING_MODES, TenantTaxService
+
+    svc = TenantTaxService(db)
+    return [a.id for a in db.query(Act).filter(Act.organization_id == organization_id, Act.seller_entity_id == entity_id,
+                                               Act.status == TenantApprovalStatus.PROPOSED, Act.effective_from <= effective).order_by(Act.id)
+            if a.tenant_check_state != "rejected" and (a.effective_to is None or a.effective_to > effective)
+            and a.mode in CALCULATING_MODES and svc.governed_backing_problem(a) is None]
 
 
 def _renews_with(db: Session, organization_id: int, sub, entity) -> bool:
@@ -361,7 +382,7 @@ def request(db: Session, organization_id: int, actor, entity_id: int, effective_
                                                  TenantRegimeMigration.status.in_(OPEN)).first():
         raise ConflictException("A move to governed tax is already in progress for this seller.", error_code="MIGRATION_ALREADY_OPEN")
     ready = readiness(db, organization_id, entity.id, effective_date)
-    if not ready["ready"]:
+    if not ready["can_request"]:
         raise BadRequestException("Not ready: " + "; ".join(f'{i["label"]} ({i["detail"]})' for i in ready["items"]
                                                          if i["status"] == "blocker"))   # D-UKD-11: say what to fix
     ready = {**ready, "dry_run": dry_run_summary(db, organization_id, entity.id, actor)}     # kept for Zoiko's confirmation card
@@ -372,8 +393,28 @@ def request(db: Session, organization_id: int, actor, entity_id: int, effective_
     db.flush()
     _audit(db, organization_id, actor.id, BillingAuditAction.CREATE, row,
            new_values={"seller_entity_id": entity.id, "effective_date": effective_date.isoformat()})
+    from app.modules.tax.approval_notices import approval_requested
+
+    approval_requested(db, organization_id, actor.id, _what(entity), entity_type="TenantRegimeMigration", entity_id=row.id)
     db.commit()
     return row
+
+
+SETUP_LINK = "/billing/tax/governance/country-setup"
+
+
+def _what(entity) -> str:
+    return f"The move of {getattr(entity, 'display_name', None) or getattr(entity, 'legal_name', None) or 'a company'} to automatic tax"
+
+
+def _tell_requester(db: Session, row, approved: bool, reason: Optional[str]) -> None:
+    from app.modules.tax.approval_notices import approval_decided
+    from app.modules.tax.models import SellerLegalEntity
+
+    entity = db.get(SellerLegalEntity, row.seller_entity_id)
+    link = f"{SETUP_LINK}?country={entity.country_code}&entity={entity.id}" if entity is not None else SETUP_LINK
+    approval_decided(db, row.organization_id, row.requested_by, _what(entity), approved, reason=reason,
+                     entity_type="TenantRegimeMigration", entity_id=row.id, link=link)
 
 
 def approve(db: Session, organization_id: int, actor, migration_id: int, *, approve_it: bool, reason: Optional[str] = None,
@@ -397,6 +438,8 @@ def approve(db: Session, organization_id: int, actor, migration_id: int, *, appr
     row.decision_reason = reason
     _audit(db, organization_id, actor.id, BillingAuditAction.APPROVE if approve_it else BillingAuditAction.REJECT, row,
            new_values={"status": row.status, "route": verdict["mode"], "reason": reason})
+    if actor.id != row.requested_by:
+        _tell_requester(db, row, approve_it, reason)
     db.commit()
     return row
 
@@ -421,6 +464,7 @@ def confirm(db: Session, approver, migration_id: int, *, approve_it: bool, reaso
     row.decision_reason = reason
     _audit(db, row.organization_id, None, BillingAuditAction.APPROVE if approve_it else BillingAuditAction.REJECT, row,
            new_values={"status": row.status, "confirmed_by_platform_user": approver.id})
+    _tell_requester(db, row, approve_it, reason)
     db.commit()
     if approve_it:
         apply_due(db)
@@ -581,21 +625,31 @@ def cancel(db: Session, organization_id: int, actor, migration_id: int, reason: 
     return row
 
 
-def view(db: Session, row: TenantRegimeMigration) -> dict:
+def view(db: Session, row: TenantRegimeMigration, viewer=None) -> dict:
     out = {c: getattr(row, c) for c in ("id", "seller_entity_id", "status", "reason", "requested_by", "approver_id", "approval_route",
                                          "confirmed_by", "decision_reason")}
     for c in ("effective_date", "requested_at", "approved_at", "confirmed_at", "applied_at", "rolled_back_at"):
         v = getattr(row, c)
         out[c] = v.isoformat() if v else None
     out["rollback"] = can_roll_back(db, row) if row.status == "APPLIED" else None
+    # Items 224 and 227: who it waits for, and whether THIS person may decide it (never their own request, except the
+    # single-admin rule). The server refuses the rest whatever the screen shows.
+    from app.modules.tax import approval_fallback as fb
+
+    out["waits_for"] = (fb.waits_for(db, row.organization_id, "regime_migration", row.requested_by, viewer) if row.status == "REQUESTED"
+                        else fb.zoiko_waits() if row.status == "APPROVED" else None)
+    verdict = (fb.resolve(db, row.organization_id, viewer, "regime_migration", row.requested_by)
+               if viewer is not None and row.status == "REQUESTED" else {"can": False, "reason": None, "needs_confirmation": False})
+    out.update(can_decide=verdict["can"], cannot_decide_reason=verdict["reason"], needs_confirmation=verdict["needs_confirmation"],
+               is_mine=viewer is not None and viewer.id == row.requested_by)
     return out
 
 
-def list_for(db: Session, organization_id: int, entity_id: Optional[int] = None) -> list:
+def list_for(db: Session, organization_id: int, entity_id: Optional[int] = None, viewer=None) -> list:
     q = db.query(TenantRegimeMigration).filter(TenantRegimeMigration.organization_id == organization_id)
     if entity_id is not None:
         q = q.filter(TenantRegimeMigration.seller_entity_id == entity_id)
-    return [view(db, r) for r in q.order_by(TenantRegimeMigration.id.desc()).all()]
+    return [view(db, r, viewer) for r in q.order_by(TenantRegimeMigration.id.desc()).all()]
 
 
 def apply_due_job() -> int:

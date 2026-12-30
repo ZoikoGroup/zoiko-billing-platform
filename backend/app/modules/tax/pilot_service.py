@@ -75,13 +75,38 @@ def pilot_view(row: TaxPilotTenant) -> dict:
             "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None}
 
 
-def list_pilot_tenants(db: Session, scope_id: Optional[int] = None, include_revoked: bool = False) -> list:
+def list_pilot_tenants(db: Session, scope_id: Optional[int] = None, include_revoked: bool = False, named: bool = False) -> list:
+    """`named` (item 229): with the organization's name, the country and scope, and who asked and signed. Staff screens only."""
     q = db.query(TaxPilotTenant)
     if scope_id is not None:
         q = q.filter(TaxPilotTenant.scope_id == scope_id)
     if not include_revoked:
         q = q.filter(TaxPilotTenant.revoked_at.is_(None))
-    return [pilot_view(r) for r in q.order_by(TaxPilotTenant.id).all()]
+    rows = q.order_by(TaxPilotTenant.id).all()
+    return [{**pilot_view(r), **_named(db, r)} for r in rows] if named else [pilot_view(r) for r in rows]
+
+
+def organization_names(db: Session) -> list:
+    from app.modules.organizations.models import Organization as O
+
+    return [{"id": i, "name": d or n, "code": c} for i, d, n, c in
+            db.query(O.id, O.display_name, O.organization_name, O.organization_code).order_by(O.organization_name, O.id).limit(500)]
+
+
+def _named(db: Session, row: TaxPilotTenant) -> dict:
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+    from app.modules.organizations.models import Organization
+
+    org, scope = db.get(Organization, row.organization_id), db.get(TaxCertificationScope, row.scope_id)
+    who = lambda uid: person_label(db.get(User, uid), "a removed account") if uid else None  # noqa: E731
+    code = (scope.jurisdiction_code or "").upper() if scope else ""
+    return {"organization_name": (org.display_name or org.organization_name) if org else f"organization {row.organization_id}",
+            "scope_title": scope.title if scope else None,
+            "country": next((c for c, codes in PILOT_COUNTRIES.items() if code in {x.upper() for x in codes}), code),
+            "publisher_signed_by": row.publisher_signed_by, "signatory_signed_by": row.signatory_signed_by,
+            "created_by_label": who(row.created_by), "publisher_label": who(row.publisher_signed_by),
+            "signatory_label": who(row.signatory_signed_by)}
 
 
 def scope_has_allow_list(db: Session, scope_id: int) -> bool:
@@ -264,12 +289,16 @@ def readiness(db: Session, country: str) -> dict:
         items.append({"scope_id": s.id, "title": s.title, "state": s.state.name, "preconditions": pre,
                       "met": sum(1 for p in pre if p["status"] == MET), "total": len(pre),
                       "ready": all(p["status"] == MET for p in pre)})
+    launch = _country_launch(db, country)
+    from app.modules.tax.readiness_view import explain, no_scope_help
+
     return {"country": country, "items": items,
+            "no_scope_help": None if items or launch is None else no_scope_help(launch["name"]),
             "notice": "Information only. Readiness approves nothing; activation still needs the release gates and "
                       "the two pilot signatures.",
             "no_scope": None if items else f"No {country} scope is registered yet.",
             # UK Part D, D5: the country launch checklist (read-only; approves nothing)
-            "launch": _country_launch(db, country)}
+            "launch": explain(db, launch)}
 
 
 def _country_launch(db: Session, country: str):

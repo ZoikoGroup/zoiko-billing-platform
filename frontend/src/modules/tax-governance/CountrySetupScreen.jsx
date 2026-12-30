@@ -1,15 +1,22 @@
 import DateInput from "../../components/DateInput";
 import FullLabelSelect from "../../components/FullLabelSelect";
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Check, ChevronDown, Clock, Lock } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Check, ChevronDown, Clock, Lock, Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, ReasonButton, Select } from "../../components/billing-ui";
 import { formatDisplayDate } from "../../utils/billing-helpers";
 import { InlineError, MUTED, STRONG } from "../tax-control-center/shared";
+import {
+  UK_NATIONS, callingCode, emailProblem, nextShortCode, possibleDuplicate, statesFor, suggestedLegalName, withCallingCode,
+} from "../../utils/addressHelp";
+import { phoneInput, phoneProblem } from "../../utils/phone-rules";
+import { countryName } from "../../utils/geo";
+import { actionsChanged } from "../../service/myActionsService";
+import AddressAssist, { Suggest } from "./AddressAssist";
 import { canPropose, describeError, isOrgAdmin, SectionTitle } from "./common";
 import {
-  confirmSetupCustomers, createLegalEntity, getCountrySetup, listSetupCountries, listSetupTaxCodes, proposeSetupProducts,
+  askToOpenSetup, confirmSetupCustomers, createLegalEntity, getCountrySetup, listSetupCountries, listSetupTaxCodes, proposeSetupProducts,
   recordSetupRegistration, requestSetupSaleTypes, setEntityNumbering, updateLegalEntity,
 } from "./governanceService";
 import MigrationPanel from "./MigrationPanel";
@@ -27,17 +34,10 @@ const SALE_STATE = {
   not_requested: "Not requested", waiting: "Waiting for approval", approved: "Approved", rejected: "Rejected",
   withdrawn: "Withdrawn", replaced: "Replaced",
 };
-const UK_REGIONS = [
-  { value: "", label: "Not known yet" }, { value: "ENG", label: "England" }, { value: "SCT", label: "Scotland" },
-  { value: "WLS", label: "Wales" }, { value: "NIR", label: "Northern Ireland" },
-];
-const AU_STATES = [
-  { value: "", label: "Not known yet" }, { value: "ACT", label: "Australian Capital Territory" }, { value: "NSW", label: "New South Wales" },
-  { value: "NT", label: "Northern Territory" }, { value: "QLD", label: "Queensland" }, { value: "SA", label: "South Australia" },
-  { value: "TAS", label: "Tasmania" }, { value: "VIC", label: "Victoria" }, { value: "WA", label: "Western Australia" },
-];
+const NOT_KNOWN = { value: "", label: "Not known yet" };
+const AU_STATES = [NOT_KNOWN, ...statesFor("AU")];
 // The region list shown next to a customer's country.
-const REGIONS = { GB: ["UK region", UK_REGIONS], AU: ["State or territory", AU_STATES] };
+const REGIONS = { GB: ["UK region", [NOT_KNOWN, ...UK_NATIONS]], AU: ["State or territory", AU_STATES] };
 const today = () => new Date().toISOString().slice(0, 10);
 
 function Chip({ status }) {
@@ -71,7 +71,7 @@ function Step({ n, title, done, waiting, locked = false, summary, children, id }
   const [word, badge] = BADGE[state];
   return (
     <section aria-labelledby={`${id}-s${n}`} data-testid={`setup-step-${n}`}
-      className={`rounded-xl border bg-white shadow-sm transition-shadow ${state === "active" ? "border-blue-300 shadow-md" : "border-slate-200"}`}>
+      className={`scroll-mt-20 rounded-xl border bg-white shadow-sm transition-shadow ${state === "active" ? "border-blue-300 shadow-md" : "border-slate-200"}`}>
       <h3 id={`${id}-s${n}`} className="m-0">
         <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => toggle(n)}
           className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
@@ -132,6 +132,59 @@ function startAt(r, params) {
   return linked ? null : r.resume;
 }
 
+/** The countries that can be set up, side by side, with where each one is; and the way to start another (item 203). */
+function CountrySwitcher({ countries, country, open, onChoose, onAnother }) {
+  const shown = countries.filter((c) => c.status !== "not_available");
+  // the open country counts the company on the screen, so its number always matches the progress bar below
+  const at = (c) => (c.country === country && open ? open : c.progress);
+  const word = (c) => (at(c)?.finished ? "Complete" : at(c) ? `In progress ${at(c).done}/${at(c).total}`
+    : c.status === "ready" ? "Ready to set up" : "Preparing");
+  return (
+    <nav aria-label="Countries" data-testid="country-switcher" className="flex flex-wrap items-center gap-2">
+      {shown.map((c) => {
+        const on = c.country === country;
+        const done = Boolean(at(c)?.finished);
+        return (
+          <button key={c.country} type="button" aria-current={on ? "true" : undefined} onClick={() => onChoose(c)}
+            className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:min-h-9 ${
+              on ? "border-blue-700 bg-blue-50 font-semibold text-blue-950" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}>
+            {done ? <Check size={14} aria-hidden="true" className="text-emerald-700" /> : null}
+            <span>{c.name}</span><span className="text-xs font-normal text-slate-600">· {word(c)}</span>
+          </button>
+        );
+      })}
+      <button type="button" onClick={onAnother} className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-sm font-semibold text-blue-800 underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:min-h-9">
+        <Plus size={14} aria-hidden="true" /> Set up another country
+      </button>
+    </nav>
+  );
+}
+
+/** Only what is still needed, each with its button and who it waits for (item 218). The server works it out. */
+function WhatsLeft({ left, onGo }) {
+  if (!left) return null;
+  return (
+    <section aria-labelledby="whats-left" data-testid="whats-left" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h3 id="whats-left" className={`text-sm font-semibold ${STRONG}`}>{left.length ? `What's left (${left.length})` : "Nothing left to do"}</h3>
+      {left.length === 0 ? <p className={`mt-1 text-sm ${MUTED}`}>This company is set up. Open any step to look at it.</p> : (
+        <ul className="mt-2 divide-y divide-slate-100">
+          {left.map((x) => (
+            <li key={x.key} data-testid={`left-${x.key}`} className="flex flex-col gap-2 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <span className="min-w-0">
+                <span className={`block break-words ${STRONG}`}>{x.label}</span>
+                {x.waits_for ? <span className="block text-xs font-medium text-amber-900">Waiting for: {x.waits_for}</span>
+                  : <span className="block text-xs text-slate-600">You can do this now · step {x.step}</span>}
+                {x.advice ? <span className="block text-xs text-slate-700">{x.advice}</span> : null}
+              </span>
+              <Button size="sm" variant={x.waits_for ? "secondary" : "primary"} className="shrink-0" onClick={() => onGo(x.step)}>{x.button}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 const progressText = (p) => (p.finished ? "Set up" : `In progress: ${p.done} of ${p.total} steps`);
 
 export function CountrySetupScreen({ user }) {
@@ -139,6 +192,8 @@ export function CountrySetupScreen({ user }) {
   const editable = canPropose(user?.role);
   const admin = isOrgAdmin(user?.role);
   const [params] = useSearchParams();
+  const { key: visit } = useLocation();                       // a link to another step, from the panel on this same page
+  const [linkedStep, setLinkedStep] = useState(null);
   const [countries, setCountries] = useState(null);
   const [country, setCountry] = useState("");
   const [entityId, setEntityId] = useState("");
@@ -152,14 +207,35 @@ export function CountrySetupScreen({ user }) {
       // Item 73: open where the person left off: the company in the link, or else the one last worked on.
       const at = startAt(r, params);
       if (at) { setCountry(at.country); setEntityId(String(at.seller_entity_id || "")); }
+      const step = Number(params.get("step"));
+      if (at && step >= 1 && step <= 7) { setOpened({ [step]: true }); setLinkedStep(step); }
+      // Item 203: nothing left in this country, so the list to pick the next one is open.
+      else if (at && (r.items || []).find((c) => c.country === at.country)?.progress?.finished) setOpened({ 1: true });
     }).catch((e) => setError(describeError(e, "Countries could not be loaded.")));
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visit]);   // eslint-disable-line react-hooks/exhaustive-deps
   const load = useCallback(() => {
     if (!country) { setData(null); return; }
     getCountrySetup(country, entityId || undefined).then(setData).catch((e) => setError(describeError(e, "The setup could not be loaded.")));
   }, [country, entityId]);
   useEffect(() => { load(); }, [load, reload]);
-  const refresh = () => setReload((n) => n + 1);
+  const refresh = () => { setReload((n) => n + 1); actionsChanged(); };
+  const choose = (c) => { setCountry(c.country); setEntityId(String(c.progress?.seller_entity_id || "")); setOpened({}); setError(null); };
+  const root = useRef(null);
+  const goTo = (n) => {
+    setOpened((o) => ({ ...o, [n]: true }));
+    requestAnimationFrame(() => {
+      const el = root.current?.querySelector(`[data-testid="setup-step-${n}"]`);
+      el?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+      el?.querySelector("button")?.focus?.({ preventScroll: true });
+    });
+  };
+
+  // a link to a step also scrolls to it, once the company it names is on the screen
+  useEffect(() => {
+    if (!linkedStep || !data || String(data.company?.id || "") !== entityId) return;
+    goTo(linkedStep);
+    setLinkedStep(null);
+  }, [data, entityId, linkedStep]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const chosen = countries?.find((c) => c.country === country);
   const steps = data?.steps;
@@ -186,12 +262,14 @@ export function CountrySetupScreen({ user }) {
 
   return (
     <StepsContext.Provider value={{ active, isOpen, toggle }}>
-    <div className="mx-auto max-w-4xl space-y-4" data-testid="country-setup">
+    <div ref={root} className="mx-auto max-w-4xl space-y-4" data-testid="country-setup">
       <SectionTitle id={`${id}-title`} title="Set up a country">
         Set up a company once, and every invoice gets the right tax automatically. Nothing changes for your invoices until
         the final step is approved.
       </SectionTitle>
+      {countries?.length > 0 && <CountrySwitcher countries={countries} country={country} open={data?.company ? { done: doneCount, total: 7, finished: doneCount === 7 } : null} onChoose={choose} onAnother={() => goTo(1)} />}
       {country && <Progress done={doneCount} total={7} />}
+      {steps && <WhatsLeft left={data.left} onGo={goTo} />}
       {!editable && (
         <p role="note" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
           You can see this setup. Only an organization admin or a billing admin can change it.
@@ -213,7 +291,7 @@ export function CountrySetupScreen({ user }) {
                       country === c.country ? "border-blue-600 bg-blue-50/60 ring-2 ring-blue-200" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"} ${off ? "cursor-not-allowed opacity-60 hover:bg-transparent" : ""}`}>
                       <span className="flex items-center gap-2">
                         <input type="radio" name={`${id}-country`} value={c.country} checked={country === c.country} disabled={off}
-                          onChange={() => { setCountry(c.country); setEntityId(String(c.progress?.seller_entity_id || "")); setOpened({}); setError(null); }} />
+                          onChange={() => choose(c)} />
                         <span className={`font-medium ${STRONG}`}>{c.name}
                           {c.progress && <span className="block text-xs font-normal text-slate-600">{progressText(c.progress)} · {c.progress.company}</span>}
                         </span>
@@ -243,8 +321,8 @@ export function CountrySetupScreen({ user }) {
             <>
               <RegistrationStep id={id} data={data} country={country} entityId={entityId} editable={admin} onDone={refresh} />
               <SaleTypesStep id={id} data={data} country={country} entityId={entityId} editable={admin} onDone={refresh} />
-              <ProductsStep key={`p-${entityId}`} id={id} step={steps.products} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} editable={editable} onDone={refresh} />
-              <CustomersStep key={`c-${entityId}`} id={id} step={steps.customers} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} country={country} editable={editable} onDone={refresh} />
+              <ProductsStep key={`p-${entityId}`} id={id} step={steps.products} currency={data.config.currency} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} editable={editable} onDone={refresh} />
+              <CustomersStep key={`c-${entityId}`} id={id} step={steps.customers} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} country={country} config={data.config} entityId={entityId} towns={data.known_towns} editable={editable} onDone={refresh} />
               <ReviewStep id={id} data={data} user={user} editable={admin} onDone={refresh} />
             </>
           )}
@@ -255,25 +333,45 @@ export function CountrySetupScreen({ user }) {
   );
 }
 
+const EMPTY_COMPANY = { legal_name: "", entity_code: "", address_line1: "", city: "", subdivision_code: "", postal_code: "", contact_email: "", contact_phone: "" };
+
 function CompanyStep({ id, data, companies, entityId, setEntityId, editable, country, onDone }) {
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ legal_name: "", entity_code: "", address_line1: "", city: "", postal_code: "", contact_email: "", contact_phone: "" });
+  const [checking, setChecking] = useState(false);
+  const [form, setForm] = useState(EMPTY_COMPANY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const company = data.company;
   const name = data.config.name;
   const inName = data.config.in_name || `the ${name}`;
   const australia = country === "AU";
+  const all = data.companies || [];
+  const codes = all.map((c) => c.entity_code).filter(Boolean);
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const start = () => { setForm({ ...EMPTY_COMPANY, entity_code: nextShortCode(country, codes) }); setError(null); setChecking(false); setAdding(true); };
   const save = async () => {
     setBusy(true); setError(null);
     try {
       const row = await createLegalEntity({ ...Object.fromEntries(Object.entries(form).filter(([, v]) => v !== "")), country_code: country });
-      setAdding(false); onDone(row.id);
-    } catch (e) { setError(describeError(e, "The company could not be added.")); }
+      setAdding(false); setChecking(false); onDone(row.id);
+    } catch (e) { setError(describeError(e, "The company could not be added.")); setChecking(false); }
     finally { setBusy(false); }
   };
-  const fields = [["legal_name", "Legal name"], ["entity_code", `Short code (for example ${australia ? "AU1" : "UK1"})`], ["address_line1", "Address"],
-    ["city", "Town or city"], ["postal_code", "Postcode"]];
+  const codeTaken = codes.some((c) => c.toUpperCase() === form.entity_code.trim().toUpperCase());
+  const twin = possibleDuplicate(form.legal_name, all);
+  const fullName = suggestedLegalName(form.legal_name, country);
+  const prefixed = withCallingCode(form.contact_phone, country);
+  const emailBad = emailProblem(form.contact_email);
+  const phoneBad = phoneProblem(form.contact_phone, { country: name });
+  const input = (k, label, { required = true, note, ...rest } = {}) => (
+    <Field key={k} label={label} htmlFor={`${id}-${k}`} required={required}>
+      <input id={`${id}-${k}`} className={FORM_CONTROL_CLASS} required={required} value={form[k]} onChange={(e) => set({ [k]: e.target.value })} {...rest} />
+      {note}
+    </Field>
+  );
+  const stateLabel = statesFor(country).find((x) => x.value === form.subdivision_code)?.label;
+  const summary = [["Legal name", form.legal_name], ["Short code", form.entity_code], ["Street address", form.address_line1], ["Town or city", form.city],
+    [REGIONS[country]?.[0] || "State", stateLabel], ["Postcode", form.postal_code], ["Country", name], ["Contact email", form.contact_email], ["Contact phone", form.contact_phone]];
   return (
     <Step n={2} id={id} title="Company" done={!!data.steps?.company?.done}
       summary={company?.name || company?.legal_name || "The company that issues the invoices"}>
@@ -287,35 +385,57 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
       {company?.missing_fields?.length > 0 && (
         <CompleteCompany id={id} company={company} editable={editable} onDone={() => onDone(company.id)} />
       )}
-      {editable && !adding && <Button variant="secondary" onClick={() => setAdding(true)}>Add a company in {inName}</Button>}
-      {adding && (
-        <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="New company">
-          {fields.map(([k, label]) => (
-            <Field key={k} label={label} htmlFor={`${id}-${k}`} required>
-              <input id={`${id}-${k}`} className={FORM_CONTROL_CLASS} required value={form[k]}
-                onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
-            </Field>
-          ))}
-          {australia && (
-            <Field label="State or territory" htmlFor={`${id}-subdivision`} required>
-              <FullLabelSelect id={`${id}-subdivision`} className={FORM_CONTROL_CLASS} required value={form.subdivision_code || ""}
-                onChange={(e) => setForm((f) => ({ ...f, subdivision_code: e.target.value }))}>
-                {AU_STATES.map((r) => <option key={r.value} value={r.value}>{r.value ? r.label : "Choose a state or territory"}</option>)}
+      {editable && !adding && <Button variant="secondary" onClick={start}>Add a company in {inName}</Button>}
+      {adding && !checking && (
+        <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); setError(null); if (codeTaken) { setError(`Short code ${form.entity_code} is already used. Choose another one.`); return; } setChecking(true); }} aria-label="New company">
+          {input("legal_name", "Legal name", { note: <>
+            {twin && <Suggest warn>You already have {twin.legal_name || twin.name}. Add a second one only if it is another company.</Suggest>}
+            {fullName && <Suggest action={`Use "${fullName}"`} onClick={() => set({ legal_name: fullName })}>Type the name as registered.</Suggest>}
+          </> })}
+          {input("entity_code", `Short code (for example ${australia ? "AU1" : "UK1"})`, { "aria-invalid": codeTaken || undefined,
+            note: codeTaken ? <Suggest warn action={`Use ${nextShortCode(country, codes)}`} onClick={() => set({ entity_code: nextShortCode(country, codes) })}>This short code is already used.</Suggest>
+              : <Suggest>Suggested. It is part of your invoice numbers; you can change it.</Suggest> })}
+          {input("address_line1", "Street address", { autoComplete: "address-line1" })}
+          {input("city", "Town or city", { autoComplete: "address-level2" })}
+          {REGIONS[country] && (
+            <Field label={REGIONS[country][0] + (australia ? "" : " (optional)")} htmlFor={`${id}-subdivision`} required={australia}>
+              <FullLabelSelect id={`${id}-subdivision`} className={FORM_CONTROL_CLASS} required={australia} value={form.subdivision_code}
+                onChange={(e) => set({ subdivision_code: e.target.value })}>
+                {REGIONS[country][1].map((r) => <option key={r.value} value={r.value}>{r.value ? r.label : australia ? "Choose a state or territory" : r.label}</option>)}
               </FullLabelSelect>
             </Field>
           )}
-          {[["contact_email", "Contact email (optional)"], ["contact_phone", "Contact phone (optional)"]].map(([k, label]) => (
-            <Field key={k} label={label} htmlFor={`${id}-${k}`}>
-              <input id={`${id}-${k}`} className={FORM_CONTROL_CLASS} type={k === "contact_email" ? "email" : "tel"} value={form[k]}
-                onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
-            </Field>
-          ))}
+          {input("postal_code", "Postcode", { autoComplete: "postal-code" })}
+          <AddressAssist className="sm:col-span-2" towns={data.known_towns}
+            address={{ line1: form.address_line1, city: form.city, subdivision_code: form.subdivision_code, postal_code: form.postal_code, country_code: country }}
+            onApply={({ line1, country_code: _cc, ...patch }) => set(line1 === undefined ? patch : { address_line1: line1, ...patch })} />
+          {input("contact_email", "Contact email (optional)", { required: false, type: "email", "aria-invalid": emailBad ? true : undefined, note: emailBad ? <Suggest warn>{emailBad}</Suggest> : null })}
+          <Field label="Contact phone (optional)" htmlFor={`${id}-contact_phone`}>
+            <input id={`${id}-contact_phone`} className={FORM_CONTROL_CLASS} type="tel" value={form.contact_phone} placeholder={callingCode(country)}
+              aria-invalid={phoneBad ? true : undefined} onChange={phoneInput((e) => set({ contact_phone: e.target.value }))} />
+            {phoneBad ? <Suggest warn>{phoneBad}</Suggest> : null}
+            {prefixed && !phoneBad ? <Suggest action={`Use ${prefixed}`} onClick={() => set({ contact_phone: prefixed })}>Add the country code.</Suggest> : null}
+          </Field>
           <div className="flex items-end gap-2 sm:col-span-2">
-            <Button type="submit" variant="primary" loading={busy}>Add company</Button>
+            <Button type="submit" variant="primary">Check and add</Button>
             <Button onClick={() => setAdding(false)}>Cancel</Button>
           </div>
           <div className="sm:col-span-2"><InlineError message={error} /></div>
         </form>
+      )}
+      {adding && checking && (
+        <div role="group" aria-label="Check the new company" data-testid="company-summary" className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+          <p className={`font-semibold ${STRONG}`}>Check the details. They are printed on every invoice of this company.</p>
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[10rem_1fr]">
+            {summary.filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-600">{k}</dt><dd className="mb-1 break-words font-medium text-slate-900 sm:mb-0">{v}</dd></div>)}
+          </dl>
+          {twin && <p className="text-amber-900">You already have {twin.legal_name || twin.name}.</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" loading={busy} onClick={save}>Add company</Button>
+            <Button disabled={busy} onClick={() => setChecking(false)}>Change something</Button>
+          </div>
+          <InlineError message={error} />
+        </div>
       )}
     </Step>
   );
@@ -330,6 +450,7 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
   const rec = step.record;
   const cfg = data.config;
   const blocked = !data.steps.company.done;
+  const refused = step.refused;
   // D-UKD-13: recorded, but the company record (which invoices print) has no number: ask for the same number again.
   const notPrinted = !!rec && rec.state === "recorded" && step.printed_on_invoices === false;
   const save = async () => {
@@ -359,7 +480,7 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
       {blocked ? <p className={MUTED}>Complete step 2 first.</p> : rec ? (
         <div className="space-y-2">
           <p>Recorded: <span className="font-mono">{rec.number}</span>, from {formatDisplayDate(rec.valid_from, country)}.</p>
-          {rec.waiting_for && <p className="text-amber-900">Waiting for {rec.waiting_for} to approve it.</p>}
+          {rec.waiting_for && <p className="text-amber-900">Waiting for: {rec.waiting_for}.</p>}
           {!step.checker_on && <p className={MUTED}>Not checked with {cfg.checker}: the number's format was checked, but {cfg.checker} was not asked.</p>}
           {notPrinted && (
             <>
@@ -370,7 +491,13 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
             </>
           )}
         </div>
-      ) : editable ? form : <p className={MUTED}>No number recorded yet. An organization admin adds it.</p>}
+      ) : editable ? (
+        <div className="space-y-3">
+          {refused && <p role="status" className="text-red-800">{refused.number} was not approved{refused.reason ? `: ${refused.reason}` : ""}. Enter the number again.</p>}
+          <p className={MUTED}>Your Finance Approver checks it before it is used.</p>
+          {form}
+        </div>
+      ) : <p className={MUTED}>No number recorded yet. An organization admin adds it.</p>}
     </Step>
   );
 }
@@ -405,7 +532,7 @@ function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
       summary={blocked ? "Complete step 3 first" : saleSummary(step.items)}>
       {blocked ? <p className={MUTED}>Complete step 3 first.</p> : (
         <>
-          <p className={MUTED}>Tick what you sell and send it for approval. Your Finance Approver approves each one, then Zoiko. Goods are not covered yet.</p>
+          <p className={MUTED}>Tick what you sell and send it for approval. Zoiko&apos;s Tenant Tax Approver decides each one. Goods are not covered yet.</p>
           <ul className="space-y-2">
             {step.items.map((s) => {
               const can = editable && open.includes(s);
@@ -417,7 +544,8 @@ function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
                     <span>{s.label}</span>
                   </label>
                   <span className="text-xs font-semibold">
-                    {s.waiting_for ? `Waiting for ${s.waiting_for}` : SALE_STATE[s.state] || s.state}
+                    {s.waiting_for ? `Waiting for: ${s.waiting_for}` : SALE_STATE[s.state] || s.state}
+                    {s.advice ? <span className="block font-normal text-slate-700">{s.advice}</span> : null}
                     {s.state === "rejected" && s.reason ? <span className="block font-normal text-red-800">Reason: {s.reason}</span> : null}
                   </span>
                 </li>
@@ -462,9 +590,11 @@ function OthersToggle({ noun, step, open, onToggle, tax }) {
 const BILLED_BY = { other: "Billed by another company", none: "Not billed yet" };
 const rowsOf = (step, all) => (all ? [...step.items, ...(step.others?.items || [])] : step.items);
 
-function ProductsStep({ id, step, tax, editable, onDone }) {
+function ProductsStep({ id, step, tax, currency, editable, onDone }) {
   const [all, setAll] = useState(false);
-  const rows = rowsOf(step, all);
+  // Item 217: this company's own products first, then the ones in its currency nobody sells yet; the rest on request.
+  const likely = (step.others?.items || []).filter((i) => i.billed_by === "none" && currency && i.currency === currency);
+  const rows = all ? rowsOf(step, true) : [...step.items, ...likely];
   const [codes, setCodes] = useState([]);
   const [choice, setChoice] = useState({});
   const [busy, setBusy] = useState(false);
@@ -472,6 +602,9 @@ function ProductsStep({ id, step, tax, editable, onDone }) {
   const [error, setError] = useState(null);
   useEffect(() => { listSetupTaxCodes().then((r) => setCodes(r.items || [])).catch(() => setCodes([])); }, []);
   const missing = rows.filter((i) => i.state === "missing");
+  // Item 217: a suggestion is shown beside the list and counts only once the person takes it.
+  const suggested = missing.filter((i) => i.suggested_code && !choice[i.product_id]);
+  const take = (list) => setChoice((c) => ({ ...c, ...Object.fromEntries(list.map((i) => [i.product_id, String(i.suggested_code.tax_code_id)])) }));
   const send = async () => {
     setBusy(true); setError(null);
     const items = missing.filter((i) => choice[i.product_id]).map((i) => ({ product_id: i.product_id, tax_code_id: Number(choice[i.product_id]) }));
@@ -482,12 +615,16 @@ function ProductsStep({ id, step, tax, editable, onDone }) {
     } catch (e) { setError(describeError(e, "The tax codes could not be sent.")); }
     finally { setBusy(false); }
   };
+  const sent = step.items.filter((i) => i.state === "waiting").length, need = Math.max(step.missing - sent, 0);
   return (
     <Step n={5} id={id} title="Products" done={step.done} waiting={!step.done && step.missing > 0 && !step.items.some((i) => i.state === "missing")}
-      summary={step.total === 0 ? "This company has not billed a product yet" : `Products this company sells: ${step.missing} need a tax code`}>
-      <p className={MUTED}>{step.total === 0 ? "This company has not billed a product yet. Open all products to give the ones it will sell a tax code." :
+      summary={step.total === 0 ? "This company has not billed a product yet" : `Products this company sells: ${need} ${need === 1 ? "needs" : "need"} a tax code${sent ? `, ${sent} waiting for approval` : ""}`}>
+      <p className={MUTED}>{step.total === 0 ? (likely.length ? `This company has not billed a product yet. These are priced in ${currency}, so it probably sells them. Choose a tax code for the ones it will sell.` : "This company has not billed a product yet. Open all products to give the ones it will sell a tax code.") :
         step.missing === 0 ? `Every product this company sells has an approved tax code (${step.total}).` :
-        `Products this company sells: ${step.missing} of ${step.total} need a tax code. Choose one for each, and your Finance Approver approves it. Until then, invoices for these products are held.`}</p>
+        `Products this company sells: ${need} of ${step.total} ${need === 1 ? "needs" : "need"} a tax code${sent ? `, and ${sent} ${sent === 1 ? "is" : "are"} waiting for approval` : ""}. ${need ? "Choose one for each, and your Finance Approver approves it. " : ""}Until then, invoices for these products are held.`}</p>
+      {editable && suggested.length > 1 && (
+        <Button size="sm" variant="secondary" onClick={() => take(suggested)}>Use the {suggested.length} suggested tax codes</Button>
+      )}
       <OthersToggle noun="products" step={step} open={all} onToggle={() => setAll((v) => !v)} tax={tax} />
       {rows.length > 0 && (
         <div className="overflow-x-auto">
@@ -498,13 +635,17 @@ function ProductsStep({ id, step, tax, editable, onDone }) {
               {rows.map((p) => (
                 <tr key={p.product_id} className="border-t border-slate-200">
                   <td className="py-2 pr-3">{p.name}{p.code ? <span className={`block text-xs ${MUTED}`}>{p.code}</span> : null}
-                    {p.billed_by ? <span className="block text-xs font-medium text-slate-700">{BILLED_BY[p.billed_by]}</span> : null}</td>
+                    {p.billed_by ? <span className="block text-xs font-medium text-slate-700">{BILLED_BY[p.billed_by]}</span> : null}
+                    {p.currency && currency && p.currency !== currency ? <span className="block text-xs text-slate-600">Priced in {p.currency}</span> : null}</td>
                   <td className="py-2">
-                    {p.state === "waiting" ? <span className="text-amber-900">Waiting for {p.waiting_for || "your Finance Approver"}</span> : (
+                    {p.state === "waiting" ? <span className="text-amber-900">Waiting for: {p.waiting_for || "your Finance Approver"}</span> : (<>
                       <Select aria-label={`Tax code for ${p.name}`} disabled={!editable} placeholder="Choose a tax code"
                         value={choice[p.product_id] || ""} onChange={(v) => setChoice((c) => ({ ...c, [p.product_id]: v }))}
                         options={codes.map((c) => ({ value: c.tax_code_id, label: `${c.code}: ${c.name}` }))} />
-                    )}
+                      {editable && p.suggested_code && !choice[p.product_id] && (
+                        <Suggest action={`Use ${p.suggested_code.code}`} onClick={() => take([p])}>Suggested: {p.suggested_code.name}, because of {p.suggested_code.why}.</Suggest>
+                      )}
+                    </>)}
                   </td>
                 </tr>
               ))}
@@ -521,19 +662,77 @@ function ProductsStep({ id, step, tax, editable, onDone }) {
   );
 }
 
-function CustomersStep({ id, step, tax, country, editable, onDone }) {
+const PART_KEYS = ["country_code", "subdivision_code", "postal_code", "city", "line1"];
+
+function CustomerRow({ id, c, value, set, row, editable, towns }) {
+  const cc = value(c, "country_code");
+  const known = Boolean(c.suggested?.country_code) && !row?.changeCountry;
+  const region = REGIONS[cc];
+  const [first, setFirst] = useState(true);
+  return (
+    <li data-testid={`customer-${c.customer_id}`} className="rounded-lg border border-slate-200 p-3">
+      <p className={`font-medium ${STRONG}`}>{c.name}{c.billed_by ? <span className="ml-2 text-xs font-medium text-slate-700">{BILLED_BY[c.billed_by]}</span> : null}</p>
+      <p className={`text-xs ${MUTED}`}>
+        {known ? <>{countryName(cc) || cc}{editable ? <>{" "}<button type="button" className="font-semibold text-blue-800 underline" onClick={() => set(c.customer_id, { changeCountry: true })}>Change country</button></> : null}</> : null}
+        {c.suggested?.address_text ? <span className="block">On the customer: {c.suggested.address_text}</span> : null}
+      </p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {!known && (
+          <Field label="Country code" htmlFor={`${id}-cc-${c.customer_id}`}>
+            <input id={`${id}-cc-${c.customer_id}`} className={FORM_CONTROL_CLASS} maxLength={2} disabled={!editable}
+              value={cc} onChange={(e) => set(c.customer_id, { country_code: e.target.value.toUpperCase(), subdivision_code: "" })} />
+          </Field>
+        )}
+        <Field label="Street address" htmlFor={`${id}-l1-${c.customer_id}`}>
+          <input id={`${id}-l1-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable} value={value(c, "line1")}
+            onChange={(e) => set(c.customer_id, { line1: e.target.value })} />
+        </Field>
+        <Field label="Town or city" htmlFor={`${id}-ct-${c.customer_id}`}>
+          <input id={`${id}-ct-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
+            value={value(c, "city")} onChange={(e) => set(c.customer_id, { city: e.target.value })} />
+        </Field>
+        {region && (
+          <Field label={region[0]} htmlFor={`${id}-rg-${c.customer_id}`}>
+            <Select id={`${id}-rg-${c.customer_id}`} disabled={!editable} placeholder={null} options={region[1]}
+              value={value(c, "subdivision_code")} onChange={(v) => set(c.customer_id, { subdivision_code: v })} />
+          </Field>
+        )}
+        <Field label="Postcode" htmlFor={`${id}-pc-${c.customer_id}`}>
+          <input id={`${id}-pc-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
+            value={value(c, "postal_code")} onChange={(e) => set(c.customer_id, { postal_code: e.target.value })} />
+        </Field>
+      </div>
+      <AddressAssist className="mt-2" towns={towns} disabled={!editable}
+        address={{ ...Object.fromEntries(PART_KEYS.map((k) => [k, value(c, k)])), line1: value(c, "line1") || (first && !value(c, "postal_code") ? c.suggested?.address_text : "") }}
+        onApply={(patch) => { setFirst(false); set(c.customer_id, patch); }} />
+      <label className="mt-2 flex min-h-11 items-center gap-2 sm:min-h-0">
+        <input type="checkbox" disabled={!editable || !cc} checked={!!row?.confirm} onChange={(e) => set(c.customer_id, { confirm: e.target.checked })} />
+        <span>Confirm</span>
+      </label>
+    </li>
+  );
+}
+
+/** A row has what the tax rules use: the country, a town or postcode, and the state where there is a list (item 214). */
+const complete = (c, value) => Boolean(value(c, "country_code") && value(c, "postal_code") && value(c, "city")
+  && (!REGIONS[value(c, "country_code")] || value(c, "subdivision_code")));
+
+function CustomersStep({ id, step, country, config, entityId, towns, editable, onDone }) {
   const [all, setAll] = useState(false);
-  const shown = rowsOf(step, all);
+  const here = step.here || { total: step.total, missing: step.missing, items: step.items };
+  const elsewhere = step.elsewhere || { missing: 0, items: [] };
+  const shown = all ? [...here.items, ...elsewhere.items] : here.items;
   const [rows, setRows] = useState({});
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null);
   const [error, setError] = useState(null);
-  const value = (c, k) => rows[c.customer_id]?.[k] ?? (k === "country_code" ? (c.suggested?.country_code || "") : "");
-  const set = (cid, k, v) => setRows((r) => ({ ...r, [cid]: { ...r[cid], [k]: v } }));
+  const value = (c, k) => rows[c.customer_id]?.[k] ?? (c.suggested?.[k] || "");
+  const set = (cid, patch) => setRows((r) => ({ ...r, [cid]: { ...r[cid], ...patch } }));
   const ticked = shown.filter((c) => rows[c.customer_id]?.confirm);
-  const send = async () => {
+  const ready = here.items.filter((c) => complete(c, value));
+  const send = async (list) => {
     setBusy(true); setError(null);
-    const items = ticked.map((c) => ({ customer_id: c.customer_id, country_code: value(c, "country_code"),
+    const items = list.map((c) => ({ customer_id: c.customer_id, country_code: value(c, "country_code"),
       subdivision_code: value(c, "subdivision_code") || undefined, postal_code: value(c, "postal_code") || undefined,
       city: value(c, "city") || undefined, line1: value(c, "line1") || undefined }));
     try {
@@ -543,51 +742,35 @@ function CustomersStep({ id, step, tax, country, editable, onDone }) {
     } catch (e) { setError(describeError(e, "The addresses could not be saved.")); }
     finally { setBusy(false); }
   };
+  const inName = config?.in_name || `the ${config?.name || country}`;
   return (
     <Step n={6} id={id} title="Customers" done={step.done}
-      summary={step.total === 0 ? "This company has not billed a customer yet" : `Customers of this company: ${step.missing} need a tax address`}>
-      <p className={MUTED}>{step.total === 0 ? "This company has not billed a customer yet. Open all customers to confirm the ones it will bill." :
-        step.missing === 0 ? `Every customer of this company has a confirmed tax address (${step.total}).` :
-        `Customers of this company: ${step.missing} of ${step.total} need a tax address. Check each one and tick Confirm. Until then, their invoices are held.`}</p>
-      <OthersToggle noun="customers" step={step} open={all} onToggle={() => setAll((v) => !v)} tax={tax} />
+      summary={here.total === 0 ? `No customer in ${inName} yet` : `Customers in ${inName}: ${here.missing} need a tax address`}>
+      <p className={MUTED}>{here.total === 0 ? `You have no customer in ${inName} yet. Add one, then confirm its address here.` :
+        here.missing === 0 ? `Every customer in ${inName} has a confirmed tax address (${here.total}).` :
+        `Customers in ${inName}: ${here.missing} of ${here.total} need a tax address. Check each one and confirm it. Until then, their invoices are held.`}</p>
       {shown.length > 0 && (
         <ul className="space-y-3">
-          {shown.map((c) => (
-            <li key={c.customer_id} className="rounded-lg border border-slate-200 p-3">
-              <p className={`font-medium ${STRONG}`}>{c.name}{c.billed_by ? <span className="ml-2 text-xs font-medium text-slate-700">{BILLED_BY[c.billed_by]}</span> : null}</p>
-              {c.suggested?.address_text && <p className={`text-xs ${MUTED}`}>On the customer: {c.suggested.address_text}</p>}
-              <div className="mt-2 grid gap-2 sm:grid-cols-5">
-                <Field label="Country code" htmlFor={`${id}-cc-${c.customer_id}`}>
-                  <input id={`${id}-cc-${c.customer_id}`} className={FORM_CONTROL_CLASS} maxLength={2} disabled={!editable}
-                    value={value(c, "country_code")} onChange={(e) => { set(c.customer_id, "country_code", e.target.value.toUpperCase()); set(c.customer_id, "subdivision_code", ""); }} />
-                </Field>
-                {REGIONS[value(c, "country_code")] && (
-                  <Field label={REGIONS[value(c, "country_code")][0]} htmlFor={`${id}-rg-${c.customer_id}`}>
-                    <Select id={`${id}-rg-${c.customer_id}`} disabled={!editable} placeholder={null}
-                      options={REGIONS[value(c, "country_code")][1]}
-                      value={value(c, "subdivision_code")} onChange={(v) => set(c.customer_id, "subdivision_code", v)} />
-                  </Field>
-                )}
-                <Field label="Postcode" htmlFor={`${id}-pc-${c.customer_id}`}>
-                  <input id={`${id}-pc-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
-                    value={value(c, "postal_code")} onChange={(e) => set(c.customer_id, "postal_code", e.target.value)} />
-                </Field>
-                <Field label="Town or city" htmlFor={`${id}-ct-${c.customer_id}`}>
-                  <input id={`${id}-ct-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
-                    value={value(c, "city")} onChange={(e) => set(c.customer_id, "city", e.target.value)} />
-                </Field>
-                <label className="flex items-end gap-2 pb-2">
-                  <input type="checkbox" disabled={!editable || !value(c, "country_code")} checked={!!rows[c.customer_id]?.confirm}
-                    onChange={(e) => set(c.customer_id, "confirm", e.target.checked)} />
-                  <span>Confirm</span>
-                </label>
-              </div>
-            </li>
-          ))}
+          {shown.map((c) => <CustomerRow key={c.customer_id} id={id} c={c} value={value} set={set} row={rows[c.customer_id]} editable={editable} towns={towns} />)}
         </ul>
       )}
-      {editable && step.items.length > 0 && (
-        <ReasonButton onClick={send} loading={busy} reason={ticked.length ? null : "Tick Confirm on at least one customer first."}>Save confirmed addresses ({ticked.length})</ReasonButton>
+      <div className="flex flex-wrap items-center gap-2">
+        {editable && ready.length > 0 && <Button variant="primary" loading={busy} onClick={() => send(ready)}>Confirm all {ready.length}</Button>}
+        {editable && shown.length > 0 && (
+          <ReasonButton onClick={() => send(ticked)} loading={busy} reason={ticked.length ? null : "Tick Confirm on at least one customer first."}>Save confirmed addresses ({ticked.length})</ReasonButton>
+        )}
+        {editable && (
+          <Link to={`/billing/customers?${new URLSearchParams({ new: "1", country, currency: config?.currency || "", company: entityId || "" })}`}
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:min-h-9">
+            <Plus size={14} aria-hidden="true" /> Add a customer in {inName}
+          </Link>
+        )}
+      </div>
+      {elsewhere.missing > 0 && (
+        <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} data-testid="other-customers"
+          className="block text-left text-sm font-semibold text-blue-800 underline underline-offset-2">
+          {all ? "Hide the other customers" : `Other customers (${elsewhere.missing}): not needed here`}
+        </button>
       )}
       <InlineError message={error} />
       <Result items={results} label="Customer" />
@@ -605,9 +788,7 @@ function ReviewStep({ id, data, user, editable, onDone }) {
       {review.governed ? (
         <p className="text-emerald-900">This company uses governed tax. Invoices get their {data.config.tax_label} worked out automatically when they are saved.</p>
       ) : !review.migration_enabled ? (
-        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
-          Switching to governed tax is not open for your organization yet. Ask Zoiko to enable this.
-        </p>
+        <OpenRequest review={review} config={data.config} company={company} editable={editable} onDone={onDone} />
       ) : entity ? (
         <>
           <p className={MUTED}>Check that everything is ready, then ask to switch on. Your Finance Approver approves, then Zoiko confirms. Until then, invoices keep the tax you type.</p>
@@ -621,10 +802,55 @@ function ReviewStep({ id, data, user, editable, onDone }) {
             </p>
           )}
           <Numbering numbering={review.numbering} entityId={company?.id} editable={editable} onDone={onDone} />
-          {!review.numbering?.message && !review.vat_number_missing && <MigrationPanel entity={entity} user={user} />}
+          {!review.numbering?.message && !review.vat_number_missing && <MigrationPanel entity={entity} user={user} onChanged={onDone} />}
         </>
       ) : <p className={MUTED}>Choose a company first.</p>}
     </Step>
+  );
+}
+
+/** Item 225: ask Zoiko to open automatic tax for this organization. A platform administrator opens it and a second one
+ * confirms; this only sends the request, ready filled. */
+function OpenRequest({ review, config, company, editable, onDone }) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const rid = useId();
+  const state = review.opening?.state;
+  const box = "space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950";
+  if (state === "asked" || state === "confirming") {
+    return (
+      <div role="status" className={box} data-testid="open-request">
+        <p className="font-semibold">Requested · waiting for {state === "asked" ? "a platform admin" : "a second platform admin to confirm"}</p>
+        <p>Zoiko opens automatic {config.tax_label} for your organization. You get this step back here as soon as it is open.</p>
+      </div>
+    );
+  }
+  const start = () => { setReason(`${company?.name || "Our company"} is ready to start automatic ${config.tax_label} in ${config.in_name || `the ${config.name}`}.`); setAsking(true); };
+  const send = async () => {
+    setBusy(true); setError(null);
+    try { await askToOpenSetup(reason.trim()); setAsking(false); onDone(); }
+    catch (e) { setError(describeError(e, "The request could not be sent.")); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className={box} data-testid="open-request">
+      <p role="status">Automatic {config.tax_label} is not open for your organization yet. Zoiko opens it once you ask.</p>
+      {state === "declined" && <p className="text-red-800">Zoiko declined the last request: {review.opening.reason}</p>}
+      {!editable ? <p>An organization admin can ask.</p> : asking ? (
+        <form className="space-y-2" aria-label="Ask Zoiko to open it" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <Field label="Why (you can change this)" htmlFor={rid}>
+            <textarea id={rid} rows={2} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <ReasonButton type="submit" variant="primary" loading={busy} reason={reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Send the request</ReasonButton>
+            <Button disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
+          </div>
+        </form>
+      ) : <Button variant="primary" onClick={start}>Ask Zoiko to open it</Button>}
+      <InlineError message={error} />
+    </div>
   );
 }
 

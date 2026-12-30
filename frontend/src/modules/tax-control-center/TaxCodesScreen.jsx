@@ -9,6 +9,7 @@ import { approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from
 import {
   draftTaxCodeSet, fetchAllPages, getEvidenceBundle, listTaxCodeSets, removeTaxCode, taxCodeSetAction, upsertTaxCode,
 } from "./taxRegistryService";
+import { codesItem } from "./itemLabels";
 import {
   DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, MUTED, PANEL, ReasonModal,
   STRONG, TaxStatusBadge, TaxTable, ValidationList, VersionTimeline, apiEnum, errorNode, formatShortDateTime,
@@ -336,7 +337,7 @@ function SetDetail({ set, published, user, onChanged, onCode, highlight }) {
   };
   const primary = (n) => (step === n ? "primary" : "secondary");
 
-  const withdraw = useWithdraw({ version: set, editable: EDITABLE, canWrite, user, noun: "tax-code set", actions,
+  const withdraw = useWithdraw({ version: set, item: codesItem(set), editable: EDITABLE, canWrite, user, noun: "tax-code set", actions,
     onWithdraw: (reason) => act("withdraw", () => taxCodeSetAction(set.id, "withdraw", { reason }), reason) });
 
   return (
@@ -377,7 +378,7 @@ function SetDetail({ set, published, user, onChanged, onCode, highlight }) {
       <EvidenceExport noun="tax-code set" filename={`tax-evidence-tax_code_set-${set.id}`}
                       fetchBundle={(format) => getEvidenceBundle("tax_code_set", set.id, format)} />
       <ReasonModal
-        {...actions.dialog} busy={false}
+        {...actions.dialog} item={codesItem(set)} busy={false}
         minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
         title={REASON_TITLES[reasonFor] || ""} submitLabel={REASON_LABELS[reasonFor] || "Submit"}
         description={STEP_UP_ACTIONS.includes(reasonFor) ? `Check every code, supply type and rate band first. This needs MFA. ${ACTION_HELP.codes[reasonFor]}` : ACTION_HELP.codes[reasonFor]}

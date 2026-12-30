@@ -79,6 +79,11 @@ const STATUS_STYLES = {
   REMOTE_COMMITTED: { icon: Clock, label: "Committed at provider, finishing locally", tone: "amber" },
   REVIEW_REQUIRED: { icon: AlertTriangle, label: "Needs review", tone: "red" },
   DONE: { icon: CheckCircle2, label: "Done", tone: "green" },
+  // Pilot readiness (item 197)
+  NOT_DONE: { icon: Clock, label: "Not done", tone: "amber" },
+  MET: { icon: CheckCircle2, label: "Met", tone: "green" },
+  NOT_MET: { icon: Clock, label: "Not met", tone: "amber" },
+  PEOPLE_REQUIRED: { icon: FileEdit, label: "A person must sign", tone: "amber" },
   VOIDED: { icon: MinusCircle, label: "Voided", tone: "slate" },
   CANCELLED: { icon: MinusCircle, label: "Cancelled: re-quote", tone: "amber" },
   CLOSED: { icon: CheckCircle2, label: "Circuit closed (normal)", tone: "green" },
@@ -131,7 +136,7 @@ export function apiEnum(value) {
 
 export function humanize(value) {
   if (!value) return "—";
-  const s = String(value).replace(/_/g, " ").toLowerCase();
+  const s = String(value).replace(/_/g, " ").toLowerCase().replace(/rulepack/g, "rule pack");
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
@@ -615,7 +620,12 @@ export function useApprovalVerdict(kind, version, fallbackReason) {
 export const DECISION_REASON_MIN = 10;
 
 /** `initial`: the text it opens with (a suggestion to edit, or what was typed before an error). `mustAdd`: the suggestion is only a start ("Please correct: ") and is refused unchanged. `optional`: the reason may be left empty, but one that is given still needs `minLength` characters. */
-export function ReasonModal({ open, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1,
+/** Item 180: which item a dialog is for, in the same words everywhere (itemLabels.js). */
+export function DialogItem({ item }) {
+  return item ? <p data-testid="dialog-item" className={`break-words rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold dark:bg-slate-800 ${STRONG}`}>{item}</p> : null;
+}
+
+export function ReasonModal({ open, item, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1,
                               optional = false, initial = "", mustAdd = false, hint, children }) {
   const [reason, setReason] = useState(initial);
   const [short, setShort] = useState(null);
@@ -634,6 +644,7 @@ export function ReasonModal({ open, title, description, submitLabel, busy, error
   return (
     <FormModal open={open} onClose={onCancel} onSubmit={submit} title={title}
                description={description} busy={busy} error={short || errorNode(error)} submitLabel={submitLabel}>
+      <DialogItem item={item} />
       {children}
       <Field label={optional ? "Reason (optional)" : "Reason"} htmlFor={id} required={!optional}
              hint={`${hint ? `${hint} ` : ""}Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>
@@ -651,7 +662,7 @@ export function ReasonModal({ open, title, description, submitLabel, busy, error
  * packs. The person who drafted it and any Tax Reviewer may do it; the backend checks both that and that the version was
  * never submitted. `onWithdraw(reason)` makes the call; `actions` (guide.jsx useActions) opens it again when that fails. Returns { action, modal }: an ActionBar action and an element.
  */
-export function useWithdraw({ version, editable, canWrite, user, noun, onWithdraw, actions }) {
+export function useWithdraw({ version, item, editable, canWrite, user, noun, onWithdraw, actions }) {
   const [asking, setAsking] = useState(false);
   const retry = actions?.withdrawRetry;
   const close = () => { setAsking(false); if (retry) actions.stopAsking(); };
@@ -661,7 +672,7 @@ export function useWithdraw({ version, editable, canWrite, user, noun, onWithdra
     action: { key: "withdraw", label: "Withdraw draft", hidden,
       help: "Closes this draft. The record is kept, but it can't be reopened.", onClick: () => setAsking(true) },
     modal: (
-      <ReasonModal open={asking || Boolean(retry)} busy={false} error={retry?.error || null} initial={retry?.initial || ""} minLength={DECISION_REASON_MIN} title={`Withdraw this ${noun}`}
+      <ReasonModal item={item} open={asking || Boolean(retry)} busy={false} error={retry?.error || null} initial={retry?.initial || ""} minLength={DECISION_REASON_MIN} title={`Withdraw this ${noun}`}
                    submitLabel="Withdraw draft"
                    description="Nothing is deleted: it stays on record as Withdrawn, with your name and reason, and leaves the list. It can't be reopened."
                    onCancel={close} onSubmit={(reason) => { close(); onWithdraw(reason); }} />
@@ -679,6 +690,16 @@ export function WithdrawnNote({ version }) {
       {w?.reason && <p>Reason: {w.reason}</p>}
       <p className="text-xs">It was never submitted. This version is read-only.</p>
     </div>
+  );
+}
+
+/** Item 183: rejected, withdrawn, superseded and rolled-back versions are out of the way until they are asked for. */
+export function HideClosed({ checked, onChange }) {
+  return (
+    <label className={`flex min-h-[2.75rem] items-center gap-2 whitespace-nowrap text-sm ${STRONG}`} title="Closed: rejected, withdrawn, superseded or rolled back.">
+      <input type="checkbox" className="h-4 w-4" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      Hide closed
+    </label>
   );
 }
 
@@ -725,17 +746,17 @@ export function optionalReasonBody(value) {
  * A disabled action shows why, as text tied to the button (never only a
  * greyed-out control). The backend enforces the same rules.
  */
-export function ActionBar({ actions, busyKey, fill = false, highlight = false }) {
+export function ActionBar({ actions, busyKey, fill = false, highlight = false, footer = false }) {
   const visible = actions.filter((a) => !a.hidden);
   if (!visible.length) return null;
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2 ${footer && !fill ? "justify-end" : ""}`}>
         {visible.map((a) => (
           <Button
             key={a.key}
-            variant={a.variant || "secondary"}
-            size="sm"
+            variant={a.variant || (footer && a.key === "reject" ? "danger" : "secondary")}
+            size={footer ? "md" : "sm"}
             title={a.help}
             data-main={a.variant === "primary" || undefined}
             className={`${fill ? "min-h-11 flex-1" : ""} ${highlight && a.variant === "primary" ? "ring-4 ring-amber-400 ring-offset-2" : ""}`}
@@ -950,9 +971,11 @@ export function useSuccessToast(testId = "success-toast") {
 
 // Beside the menu, a 1024 to 1279px window leaves 630 to 890px for a list: too little for eight columns.
 const BELOW_XL = "(max-width: 1279.98px)";
+// From 1280 to 1439px a list has 950 to 1110px: columns marked `low` are left out (item 185). They are in the opened item.
+const BELOW_WIDE = "(max-width: 1439.98px)";
 /** The Country column never gets narrower than a flag, a long name and its code. */
 export const COUNTRY_COLUMN = "min-w-[9.5rem]";
-const columnClass = (c) => `${c.key === "country" ? COUNTRY_COLUMN : ""} ${c.nowrap ? "whitespace-nowrap" : ""}`;
+const columnClass = (c) => `${c.right ? "text-right" : ""} ${c.key === "country" ? COUNTRY_COLUMN : ""} ${c.nowrap ? "whitespace-nowrap" : ""}`;
 
 /** One card per row, for screens too narrow for the columns. A column with `heading` goes on the card's first line. */
 function RowCards({ caption, columns, rows, onOpen, openLabel, dim, sort }) {
@@ -1018,13 +1041,15 @@ function SortHeading({ column, sort, className }) {
   );
 }
 
-/** A simple accessible table: caption for screen readers, rows clickable via a button. Column options: `nowrap`, and with
+/** A simple accessible table: caption for screen readers, rows clickable via a button. Column options: `nowrap`, `low` (left out from 1280 to 1439px; `render` gets true as its second argument then), and with
  *  `cards` (stacked cards below 1280px, tighter cells above it) `heading`. "Open" stays at the right edge while the rest
  *  scrolls. `dim(row)` greys a row out (a retired source). `sortName`: the headings of columns with `sort` are clickable, and
  *  the choice is kept under this name (see sorting.js). */
-export function TaxTable({ caption, columns, rows: unsorted, onOpen, empty = "Nothing here yet.", cards = false, dim, sortName }) {
+export function TaxTable({ caption, columns: all, rows: unsorted, onOpen, empty = "Nothing here yet.", cards = false, dim, sortName }) {
   const narrow = useMediaQuery(BELOW_XL);
-  const sort = useColumnSort(sortName, columns, unsorted);
+  const tight = useMediaQuery(BELOW_WIDE);
+  const columns = tight && !narrow ? all.filter((c) => !c.low) : all;          // cards have room for every column
+  const sort = useColumnSort(sortName, all, unsorted);
   const rows = sort.rows;
   const openLabel = (row) => `Open ${row.title || `#${row.id}`}`;
   if (!rows.length) return <p className={`py-6 text-center text-sm ${MUTED}`}>{empty}</p>;
@@ -1048,7 +1073,7 @@ export function TaxTable({ caption, columns, rows: unsorted, onOpen, empty = "No
           {rows.map((row) => (
             <tr key={row.key ?? row.id} className={`border-b border-slate-100 dark:border-slate-800 ${dim?.(row) ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
               {columns.map((c) => (
-                <td key={c.key} className={`${cell} align-top ${STRONG} ${columnClass(c)}`}>{c.render ? c.render(row) : row[c.key] ?? "—"}</td>
+                <td key={c.key} className={`${cell} align-top ${STRONG} ${columnClass(c)}`}>{c.render ? c.render(row, tight) : row[c.key] ?? "—"}</td>
               ))}
               {onOpen && (
                 <td className={`${pinned} text-right align-top`}>

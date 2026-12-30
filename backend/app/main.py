@@ -331,6 +331,8 @@ from app.core.my_capabilities import router as my_capabilities_router  # noqa: E
 app.include_router(my_capabilities_router)
 from app.modules.tax.approvals_router import router as approvals_router  # noqa: E402  16 Dec Approvals inbox, period close, limits
 app.include_router(approvals_router)
+from app.modules.tax.my_actions_router import router as my_actions_router  # noqa: E402  29 Dec My actions
+app.include_router(my_actions_router)
 from app.modules.tax.migration_router import router as regime_migration_router  # noqa: E402  17 Dec legacy to governed migration
 app.include_router(regime_migration_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by

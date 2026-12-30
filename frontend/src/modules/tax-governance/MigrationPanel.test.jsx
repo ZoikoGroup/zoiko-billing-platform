@@ -56,6 +56,37 @@ describe("Migration panel on the Regime screen", () => {
     expect(screen.getByTestId("migration-1")).toHaveTextContent("From 1 Jan 2027");
   });
 
+  it("item 227: the person who asked sees who it waits for and Cancel, never Approve", async () => {
+    svc.listMigrations.mockResolvedValue({ items: [{ id: 1, status: "REQUESTED", effective_date: "2027-01-01", reason: "Go", is_mine: true, can_decide: false,
+      waits_for: { text: "Ravi Kumar (Finance Approver)", advice: null } }] });
+    svc.cancelMigration.mockResolvedValue({});
+    show();
+    expect(await screen.findByTestId("move-waits-for")).toHaveTextContent("Waiting for: Ravi Kumar (Finance Approver)");
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel the request" }));
+    await waitFor(() => expect(svc.cancelMigration).toHaveBeenCalledWith(1, "Cancelled by the requester"));
+  });
+
+  it("the only admin has to tick that they approve their own request", async () => {
+    svc.listMigrations.mockResolvedValue({ items: [{ id: 1, status: "REQUESTED", effective_date: "2027-01-01", reason: "Go", is_mine: true, can_decide: true, needs_confirmation: true,
+      waits_for: { text: "you, after confirming (you are the only admin)" } }] });
+    svc.decideMigration.mockResolvedValue({});
+    show();
+    await userEvent.type(await screen.findByLabelText("Reason for this decision"), "Checked and agreed");
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(svc.decideMigration).toHaveBeenCalledWith(1, true, { reason: "Checked and agreed", confirm_self_approval: true }));
+  });
+
+  it("can be asked for while the sale types still wait for Zoiko, so both are decided together (item 231)", async () => {
+    svc.getMigrationReadiness.mockResolvedValue(ready({ ready: false, can_request: true, sale_types_waiting: ["B2B_SERVICES"], blockers: ["activation_approved"], items: [item("activation_approved", "blocker")] }));
+    show();
+    expect(await screen.findByTestId("move-with-sale-types")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Request the move" })).toHaveAccessibleDescription("Choose an effective date first.");
+  });
+
   it("runs a dry run and shows differences and not-determined cases, saying nothing was saved", async () => {
     svc.runMigrationDryRun.mockResolvedValue({ note: "Nothing was saved.", summary: { checked: 2, differ: 1, not_determined: 1 }, renewals: [],
       invoices: [{ invoice_id: 1, invoice_number: "INV-1", currency: "GBP", legacy_tax: "5.00", governed_tax: "20.00", difference: "15.00", differs: true, not_determined: false },

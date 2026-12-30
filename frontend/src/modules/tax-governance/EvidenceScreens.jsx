@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, useRef } from "react";
 import { ANOMALY_KINDS } from "./money";
 import { Plus, Search } from "lucide-react";
 
@@ -284,14 +284,16 @@ function SezField({ customerId }) {
   const [answer, setAnswer] = useState(undefined);       // undefined = loading, null = never answered
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const saved = useRef(false);       // answered here: a slower first load must not put the older answer back
   useEffect(() => {
     let alive = true;
-    getCustomerSez(customerId).then((r) => alive && setAnswer(r.is_sez)).catch((e) => alive && setError(e?.message));
+    saved.current = false;
+    getCustomerSez(customerId).then((r) => alive && !saved.current && setAnswer(r.is_sez)).catch((e) => alive && setError(e?.message));
     return () => { alive = false; };
   }, [customerId]);
   const choose = async (value) => {
     setBusy(true); setError(null);
-    try { await setCustomerSez(customerId, value); setAnswer(value); } catch (e) { setError(e?.message || "Couldn't save the answer."); } finally { setBusy(false); }
+    try { await setCustomerSez(customerId, value); saved.current = true; setAnswer(value); } catch (e) { setError(e?.message || "Couldn't save the answer."); } finally { setBusy(false); }
   };
   return (
     <fieldset className="rounded-xl border border-slate-200 p-3 dark:border-slate-700" aria-labelledby={id} disabled={busy}>

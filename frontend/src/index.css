@@ -345,6 +345,18 @@ body {
 .sidebar-nav::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.4);
 }
+/* Item 201 (Super Admin): a scrollbar that can be seen, and a fade at the bottom edge, so a menu item is never cut in half there. */
+.sidebar-nav-fade {
+  scrollbar-color: rgba(255, 255, 255, 0.45) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - 32px), transparent);
+}
+.sidebar-nav-fade::-webkit-scrollbar {
+  width: 6px;
+}
+.sidebar-nav-fade::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.45);
+}
 .sidebar-nav::-webkit-scrollbar-corner {
   background: transparent;
 }

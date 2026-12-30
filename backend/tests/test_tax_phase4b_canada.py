@@ -44,7 +44,8 @@ from app.modules.tax.provider_issuance import beat_for_tests
 from app.modules.tax.provider_models import TaxProviderOutbox
 from app.modules.tax.registry_models import TaxAuthority, TaxComponent, TaxJurisdiction, TaxTypeDefinition
 from app.modules.tax.tenant_tax_service import TenantTaxService
-from tests.conftest import make_customer, make_organization
+from tests.market_gates import draft_market
+from tests.conftest import approve_registration, make_customer, make_organization
 from tests.fixtures.tax_fake_provider import register_fake_provider
 from tests.test_tax_phase3a_governed import GATES, TAX_DATE, _user, draft, product
 
@@ -116,7 +117,7 @@ def build_canada(db, code="P4BCA"):
     avail = MarketAvailabilityService(db)
     for jcode, t in markets:
         for cls in SERVICES:
-            row = avail.draft(actor_id=w["reviewer"].id, jurisdiction_id=jurisdictions[jcode].id,
+            row = draft_market(avail, actor_id=w["reviewer"].id, jurisdiction_id=jurisdictions[jcode].id,
                               tax_type_id=tax_types[t].id, transaction_class=cls,
                               mode=TaxOperatingMode.PROVIDER_APPROVED, gates=GATES)
             avail.validate(actor_id=w["reviewer"].id, version_id=row.id)
@@ -149,9 +150,9 @@ def build_canada(db, code="P4BCA"):
     registered = [("CA", "GST", "123456789RT0001"), ("CA-ON", "HST", "123456789RT0001"),
                   ("CA-BC", "PST", "PST-1234-5678")]              # no QST registration
     for jcode, t, number in registered:
-        reg = tenant.create_registration(org.id, w["maker"].id, seller_entity_id=entity.id,
+        reg = approve_registration(tenant.create_registration(org.id, w["maker"].id, seller_entity_id=entity.id,
                                          jurisdiction_id=jurisdictions[jcode].id, tax_type_id=tax_types[t].id,
-                                         registration_number=number, valid_from=date(2020, 1, 1))
+                                         registration_number=number, valid_from=date(2020, 1, 1)))
         for cls in SERVICES:
             act = tenant.propose_activation(org.id, w["maker"].id, seller_entity_id=entity.id,
                                             jurisdiction_id=jurisdictions[jcode].id, tax_type_id=tax_types[t].id,

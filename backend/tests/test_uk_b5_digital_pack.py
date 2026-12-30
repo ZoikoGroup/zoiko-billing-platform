@@ -21,6 +21,7 @@ from app.modules.tax.rule_pack_integrity import compute_hash, pack_sources
 from app.modules.tax.rule_packs import UkVatDomesticServicesV2
 from app.modules.tax.rule_packs.gb_vat_v3 import UkVatDomesticServicesV3
 from app.modules.tax.tenant_tax_service import TenantTaxService
+from tests.market_gates import draft_market
 from tests.pack_signatures import sign_all_fixtures
 from tests.conftest import make_customer
 from tests.test_tax_phase1_registry import people, registry  # noqa: F401
@@ -40,7 +41,7 @@ def _open_classes(w, classes):
     svc = MarketAvailabilityService(db)
     tenant = TenantTaxService(db)
     for cls in classes:
-        row = svc.draft(actor_id=w["reviewer"].id, jurisdiction_id=gb["jurisdiction"].id, tax_type_id=gb["tax_type"].id,
+        row = draft_market(svc, actor_id=w["reviewer"].id, jurisdiction_id=gb["jurisdiction"].id, tax_type_id=gb["tax_type"].id,
                         transaction_class=cls, mode=NATIVE, gates=GATES)
         svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
         svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="fixture")
