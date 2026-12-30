@@ -1,7 +1,7 @@
 """tests/test_tax_debit_notes.py
 P1-6: governed debit notes (tax from the original snapshot) and gap-free, race-safe numbering per seller
 entity, document type, series and period."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -9,7 +9,10 @@ import pytest
 from app.core.exceptions import BadRequestException, NotFoundException
 from app.modules.billing.debit_note_models import DebitNote, DebitNoteStatus, DocumentNumberSeries
 from app.modules.billing.services import document_numbering as numbering
+from app.modules.tax.enums import RegistrationStatus
 from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+from app.modules.tax.models import EntityTaxRegistration
+from app.modules.tax.registry_models import TaxJurisdiction
 from tests.conftest import make_organization
 from tests.test_tax_phase3a_governed import draft, finalize, quote
 from tests.test_tax_phase3a_governed import w  # noqa: F401  (fixture)
@@ -101,8 +104,15 @@ def test_numbers_are_consecutive_per_series_and_period_and_reset_by_period(w):
 
 
 def test_indian_seller_numbers_per_financial_year_within_the_irp_limit(w):
-    w["entity"].country_code = "IN"
-    w["db"].commit()
+    db, entity, gstin = w["db"], w["entity"], "27AAPFU0939F1ZV"             # an Indian invoice is not issued without the seller's GSTIN
+    entity.country_code, entity.subdivision_code, entity.primary_tax_id = "IN", "MH", gstin
+    india = TaxJurisdiction(code="IN", name="India", level="country", country_code="IN", timezone="Asia/Kolkata")
+    db.add(india)
+    db.flush()
+    db.add(EntityTaxRegistration(organization_id=w["org"].id, seller_entity_id=entity.id, jurisdiction_id=india.id, tax_type_id=w["vat"].id,
+                                 registration_number=gstin, valid_from=date(2017, 7, 1), status=RegistrationStatus.ACTIVE,
+                                 created_at=datetime(2017, 7, 1)))
+    db.commit()
     inv = issued(w)
     a = create(w, inv, reason="March", issue_date=date(2026, 3, 31)).debit_note_number
     b = create(w, inv, reason="April", issue_date=date(2026, 4, 1)).debit_note_number
