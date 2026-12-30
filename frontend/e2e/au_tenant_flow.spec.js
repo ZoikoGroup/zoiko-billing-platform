@@ -145,6 +145,8 @@ test("3 an adjustment note: asked for, approved by the Finance Approver, issued"
 
 const HELD = [["auckland-2", "Test customer Auckland 2 Ltd"], ["auckland-import", "Test customer Auckland Ltd"], ["norfolk", "Test customer Norfolk Ltd"],
   ["christmas-island", "Test customer Christmas Island"], ["no-country", "Test customer No country"], ["unconfirmed", "Test customer Unconfirmed"]];
+// The held message does not name the customer, so one picture per message is enough: the others would be the same file.
+const PICTURED = ["auckland-2", "norfolk", "unconfirmed"];
 for (const [slug, name] of HELD) {
   test(`4 held: ${slug}`, async ({ page, context }) => {
     const call = await as(context, ADMIN), w = await world(call);
@@ -154,12 +156,11 @@ for (const [slug, name] of HELD) {
     await settle(page);
     await expect(page.locator("main")).toContainText("Not determined");
     await page.getByText("Issuing is blocked").first().evaluate((e) => e.scrollIntoView({ block: "center" }));
-    await shot(page, `10-held-${slug}`);
+    if (PICTURED.includes(slug)) await shot(page, `10-held-${slug}`);
     await page.getByRole("button", { name: "Finalize", exact: true }).first().click();
     await settle(page);
     const sure = page.getByRole("dialog").getByRole("button", { name: /issue invoice/i });
     if (await sure.count()) { await sure.first().click(); await settle(page); }
-    await shot(page, `10-held-${slug}-finalize`);
     expect((await call("GET", `/billing/invoices/${id}`)).status.toLowerCase()).toBe("draft");
   });
 }

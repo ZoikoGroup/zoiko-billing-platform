@@ -9,6 +9,9 @@ MFA or reason rules was changed.
 - Screen: `frontend/src/modules/billing/invoicing/au-preview-heading.test.jsx`: 1 passes, 1 expected failure.
 - Browser: `frontend/e2e/au_tenant_flow.spec.js`, run by hand at 1440: 10 of 10 pass.
   [Screenshots](../ux/screenshots/au-tenant-flow/).
+  The held message does not name the customer, so there is one picture for each message, and the screen is the same for the others:
+  `10-held-norfolk.png` is also Christmas Island; `10-held-unconfirmed.png` is also No country and the imported Auckland customer.
+  After Finalize the screen shows the same message again; the test checks that the invoice is still a draft.
 
 An expected failure is **strict**: when its item is merged the test turns red with "XPASS(strict)", which means "fixed, remove the mark".
 
