@@ -12,6 +12,7 @@ database, so the normal dev servers (`:8001` backend, `:5173` vite) are never to
 | `finance_approver_journey.spec.js` | 30 Dec 2026, items 308 and 312: the Org Admin asks for a credit note, the Finance Approver signs in, reads the card and approves with a reason, and one audit row names both; a Finance Approver is refused on their own number check; a logo is uploaded, trimmed and removed. Needs `FRONTEND_URL` of the backend to be the web address under test |
 | `finance_approver_pages.spec.js` | Items 296, 306, 307 and 309: opens every page of the Finance Approver's menu at 1440 and 390 px; fails on a 403, an error screen, an enabled write button, a bare dash, a spinner that stays, or a page wider than the screen |
 | `finance_approver_screens.spec.js` | The before and after pictures in `docs/ux/screenshots/finance-approver/` (`TCC_SHOTS=before` or `after`) |
+| `au_tenant_flow.spec.js` | The Australian tenant flow at 1440 with the AMAZONS seed (`build` in `backend/tests/privacy/test_au_tenant_end_to_end.py`) on a local PostgreSQL; results in `docs/tax/AU_TENANT_FLOW_TEST.md` |
 | `helpers.js` | API login (one per account, cached), TOTP generator, axe injection from `node_modules/axe-core/axe.min.js` |
 | `governed_fixture.py` | local fixture, see "What the fixture does" |
 | `reset-backend.sh` | fresh SQLite file + seed + fixture + backend on `:8011` |

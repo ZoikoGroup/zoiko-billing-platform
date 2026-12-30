@@ -3091,6 +3091,7 @@ class CreditNoteResponse(BaseModel):
     customer_id: int
     customer_name: Optional[str] = None
     customer_email: Optional[str] = None
+    customer_billing_address: Optional[str] = None
     invoice_id: Optional[int]
     invoice_number: Optional[str] = None
     credit_note_number: str

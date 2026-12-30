@@ -8,6 +8,7 @@ import {
   updateUser,
   deactivateUser,
   resendInvite,
+  revokeInvite,
 } from "../../service/userManagementService";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import useLatestRequest from "../billing/utils/useLatestRequest";
@@ -33,7 +34,7 @@ import {
 import { formatRelativeTime } from "../../utils/billing-helpers";
 import { phoneInput, phoneProblem, PHONE_HINT } from "../../utils/phone-rules";
 import { personNameError } from "../../utils/text-validation";
-import { checkEmail } from "../../utils/credential-rules";
+import { checkEmail, lookAlikeDomain } from "../../utils/credential-rules";
 import EmailFieldError from "../../components/EmailFieldError";
 
 const INK = "#0F172A";
@@ -49,6 +50,7 @@ const STATUS_STYLES = {
   active: { bg: "#D1FAE5", color: "#047857", label: "Active" },
   invited: { bg: "#EDE9FE", color: "#7C3AED", label: "Invited" },
   inactive: { bg: "#F1F5F9", color: "#64748B", label: "Deactivated" },
+  revoked: { bg: "#F1F5F9", color: "#64748B", label: "Invite revoked" },
 };
 
 const STATUS_FILTERS = [
@@ -66,6 +68,14 @@ const INVITABLE_ROLES = [
 
 const PAGE_SIZE = 15;
 
+const CONFIRM = {
+  deactivate: { title: "Deactivate User", label: "Deactivate",
+    message: (name) => `${name} will lose access immediately. This can be reversed by reactivating the user later.` },
+  reactivate: { title: "Reactivate User", label: "Reactivate", message: (name) => `${name} will regain access to the organization.` },
+  revoke: { title: "Revoke invite", label: "Revoke invite",
+    message: (name, email) => `The link sent to ${email} stops working at once. ${name} stays in the list as history, and you can invite the right address straight away.` },
+};
+
 // The roles the signed-in user may give someone (the server decides; this only mirrors it). While the list is not known
 // the invite list is used, never the full set of roles. The person's current role is always shown so the field is never blank.
 export function assignableRoles(status, currentRole) {
@@ -79,8 +89,11 @@ function getUserStatus(u) {
   return "active";
 }
 
-function StatusPill({ active, verified }) {
-  const key = !active ? "inactive" : !verified ? "invited" : "active";
+// Never accepted and taken back: kept in the list as history. Inviting the same email again brings the row back.
+const isRevokedInvite = (u) => !u.is_active && !u.is_verified && !u.last_login_at;
+
+function StatusPill({ user }) {
+  const key = isRevokedInvite(user) ? "revoked" : getUserStatus(user);
   const s = STATUS_STYLES[key];
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: s.bg, color: s.color }}>
@@ -239,10 +252,15 @@ export default function OrgAdminUserManagementPage() {
   // BUG-30: checked once the field is left or the form is sent, not mid-typing.
   const inviteEmailProblem = emailChecked && inviteForm?.email?.trim() ? checkEmail(inviteForm.email) : null;
   const editPhoneError = phoneProblem(editForm?.phone);
+  // Item 284: a hint, never a block. The first "Send" with a look-alike stops once so the warning is seen; the next one sends.
+  const [lookAlikeSeen, setLookAlikeSeen] = useState("");
+  const inviteDomain = (inviteForm?.email || "").trim().toLowerCase().split("@")[1] || "";
+  const lookAlike = emailChecked && !inviteEmailProblem ? lookAlikeDomain(inviteForm?.email, approverStatus?.email_domains) : null;
 
   const openInvite = () => {
     setInviteForm(EMPTY_FORM);
     setEmailChecked(false);
+    setLookAlikeSeen("");
     setFormError(null);
     setShowInvite(true);
   };
@@ -260,6 +278,10 @@ export default function OrgAdminUserManagementPage() {
       : invitePhoneError ? "invite-user-phone" : null;
     if (badField) {
       document.getElementById(badField)?.focus();
+      return;
+    }
+    if (lookAlikeDomain(inviteForm.email, approverStatus?.email_domains) && lookAlikeSeen !== inviteDomain) {
+      setLookAlikeSeen(inviteDomain);
       return;
     }
     setSubmitting(true);
@@ -335,6 +357,21 @@ export default function OrgAdminUserManagementPage() {
       fetchSummary(); fetchApproverStatus();
     } catch (err) {
       showToast(err.message || "Failed to deactivate user.", "error");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const doRevoke = async () => {
+    setSubmitting(true);
+    try {
+      await revokeInvite(confirmAction.id);
+      showToast(`The invitation to ${confirmAction.email} was revoked. Its link no longer works.`);
+      setConfirmAction(null);
+      fetchUsers(search, page * PAGE_SIZE);
+      fetchSummary(); fetchApproverStatus();
+    } catch (err) {
+      showToast(err.message || "Failed to revoke the invitation.", "error");
     } finally {
       setSubmitting(false);
     }
@@ -565,7 +602,7 @@ export default function OrgAdminUserManagementPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
-                      <StatusPill active={u.is_active} verified={u.is_verified} />
+                      <StatusPill user={u} />
                     </td>
                     <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
                       <div className="flex items-center gap-1.5">
@@ -586,6 +623,17 @@ export default function OrgAdminUserManagementPage() {
                             onClick={() => doResendInvite(u)}
                           >
                             <Mail className={`w-3.5 h-3.5 ${resendingId === u.id ? "animate-pulse" : ""}`} />
+                          </button>
+                        )}
+                        {!u.is_verified && u.is_active && (
+                          <button
+                            className="p-1.5 rounded-lg border transition-colors hover:bg-red-50"
+                            style={{ borderColor: LINE, color: DANGER }}
+                            title="Revoke invite"
+                            aria-label="Revoke invite"
+                            onClick={() => setConfirmAction({ ...u, action: "revoke" })}
+                          >
+                            <Ban className="w-3.5 h-3.5" />
                           </button>
                         )}
                         <button
@@ -734,6 +782,15 @@ export default function OrgAdminUserManagementPage() {
                   style={{ borderColor: inviteEmailProblem ? DANGER : LINE, color: INK }}
                 />
                 <EmailFieldError id="invite-user-email-error" problem={inviteEmailProblem} onUse={(email) => setInviteForm({ ...inviteForm, email })} />
+                {lookAlike && (
+                  <p role="alert" data-testid="look-alike-warning" className="mt-1 text-xs font-medium" style={{ color: "#92400E" }}>
+                    {inviteDomain} looks like {lookAlike}. Check the spelling.{" "}
+                    <button type="button" onMouseDown={(e) => e.preventDefault()} className="font-semibold underline"
+                      onClick={() => setInviteForm({ ...inviteForm, email: `${inviteForm.email.trim().split("@")[0]}@${lookAlike}` })}>
+                      Use {lookAlike}
+                    </button>
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -791,7 +848,7 @@ export default function OrgAdminUserManagementPage() {
                 onClick={submitInvite}
                 disabled={submitting}
               >
-                {submitting ? "Sending..." : "Send Invite"}
+                {submitting ? "Sending..." : lookAlike && lookAlikeSeen === inviteDomain ? "Send anyway" : "Send Invite"}
               </button>
             </div>
           </div>
@@ -909,15 +966,11 @@ export default function OrgAdminUserManagementPage() {
 
       {confirmAction && (
         <ConfirmDialog
-          title={confirmAction.action === "deactivate" ? "Deactivate User" : "Reactivate User"}
-          message={
-            confirmAction.action === "deactivate"
-              ? `${confirmAction.first_name} ${confirmAction.last_name} will lose access immediately. This can be reversed by reactivating the user later.`
-              : `${confirmAction.first_name} ${confirmAction.last_name} will regain access to the organization.`
-          }
-          confirmLabel={confirmAction.action === "deactivate" ? "Deactivate" : "Reactivate"}
+          title={CONFIRM[confirmAction.action].title}
+          message={CONFIRM[confirmAction.action].message(`${confirmAction.first_name} ${confirmAction.last_name}`, confirmAction.email)}
+          confirmLabel={CONFIRM[confirmAction.action].label}
           busy={submitting}
-          onConfirm={confirmAction.action === "deactivate" ? doDeactivate : doReactivate}
+          onConfirm={{ deactivate: doDeactivate, reactivate: doReactivate, revoke: doRevoke }[confirmAction.action]}
           onClose={() => setConfirmAction(null)}
         />
       )}

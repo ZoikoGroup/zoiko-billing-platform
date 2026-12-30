@@ -82,3 +82,29 @@ export function passwordStrength(password) {
   const extra = (password.length >= 12 ? 1 : 0) + (/[^A-Za-z0-9]/.test(password) ? 1 : 0);
   return [{ score: 2, label: "Fair" }, { score: 3, label: "Good" }, { score: 4, label: "Strong" }][extra];
 }
+
+// Item 284: letters added, dropped, changed or swapped between two domains ("gorup" for "group" is one swap).
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j += 1) d[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** The organization's own domain an email was probably meant for, or null. A hint only: the person may still use the address. */
+export function lookAlikeDomain(email, ownDomains) {
+  const domain = String(email ?? "").trim().toLowerCase().split("@")[1] || "";
+  const own = (ownDomains || []).map((d) => d.toLowerCase());
+  if (!domain.includes(".") || own.includes(domain)) return null;
+  const name = (d) => d.slice(0, d.indexOf("."));
+  return own.find((d) => {
+    if (domain.endsWith(`.${d}`) || d.endsWith(`.${domain}`)) return false;                     // mail.acme.com is Acme's own
+    if (name(d) === name(domain)) return true;                                                  // acme.co for acme.com
+    return editDistance(domain, d) <= (name(d).length >= 7 ? 2 : name(d).length >= 4 ? 1 : 0);  // short names are close by chance
+  }) || null;
+}

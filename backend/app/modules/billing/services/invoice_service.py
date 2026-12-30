@@ -82,6 +82,11 @@ ITEM_ALLOWED_FIELDS = {
 }
 
 
+def plain_status(status) -> str:
+    """InvoiceStatus.PARTIALLY_PAID, or its stored value, as people read it: "Partially paid"."""
+    return str(getattr(status, "value", status) or "").replace("_", " ").strip().capitalize()
+
+
 class InvoiceService:
     def __init__(self, db: Session):
         self.db = db
@@ -2677,7 +2682,7 @@ class InvoiceService:
             entries.append({
                 "timestamp": sh.created_at,
                 "event_type": "status_change",
-                "title": f"Status changed to {sh.to_status}",
+                "title": f"Status changed to {plain_status(sh.to_status)}",
                 "description": sh.reason,
                 "actor_id": sh.changed_by,
                 "metadata": {
@@ -2701,7 +2706,7 @@ class InvoiceService:
                     CommunicationEventType.NOTE_ADDED: "Note added",
                     CommunicationEventType.MANUAL_RESEND: "Manual resend",
                     CommunicationEventType.PAYMENT_RECEIPT_SENT: "Payment receipt sent",
-                }.get(comm.event_type, comm.event_type),
+                }.get(comm.event_type) or plain_status(comm.event_type),
                 "description": comm.subject or comm.body_preview,
                 "actor_id": comm.created_by,
                 "metadata": {

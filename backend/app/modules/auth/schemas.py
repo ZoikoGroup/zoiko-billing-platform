@@ -333,6 +333,25 @@ class UserUpdateRequest(BaseModel):
         return validate_phone(v)
 
 
+class MyProfileRequest(BaseModel):
+    """What a person may change about themselves. `forbid`: a role or email sent along is refused, never silently dropped."""
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str = Field(None, min_length=1, max_length=120)
+    last_name: str = Field(None, min_length=1, max_length=120)
+    phone: Optional[str] = None
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _check_name(cls, v: str, info) -> str:
+        return validate_person_name(v, "First name" if info.field_name == "first_name" else "Last name")
+
+    @field_validator("phone")
+    @classmethod
+    def _check_phone(cls, v: Optional[str]) -> Optional[str]:
+        return validate_phone(v)
+
+
 class UserListResponse(BaseModel):
     users: list[UserResponse]
     total: int

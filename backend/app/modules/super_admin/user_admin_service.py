@@ -57,6 +57,18 @@ STATUS_INVITED = "invited"
 STATUS_LOCKED = "locked"
 
 
+RELEASED_ACCOUNT = "This account's email was released, so the account stays closed. Invite the person again instead."
+
+
+def released_email(user_id: int) -> str:
+    """Where a released account's own email goes (item 293). `.invalid` is reserved (RFC 2606): mail to it can never be delivered."""
+    return f"released+{user_id}@zoikobilling.invalid"
+
+
+def is_released(user: User) -> bool:
+    return user.email == released_email(user.id)
+
+
 class UserAdminService:
     def __init__(self, db: Session):
         self.db = db
@@ -345,6 +357,8 @@ class UserAdminService:
                 f"User is already {'active' if is_active else 'inactive'}."
             )
 
+        if is_active and is_released(target):
+            raise BadRequestException(RELEASED_ACCOUNT)
         if not is_active:
             from app.modules.super_admin.platform_role_service import guard_last_holder
 
@@ -386,6 +400,44 @@ class UserAdminService:
             _logging.getLogger("zoiko_billing").warning("Failed to send user status changed email: %s", mail_exc)
 
         return target
+
+    # ── Release the email of a closed account (item 293) ─────────────────────
+
+    def release_email(self, *, actor: User, user_id: int, reason: str) -> tuple[User, str]:
+        """Free the email a deactivated tenant account still holds, so the person can be invited anywhere. The account stays as
+        history under a placeholder address and can't be opened again. Returns (account, the email that is now free)."""
+        self._require_reason(reason)
+        target = self.db.query(User).filter(User.id == user_id).with_for_update().first()
+        if target is None:
+            raise NotFoundException("User", "id")
+        if target.role == UserRole.SUPER_ADMIN:
+            raise ForbiddenException("The email of a Zoiko staff account can't be released.")
+        if target.is_active:
+            raise BadRequestException("This account is still active. Deactivate it before you release its email.")
+        if is_released(target):
+            raise BadRequestException("This account's email was already released.")
+        if target.role == UserRole.ORG_ADMIN and target.organization_id is not None and not self.db.query(User.id).filter(
+                User.organization_id == target.organization_id, User.role == UserRole.ORG_ADMIN, User.is_active.is_(True),
+                User.id != target.id).first():
+            raise BadRequestException("This is the organization's only Org Admin. Add another Org Admin before you release this email.")
+
+        from app.core.security import hash_password
+        from app.modules.auth import service as auth_service
+
+        old = target.email
+        # The links go first, while the email still names this account: that also ends links from before links carried an account id.
+        ended = sum(auth_service._invalidate_pending_action_tokens(self.db, old, purpose, user_id=target.id)
+                    for purpose in (SecurityActionPurpose.INVITE, SecurityActionPurpose.RESET))
+        # Sessions: every request and every refresh already refuses an inactive account, and a released one can't be reactivated.
+        target.email = released_email(target.id)
+        target.hashed_password = hash_password(secrets.token_urlsafe(24))
+        self._audit.log_no_commit(
+            actor_id=getattr(actor, "id", None), actor_role="super_admin", action=PlatformAuditAction.UPDATE, entity_type="User",
+            entity_id=target.id, organization_id=target.organization_id, old_values={"email": old},
+            new_values={"email": target.email, "links_ended": ended}, metadata={"field": "email_released", "plane": "TENANT"},
+            reason=self._clean(reason),
+        )
+        return target, old
 
     # ── helpers ──────────────────────────────────────────────────────────────
 

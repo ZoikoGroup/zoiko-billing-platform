@@ -1382,6 +1382,8 @@ class CommercialSubscriptionService:
                 f"Illegal CommercialSubscription transition: "
                 f"{subscription.status.name} -> {new_status.name}"
             )
+        if new_status == CommercialSubscriptionStatus.PAST_DUE and subscription.is_complimentary:
+            raise ValueError("A complimentary subscription owes nothing, so it can't be past due.")
         if new_status == CommercialSubscriptionStatus.ACTIVE:
             if subscription.plan is not None and subscription.plan.status != CommercialPlanStatus.ACTIVE:
                 raise ValueError(

@@ -137,6 +137,7 @@ class SuperAdminUserResponse(BaseModel):
     # P14: truthful invite-email outcome — None = no email attempted
     # (send_invite=False), True/False = the actual SMTP result.
     invite_email_sent: Optional[bool] = None
+    email_released: bool = False    # item 293: the account's email was freed; it can't be reactivated
 
     # ── ZB-SA-P3 (Phase 3B) — additive, evidence-based fields ──────────────
     # derived_status: server-composed account state (active / suspended /
@@ -210,6 +211,11 @@ class UserMembershipChangeRequest(BaseModel):
 class UserStatusChangeRequest(BaseModel):
     is_active: bool
     reason: str = Field(..., min_length=3)
+
+
+class ReleaseEmailRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+    confirm: Literal[True]          # the person ticked "I understand" in the dialog
 
 
 class DashboardStats(BaseModel):
