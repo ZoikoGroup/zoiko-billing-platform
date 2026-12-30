@@ -91,7 +91,7 @@ def waits_for(db: Session, organization_id: int, item_type: str, maker_id: Optio
     return nobody("nobody yet: your organization has no active Org Admin", "Ask Zoiko support to restore an Org Admin.")
 
 
-def zoiko_waits(db: Optional[Session] = None, activation=None) -> dict:
+def zoiko_waits(db: Optional[Session] = None, activation=None, move=None) -> dict:
     """A step Zoiko decides, in the organization's own words: the role, never a name or an email (app/core/people.py). For a sale
     type it also says when nobody at Zoiko may decide it (every approver made its market)."""
     if db is not None and activation is not None:
@@ -100,6 +100,12 @@ def zoiko_waits(db: Optional[Session] = None, activation=None) -> dict:
         if not any(decision_block(db, "activation", activation, u) is None for u in active_approvers(db)):
             return {"text": "nobody yet: Zoiko has no Tenant Tax Approver free to decide this", "people": [], "nobody": True,
                     "advice": "Ask Zoiko support to name a Tenant Tax Approver who did not publish this market."}
+    if db is not None and move is not None:                             # item 236
+        from app.modules.tax.tenant_approvals import active_approvers, move_conflict
+
+        if not any(move_conflict(db, move, u) is None for u in active_approvers(db)):
+            return {"text": "nobody yet: Zoiko has no Tenant Tax Approver free to decide this", "people": [], "nobody": True,
+                    "advice": "Ask Zoiko support to name a Tenant Tax Approver who had no part in this country's markets."}
     return {"text": "Zoiko's Tenant Tax Approver", "people": [], "nobody": False, "advice": None}
 
 

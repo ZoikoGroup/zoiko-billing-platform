@@ -112,3 +112,6 @@ ci-logs/
 
 # local test runs (scripts/test_local.*, scripts/test_pg.*)
 /test-results/
+
+# Golden reports a test run writes (tests/golden_report_plugin.py)
+backend/golden-reports/

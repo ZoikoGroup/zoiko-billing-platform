@@ -70,8 +70,21 @@ def tenant(db: Session, organization_id: int, viewer) -> dict:
         rows.append(_row(f"zoiko:{i['key']}", i["type"], WAITING, i["title"], i["link"], "Open", who=i["created_by"],
                          when=i["created_at"], preview=i["summary"], waits_for="Zoiko's Tenant Tax Approver", note=i["note"]))
     if getattr(viewer.role, "value", viewer.role) == "org_admin":
-        rows += _setup(db, organization_id, viewer)
+        rows += _setup(db, organization_id, viewer) + _first_invoice(db, organization_id)
     return _done(rows)
+
+
+def _first_invoice(db: Session, organization_id: int) -> list:
+    """Item 251: after a company's move is confirmed, the next step up to its first credit or adjustment note. One at a time."""
+    from app.modules.tax import invoice_help
+
+    out = []
+    for c in invoice_help.first_invoice(db, organization_id):
+        n, step = next(((i, s) for i, s in enumerate(c["steps"], 1) if not s["done"]), (0, None))
+        if step is not None:
+            out.append(_row(f"first-invoice:{c['entity_id']}:{step['key']}", "setup", DO, step["label"], step["link"] or "/billing/invoices", step["button"],
+                            preview=f"{c['company']}: first invoice, step {n} of {len(c['steps'])}"))
+    return out
 
 
 def _setup(db: Session, organization_id: int, viewer) -> list:
@@ -160,7 +173,23 @@ def _registry(db: Session, user) -> list:
         else:
             rows.append(_row(key, i["kind"], WAITING, title, _registry_link(i["kind"], i["id"]), "Open", who=who, when=i["submitted_at"],
                              preview=preview, waits_for=", ".join(may.get(key, [])) or NO_PUBLISHER, note=i["reason_if_not"]))
-    return rows + _next_steps(db, user, publishers, listed)
+    return rows + _manifests(db, user) + _next_steps(db, user, publishers, listed)
+
+
+def _manifests(db: Session, user) -> list:
+    """Manifest comparisons waiting for the second person (item 238)."""
+    from app.modules.tax import source_manifest
+
+    rows, may = [], has_capability(user, "tax_registry.write") or has_capability(user, "tax_registry.approve")
+    for m in source_manifest.list_all(db, user):
+        if m["state"] != "waiting":
+            continue
+        mine, c = may and m["can_decide"], m["counts"]
+        rows.append(_row(f"manifest:{m['id']}", "manifest", DECIDE if mine else WAITING, f"{m['filename']}: confirm the SHA-256 comparison",
+                         f"{TCC}/sources?manifest={m['id']}", "Review" if mine else "Open", who=m["uploaded_by"], when=m["uploaded_at"],
+                         preview=f"{c['match']} match, {c['mismatch']} differ, {c['missing'] + c['invalid']} not compared",
+                         waits_for=None if mine else "a second Tax Reviewer or Tax Publisher", note=m["reason_if_not"]))
+    return rows
 
 
 def _next_steps(db: Session, user, publishers: list, listed: set) -> list:
@@ -260,10 +289,11 @@ def _tenants(db: Session, user) -> list:
     for c in tm.pending_confirmations(db, user)["items"]:
         if f"regime_migration:{c['id']}" in taken:
             continue
-        rows.append(_row(f"regime_migration:{c['id']}", "regime_migration", DECIDE if decides else WAITING,
+        mine = decides and c["can_decide"]
+        rows.append(_row(f"regime_migration:{c['id']}", "regime_migration", DECIDE if mine else WAITING,
                          f"{c['seller_entity']['legal_name']}: move to automatic tax from {c['effective_date']}", f"{link}?item=regime_migration:{c['id']}",
-                         "Review" if decides else "Open", when=c["chain"][0]["at"], preview=c["organization_name"],
-                         waits_for=None if decides else who([u.email for u in ta.active_approvers(db)])))
+                         "Review" if mine else "Open", when=c["chain"][0]["at"], preview=c["organization_name"],
+                         waits_for=None if mine else who(c["who_can_decide"]), note=None if mine else c["reason_if_not"]))
     for a in policy_approval.approved_by_policy(db):
         v = ta.activation_view(db, a)
         rows.append(_row(f"policy:{a.id}", "policy", POLICY, f"#{a.id} · {v['seller_entity']['legal_name']}: approved by policy",

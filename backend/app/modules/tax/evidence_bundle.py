@@ -210,7 +210,9 @@ def platform_bundle(db: Session, actor, kind: str, record_id: int) -> dict:
 
     PlatformAuditService(db).log_no_commit(
         actor_id=actor.id, actor_role="super_admin", action=PlatformAuditAction.TAX_EVIDENCE_BUNDLE_EXPORTED,
-        entity_type=refs[0][0], entity_id=refs[0][1], metadata={"kind": kind, "bundle_sha256": sealed["bundle_sha256"]})
+        entity_type=refs[0][0], entity_id=refs[0][1], metadata={
+            "kind": kind, "bundle_sha256": sealed["bundle_sha256"], "filename": f"tax-evidence-{kind}-{record_id}.json",
+            "size_bytes": len(json.dumps(sealed, indent=2, ensure_ascii=False).encode("utf-8"))})      # the file the screen saves
     db.commit()
     return sealed
 

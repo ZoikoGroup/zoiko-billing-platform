@@ -362,7 +362,9 @@ _SERVICE = re.compile(r"\b(consult\w*|advis\w*|advice|support|maintenance|instal
 def suggested_code(product, codes: List[dict]) -> Optional[dict]:
     """Item 217: the published tax code this product most likely needs, only when exactly one fits: {tax_code_id, code, why}.
     A suggestion the person accepts and the Finance Approver still approves; nothing is chosen for them."""
-    if getattr(product.product_type, "value", product.product_type) == "good":
+    from app.modules.tax.product_tax_codes import telecom_word
+
+    if getattr(product.product_type, "value", product.product_type) == "good" or telecom_word(product):     # item 247
         return None
     text = " ".join(filter(None, (product.name, product.description)))
     digital, service = _DIGITAL.search(text), _SERVICE.search(text)
@@ -785,7 +787,8 @@ def published_tax_codes(db: Session) -> List[dict]:
             for c in sorted(cs.codes, key=lambda c: c.code)]
 
 
-def bulk_propose_products(db: Session, organization_id: int, actor_id: int, items: List[dict]) -> dict:
+def bulk_propose_products(db: Session, organization_id: int, actor_id: int, items: List[dict], *,
+                          reason: str = "Chosen in Set up a country", notify: bool = True) -> dict:
     """Each row is a person's choice of tax code for a product. A product that already has an approved code or a
     waiting proposal is left alone. The Finance Approver still approves each one."""
     from app.modules.tax.classification_service import ClassificationService
@@ -807,7 +810,7 @@ def bulk_propose_products(db: Session, organization_id: int, actor_id: int, item
             continue
         try:
             row = svc.propose(organization_id, actor_id, product_id=pid, tax_code_id=code_id,
-                              reason="Chosen in Set up a country")
+                              reason=reason, notify=notify)
             out.append({"product_id": pid, "result": "created", "proposal_id": row.id})
         except Exception as exc:
             db.rollback()
@@ -947,4 +950,4 @@ def _org_name(db: Session, organization_id: Optional[int]) -> Optional[str]:
     from app.modules.organizations.models import Organization
 
     org = db.get(Organization, organization_id) if organization_id else None
-    return getattr(org, "name", None)
+    return (org.display_name or org.organization_name) if org is not None else None

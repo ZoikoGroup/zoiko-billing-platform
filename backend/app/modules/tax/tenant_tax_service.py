@@ -644,6 +644,10 @@ class TenantTaxService:
         if not _in_interval(on_date, row.effective_from, row.effective_to):
             reasons.append(f"activation is not in effect on {on_date.isoformat()}")
         reasons += self.approval_problems(row, on_date)
+        from app.modules.tax import pause_drill
+
+        if pause_drill.holds(self.db, row.organization_id, row.jurisdiction.country_code or row.jurisdiction.code):
+            reasons.append(pause_drill.WORDS)                       # item 246: one test organization, never another
         availability = current_availability(self.db, row.jurisdiction_id, row.tax_type_id, row.transaction_class)
         return {
             "activation_id": row.id,
@@ -846,6 +850,14 @@ def view_regime_change(row) -> dict:
     }
 
 
+def _number_check(row: EntityTaxRegistration) -> Optional[dict]:
+    """What a person recorded from HMRC or ABN Lookup (item 245), without the ids. A lookup by the app has its own fields."""
+    said = row.verification_response
+    if not isinstance(said, dict) or said.get("source") != "recorded by a person":
+        return None
+    return {k: said.get(k) for k in ("place", "checked_on", "result", "name", "address", "filename")}
+
+
 def view_registration(row: EntityTaxRegistration) -> dict:
     return {
         "id": row.id, "seller_entity_id": row.seller_entity_id, "jurisdiction_id": row.jurisdiction_id,
@@ -855,6 +867,7 @@ def view_registration(row: EntityTaxRegistration) -> dict:
         "valid_from": row.valid_from, "valid_to": row.valid_to,
         "status": row.status.name, "verification_status": row.verification_status.name,
         "verification_method": row.verification_method, "verified_at": row.verified_at,
+        "number_check": _number_check(row),
         "verification_expires_at": row.verification_expires_at, "evidence_ref": row.evidence_ref,
         "evidence_attached": row.evidence_file_id is not None,
         "notes": row.notes, "created_by": row.created_by, "created_at": row.created_at,

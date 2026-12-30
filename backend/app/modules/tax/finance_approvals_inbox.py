@@ -32,10 +32,10 @@ TAB_LABELS = {"tax": "Tax registrations, activations & product tax codes", "cred
 TYPE_TAB = {"registration": "tax", "activation": "tax", "credit_note": "credit", "refund": "credit", "write_off": "credit",
             "debit_note": "debit", "tax_adjustment": "debit", "export_setup": "export", "period_close": "period",
             "approval_threshold": "period",
-            "product_classification": "tax", "regime_migration": "tax", "pseudonym_key": "tax",
+            "product_classification": "tax", "product_tax_codes": "tax", "regime_migration": "tax", "pseudonym_key": "tax",
             **{t: "tax" for t in inbox_tax_requests.TYPES}}
 #: Decisions that need a reason of at least DECISION_REASON_MIN characters both ways (items 75 and 97)
-REASON_TYPES = ("registration", "activation", "product_classification", "credit_note", "refund", "write_off", "debit_note",
+REASON_TYPES = ("registration", "activation", "product_classification", "product_tax_codes", "credit_note", "refund", "write_off", "debit_note",
                 "tax_adjustment", "regime_migration", "manual_resolution")
 HELD_KINDS = ("debit_note", "tax_adjustment", "export_setup")
 EXPORT_SETUP_LINK = "/organization-admin/accounting-export"             # the screen, not the API path
@@ -166,6 +166,17 @@ def _moves(db: Session, organization_id: int) -> list[dict]:
     return out
 
 
+def _number_check_diff(changes: dict) -> Optional[list]:
+    """A check by hand at HMRC or ABN Lookup (item 245), in words: what the person saw, never the stored ids."""
+    said = changes.get("verification_response")
+    if not isinstance(said, dict) or said.get("source") != "recorded by a person":
+        return None
+    result = {"valid": "Valid", "not_valid": "Not valid", "review": "Unclear, needs a look"}.get(said.get("result"), said.get("result"))
+    return [{"field": label, "old": None, "new": value} for label, value in (
+        ("Checked at", said.get("place")), ("Checked on", said.get("checked_on")), ("Result", result), ("Name shown", said.get("name")),
+        ("Address shown", said.get("address")), ("Screenshot or PDF", said.get("filename") or "attached")) if value]
+
+
 def _pseudonym_keys(db: Session, organization_id: int) -> list[dict]:
     """A changed customer-reference key for a tax provider that the Finance Approver acknowledges (item 234)."""
     from app.modules.tax.models import TaxPseudonymKeyRecord as Key
@@ -190,6 +201,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         changes = r.pending_changes or {}
         new_record = r.status.name == "PENDING" and set(changes) <= {"status"}
         diff = ([{"field": "Registration", "old": None, "new": f"New, status {changes.get('status', 'ACTIVE')}"}] if new_record else
+                _number_check_diff(changes) or
                 [{"field": k.replace("_", " "), "old": _plain(v.get(k)), "new": changes[k]} for k in sorted(changes)])
         items.append(_item(
             "registration", r.id, "New tax registration" if new_record else "Change to a tax registration",
@@ -216,7 +228,27 @@ def collect(db: Session, organization_id: int) -> list[dict]:
     # Product tax codes (28 Dec 2026, item 74): only a Finance Approver may approve one, so it must be in their inbox
     from app.modules.tax.classification_service import approval_warning
 
-    for c, name, code in _classifications(db, organization_id, [TenantApprovalStatus.PROPOSED]):
+    waiting_codes = _classifications(db, organization_id, [TenantApprovalStatus.PROPOSED])
+    from app.modules.tax import product_tax_codes
+
+    in_batch = set()
+    names = {c.id: (name, code) for c, name, code in waiting_codes}
+    for entry, rows in product_tax_codes.batches(db, organization_id, {c.id: c for c, _, _ in waiting_codes}):      # item 247
+        in_batch |= {c.id for c in rows}
+        shown = ", ".join(names[c.id][0] for c in rows[:3]) + (f" and {len(rows) - 3} more" if len(rows) > 3 else "")
+        items.append(_item(
+            "product_tax_codes", entry.id, f"Tax codes for {len(rows)} product{'' if len(rows) == 1 else 's'}", shown, rows[0].proposed_by, rows[0].created_at,
+            "/billing/tax/governance/classification",
+            diff=[{"field": names[c.id][0], "old": _approved_code(db, organization_id, c.product_id),
+                   "new": f"{names[c.id][1].code}: {names[c.id][1].name}"} for c in rows]
+            + [{"field": "Reason given", "old": None, "new": (entry.new_values or {}).get("reason")}],
+            impact="Tax on these products is worked out from these codes once you approve them. Issued invoices never change.",
+            consequence="One decision for all of them; each product is recorded. To decide one on its own, open Product tax codes."))
+        found = sorted({w for c in rows if (w := approval_warning(c))})
+        items[-1]["warning"] = " ".join(found) or None
+    for c, name, code in waiting_codes:
+        if c.id in in_batch:
+            continue
         items.append(_item(
             "product_classification", c.id, f"Tax code for {name}", f"{name} → {code.code}: {code.name}", c.proposed_by, c.created_at,
             "/billing/tax/governance/classification",
@@ -495,12 +527,13 @@ def _model_of(item_type: str):
 
     if item_type in inbox_tax_requests.TYPES:
         return inbox_tax_requests.model_of(item_type)
+    from app.modules.billing.models import BillingAuditLog
     from app.modules.tax.models import ProductTaxClassification, TaxPseudonymKeyRecord
     from app.modules.tax.tenant_migration import TenantRegimeMigration
 
     return {"regime_migration": TenantRegimeMigration, "pseudonym_key": TaxPseudonymKeyRecord,
             "registration": EntityTaxRegistration, "activation": EntityTaxActivation,
-            "product_classification": ProductTaxClassification, "credit_note": CreditNote, "refund": Refund,
+            "product_classification": ProductTaxClassification, "product_tax_codes": BillingAuditLog, "credit_note": CreditNote, "refund": Refund,
             "write_off": WriteOff, "debit_note": FinanceApprovalRequest, "tax_adjustment": FinanceApprovalRequest,
             "export_setup": FinanceApprovalRequest, "period_close": TenantPeriodClose, "approval_threshold": ApprovalLimit}[item_type]
 
@@ -547,6 +580,10 @@ def decide(db: Session, organization_id: int, approver, item_type: str, item_id:
         from app.modules.tax.classification_service import ClassificationService
 
         ClassificationService(db).decide(organization_id, uid, item_id, approve=approve, reason=reason)
+    elif item_type == "product_tax_codes":
+        from app.modules.tax import product_tax_codes
+
+        product_tax_codes.decide(db, organization_id, uid, item_id, approve=approve, reason=reason)
     elif item_type == "regime_migration":
         from app.modules.tax import tenant_migration
 

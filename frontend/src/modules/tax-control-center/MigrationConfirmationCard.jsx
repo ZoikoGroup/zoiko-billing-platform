@@ -34,15 +34,15 @@ function Card({ item, busy, focused, onConfirm, onDecline }) {
       <h3 className={`mt-2 text-xs font-semibold ${STRONG}`}>Approval chain</h3>
       <ol className={`text-xs ${MUTED}`}>
         {item.chain.map((c, i) => (
-          <li key={i}><span className="font-semibold">{c.step}</span> by {c.by}{c.at ? ` on ${formatDateTime(c.at)}` : c.waiting ? " (waiting for you)" : ""}</li>
+          <li key={i}><span className="font-semibold">{c.step}</span> by {c.by}{c.at ? ` on ${formatDateTime(c.at)}` : c.waiting ? item.can_decide === false ? " (waiting for another approver)" : " (waiting for you)" : ""}</li>
         ))}
       </ol>
-      <div className="mt-2">
+      {item.can_decide === false ? <p className={`mt-2 text-sm font-medium ${STRONG}`}>{item.reason_if_not}</p> : <div className="mt-2">
         <ActionBar busyKey={busy} actions={[
           { key: `confirm-${item.id}`, label: "Confirm the move", variant: "primary", onClick: () => onConfirm(item) },
           { key: `decline-${item.id}`, label: "Decline", onClick: () => onDecline(item) },
         ]} />
-      </div>
+      </div>}
     </li>
   );
 }

@@ -97,6 +97,10 @@ FIELD_ALIASES: Dict[str, str] = {
     "price": "default_price",
     "selling price": "default_price",
     "rate": "default_price",
+    # tax code (item 248): a proposal for the Finance Approver
+    "tax code": "tax_code",
+    "tax_code": "tax_code",
+    "product tax code": "tax_code",
     # tax category
     "tax category": "tax_category",
     "tax rate": "tax_percentage",
@@ -425,6 +429,9 @@ class ProductImportService:
 
         # Pre-fetch existing categories for the org (for lookup + auto-create)
         existing_categories = self._get_org_category_map(organization_id)
+        from app.modules.tax import import_columns
+
+        self._tax_codes = import_columns.published(self.db) if "tax_code" in effective_map.values() else {}
 
         mapped_rows = []
         for i, raw_row in enumerate(raw_rows):
@@ -577,11 +584,13 @@ class ProductImportService:
         skipped: List[int] = []
         failed: List[Dict[str, Any]] = []
         warning_rows: List[int] = []
+        chosen_codes: List[tuple] = []                       # (product id, tax code): sent to the Finance Approver below
 
         for row in rows:
             row_idx = row["row_index"]
             status = row["status"]
-            mapped = row.get("mapped_data", {})
+            mapped = dict(row.get("mapped_data", {}))
+            tax_code = mapped.pop("tax_code", None)
             matched_id = row.get("matched_existing_id")
 
             # Determine effective action for this row
@@ -603,6 +612,8 @@ class ProductImportService:
                         self._update_product_from_mapped(
                             product_svc, matched_id, organization_id, user_id, mapped, auto_create,
                         )
+                        if tax_code:
+                            chosen_codes.append((matched_id, tax_code))
                         imported.append(row_idx)
                     except Exception as exc:
                         failed.append({"row": row_idx, "error": row_error_message(exc, row_idx, "Product")})
@@ -616,12 +627,20 @@ class ProductImportService:
 
             # Create new product
             try:
-                self._create_product_from_mapped(
+                product = self._create_product_from_mapped(
                     product_svc, organization_id, user_id, mapped, auto_create,
                 )
+                if tax_code:
+                    chosen_codes.append((product.id, tax_code))
                 imported.append(row_idx)
             except Exception as exc:
                 failed.append({"row": row_idx, "error": row_error_message(exc, row_idx, "Product")})
+
+        tax_codes_sent = 0
+        if chosen_codes:
+            from app.modules.tax import import_columns
+
+            tax_codes_sent = import_columns.send_tax_codes(self.db, organization_id, user_id, chosen_codes)
 
         # Only evict the cache once the final batch has been processed — an
         # in-progress multi-batch import still needs the remaining rows.
@@ -655,6 +674,7 @@ class ProductImportService:
             "skipped_row_indices": skipped,
             "failed_details": failed,
             "warning_row_indices": warning_rows,
+            "tax_codes_sent": tax_codes_sent,
             "total_rows": total_rows,
             "next_offset": None if is_complete else batch_end,
             "is_complete": is_complete,
@@ -674,7 +694,7 @@ class ProductImportService:
             "Description", "Unit", "Currency", "Unit Price",
             "Default Discount %", "Country", "GST/VAT Group",
             "Invoice Description", "Status",
-            "Billing Frequency", "Brand",
+            "Billing Frequency", "Brand", "Tax Code",
         ]
         example_rows = [
             [
@@ -693,6 +713,7 @@ class ProductImportService:
                 "active",
                 "one_time",
                 "Zoiko",
+                "",
             ],
             [
                 "Monthly SaaS License",
@@ -709,6 +730,7 @@ class ProductImportService:
                 "Monthly SaaS license fee",
                 "active",
                 "monthly",
+                "",
                 "",
             ],
         ]
@@ -729,6 +751,7 @@ class ProductImportService:
                 "Optional. active | inactive. Defaults to active.",
                 "Optional. one_time | monthly | quarterly | yearly | usage_based | recurring",
                 "Optional.",
+                "Optional. A published tax code, e.g. DIG-STD. Your Finance Approver approves it before it is used.",
             ]
         ]
 
@@ -1103,6 +1126,12 @@ class ProductImportService:
                 "please assign via the Tax module after import."
             )
 
+        from app.modules.tax import import_columns
+
+        tax_code, problem = import_columns.check_tax_code(mapped.pop("tax_code", ""), getattr(self, "_tax_codes", {}))
+        if problem:
+            errors.append(problem)
+
         # Remove any non-product fields that leaked through
         for extra in ["_raw_category", "_raw_tax_category", "status"]:
             mapped.pop(extra, None)
@@ -1112,6 +1141,8 @@ class ProductImportService:
         # category_id is not in PRODUCT_ALLOWED_FIELDS (it's handled separately by service) — keep it
         cleaned["name"] = name
         cleaned["code"] = code
+        if tax_code:
+            cleaned["tax_code"] = tax_code
 
         return cleaned, errors, warnings
 

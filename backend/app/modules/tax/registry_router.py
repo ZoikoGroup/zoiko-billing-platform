@@ -709,7 +709,12 @@ def draft_market_availability(
     current_user=Depends(require_capability("tax_registry.write")),
 ):
     payload = data.model_dump(exclude_none=True)
+    own_number = payload.pop("fill_own_number", False)
     row = MarketAvailabilityService(db).draft(actor_id=current_user.id, **payload)
+    if own_number:
+        from app.modules.tax.gate_fill import fill_own_number
+
+        row = fill_own_number(db, current_user.id, row)
     db.commit()
     return _market_view(db, row)
 

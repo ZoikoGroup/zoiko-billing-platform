@@ -228,6 +228,7 @@ class TaxExceptionService:
             "engine_label": engine_label(quote) if quote else None,
             "totals": view["totals"] if view else None,
             "lines": view["lines"] if view else [],
+            "rule_pack": {"code": quote.engine_name, "version": quote.engine_version} if view else None,      # item 257
             "warnings": (quote.warnings or []) if quote else [],
             "blocking_reasons": blocking + ([{"code": issuing["code"], "reason": issuing["reason"],
                                                **_owner(issuing["code"])}] if issuing and issuing["code"] else []),

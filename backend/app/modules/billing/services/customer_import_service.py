@@ -103,7 +103,16 @@ FIELD_ALIASES: Dict[str, str] = {
     "account type": "customer_type",
     "status": "status",
     "account status": "status",
+    # split address (item 248): checked in the preview and recorded as the customer's tax address
+    "city": "address_city", "town": "address_city", "billing city": "address_city", "suburb": "address_city", "town / city": "address_city",
+    "state": "address_state", "region": "address_state", "billing state": "address_state", "state / region": "address_state",
+    "postcode": "address_postcode", "postal code": "address_postcode", "zip": "address_postcode", "zip code": "address_postcode",
+    "billing postcode": "address_postcode",
+    # the company that bills this customer, by its short code (item 262)
+    "billed by": "billed_by_code", "billed by (company short code)": "billed_by_code", "billed by company": "billed_by_code",
     # address
+    "billing street": "billing_address",
+    "street": "billing_address",
     "billing address": "billing_address",
     "address": "billing_address",
     "street address": "billing_address",
@@ -431,11 +440,15 @@ class CustomerImportService:
         effective_map = dict(_auto_map_columns(headers))
         effective_map.update({k: v for k, v in (column_map or {}).items() if v})
 
+        from app.modules.tax import import_columns
+
         customer_svc = CustomerService(self.db)
         org_currency = customer_svc._resolve_org_currency(organization_id)
 
         # Pre-fetch existing customers once — used for org-scoped duplicate detection.
         existing_by_code, existing_by_email = self._get_existing_maps(organization_id)
+        existing_names = {(c.company_name or "").strip().lower() for c in existing_by_code.values()} - {""}
+        self._companies = import_columns.company_codes(self.db, organization_id) if "billed_by_code" in effective_map.values() else {}
 
         mapped_rows = []
         for i, raw_row in enumerate(raw_rows):
@@ -458,6 +471,7 @@ class CustomerImportService:
         # Within-file duplicate tracking (customer_code / email)
         seen_codes: Dict[str, int] = {}
         seen_emails: Dict[str, int] = {}
+        seen_names: Dict[str, int] = {}
 
         for row_num, raw_row, mapped, errors, warnings in mapped_rows:
 
@@ -503,6 +517,15 @@ class CustomerImportService:
                     seen_codes[code] = row_num
                 if email:
                     seen_emails[email] = row_num
+
+            # The same name is only pointed out: two customers may share one (item 262).
+            name_key = (mapped.get("company_name") or "").strip().lower()
+            if not dup_note and name_key:
+                if name_key in existing_names:
+                    warnings = warnings + [f"You already have a customer named '{mapped['company_name']}'. Check that this is another one."]
+                elif name_key in seen_names:
+                    warnings = warnings + [f"'{mapped['company_name']}' is also in row {seen_names[name_key]} of this file."]
+                seen_names.setdefault(name_key, row_num)
 
             if dup_note:
                 processed.append(_row_result(
@@ -714,36 +737,22 @@ class CustomerImportService:
             "Email", "Alternate Email", "First Name", "Last Name",
             "Mobile", "Phone", "Website", "Designation", "Industry",
             "Employee Count", "Customer Type", "Status",
-            "Billing Address", "Shipping Address", "Billing Country", "Shipping Country",
+            "Billing Street", "Town", "State", "Postcode", "Shipping Address", "Billing Country", "Shipping Country",
             "Payment Terms", "Currency", "Credit Limit", "Credit Days", "Price List",
             "GST Number", "VAT Number", "PAN", "TIN", "Tax Category", "Tax ID", "Tax ID Type",
-            "Notes", "Tags",
+            "Billed by (company short code)", "Notes", "Tags",
         ]
-        example_rows = [
-            [
-                "Acme Corp", "Acme Corp", "Acme Corporation",
-                "billing@acme.com", "finance@acme.com", "", "",
-                "+1-555-0100", "+1-555-0199", "https://acme.example",
-                "Procurement", "Technology", "250",
-                "business", "active",
-                "100 Market St, San Francisco", "100 Market St, San Francisco",
-                "US", "US",
-                "net_30", "USD", "25000.00", "30", "Standard",
-                "", "", "", "", "standard", "", "",
-                "Key enterprise account", '{"priority":"high"}',
-            ],
-            [
-                "Bright Startups Inc", "Bright Startups", "",
-                "", "", "Jane", "Doe",
-                "+1-555-0200", "", "https://bright.example", "CEO", "Software",
-                "12",
-                "individual", "active",
-                "10 Innovation Drive", "",
-                "CA", "",
-                "net_15", "CAD", "5000.00", "15", "SMB",
-                "", "", "", "", "", "", "",
-                "Monthly SaaS customer", "",
-            ],
+        def example(name, legal, email, phone, industry, kind, street, town, state, postcode, country, currency, note):
+            return [name, name, legal, email, "", "", "", "", phone, "", "", industry, "", kind, "active", street, town, state, postcode, "",
+                    country, "", "net_30", currency, "", "30", "", "", "", "", "", "", "", "", "", note, ""]
+
+        example_rows = [                      # one per country the app sets up; made-up companies
+            example("Harbour Cafe", "Harbour Cafe Pty Ltd", "accounts@harbourcafe.example.com", "+61 2 5550 0100", "Hospitality", "business",
+                    "12 George Street", "Sydney", "NSW", "2000", "AU", "AUD", "Australian business"),
+            example("Thames Design", "Thames Design Ltd", "accounts@thamesdesign.example.com", "+44 20 7946 0100", "Design", "business",
+                    "10 Example Street", "London", "England", "EC1A 1AA", "GB", "GBP", "UK business"),
+            example("Deccan Software", "Deccan Software Private Limited", "accounts@deccansoftware.example.com", "+91 40 5550 0100", "Software", "business",
+                    "5 Example Road", "Hyderabad", "Telangana", "500001", "IN", "INR", "Indian business"),
         ]
         notes = [
             [
@@ -762,9 +771,12 @@ class CustomerImportService:
                 "Optional. Integer >= 0.",
                 "Optional. business | individual | non_profit | government. Defaults to business.",
                 "Optional. active | inactive | suspended | closed. Defaults to active.",
+                "Optional. The street only, e.g. 12 George Street. Needed when Town, State or Postcode is filled.",
+                "Optional.",
+                "Optional. A code or name, e.g. NSW or New South Wales. It has to fit the postcode.",
                 "Optional.",
                 "Optional.",
-                "Optional. 2-letter ISO code e.g. US, IN, CA.",
+                "Optional. Needed with Town, State or Postcode. A name or 2-letter ISO code e.g. US, IN, CA.",
                 "Optional.",
                 "Optional. due_on_receipt | net_15 | net_30 | net_45 | net_60 | net_90. Defaults to net_30.",
                 "Optional. 3-letter code e.g. USD, EUR, INR. Defaults to org currency.",
@@ -778,6 +790,7 @@ class CustomerImportService:
                 "Optional.",
                 "Optional.",
                 "Optional.",
+                "Optional. The short code of the company that bills this customer, e.g. AU1 (Tax governance, Legal entities). Empty: your default company.",
                 "Optional. Free-text notes.",
                 "Optional. JSON object, e.g. {\"priority\":\"high\"}",
             ]
@@ -948,6 +961,13 @@ class CustomerImportService:
         from app.modules.auth.country_currency import resolve_country_code
         from app.modules.billing.utils.country_tax_profiles import get_country_tax_profile
 
+        from app.modules.tax import import_columns
+
+        territory = import_columns.territory_in(mapped, "billing_country")             # item 263: NF, CX, CC
+        shipping_territory = import_columns.territory_in(mapped, "shipping_country")
+        if shipping_territory:
+            mapped["shipping_territory"] = shipping_territory
+            warnings.append(f"Delivery address: {import_columns.territory_note(shipping_territory)}")
         billing_country_code = None
         for country_field, display_name in (("billing_country", "Billing Country"), ("shipping_country", "Shipping Country")):
             raw_country = (mapped.get(country_field) or "").strip()
@@ -960,6 +980,16 @@ class CustomerImportService:
                 mapped[country_field] = resolved
                 if country_field == "billing_country":
                     billing_country_code = resolved
+
+        # --- Split address (item 248) ---
+        problems, notes = import_columns.check_address(mapped, territory)
+        errors.extend(problems)
+        warnings.extend(notes)
+        company_id, problem = import_columns.check_company(mapped.pop("billed_by_code", ""), getattr(self, "_companies", {}))
+        if problem:
+            errors.append(problem)
+        elif company_id:
+            mapped["billed_by_entity_id"] = company_id
 
         # --- Currency ---
         currency = (mapped.get("currency") or "").upper().strip()
@@ -1068,6 +1098,7 @@ class CustomerImportService:
         cleaned = {k: v for k, v in mapped.items() if k in CUSTOMER_ALLOWED_FIELDS}
         cleaned["customer_code"] = customer_code
         cleaned["company_name"] = company_name
+        cleaned.update({k: mapped[k] for k in (*import_columns.ADDRESS, "shipping_territory") if mapped.get(k)})
 
         return cleaned, errors, warnings
 
@@ -1078,9 +1109,15 @@ class CustomerImportService:
         user_id: int,
         mapped: Dict[str, Any],
     ) -> BillingCustomer:
-        data = {k: v for k, v in mapped.items() if v != "" and v is not None}
+        from app.modules.tax import import_columns
+
+        mapped = dict(mapped)
+        parts, shipping = import_columns.address_parts(mapped), mapped.pop("shipping_territory", None)
+        data = {k: v for k, v in import_columns.with_address(mapped, parts).items() if v != "" and v is not None}
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
-        return svc.create_customer(organization_id=organization_id, created_by=user_id, **data)
+        customer = svc.create_customer(organization_id=organization_id, created_by=user_id, **data)
+        import_columns.record_address(self.db, organization_id, user_id, customer, parts, shipping)
+        return customer
 
     def _update_customer_from_mapped(
         self,
@@ -1090,14 +1127,22 @@ class CustomerImportService:
         user_id: int,
         mapped: Dict[str, Any],
     ) -> BillingCustomer:
-        data = {k: v for k, v in mapped.items() if v != "" and v is not None}
+        from app.modules.tax import import_columns
+
+        mapped = dict(mapped)
+        parts, shipping = import_columns.address_parts(mapped), mapped.pop("shipping_territory", None)
+        if parts is not None:
+            mapped["custom_fields"] = dict(svc.get_customer(customer_id, organization_id).custom_fields or {})
+        data = {k: v for k, v in import_columns.with_address(mapped, parts).items() if v != "" and v is not None}
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
-        return svc.update_customer(
+        customer = svc.update_customer(
             customer_id=customer_id,
             organization_id=organization_id,
             updated_by=user_id,
             **data,
         )
+        import_columns.record_address(self.db, organization_id, user_id, customer, parts, shipping)
+        return customer
 
     def _generate_customer_code(self, company_name: str, organization_id: int) -> str:
         """

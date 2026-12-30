@@ -445,6 +445,42 @@ def create_registration(
     return view_registration(TenantTaxService(db).create_registration(organization_id, current_user.id, **data.model_dump()))
 
 
+def get_current_number_checker(current_user=Depends(get_current_user)):
+    if str(getattr(current_user.role, "value", current_user.role)).lower() not in ("org_admin", "finance_approver"):
+        raise ForbiddenException("An Org Admin or a Finance Approver records this check.")
+    return current_user
+
+
+@router.post("/registrations/{registration_id}/number-check", summary="Record a check made by hand at HMRC or ABN Lookup, with its "
+             "screenshot (item 245). No outside call; waits for the Finance Approver where there is one")
+def record_number_check(
+    registration_id: int,
+    checked_on: date = Form(...), result: str = Form(..., max_length=20), name: Optional[str] = Form(None, max_length=255),
+    address: Optional[str] = Form(None, max_length=500), file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(get_current_number_checker),
+):
+    from app.config import settings
+    from app.modules.tax import number_check
+
+    content = file.file.read(settings.TAX_EVIDENCE_MAX_BYTES + 1)
+    return view_registration(number_check.record(db, organization_id, current_user, registration_id, checked_on=checked_on, result=result, name=name,
+                                                 address=address, content=content, media_type=file.content_type or "", filename=file.filename))
+
+
+@router.get("/registrations/{registration_id}/number-check/file", summary="The screenshot or PDF of the newest check by hand",
+            dependencies=[Depends(lambda current_user=Depends(get_current_user): get_tax_evidence_reader(current_user))])
+def download_number_check(registration_id: int, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from fastapi.responses import Response
+
+    from app.modules.tax import number_check
+
+    stored = number_check.evidence(db, organization_id, registration_id)
+    return Response(content=stored.content, media_type=stored.media_type, headers={
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": f'attachment; filename="number-check-{registration_id}"'})
+
+
 @router.patch("/registrations/{registration_id}", summary="Record validity end, status or verification",
               dependencies=[Depends(org_admin_only("tax_registration.write"))])
 def update_registration(
@@ -1272,6 +1308,19 @@ def create_tax_quote(
     return view_quote(quote)
 
 
+class ProductIds(_PydBase):
+    product_ids: list[int] = Field(..., min_length=1, max_length=200)
+
+
+class ProductCode(_PydBase):
+    product_id: int
+    tax_code_id: int
+
+
+class ProductCodes(_PydBase):
+    items: list[ProductCode] = Field(..., min_length=1, max_length=200)
+
+
 class EstimateLine(_PydBase):
     product_id: Optional[int] = None
     quantity: Decimal = Field(..., ge=0, max_digits=15)
@@ -1292,6 +1341,56 @@ class EstimateRequest(_PydBase):
     shipping_amount: Decimal = Field(Decimal("0"), max_digits=18)
     round_off: Decimal = Field(Decimal("0"), max_digits=18)
     items: list[EstimateLine] = Field(..., min_length=1, max_length=500)
+
+
+@router.get("/invoices/help", summary="Before the lines are typed: the invoice series and a warning when the customer's country has no "
+            "active market (item 249)", dependencies=[Depends(get_current_billing_admin)])
+def invoice_help_before_lines(customer_id: int, seller_entity_id: Optional[int] = None, db: Session = Depends(get_db),
+                              organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import invoice_help
+
+    return invoice_help.before_lines(db, organization_id, customer_id, seller_entity_id)
+
+
+@router.get("/first-invoice", summary="The first invoice of each company that moved to automatic tax, step by step (item 251)",
+            dependencies=[Depends(get_current_billing_admin)])
+def first_invoice_steps(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import invoice_help
+
+    return {"items": invoice_help.first_invoice(db, organization_id)}
+
+
+@router.post("/first-invoice/{invoice_id}/pdf-checked", summary="I looked at the PDF of this invoice (item 251)",
+             dependencies=[Depends(get_current_billing_admin)])
+def first_invoice_pdf_checked(invoice_id: int, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                              current_user=Depends(get_current_user)):
+    from app.modules.tax import invoice_help
+
+    return invoice_help.confirm_pdf(db, organization_id, current_user, invoice_id)
+
+
+@router.get("/issuing-company", summary="Which company new invoices use, and customers still billed by the default one (item 255)")
+def issuing_company_explained(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import invoice_help
+
+    return invoice_help.issuing(db, organization_id)
+
+
+@router.post("/products/suggest-tax-codes", summary="Suggested tax codes for the selected products (nothing is stored, item 247)",
+             dependencies=[Depends(get_current_billing_admin)])
+def suggest_product_tax_codes(data: ProductIds, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import product_tax_codes
+
+    return product_tax_codes.suggest(db, organization_id, data.product_ids)
+
+
+@router.post("/products/tax-codes", summary="Send the accepted tax codes to the Finance Approver as one request (item 247)",
+             dependencies=[Depends(get_current_billing_admin)])
+def propose_product_tax_codes(data: ProductCodes, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                              current_user=Depends(get_current_user)):
+    from app.modules.tax import product_tax_codes
+
+    return product_tax_codes.propose(db, organization_id, current_user.id, [i.model_dump() for i in data.items])
 
 
 @router.post("/invoices/estimate", summary="The governed tax an unsaved invoice would get (nothing is stored)",
