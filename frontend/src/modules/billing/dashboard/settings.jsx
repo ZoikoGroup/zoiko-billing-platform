@@ -20,6 +20,7 @@ import { KpiGrid, KpiCard } from "../utils/KpiGrid";
 import { SettingsSaveBar, OverflowMenu, DataTable, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { formatDisplayDate, formatDisplayDateTime, parseInstant } from "../../../utils/billing-helpers";
+import { countryCodeOf, postcodeField, postcodeWarning } from "../../../utils/addressHelp";
 import { phoneInput, phoneProblem } from "../../../utils/phone-rules";
 
 const TABS = [
@@ -1819,7 +1820,10 @@ export default function BillingSettingsPage() {
                 <Input id="state" ariaLabel="State / Province" value={form.state} onChange={(e) => update("state", e.target.value)} />
               </Field>
               <Field id="postal_code" label="Postal Code" error={fieldErrors.postal_code}>
-                <Input id="postal_code" ariaLabel="Postal Code" value={form.postal_code} onChange={(e) => update("postal_code", e.target.value)} />
+                <Input id="postal_code" ariaLabel="Postal Code" {...postcodeField(form.postal_code, countryCodeOf(form.country), (v) => update("postal_code", v))} />
+                {!fieldErrors.postal_code && postcodeWarning(form.postal_code, countryCodeOf(form.country)) && (
+                  <p role="status" className="mt-1 text-xs font-medium text-amber-900">{postcodeWarning(form.postal_code, countryCodeOf(form.country))}</p>
+                )}
               </Field>
               <Field id="country" label="Country" error={fieldErrors.country}
                 description={form.country && !SUPPORTED_PHASE1.includes(form.country)

@@ -157,6 +157,7 @@ def _uk_seller(w, *, vat=SELLER_VAT, entity_address=True, **config):
     db, e = w["db"], w["uk"]
     e.primary_tax_id = vat
     e.primary_tax_id_type = "VAT Registration Number" if vat else None
+    w["org"].tax_no = None                              # filled from the approved registration (item 319); each case sets its own
     e.legal_name = "Albion Cloud Services Limited"
     if entity_address:
         e.address_line1, e.city, e.postal_code = "10 Fleet Street", "London", "EC4Y 1AA"

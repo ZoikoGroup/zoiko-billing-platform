@@ -948,6 +948,9 @@ def send_approval_email(
     from app.database import email_session as SessionLocal
 
     email = normalize_recipient(email)
+    from app.modules.auth.held_invites import undeliverable
+    if undeliverable(email):                            # a held invitation (317) or a released account (293): nobody reads it
+        return False
     template_id = context.get("template_id") or TEMPLATE_NAME_TO_ID.get(template_name, "ZB-GEN-000")
     log_template_id = context.get(_AUDIT_TEMPLATE_KEY) or template_id     # shown on the Email delivery page
     template_def = get_template_definition(template_id)

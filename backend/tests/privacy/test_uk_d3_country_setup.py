@@ -113,6 +113,8 @@ def test_vat_number_is_format_checked_recorded_once_never_verified_and_shown_mas
     step = client.get(f"{BASE}/GB", params={"seller_entity_id": eid}).json()["steps"]["registration"]
     assert step["record"]["number"].endswith("6789") and "12345" not in step["record"]["number"]
     assert step["checked_with"] is None and step["checker_on"] is False   # "Not checked with HMRC"
+    company = next(e for e in client.get("/api/v1/tax/legal-entities").json()["items"] if e["id"] == eid)
+    assert not company["primary_tax_id"] and company["tax_id_from_registration"] is False      # not while it waits (item 319)
 
 
 def test_a_different_number_is_refused_and_an_existing_one_fills_the_printed_number(cs, client_for):
@@ -130,7 +132,14 @@ def test_a_different_number_is_refused_and_an_existing_one_fills_the_printed_num
     other = client.post(f"{BASE}/GB/registration", json={**body, "registration_number": "GB987654321"})
     assert other.status_code == 400 and "already has a VAT registration number recorded" in other.json()["message"]
     assert "987654321" not in other.json()["message"] and "123456789" not in other.json()["message"]   # masked
-    assert db.query(EntityTaxRegistration).filter(EntityTaxRegistration.seller_entity_id == eid).count() == 1
+    row = db.query(EntityTaxRegistration).filter(EntityTaxRegistration.seller_entity_id == eid).one()
+    assert client.post(f"{BASE}/GB/registration", json=body).json()["result"] == "exists"
+    db.expire_all()
+    assert db.get(SellerLegalEntity, eid).primary_tax_id is None                     # still waiting for the Finance Approver
+    TenantTaxService(db).decide_registration_check(cs["org"].id, cs["checker"].id, row.id, approve=True,
+                                                    reason="Checked against the certificate")
+    db.get(SellerLegalEntity, eid).primary_tax_id = None                             # a company set up before this
+    db.commit()
     assert client.post(f"{BASE}/GB/registration", json=body).json()["result"] == "exists"
     db.expire_all()
     assert db.get(SellerLegalEntity, eid).primary_tax_id == "GB123456789"

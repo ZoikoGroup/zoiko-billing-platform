@@ -137,6 +137,7 @@ class SuperAdminUserResponse(BaseModel):
     # P14: truthful invite-email outcome — None = no email attempted
     # (send_invite=False), True/False = the actual SMTP result.
     invite_email_sent: Optional[bool] = None
+    invite_held: bool = False             # item 317: invited, but the email has an account elsewhere, so nothing was sent
     email_released: bool = False    # item 293: the account's email was freed; it can't be reactivated
 
     # ── ZB-SA-P3 (Phase 3B) — additive, evidence-based fields ──────────────

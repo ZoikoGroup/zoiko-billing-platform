@@ -209,6 +209,12 @@ class UserResponse(BaseModel):
     # Every platform role the user holds (a user may hold several; platform_role above is the primary one).
     platform_roles: list[str] = []
 
+    @field_validator("email", mode="before")
+    @classmethod
+    def _the_email_that_was_typed(cls, v):
+        from app.modules.auth.held_invites import shown_email       # item 317
+        return shown_email(v)
+
     @field_validator("platform_roles", mode="before")
     @classmethod
     def _roles_as_sorted_values(cls, v):
@@ -219,6 +225,10 @@ class UserResponse(BaseModel):
     # (send_invite=False on creation), True/False = the actual SMTP result.
     # Callers must not infer "invitation sent" from a 2xx response alone.
     invite_email_sent: Optional[bool] = None
+
+
+class SignupConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=1, max_length=8000)
 
 
 class TokenResponse(BaseModel):
@@ -232,6 +242,7 @@ class TokenResponse(BaseModel):
     start_mode: Optional[str] = None
     # Registration only (item 279): the trial that was really attached; None when none was.
     trial_ends_at: Optional[datetime] = None
+    organization_name: Optional[str] = None
 
 
 class SuccessResponse(BaseModel):
@@ -359,10 +370,8 @@ class UserListResponse(BaseModel):
 
 class ResendInviteResponse(BaseModel):
     message: str
-    # P14: truthful outcome of the resend's SMTP attempt — the frontend must
-    # render this message (and style it as an error when False), not assume
-    # success from a 2xx response.
-    email_sent: bool
+    # Item 317: None on the page, where the email goes out after the reply (an outcome would tell which invitations are held).
+    email_sent: Optional[bool] = None
 
 
 class UserSummaryResponse(BaseModel):

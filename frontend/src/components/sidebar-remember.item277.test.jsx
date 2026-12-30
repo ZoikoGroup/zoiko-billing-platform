@@ -6,7 +6,7 @@ vi.mock("../hooks/useCockpitStatus", () => ({ default: () => ({}) }));
 import { SidebarContent } from "./BillingShell";
 
 const show = (role, path) => render(<MemoryRouter initialEntries={[path]}><SidebarContent role={role} onNavigate={() => {}} /></MemoryRouter>);
-const open = () => screen.queryAllByRole("button").filter((b) => b.getAttribute("aria-expanded") === "true").map((b) => b.textContent.trim());
+const open = () => screen.queryAllByRole("button").filter((b) => b.getAttribute("aria-expanded") === "true" && b.textContent.trim() !== "Navigation").map((b) => b.textContent.trim());
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 

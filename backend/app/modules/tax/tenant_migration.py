@@ -188,12 +188,14 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
     no_loc = [c for c in mine if c.id not in located]
     unbilled = [] if mine else [c for c in custs if c.id not in located]
     items.append(_item("customers_tax_location", "Customers of this company have a tax location",
-                       "warning" if no_loc or unbilled else "ok", len(no_loc),
+                       "warning" if no_loc or not mine else "ok", len(no_loc),
                        "These customers have no confirmed tax address, so tax on their invoices can't be worked out until "
                        "one is confirmed." if no_loc else
-                       "This company has not billed a customer yet. Confirm a tax address for the ones it will bill." if unbilled
+                       "This company has not billed a customer yet. Confirm a tax address for the ones it will bill." if unbilled else "This company has not billed a customer yet." if not mine
                        else "Every active customer of this company has a confirmed tax address.", "/billing/tax/governance/country-setup",
                        [c.display_name for c in (no_loc or unbilled)[:10]]))
+    if not mine:
+        items[-1]["mark"] = "No customers yet"                      # item 315: nothing to check is not "Ready"
 
     classified = {pid for (pid,) in db.query(ProductTaxClassification.product_id).filter(
         ProductTaxClassification.organization_id == organization_id,
@@ -204,11 +206,13 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
     unclassified = [p for p in sold if p.id not in classified]
     unsold = [] if sold else [p for p in prods if p.id not in classified]
     items.append(_item("products_tax_class", "Products this company sells have an approved tax code",
-                       "warning" if unclassified or unsold else "ok", len(unclassified),
+                       "warning" if unclassified or not sold else "ok", len(unclassified),
                        "Tax can't be worked out for a line whose product has no tax code." if unclassified else
-                       "This company has not billed a product yet. Give the ones it will sell a tax code." if unsold
+                       "This company has not billed a product yet. Give the ones it will sell a tax code." if unsold else "This company has not billed a product yet." if not sold
                        else "Every active product this company sells has a tax code.",
                        "/billing/tax/classifications", [p.name for p in (unclassified or unsold)[:10]]))
+    if not sold:
+        items[-1]["mark"] = "No products yet"
 
     drafts = db.query(Invoice.id).filter(Invoice.organization_id == organization_id, Invoice.deleted_at.is_(None),
                                          Invoice.status == InvoiceStatus.DRAFT, Invoice.seller_entity_id == entity.id).count()

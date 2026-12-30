@@ -118,6 +118,10 @@ def update_my_organization(
         updates.pop("tax_no")           # a masked value echoed back by a form is never a new identifier
     elif isinstance(updates.get("tax_no"), str):
         updates["tax_no"] = updates["tax_no"].strip() or None
+    if "tax_no" in updates and updates["tax_no"] != org.tax_no:
+        from app.modules.tax import number_fill
+
+        number_fill.refuse_change(number_fill.organization_state(db, org)["tax_no_from_registration"])
     before = {field: getattr(org, field, None) for field in updates}
     for field, value in updates.items():
         setattr(org, field, value)
@@ -500,6 +504,7 @@ def get_my_organization_detail(
     db: Session = Depends(get_db),
 ):
     """Richer org profile for the "My Organization" page."""
+    from app.modules.tax import number_fill
     from app.core.dependencies import get_organization_id
     from app.modules.organizations.models import Organization
     from app.modules.auth.models import User, UserRole
@@ -554,6 +559,7 @@ def get_my_organization_detail(
         fiscal_year_start=org.fiscal_year_start,
         fiscal_year_end=org.fiscal_year_end,
         tax_no=org.tax_no,
+        **number_fill.organization_state(db, org),
         registration_number=org.registration_number,
         billing_classification=org.billing_classification,
         billing_source=org.billing_source,
