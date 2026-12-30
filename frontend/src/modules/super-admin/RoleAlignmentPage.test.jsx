@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const report = vi.fn();
-vi.mock("../../service/commercialService", () => ({ getRoleAlignmentReport: (...a) => report(...a) }));
+vi.mock("../../service/commercialService", () => ({ getRoleAlignmentReport: (...a) => report(...a), getRolloutConsole: () => Promise.reject(new Error("not needed here")) }));
 
 import RoleAlignmentPage from "./RoleAlignmentPage";
 

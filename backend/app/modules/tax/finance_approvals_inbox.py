@@ -31,10 +31,10 @@ TAB_LABELS = {"tax": "Tax registrations, activations & product tax codes", "cred
 TYPE_TAB = {"registration": "tax", "activation": "tax", "credit_note": "credit", "refund": "credit", "write_off": "credit",
             "debit_note": "debit", "tax_adjustment": "debit", "export_setup": "export", "period_close": "period",
             "approval_threshold": "period",
-            "product_classification": "tax"}
+            "product_classification": "tax", "regime_migration": "tax", "pseudonym_key": "tax"}
 #: Decisions that need a reason of at least DECISION_REASON_MIN characters both ways (items 75 and 97)
 REASON_TYPES = ("registration", "activation", "product_classification", "credit_note", "refund", "write_off", "debit_note",
-                "tax_adjustment")
+                "tax_adjustment", "regime_migration")
 HELD_KINDS = ("debit_note", "tax_adjustment", "export_setup")
 EXPORT_SETUP_LINK = "/organization-admin/accounting-export"             # the screen, not the API path
 
@@ -131,6 +131,50 @@ def _approved_code(db: Session, organization_id: int, product_id: int) -> Option
     return f"{row.tax_code.code}: {row.tax_code.name}" if row is not None and row.tax_code else None
 
 
+def _move_name(db: Session, organization_id: int, m) -> str:
+    from app.modules.tax.models import SellerLegalEntity
+
+    e = db.query(SellerLegalEntity).filter(SellerLegalEntity.id == m.seller_entity_id,
+                                           SellerLegalEntity.organization_id == organization_id).first()
+    return (e.display_name or e.legal_name) if e is not None else "A company"
+
+
+def _moves(db: Session, organization_id: int) -> list[dict]:
+    """Moves to governed tax waiting for the organization's own approval (item 228). Zoiko confirms them afterwards."""
+    from app.modules.tax import tenant_migration as tm
+
+    if not tm.enabled(organization_id):
+        return []
+    out = []
+    for m in db.query(tm.TenantRegimeMigration).filter(tm.TenantRegimeMigration.organization_id == organization_id,
+                                                       tm.TenantRegimeMigration.status == "REQUESTED").order_by(tm.TenantRegimeMigration.id):
+        name, ready = _move_name(db, organization_id, m), m.readiness or {}
+        dry = ready.get("dry_run")
+        warn = [i.get("label") for i in ready.get("items", []) if i.get("status") == "warning"]
+        out.append(_item(
+            "regime_migration", m.id, f"Move {name} to automatic tax (step 1 of 2)", f"{name}, from {_day(m.effective_date)}",
+            m.requested_by, m.requested_at, "/billing/tax/governance/country-setup",
+            diff=[{"field": "Tax on new invoices", "old": "Entered by hand", "new": "Worked out by Zoiko's approved rules"},
+                  {"field": "Starts on", "old": None, "new": _day(m.effective_date)}, {"field": "Reason given", "old": None, "new": m.reason}]
+            + ([{"field": "Test on recent invoices", "old": None, "new": f"{dry['checked']} checked, {dry['differ']} with a different tax, "
+                 f"{dry['not_determined']} could not be worked out"}] if dry else [])
+            + ([{"field": "Still to finish", "old": None, "new": "; ".join(warn)}] if warn else []),
+            impact="Issued invoices never change.",
+            consequence="Approving passes it to Zoiko's Tenant Tax Approver (step 2). Rejecting returns it to the person who asked."))
+    return out
+
+
+def _pseudonym_keys(db: Session, organization_id: int) -> list[dict]:
+    """A changed customer-reference key for a tax provider that the Finance Approver acknowledges (item 234)."""
+    from app.modules.tax.models import TaxPseudonymKeyRecord as Key
+
+    return [_item("pseudonym_key", k.id, "New key for the customer references sent to your tax provider", k.reason or "", k.proposed_by,
+                  k.created_at, "/billing/tax/governance/overview",
+                  consequence="Approving lets tax quotes go to the provider again. Rejecting keeps them stopped.")
+            for k in db.query(Key).filter(Key.organization_id == organization_id,
+                                          Key.status == TenantApprovalStatus.PROPOSED).order_by(Key.id)]
+
+
 def collect(db: Session, organization_id: int) -> list[dict]:
     """Every pending item of the organization, oldest first. No cross-tenant rows: each query filters the organization."""
     from app.modules.tax import approval_facts
@@ -180,6 +224,8 @@ def collect(db: Session, organization_id: int) -> list[dict]:
             impact="Tax on this product is worked out from this code once you approve it. Issued invoices never change.",
             consequence="Approving uses this tax code for the product from now on. Rejecting returns it to the person who asked."))
         items[-1]["warning"] = approval_warning(c)
+
+    items += _moves(db, organization_id) + _pseudonym_keys(db, organization_id)
 
     for c in db.query(CreditNote).filter(CreditNote.organization_id == organization_id, CreditNote.is_active == True,  # noqa: E712
                                          CreditNote.status == CreditNoteStatus.DRAFT).order_by(CreditNote.id):
@@ -309,6 +355,21 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
                             c.created_at, "rejected" if c.status == TenantApprovalStatus.REJECTED else "approved", c.approved_by,
                             c.approved_at, c.decision_reason, "/billing/tax/governance/classification"))
 
+    from app.modules.tax.models import TaxPseudonymKeyRecord as Key
+    from app.modules.tax.tenant_migration import TenantRegimeMigration as Move
+
+    for m in db.query(Move).filter(Move.organization_id == org, Move.approver_id.isnot(None)):
+        refused = m.status == "REJECTED" and m.confirmed_by is None       # later steps write their own reason over this one
+        out.append(_decided("regime_migration", m.id, "Move to automatic tax (step 1 of 2)",
+                            f"{_move_name(db, org, m)}, from {_day(m.effective_date)}", m.requested_by, m.requested_at,
+                            "rejected" if refused else "approved", m.approver_id, m.approved_at,
+                            m.decision_reason if refused or m.status == "APPROVED" else None, "/billing/tax/governance/country-setup"))
+    for k in db.query(Key).filter(Key.organization_id == org, Key.approved_by.isnot(None),
+                                  Key.status.in_([TenantApprovalStatus.APPROVED, TenantApprovalStatus.REJECTED, TenantApprovalStatus.SUPERSEDED])):
+        out.append(_decided("pseudonym_key", k.id, "Key for the customer references sent to your tax provider", k.reason, k.proposed_by,
+                            k.created_at, "rejected" if k.status == TenantApprovalStatus.REJECTED else "approved", k.approved_by,
+                            k.approved_at, None, "/billing/tax/governance/overview"))
+
     # Period close: every decision is in the row's history (a close and later a reopen are two decisions).
     for row in db.query(TenantPeriodClose).filter(TenantPeriodClose.organization_id == org):
         for n, e in enumerate(row.history or []):
@@ -343,13 +404,20 @@ def history(db: Session, organization_id: int, *, requested_by: Optional[int] = 
 
 
 def other_tax_approvals(db: Session, organization_id: int) -> dict:
-    """Approvals the Finance Approver still decides on the Tax governance screens (not in this inbox): the pseudonym key
-    acknowledgements. Shown as a link with a count; never added to the inbox total."""
-    from app.modules.tax.enums import TenantApprovalStatus
-    from app.modules.tax.models import TaxPseudonymKeyRecord
+    """What a Finance Approver decides on its own screen and not in this inbox, because it needs that screen's evidence or a code:
+    tax provider connections, a test run next to manual tax, corrections of old records and hand-set tax locations. Shown as a
+    link with a count, never added to the inbox total. (Customer-reference keys are in the inbox since item 234.)"""
+    from app.modules.tax.enums import ConnectionStatus
+    from app.modules.tax.models import TaxManualResolutionRequest
+    from app.modules.tax.provider_models import TaxProviderConnection as Conn
+    from app.modules.tax.remediation_models import TaxRemediationBatch
+    from app.modules.tax.shadow_models import TaxShadowEnrolment
 
-    n = db.query(TaxPseudonymKeyRecord).filter(TaxPseudonymKeyRecord.organization_id == organization_id,
-                                               TaxPseudonymKeyRecord.status == TenantApprovalStatus.PROPOSED).count()
+    n = db.query(Conn).filter(Conn.organization_id == organization_id,
+                              (Conn.status == ConnectionStatus.PROPOSED) | Conn.mode_change_to.isnot(None)
+                              | Conn.resume_requested_by.isnot(None)).count()
+    n += sum(db.query(M).filter(M.organization_id == organization_id, M.status == TenantApprovalStatus.PROPOSED).count()
+             for M in (TaxShadowEnrolment, TaxRemediationBatch, TaxManualResolutionRequest))
     return {"count": n, "label": "Other tax approvals", "link": "/billing/tax/governance/overview",
             "destination": "Tax governance"}
 
@@ -422,6 +490,7 @@ def view_for(items: list[dict], viewer, db: Optional[Session] = None, organizati
         for i in items:
             r = approval_fallback.resolve(db, organization_id, viewer, i["type"], i["created_by_id"])
             out.append({**i, "can_decide": r["can"], "cannot_decide_reason": r["reason"], "decision_mode": r["mode"],
+                        "waits_for": approval_fallback.waits_for(db, organization_id, i["type"], i["created_by_id"], viewer),
                         "needs_confirmation": r["needs_confirmation"],
                         "confirmation_question": approval_fallback.CONFIRM_QUESTION if r["needs_confirmation"] else None})
         return out
@@ -438,9 +507,11 @@ def _model_of(item_type: str):
     from app.modules.tax.approval_thresholds import ApprovalLimit
     from app.modules.tax.tenant_period_close import TenantPeriodClose
 
-    from app.modules.tax.models import ProductTaxClassification
+    from app.modules.tax.models import ProductTaxClassification, TaxPseudonymKeyRecord
+    from app.modules.tax.tenant_migration import TenantRegimeMigration
 
-    return {"registration": EntityTaxRegistration, "activation": EntityTaxActivation,
+    return {"regime_migration": TenantRegimeMigration, "pseudonym_key": TaxPseudonymKeyRecord,
+            "registration": EntityTaxRegistration, "activation": EntityTaxActivation,
             "product_classification": ProductTaxClassification, "credit_note": CreditNote, "refund": Refund,
             "write_off": WriteOff, "debit_note": FinanceApprovalRequest, "tax_adjustment": FinanceApprovalRequest,
             "export_setup": FinanceApprovalRequest, "period_close": TenantPeriodClose, "approval_threshold": ApprovalLimit}[item_type]
@@ -488,6 +559,14 @@ def decide(db: Session, organization_id: int, approver, item_type: str, item_id:
         from app.modules.tax.classification_service import ClassificationService
 
         ClassificationService(db).decide(organization_id, uid, item_id, approve=approve, reason=reason)
+    elif item_type == "regime_migration":
+        from app.modules.tax import tenant_migration
+
+        tenant_migration.approve(db, organization_id, approver, item_id, approve_it=approve, reason=reason, confirm_self=confirm_self)
+    elif item_type == "pseudonym_key":
+        from app.modules.tax.pseudonym import PseudonymKeyService
+
+        PseudonymKeyService(db).decide(organization_id, uid, item_id, approve=approve, reason=reason)
     elif item_type == "credit_note":
         from app.modules.billing.services.credit_note_service import CreditNoteService
 

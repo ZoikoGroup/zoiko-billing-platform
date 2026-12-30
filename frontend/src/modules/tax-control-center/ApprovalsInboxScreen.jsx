@@ -14,6 +14,8 @@ import {
 } from "./shared";
 import { ACTION_HELP, ButtonHelp, REJECT_START, plainError, useCountryChoice, useListTools } from "./guide";
 import { MarketPartWarning } from "./separation";
+import { MarketBatch, marketGroups } from "./MarketBatch";
+import { actionsChanged } from "../../service/myActionsService";
 import { goldenSummary, plainProblems } from "./plainText";
 import { CodesTable, RemovedWarning, SetComparison } from "./TaxCodesScreen";
 import { AvailabilityFacts, GateList } from "./MarketAvailabilityScreen";
@@ -311,6 +313,7 @@ export default function ApprovalsInboxScreen({ user }) {
         const said = decided(item, approved);
         setNotice(said);
         toast.show(...said);
+        actionsChanged();
         list.reload();
       }
     } catch (err) {
@@ -420,6 +423,17 @@ export default function ApprovalsInboxScreen({ user }) {
               {notice[0]}{notice[1] && <>{" "}<Link to={notice[1].to} className="font-semibold underline underline-offset-2">{notice[1].label}</Link></>}
             </p>
           )}
+          {marketGroups(items.filter((i) => i.kind === "market_availability" && i.can_approve && i.country_code), { country: (i) => i.country_code, tax: (i) => String(i.title).split(" ")[1] }).map((g) => (
+            <MarketBatch key={g.key} group={g} actions={["approve", "reject"]} labelOf={inboxItem} onDone={(text) => { if (text) setNotice([text]); list.reload(); }}
+              contentOf={(i) => (
+                <div className="space-y-2">
+                  <p className={`break-words text-xs ${MUTED}`}>{i.reason ? `Reason: ${i.reason}` : "No reason given."} Asked by {askedBy(i)}.</p>
+                  <MarketChecks item={i} />
+                  <MarketPartWarning versionId={i.id} />
+                  <InboxReview item={i} user={user} />
+                </div>
+              )} />
+          ))}
           {items.length > 0 && tools.toolbar}
           <TaxTable caption="Waiting for approval" sortName="inbox" columns={columns} rows={tools.rows} cards
                     empty={list.loading ? "Loading…" : tools.active && items.length ? "Nothing waiting matches these filters." : "Nothing is waiting for approval."} />

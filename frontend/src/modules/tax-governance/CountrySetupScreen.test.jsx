@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 
 // UK Part D, D3 and D4: the "Set up a country" page. Every action calls the existing endpoints; nothing approves.
 
 const m = vi.hoisted(() => ({
   countries: vi.fn(), detail: vi.fn(), reg: vi.fn(), sale: vi.fn(), codes: vi.fn(), products: vi.fn(), customers: vi.fn(),
-  entity: vi.fn(), update: vi.fn(), numbering: vi.fn(),
+  entity: vi.fn(), update: vi.fn(), numbering: vi.fn(), open: vi.fn(),
 }));
 vi.mock("./governanceService", () => ({
   listSetupCountries: (...a) => m.countries(...a),
@@ -19,6 +19,7 @@ vi.mock("./governanceService", () => ({
   createLegalEntity: (...a) => m.entity(...a),
   updateLegalEntity: (...a) => m.update(...a),
   setEntityNumbering: (...a) => m.numbering(...a),
+  askToOpenSetup: (...a) => m.open(...a),
   listLegalEntities: vi.fn().mockResolvedValue({ items: [] }),
   listPeople: vi.fn().mockResolvedValue({ items: [] }),
 }));
@@ -98,7 +99,7 @@ describe("Set up a country", () => {
       products: { done: false, total: 1, missing: 1, items: [{ product_id: 4, name: "Team plan", state: "waiting", proposed: "DIG", waiting_for: "your Finance Approver (Fay Finance)" }] } }));
     renderScreen();
     await chooseUk();
-    const step = await screen.findByText(/Waiting for your Finance Approver \(Fay Finance\)/);
+    const step = await screen.findByText(/Waiting for: your Finance Approver \(Fay Finance\)/);
     expect(step).toBeInTheDocument();
   });
 
@@ -121,7 +122,7 @@ describe("Set up a country", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save number" }));
     await waitFor(() => expect(m.reg).toHaveBeenCalledWith("GB", { seller_entity_id: 7, registration_number: "GB123456789", valid_from: "2026-01-01" }));
     expect(await screen.findByText(/Not checked with HMRC/)).toBeInTheDocument();
-    expect(screen.getByText(/Waiting for your Finance Approver/)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for: your Finance Approver/)).toBeInTheDocument();
   });
 
   it("asks for the chosen sale types only, and shows waiting ones as waiting", async () => {
@@ -205,23 +206,24 @@ describe("Set up a country", () => {
     m.detail.mockResolvedValue(detail({
       products: { done: false, total: 3, missing: 1, items: [product(5, "UK app")],
         others: { total: 9, missing: 2, items: [product(6, "India app", { billed_by: "other" }), product(7, "New app", { billed_by: "none" })] } },
-      customers: { done: true, total: 2, missing: 0, items: [], others: { total: 4, missing: 1, items: [customer(41, "Kochi Foods", { billed_by: "other" })] } },
+      customers: { done: true, total: 2, missing: 0, items: [], here: { total: 2, missing: 0, items: [] },
+        elsewhere: { missing: 1, items: [customer(41, "Kochi Foods", { billed_by: "other" })] } },
     }));
     renderScreen();
     await chooseUk();
     const products = await screen.findByTestId("setup-step-5"), customers = screen.getByTestId("setup-step-6");
-    expect(products).toHaveTextContent("Products this company sells: 1 need a tax code");
-    expect(products).toHaveTextContent("Products this company sells: 1 of 3 need a tax code.");
-    expect(customers).toHaveTextContent("Customers of this company: 0 need a tax address");
+    expect(products).toHaveTextContent("Products this company sells: 1 needs a tax code");
+    expect(products).toHaveTextContent("Products this company sells: 1 of 3 needs a tax code.");
+    expect(customers).toHaveTextContent("Every customer in the United Kingdom has a confirmed tax address (2).");
     expect(within(products).queryByText("India app")).toBeNull();
     fireEvent.click(within(products).getByRole("button", { name: /Show all organization products/, hidden: true }));
     expect(products).toHaveTextContent("These are billed by other companies and aren't affected by UK VAT.");
     expect(products).toHaveTextContent("Not billed by any company yet: finish the ones this company will bill.");
     expect(within(products).getByText("India app").closest("tr")).toHaveTextContent("Billed by another company");
     expect(within(products).getByText("New app").closest("tr")).toHaveTextContent("Not billed yet");
-    fireEvent.click(within(customers).getByRole("button", { name: /Show all organization customers/, hidden: true }));
+    expect(within(customers).queryByText("Kochi Foods")).toBeNull();                       // item 214: not needed here
+    fireEvent.click(within(customers).getByRole("button", { name: "Other customers (1): not needed here", hidden: true }));
     expect(within(customers).getByText("Kochi Foods")).toBeInTheDocument();
-    expect(customers).not.toHaveTextContent("Not billed by any company yet");
   });
 
   it("item 58: a company that has billed nothing yet says so and is not shown as finished", async () => {
@@ -230,7 +232,7 @@ describe("Set up a country", () => {
     renderScreen();
     await chooseUk();
     expect(await screen.findByTestId("setup-step-5")).toHaveTextContent("This company has not billed a product yet");
-    expect(screen.getByTestId("setup-step-6")).toHaveTextContent("This company has not billed a customer yet");
+    expect(screen.getByTestId("setup-step-6")).toHaveTextContent("No customer in the United Kingdom yet");
     expect(screen.getByTestId("setup-step-5")).not.toHaveTextContent("Done");
   });
 
@@ -238,7 +240,7 @@ describe("Set up a country", () => {
     m.detail.mockResolvedValue(detail({ migrationEnabled: false }));
     renderScreen();
     await chooseUk();
-    expect(screen.getByText(/Ask Zoiko to enable this/)).toBeInTheDocument();
+    expect(screen.getByText(/Zoiko opens it once you ask/)).toBeInTheDocument();
     expect(screen.queryByTestId("migration-panel-stub")).not.toBeInTheDocument();
   });
 
@@ -317,5 +319,164 @@ describe("Set up a country: number not on the company record (D-UKD-13)", () => 
     fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB123456789" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm number" }));
     await waitFor(() => expect(m.reg).toHaveBeenCalledWith("GB", { seller_entity_id: 7, registration_number: "GB123456789", valid_from: "2026-01-01" }));
+  });
+});
+
+describe("Set up a country: less manual work (items 203 to 225)", () => {
+  const AU = { items: [
+    { country: "GB", name: "United Kingdom", status: "ready", missing: [], progress: { seller_entity_id: 7, company: "Albion UK Ltd", done: 7, total: 7, finished: true } },
+    { country: "AU", name: "Australia", status: "ready", missing: [] }, { country: "IN", name: "India", status: "preparing", missing: ["x"] }] };
+  const auDetail = (over = {}) => {
+    const d = detail();
+    return { ...d, country: "AU", name: "Australia", status: "ready",
+      config: { ...CONFIG, name: "Australia", in_name: "Australia", tax_label: "GST", currency: "AUD" },
+      companies: [{ id: 8, name: "Albion Pty Ltd", legal_name: "Albion Pty Ltd", country_code: "AU", entity_code: "AU1" }], company: null, steps: null, ...over };
+  };
+  const openAu = async () => { renderScreen(); fireEvent.click(await screen.findByRole("button", { name: /Australia/ })); await waitFor(() => expect(m.detail).toHaveBeenLastCalledWith("AU", undefined)); };
+
+  it("203: shows where each country is, and opens the list when the current one is complete", async () => {
+    m.countries.mockResolvedValue({ ...AU, resume: { country: "GB", seller_entity_id: 7 } });
+    const d = detail();
+    m.detail.mockResolvedValue({ ...d, steps: Object.fromEntries(Object.entries(d.steps).map(([k, s]) => [k, { ...s, done: true }])) });
+    renderScreen();
+    const bar = await screen.findByTestId("country-switcher");
+    expect(within(bar).getAllByRole("button").map((b) => b.textContent.trim())).toEqual(
+      ["United Kingdom· Complete", "Australia· Ready to set up", "India· Preparing", "Set up another country"]);
+    await waitFor(() => expect(within(screen.getByTestId("setup-step-1")).getByRole("button", { name: /Choose the country/ })).toHaveAttribute("aria-expanded", "true"));
+  });
+
+  it("203: the open country's count is the same number as the progress bar", async () => {
+    m.countries.mockResolvedValue({ items: [{ country: "GB", name: "United Kingdom", status: "ready", missing: [],
+      progress: { seller_entity_id: 99, company: "Another Ltd", done: 6, total: 7, finished: false } }], resume: null });
+    renderScreen();
+    await chooseUk();
+    const [, done] = (await screen.findByTestId("setup-progress")).textContent.match(/^(\d) of 7 steps/);
+    expect(done).not.toBe("6");
+    await waitFor(() => expect(screen.getByTestId("country-switcher")).toHaveTextContent(`In progress ${done}/7`));
+  });
+
+  it("221: a link to a step opens it and scrolls to it, also when the page is already open", async () => {
+    const seen = [];
+    Element.prototype.scrollIntoView = function () { seen.push(this.getAttribute("data-testid")); };
+    try {
+      const url = "/setup?country=GB&entity=7&step=";
+      render(<MemoryRouter initialEntries={[`${url}6`]}><Link to={`${url}5`}>products</Link><CountrySetupScreen user={ADMIN} /></MemoryRouter>);
+      await waitFor(() => expect(seen).toEqual(["setup-step-6"]));
+      fireEvent.click(screen.getByText("products"));
+      await waitFor(() => expect(seen).toEqual(["setup-step-6", "setup-step-5"]));
+      expect(within(screen.getByTestId("setup-step-5")).getByRole("button", { name: /Products/ })).toHaveAttribute("aria-expanded", "true");
+    } finally { delete Element.prototype.scrollIntoView; }
+  });
+
+  it("217: a product that waits for approval is not counted as needing a tax code", async () => {
+    m.detail.mockResolvedValue(detail({ products: { done: false, total: 2, missing: 2, others: { total: 0, missing: 0, items: [] }, items: [
+      { product_id: 5, name: "UK app", code: "P5", state: "missing", billed_by: "this" }, { product_id: 6, name: "UK plan", code: "P6", state: "waiting", billed_by: "this" }] } }));
+    renderScreen();
+    await chooseUk();
+    expect(await screen.findByTestId("setup-step-5")).toHaveTextContent("1 of 2 needs a tax code, and 1 is waiting for approval.");
+  });
+
+  it("218: lists only what is left, with the button that opens the step and who it waits for", async () => {
+    m.detail.mockResolvedValue({ ...detail(), left: [
+      { key: "registration", step: 3, label: "The VAT number is approved", button: "See the number", waits_for: "Ravi Kumar (Finance Approver)", advice: null },
+      { key: "products", step: 5, label: "Give 1 product a tax code", button: "Choose tax codes", waits_for: null, advice: null }] });
+    renderScreen();
+    await chooseUk();
+    const box = await screen.findByTestId("whats-left");
+    expect(within(box).getByText("What's left (2)")).toBeInTheDocument();
+    expect(within(box).getByText("Waiting for: Ravi Kumar (Finance Approver)")).toBeInTheDocument();
+    fireEvent.click(within(box).getByRole("button", { name: "Choose tax codes" }));
+    expect(within(screen.getByTestId("setup-step-5")).getByRole("button", { name: /Products/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("204 to 211: suggests the code and the name, helps with the address, and shows a summary before adding", async () => {
+    m.countries.mockResolvedValue(AU);
+    m.detail.mockResolvedValue(auDetail());
+    m.entity.mockResolvedValue({ id: 9 });
+    await openAu();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a company in Australia" }));
+    const form = screen.getByRole("form", { name: "New company" });
+    const box = (name) => within(form).getByLabelText(name);
+    expect(box(/Short code/)).toHaveValue("AU2");                                          // AU1 is used
+    fireEvent.change(box(/Short code/), { target: { value: "au1" } });
+    expect(within(form).getByText(/This short code is already used/)).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Use AU2" }));
+    fireEvent.change(box(/Legal name/), { target: { value: "Albion" } });
+    expect(within(form).getByText(/You already have Albion Pty Ltd/)).toBeInTheDocument();
+    fireEvent.change(box(/Legal name/), { target: { value: "Test AU" } });
+    fireEvent.click(within(form).getByRole("button", { name: 'Use "Test AU Pty Ltd"' }));
+    fireEvent.change(box(/Street address/), { target: { value: "1 George St, Sydney NSW 2000, Australia" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Split into fields" }));
+    expect([box(/Street address/).value, box(/Town or city/).value, box(/State or territory/).value, box(/Postcode/).value]).toEqual(["1 George St", "Sydney", "NSW", "2000"]);
+    fireEvent.change(box(/Postcode/), { target: { value: "3000" } });
+    expect(screen.getByTestId("address-state")).toHaveTextContent("Postcode 3000 is in Victoria, not New South Wales.");
+    fireEvent.change(box(/Postcode/), { target: { value: "2000" } });
+    fireEvent.change(box(/Contact phone/), { target: { value: "0412 345 678" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Use +61 412 345 678" }));
+    fireEvent.submit(form);
+    const check = screen.getByTestId("company-summary");
+    expect(check).toHaveTextContent("Test AU Pty Ltd"); expect(check).toHaveTextContent("New South Wales");
+    expect(m.entity).not.toHaveBeenCalled();
+    fireEvent.click(within(check).getByRole("button", { name: "Add company" }));
+    await waitFor(() => expect(m.entity).toHaveBeenCalledWith({ legal_name: "Test AU Pty Ltd", entity_code: "AU2", address_line1: "1 George St", city: "Sydney",
+      subdivision_code: "NSW", postal_code: "2000", contact_phone: "+61 412 345 678", country_code: "AU" }));
+  });
+
+  it("a warning about the address never stops the company from being added", async () => {
+    m.countries.mockResolvedValue(AU); m.detail.mockResolvedValue(auDetail()); m.entity.mockResolvedValue({ id: 9 });
+    await openAu();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a company in Australia" }));
+    const form = screen.getByRole("form", { name: "New company" });
+    for (const [k, v] of [[/Legal name/, "X"], [/Street address/, "1 St"], [/Town or city/, "Perth"], [/State or territory/, "NSW"], [/Postcode/, "6000"]]) fireEvent.change(within(form).getByLabelText(k), { target: { value: v } });
+    expect(screen.getByTestId("address-state")).toBeInTheDocument();
+    fireEvent.submit(form);
+    fireEvent.click(screen.getByRole("button", { name: "Add company" }));
+    await waitFor(() => expect(m.entity).toHaveBeenCalledWith(expect.objectContaining({ subdivision_code: "NSW", postal_code: "6000" })));
+  });
+
+  it("214 to 216: fills rows from the customer, confirms the complete ones at once, and links to add one", async () => {
+    const parts = { country_code: "GB", line1: "1 High St", city: "Leeds", subdivision_code: "ENG", postal_code: "LS1 4AP" };
+    const items = [{ customer_id: 31, name: "Acme Ltd", suggested: parts }, { customer_id: 32, name: "Half Ltd", suggested: { country_code: "GB" } }];
+    m.detail.mockResolvedValue(detail({ customers: { done: false, total: 2, missing: 2, items, here: { total: 2, missing: 2, items }, elsewhere: { missing: 20, items: [] } } }));
+    m.customers.mockResolvedValue({ items: [{ customer_id: 31, result: "created" }] });
+    renderScreen();
+    await chooseUk();
+    const step = screen.getByTestId("setup-step-6");
+    expect(within(step).queryByLabelText("Country code")).toBeNull();                      // known from the customer: never asked again
+    expect(step).toHaveTextContent("Other customers (20): not needed here");
+    expect(within(step).getByRole("link", { name: /Add a customer in the United Kingdom/, hidden: true })).toHaveAttribute("href", expect.stringContaining("/billing/customers?new=1&country=GB"));
+    fireEvent.click(within(step).getByRole("button", { name: "Confirm all 1", hidden: true }));
+    await waitFor(() => expect(m.customers).toHaveBeenCalledWith([{ customer_id: 31, ...parts }]));
+  });
+
+  it("217: a suggested tax code counts only once the person takes it", async () => {
+    m.detail.mockResolvedValue({ ...detail({ products: { done: false, total: 0, missing: 0, items: [], others: { total: 2, missing: 2, items: [
+      { product_id: 5, name: "SaaS plan", state: "missing", currency: "GBP", billed_by: "none", suggested_code: { tax_code_id: 3, code: "DIG", name: "Digital services", why: '"SaaS" in its name or description' } },
+      { product_id: 6, name: "Rupee plan", state: "missing", currency: "INR", billed_by: "none" }] } } }), config: { ...CONFIG, currency: "GBP" } });
+    m.products.mockResolvedValue({ items: [] });
+    renderScreen();
+    await chooseUk();
+    const step = screen.getByTestId("setup-step-5");
+    expect(step).toHaveTextContent("SaaS plan"); expect(step).not.toHaveTextContent("Rupee plan");
+    expect(within(step).getByRole("button", { name: "Send tax codes for approval", hidden: true })).toBeDisabled();
+    fireEvent.click(within(step).getByRole("button", { name: "Use DIG", hidden: true }));
+    fireEvent.click(within(step).getByRole("button", { name: "Send tax codes for approval", hidden: true }));
+    await waitFor(() => expect(m.products).toHaveBeenCalledWith([{ product_id: 5, tax_code_id: 3 }]));
+  });
+
+  it("225: asks Zoiko with a ready-filled reason, then shows that it is requested", async () => {
+    m.detail.mockResolvedValue(detail({ migrationEnabled: false }));
+    m.open.mockResolvedValue({ state: "asked" });
+    renderScreen();
+    await chooseUk();
+    fireEvent.click(screen.getByRole("button", { name: "Ask Zoiko to open it", hidden: true }));
+    expect(screen.getByLabelText(/Why/)).toHaveValue("Albion UK Ltd is ready to start automatic VAT in the United Kingdom.");
+    const asked = detail({ migrationEnabled: false });
+    asked.steps.review.opening = { state: "asked" };
+    m.detail.mockResolvedValue(asked);
+    fireEvent.click(screen.getByRole("button", { name: "Send the request", hidden: true }));
+    await waitFor(() => expect(m.open).toHaveBeenCalledWith("Albion UK Ltd is ready to start automatic VAT in the United Kingdom."));
+    expect(await screen.findByText("Requested · waiting for a platform admin")).toBeInTheDocument();
+    expect(screen.queryByTestId("migration-panel-stub")).toBeNull();
   });
 });

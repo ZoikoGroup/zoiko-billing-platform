@@ -202,7 +202,10 @@ class TenantTaxService:
                             jurisdiction_id: Optional[int] = None, tax_type_id: int, registration_number: str, valid_from: date,
                             country_code: Optional[str] = None, subdivision_code: Optional[str] = None,
                             valid_to: Optional[date] = None, status: RegistrationStatus = RegistrationStatus.ACTIVE,
-                            evidence_ref: Optional[str] = None, notes: Optional[str] = None) -> EntityTaxRegistration:
+                            evidence_ref: Optional[str] = None, notes: Optional[str] = None,
+                            always_check: bool = False) -> EntityTaxRegistration:
+        """``always_check`` (item 212, Set up a country): an organization with a Finance Approver always gets their check,
+        whatever the "tax_registration.checker" rollout switch says. Without one, today's flow applies."""
         self._entity(seller_entity_id, organization_id)
         jurisdiction_id = self.resolve_jurisdiction(jurisdiction_id, country_code, subdivision_code)
         self._scope_refs(jurisdiction_id, tax_type_id)
@@ -210,7 +213,8 @@ class TenantTaxService:
             raise BadRequestException("A registration number is required.")
         if valid_to is not None and valid_to <= valid_from:
             raise BadRequestException("valid_to must be after valid_from (the interval is end-exclusive).")
-        held = must_hold(self.db, "tax_registration.checker", organization_id)
+        has_approver = tenant_has_finance_approver(self.db, organization_id)
+        held = (always_check and has_approver) or must_hold(self.db, "tax_registration.checker", organization_id)
         country, subdivision = geo_of(self.db.get(TaxJurisdiction, jurisdiction_id))
         row = EntityTaxRegistration(
             country_code=country, subdivision_code=subdivision, geo_review=None if country else REVIEW,
@@ -228,7 +232,7 @@ class TenantTaxService:
         self.db.flush()
         self._log(organization_id, actor_id, BillingAuditAction.CREATE, "EntityTaxRegistration", row.id,
                   new_values={"jurisdiction_id": jurisdiction_id, "tax_type_id": tax_type_id,
-                              "valid_from": valid_from.isoformat()})
+                              "valid_from": valid_from.isoformat(), "finance_approver_at_request": has_approver})
         if held:
             self._notify_requested(organization_id, actor_id, "New tax registration", "EntityTaxRegistration", row.id)
         self.db.commit()
@@ -336,6 +340,8 @@ class TenantTaxService:
         self._notify_decided(organization_id, row.proposed_by, "Tax activation request", approve, reason,
                              "EntityTaxActivation", row.id)
         self.db.commit()
+        if approve:
+            self._policy(row)
         return row
 
     def _is_indian_gst(self, row: EntityTaxRegistration) -> bool:
@@ -470,7 +476,14 @@ class TenantTaxService:
         if row.tenant_check_state == "pending":
             self._notify_requested(organization_id, actor_id, "Tax activation request", "EntityTaxActivation", row.id)
         self.db.commit()
+        self._policy(row)
         return row
+
+    def _policy(self, row: EntityTaxActivation) -> None:
+        """Item 232: only where two platform administrators switched the policy on (off everywhere today)."""
+        from app.modules.tax import policy_approval
+
+        policy_approval.run(self.db, row)
 
     @staticmethod
     def _check_tenant_config_fields(mode, rate, citation, url) -> None:
@@ -562,7 +575,7 @@ class TenantTaxService:
                 "A tenant-configured rate can't start on a past date that already has issued invoices in this "
                 "jurisdiction: retroactive analysis of tenant rates isn't available yet. Start it today or later.")
 
-    def decide_activation(self, organization_id: int, actor_id: int, activation_id: int, *, approve: bool,
+    def decide_activation(self, organization_id: int, actor_id: Optional[int], activation_id: int, *, approve: bool,
                           reason: Optional[str] = None) -> EntityTaxActivation:
         row = self._get(EntityTaxActivation, activation_id, organization_id, "Tax activation")
         if row.status != TenantApprovalStatus.PROPOSED:

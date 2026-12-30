@@ -6,7 +6,12 @@ import {
   ActionBar, DECISION_REASON_MIN, InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, humanize, useStepUp,
 } from "./shared";
 import MigrationConfirmationCard from "./MigrationConfirmationCard";
-import { decideTenantProposal, getTenantEvidenceReference, listTenantApprovals, openTenantEvidenceDocument } from "./taxComplianceService";
+import { PolicyApprovals, SetupBundle, useFocused } from "./SetupBundles";
+import { actionsChanged } from "../../service/myActionsService";
+import {
+  decideTenantBundle, decideTenantProposal, getTenantEvidenceReference, listPolicyApprovals, listTenantApprovals, listTenantBundles, openTenantEvidenceDocument,
+  reversePolicyApproval,
+} from "./taxComplianceService";
 
 /* Tenant approvals (P0-9): Zoiko's Tenant Tax Approver decides a tenant's tax
  * activation, regime change or legal basis from a REDACTED view: organization name, seller
@@ -218,7 +223,19 @@ const DECISION = {
   reject: { title: "Reject", submit: "Reject", text: "Rejecting needs MFA. The organization's admins see your reason and can fix the proposal and propose again." },
 };
 
-export default function TenantApprovalsScreen() {
+/** A single request; the one a link names is brought into view. */
+function Row({ focused, children }) {
+  const ref = useFocused(focused);
+  return <li ref={ref} tabIndex={-1} className={`py-3 focus:outline-none ${focused ? "rounded-lg px-3 ring-2 ring-brand-600" : ""}`}>{children}</li>;
+}
+
+/** An older server without the lists of items 231 and 232 shows the single cards, as before. */
+const optional = (call) => Promise.resolve().then(call).then((r) => r?.items || []).catch(() => []);
+
+/** `focus`: {bundle, item, policy} from the address, set by the links in My actions and the notices. */
+export default function TenantApprovalsScreen({ focus = {} }) {
+  const [bundles, setBundles] = useState([]);
+  const [byPolicy, setByPolicy] = useState([]);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -231,8 +248,8 @@ export default function TenantApprovalsScreen() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await listTenantApprovals();
-      setItems(data?.items || []);
+      const [data, together, policy] = await Promise.all([listTenantApprovals(), optional(() => listTenantBundles()), optional(() => listPolicyApprovals())]);
+      setItems(data?.items || []); setBundles(together); setByPolicy(policy);
       setError(null);
     } catch (err) {
       setError(err?.message || "Could not load the approvals.");
@@ -251,7 +268,7 @@ export default function TenantApprovalsScreen() {
       const result = await stepUp.run((body) => decideTenantProposal(item, approve, { ...body, reason }));
       if (result) {
         setNotice(`${approve ? "Approved" : "Rejected"} ${humanize(item.kind).toLowerCase()} #${item.id} for ${item.organization_name}.`);
-        load();
+        load(); actionsChanged();
       }
     } catch (err) {
       setError(err?.message || "The decision failed.");
@@ -260,6 +277,32 @@ export default function TenantApprovalsScreen() {
     }
   };
 
+  /** Item 231: one reason and one code for the ticked parts. Every part comes back with its own result. */
+  const decideBundle = async (bundle, parts, approve, reason) => {
+    setBusy(`bundle-${bundle.id}-${approve ? "approve" : "reject"}`); setError(null); setNotice(null);
+    try {
+      const out = await stepUp.run((body) => decideTenantBundle(bundle.id, { parts: parts.map(({ kind, id }) => ({ kind, id })), approve, reason, ...body }));
+      if (out) {
+        const bad = out.items.filter((i) => !["approved", "rejected"].includes(i.result));
+        const good = out.items.length - bad.length;
+        if (good) setNotice(`${approve ? "Approved" : "Rejected"} ${good} of ${out.items.length} for ${bundle.organization_name}.`);
+        actionsChanged();
+        await load();                                            // a good read clears the error line, so what failed is said after it
+        if (bad.length) setError(bad.map((i) => `${i.label}: ${i.message}`).join(" "));
+      }
+    } catch (err) { setError(err?.message || "The decision failed."); } finally { setBusy(null); }
+  };
+  const reverse = async (item, reason) => {
+    setError(null); setNotice(null);
+    try {
+      if (await stepUp.run((body) => reversePolicyApproval(item.id, { reason, ...body }))) { setNotice(`Reversed #${item.id} for ${item.organization_name}.`); load(); actionsChanged(); }
+    } catch (err) { setError(err?.message || "The approval could not be reversed."); }
+  };
+  const together = new Set(bundles.flatMap((b) => b.parts.map((p) => p.key)));
+  const single = items.filter((i) => !together.has(`${i.kind}:${i.id}`));
+  const movesTogether = bundles.flatMap((b) => b.parts.filter((p) => p.kind === "regime_migration").map((p) => p.id));
+  const inBundle = (b) => String(b.id) === String(focus.bundle) || b.parts.some((p) => p.key === focus.item);
+
   return (
     <section className={PANEL} aria-labelledby="tenant-approvals-title">
       <h2 id="tenant-approvals-title" className={`text-lg font-bold ${STRONG}`}>Tenant approvals</h2>
@@ -267,15 +310,27 @@ export default function TenantApprovalsScreen() {
         Tax activations, regime changes, legal bases and e-invoice obligations proposed by organizations. You see only what is needed to decide; approving
         or rejecting needs MFA and is recorded in the audit log with your reason.
       </p>
-      <MigrationConfirmationCard />
       <InlineError message={error} />
       {notice && <p role="status" className="mb-3 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
-      {!loading && items.length === 0 ? (
+      {bundles.length > 0 && (
+        <section aria-labelledby="setup-bundles" className="mb-6">
+          <h2 id="setup-bundles" className={`mb-2 text-base font-bold ${STRONG}`}>Country setups ({bundles.length})</h2>
+          <ul className="space-y-4">
+            {bundles.map((b) => (
+              <SetupBundle key={b.id} bundle={b} focused={inBundle(b)} onDecide={decideBundle}
+                busy={busy === `bundle-${b.id}-approve` ? "approve" : busy === `bundle-${b.id}-reject` ? "reject" : null}
+                detailsOf={(p) => { const item = items.find((i) => `${i.kind}:${i.id}` === p.key); return item ? <Facts item={item} /> : null; }} />
+            ))}
+          </ul>
+        </section>
+      )}
+      <MigrationConfirmationCard skip={movesTogether} focus={focus.item} />
+      {!loading && single.length === 0 && bundles.length > 0 ? null : !loading && items.length === 0 ? (
         <p className={`py-6 text-center text-sm ${MUTED}`}>No tenant proposals are waiting for approval.</p>
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {items.map((item) => (
-            <li key={`${item.kind}-${item.id}`} className="py-3">
+          {single.map((item) => (
+            <Row key={`${item.kind}-${item.id}`} focused={focus.item === `${item.kind}:${item.id}`}>
               <h3 className={`font-semibold ${STRONG}`}>{humanize(item.kind)} #{item.id}</h3>
               <Facts item={item} />
               {HAS_EVIDENCE.includes(item.kind) && (
@@ -296,10 +351,11 @@ export default function TenantApprovalsScreen() {
                     onClick: () => setDeciding({ item, decision: "reject" }) },
                 ]} />
               </div>
-            </li>
+            </Row>
           ))}
         </ul>
       )}
+      <PolicyApprovals items={byPolicy} focus={focus.policy} onReverse={reverse} />
       {deciding && (
         <ReasonModal open busy={false} error={null} minLength={DECISION_REASON_MIN} submitLabel={DECISION[deciding.decision].submit}
                      title={`${DECISION[deciding.decision].title}: ${humanize(deciding.item.kind)} #${deciding.item.id}`}

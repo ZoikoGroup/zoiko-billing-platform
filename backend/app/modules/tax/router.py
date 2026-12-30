@@ -2390,12 +2390,25 @@ def country_setup_customers(data: CountrySetupBulk, db: Session = Depends(get_db
     return country_setup.bulk_confirm_addresses(db, organization_id, current_user.id, data.items)
 
 
-@router.get("/country-setup/{country}", summary="Setup progress for one country and company")
-def country_setup_detail(country: str, seller_entity_id: Optional[int] = Query(None), db: Session = Depends(get_db),
-                         organization_id: int = Depends(get_organization_id)):
+class CountrySetupAsk(_CSModel):
+    reason: str = _CSField(..., min_length=5, max_length=2000)
+
+
+@router.post("/country-setup/ask-to-open", summary="Ask Zoiko to open the move to automatic tax for this organization",
+             responses={403: {"description": "Only an Org Admin can ask"}})
+def country_setup_ask_to_open(data: CountrySetupAsk, db: Session = Depends(get_db),
+                              organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_org_admin)):
     from app.modules.tax import country_setup
 
-    return country_setup.detail(db, organization_id, country, seller_entity_id)
+    return country_setup.ask_zoiko_to_open(db, organization_id, current_user, data.reason)
+
+
+@router.get("/country-setup/{country}", summary="Setup progress for one country and company")
+def country_setup_detail(country: str, seller_entity_id: Optional[int] = Query(None), db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax import country_setup
+
+    return country_setup.detail(db, organization_id, country, seller_entity_id, current_user)
 
 
 @router.post("/country-setup/{country}/registration", summary="Record the company's tax number (step 3)",

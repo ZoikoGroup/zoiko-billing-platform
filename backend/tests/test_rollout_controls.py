@@ -262,6 +262,28 @@ def test_only_the_platform_administrator_changes_modes_and_signatory_and_auditor
     assert not has_capability(tenant_admin, "rollout.read") and not has_capability(tenant_admin, "rollout.manage")
 
 
+def test_233_several_organizations_are_one_change_each_and_still_need_a_second_administrator(world, monkeypatch):
+    from app.modules.super_admin import rollout_router as r
+
+    codes = []
+    monkeypatch.setattr(r, "_step_up", lambda db, user, data: lambda: codes.append(data.code))
+    db, a, b = world["db"], world["a"].id, world["b"].id
+    ask = lambda **kw: r.set_flag("tenant_regime_migration", r.FlagSet(mode="on", reason="Both are ready", code="123456", **kw), db, world["p1"])  # noqa: E731
+    out = ask(organization_ids=[a, b, a])
+    assert codes == ["123456"] and out["state"] == "pending_confirmation" and [i["organization_id"] for i in out["items"]] == [a, b]
+    assert rollout.stored_mode("tenant_regime_migration", a) is None                      # nothing is on yet
+    first, second = (i["change"]["id"] for i in out["items"])
+    with pytest.raises(ForbiddenException):
+        rollout.confirm_change(db, world["p1"], first, approve=True, reason=None)
+    rollout.confirm_change(db, world["p2"], first, approve=True, reason=None)
+    rollout.confirm_change(db, world["p2"], second, approve=False, reason="Not ready yet")
+    assert rollout.effective(db, "tenant_regime_migration", a)[0] == "on" and rollout.effective(db, "tenant_regime_migration", b)[0] == "off"
+    again = ask(organization_ids=[a, b])                      # one is on already: the other one still goes ahead
+    assert [i["state"] for i in again["items"]] == ["unchanged", "pending_confirmation"]
+    with pytest.raises(BadRequestException):
+        ask(organization_ids=[a], organization_id=b)
+
+
 # ── console ──
 
 def test_the_console_lists_every_flag_with_counts_and_overrides(world):

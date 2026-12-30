@@ -267,7 +267,12 @@ def test_an_activation_still_waiting_keeps_the_company_on_manual_tax(j, client_f
     assert all(a.status == TenantApprovalStatus.PROPOSED for a in acts)
     r = client_for(j["admin"]).post(MIG, json={"seller_entity_id": s["eid"], "effective_date": TODAY.isoformat(),
                                                 "reason": "UK pilot: governed VAT"})
-    assert r.status_code == 400
+    # Item 231: the move can be asked for while Zoiko still decides the sale types, but it cannot be confirmed before them.
+    assert r.status_code == 201, r.text
+    ok(client_for(j["checker"]).post(f"{MIG}/{r.json()['id']}/approve", json={"reason": "checked and agreed"}))
+    refused = client_for(j["tta"]).post(f"{MIG}/{r.json()['id']}/confirm", json={"reason": "checked and agreed"})
+    assert refused.status_code == 400 and "No longer ready" in refused.json()["message"]
+    assert j["db"].get(SellerLegalEntity, s["eid"]).tax_regime != EntityTaxRegime.GOVERNED
     maker = client_for(j["maker"])
     inv_id = new_invoice(j, maker, s["eid"], s["buyer"], s["saas"])
     assert save(maker, inv_id)["action"] == "not_governed"

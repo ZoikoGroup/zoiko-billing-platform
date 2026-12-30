@@ -15,7 +15,7 @@ import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
 import CustomerImportWizard from "./customer-import-wizard";
 import { formatDisplayDate, formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, getCurrencyForCountry, amountDecimalsError } from "../../../utils/currency";
+import { getCountrySelectOptions, getCurrencySelectOptions, getCurrencyForCountry, amountDecimalsError } from "../../../utils/currency";
 import { useCurrency, getOrgBaseCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -189,6 +189,7 @@ export default function CustomerListPage() {
   // "Import" say the limit is reached instead of failing after the form.
   const [customerLimit, refreshCustomerLimit] = useCustomerLimit();
   const [limitPrompt, setLimitPrompt] = useState(null); // "create" | "import" | null
+  const [openedByLink, setOpenedByLink] = useState(false);
   const openCreate = () => { if (customerLimit?.reached) { setLimitPrompt("create"); return; } setShowCreateModal(true); };
   const openImport = () => { if (customerLimit?.reached) { setLimitPrompt("import"); return; } setShowImportModal(true); };
 
@@ -249,6 +250,26 @@ export default function CustomerListPage() {
       // Don't set main error state here, config is non-fatal for listing
     });
   }, [fetchKPI]);
+
+  // Item 216: "Add a customer in Australia" in Set up a country opens the form with that country, currency and company.
+  useEffect(() => {
+    if (searchParams.get("new") !== "1") return;
+    const country = getCountrySelectOptions().find((c) => c.code === (searchParams.get("country") || "").toUpperCase());
+    const company = Number(searchParams.get("company")) || null;
+    setNewCustomer((p) => ({ ...p, billing_country: country?.value || p.billing_country,
+      shipping_country: p.shipping_same_as_billing ? country?.value || p.shipping_country : p.shipping_country,
+      currency: searchParams.get("currency") || country?.currency || p.currency, billed_by_entity_id: company || p.billed_by_entity_id }));
+    openCreate();
+    setOpenedByLink(true);
+    setSearchParams((p) => { const next = new URLSearchParams(p); ["new", "country", "currency", "company"].forEach((k) => next.delete(k)); return next; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per link
+  }, [searchParams]);
+  // the link can be faster than the plan's limit: once it is known to be reached, say so instead of showing the form
+  useEffect(() => {
+    if (!openedByLink || !customerLimit) return;
+    setOpenedByLink(false);
+    if (customerLimit.reached) { setShowCreateModal(false); setLimitPrompt("create"); }
+  }, [openedByLink, customerLimit]);
 
   useEffect(() => {
     const requestedStatus = searchParams.get("status");

@@ -52,6 +52,27 @@ describe("product form: tax code and Sold by", () => {
     expect(await screen.findByTestId("tax-code-notice")).toHaveTextContent("waiting for your Finance Approver");
   });
 
+  it("item 213: names the tax of the company that sells it, and starts in its currency until one is chosen", async () => {
+    m.entities.mockResolvedValue({ items: [UK, IN, { id: 3, legal_name: "Brightwater AU Pty Ltd", country_code: "AU", tax_regime: "governed", is_active: true }] });
+    const d = await openForm();
+    fill(d);
+    const code = await within(d).findByLabelText("Tax code");
+    const sold = within(d).getByLabelText("Sold by"), currency = within(d).getByLabelText("Preferred Currency");
+    expect(code).toHaveAccessibleDescription(/to work out tax\./);
+    fireEvent.change(sold, { target: { value: "3" } });
+    expect(code).toHaveAccessibleDescription(/to work out GST\./);
+    expect(currency).toHaveValue("AUD");
+    fireEvent.change(sold, { target: { value: "1" } });
+    expect(code).toHaveAccessibleDescription(/to work out VAT\./);
+    expect(currency).toHaveValue("GBP");
+    fireEvent.change(currency, { target: { value: "USD" } });
+    fireEvent.change(sold, { target: { value: "3" } });
+    expect(currency).toHaveValue("USD");                                                   // the person's own choice stays
+    fireEvent.click(within(d).getByRole("button", { name: "Create Product" }));
+    await waitFor(() => expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ currency: "USD", sold_by_entity_id: 3 })));
+    expect(m.create.mock.calls[0][0]).not.toHaveProperty("currency_picked");
+  });
+
   it("keeps the product when the code can't be sent, and says so", async () => {
     m.propose.mockRejectedValue(new Error("Not allowed"));
     const d = await openForm();

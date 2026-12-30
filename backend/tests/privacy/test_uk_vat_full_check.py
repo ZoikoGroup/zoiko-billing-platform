@@ -415,7 +415,7 @@ def test_01_services_are_requested_and_approved_by_two_people_and_never_by_the_m
     assert x.as_("finance").post(f"{T}/activations/{ids[0]}/check/approve", json={"reason": "ok"}).status_code in (400, 422)
     for i in ids:
         ok(x.as_("finance").post(f"{T}/activations/{i}/check/approve", json=WHY))
-    assert _sale_states(x)["B2B_SERVICES"] == ("waiting", "Zoiko's tax approver")
+    assert _sale_states(x)["B2B_SERVICES"] == ("waiting", "Zoiko's Tenant Tax Approver")
     # the publisher of the market is refused: without the approver role, and also when they hold it
     publisher = x.db.query(User).filter_by(email="market.publisher@example.com").one()
     assert x.as_("market.publisher").post(f"{T}/activations/{ids[0]}/approve", json=WHY).status_code == 403

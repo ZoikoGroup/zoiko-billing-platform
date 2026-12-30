@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import FullLabelSelect from "../../../components/FullLabelSelect";
+import { getCurrencyForCountry } from "../../../utils/currency";
 import { regimeIs } from "../../tax-governance/regime";
 import { listClassifications, listSetupTaxCodes, proposeClassification } from "../../tax-governance/governanceService";
 import { sellerLabel, hasChoice } from "../tax/seller-entity-picker";
@@ -11,6 +12,20 @@ import { sellerLabel, hasChoice } from "../tax/seller-entity-picker";
 
 const CONTROL = "w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30";
 const LABEL = "block text-sm font-medium text-slate-700 mb-1";
+
+const TAX_NAMES = { GB: "VAT", AU: "GST", IN: "GST" };
+/** Item 213: what tax is called for the company that sells the product; with none chosen, the name all companies share. */
+export function taxNameFor(entities, soldBy) {
+  const chosen = (entities || []).find((e) => e.id === Number(soldBy));
+  const names = new Set((chosen ? [chosen] : entities || []).map((e) => TAX_NAMES[String(e.country_code || "").toUpperCase()] || "tax"));
+  return names.size === 1 ? [...names][0] : "tax";
+}
+/** The new product with its seller, priced in the seller's currency unless the person chose one. */
+export function withSeller(product, entities, id) {
+  const seller = (entities || []).find((e) => e.id === id);
+  const currency = !product.id && !product.currency_picked && seller ? getCurrencyForCountry(seller.country_code)?.code : null;
+  return { ...product, sold_by_entity_id: id, ...(currency ? { currency } : {}) };
+}
 
 /** Published codes, and which kinds of company the organization has. A failed read hides the field; it never blocks the form. */
 export function useProductTaxSetup(entities) {
@@ -41,7 +56,7 @@ function useCurrentCode(productId) {
   return state;
 }
 
-export function TaxCodeField({ data, setData, codes }) {
+export function TaxCodeField({ data, setData, codes, taxName = "tax" }) {
   const { approved, waiting } = useCurrentCode(data.id);
   if (codes.length === 0) return null;
   const label = (row) => { const c = codes.find((x) => x.tax_code_id === row.tax_code_id); return c ? `${c.name} (${c.code})` : row.tax_code; };
@@ -60,17 +75,17 @@ export function TaxCodeField({ data, setData, codes }) {
       </FullLabelSelect>
       <p id="product-f-tax-code-hint" className="mt-1 text-xs text-slate-500">
         {waiting ? `${label(waiting)} is waiting for your Finance Approver.${approved ? ` Until then ${label(approved)} stays in use.` : ""}`
-          : "Companies on governed tax use this code to work out VAT. Your Finance Approver approves it after you save."}
+          : `Companies on governed tax use this code to work out ${taxName}. Your Finance Approver approves it after you save.`}
       </p>
     </div>
   );
 }
 
-export function ManualTaxHeading() {
+export function ManualTaxHeading({ taxName = "tax" }) {
   return (
     <div data-testid="manual-tax-heading">
       <p className="text-sm font-medium text-slate-700">Used only by companies on manual tax</p>
-      <p className="text-xs text-slate-500">These fields never change the tax code or the VAT of a company on governed tax.</p>
+      <p className="text-xs text-slate-500">These fields never change the tax code or the {taxName} of a company on governed tax.</p>
     </div>
   );
 }

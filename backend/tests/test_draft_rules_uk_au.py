@@ -76,7 +76,8 @@ def test_only_the_review_routes_import_the_review_module():
     # The signature gate (item 36) is reached by the approval workflow and its inbox, never by a calculation.
     assert {p.name for p in APP.rglob("*.py") if p.name != "rule_pack_signoff.py"
             and "rule_pack_signoff" in p.read_text(encoding="utf-8", errors="ignore")} == {
-                "rule_pack_panel.py", "policy_service.py", "approvals_inbox.py", "tcc_guidance.py"}
+                "rule_pack_panel.py", "policy_service.py", "approvals_inbox.py", "tcc_guidance.py",
+                "my_actions.py"}             # item 221: reads who still has to sign, to list it; it decides nothing
     # The gate reference picker (item 173) only counts signatures, and only the staff routes and their panel use it.
     assert {p.name for p in APP.rglob("*.py") if p.name != "tcc_guidance.py"
             and "tcc_guidance" in p.read_text(encoding="utf-8", errors="ignore")} == {"registry_router.py", "rule_pack_panel.py"}

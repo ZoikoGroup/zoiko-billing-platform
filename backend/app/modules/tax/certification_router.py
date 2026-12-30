@@ -397,7 +397,14 @@ def pilot_tenants(scope_id: Optional[int] = None, include_revoked: bool = False,
                   _u=Depends(require_capability("tax_certification.read"))):
     from app.modules.tax import pilot_service
 
-    return {"items": pilot_service.list_pilot_tenants(db, scope_id, include_revoked)}
+    return {"items": pilot_service.list_pilot_tenants(db, scope_id, include_revoked, named=True)}
+
+
+@router.get("/pilot/organizations", summary="Names to choose a pilot company from (only for who may name one)")
+def pilot_organizations(db: Session = Depends(get_db), _u=Depends(require_capability("tax_certification.manage"))):
+    from app.modules.tax import pilot_service
+
+    return {"items": pilot_service.organization_names(db)}
 
 
 @router.post("/scopes/{scope_id}/pilot-tenants", status_code=status.HTTP_201_CREATED,

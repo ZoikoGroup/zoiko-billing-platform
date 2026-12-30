@@ -67,14 +67,28 @@ Super Admin → **Tax Control Center**:
 - [ ] **Rates & change review**: the UK rates approved and published from the sources.
 - [ ] **Rule packs**: UK VAT rule version 3 (`UkVatDomesticServicesV3`) reviewed, golden cases signed, published.
 - [ ] **Tax codes**: the UK service and digital-service codes created.
-- [ ] **Market availability**: UK made available.
+- [ ] **Market availability**: UK made available. Fill in gate 07 only after **Save draft**, with the market's own number from the
+      panel title; the approver checks that number. A rejected market is final: use **Draft a corrected copy**, which gets a new
+      number.
 
-In the tenant's **Tax governance** (pilot seller):
+Super Admin → **Rollout controls**, before the company starts: **Moving a company to automatic tax** → **Turn on for…** the pilot
+organization only, with a reason. A **different** platform administrator confirms it under **Waiting for a decision** (the same
+switch is under **Advanced** → Tax → "Tenant move from legacy to governed tax").
 
-- [ ] **Legal entities** and **Registrations**: seller entity in GB with its VAT number, registration verified.
-- [ ] **Product classification**: every product sold has a tax code.
-- [ ] **Activations**: the UK activation for the seller.
-- [ ] **Regime**: GOVERNED.
+In the organization, **Tax overview → Set up a country → United Kingdom** (`…/billing/tax/governance/country-setup?country=GB`):
+
+- [ ] **Company** (Org Admin): street only in **Street address**; town and postcode in their own fields.
+- [ ] **VAT number** (Org Admin); it waits for the **Finance Approver** in Approvals. The organization must have its Finance
+      Approver first.
+- [ ] **What you sell** (Org Admin): goes straight to **Zoiko's Tenant Tax Approver** (Tenant Approvals), not to the Finance
+      Approver. That person must not have drafted, submitted or published a UK market.
+- [ ] **Products**: price, currency GBP, tax code and **Sold by** the UK company; the tax code waits for the **Finance Approver**.
+- [ ] **Customers**: create the customer first (GBP, **Billed by** the UK company, United Kingdom), then confirm its address.
+- [ ] **Review and send** (Org Admin): own invoice series if INV or CN is used by another company, dry run, effective date, then
+      **Request the move**. The **Finance Approver** approves it in Approvals, then the **Tenant Tax Approver** decides it in Tenant
+      Approvals. The page then says "Automatic VAT is on".
+
+The full table of who does what is in [AU_PRODUCTION_SETUP.md](../tax/AU_PRODUCTION_SETUP.md), step 6a. It is the same for the UK.
 
 Super Admin → **Rollout controls** → **Billing** (per pilot tenant, two people):
 

@@ -10,7 +10,8 @@ INBOX_LINK = "/billing/approvals"
 #: What each request is called in the inbox, so its notice opens that request (item 127). "held" covers the three kept in one table.
 _OPENS = {"CreditNote": "credit_note", "Refund": "refund", "WriteOff": "write_off", "ApprovalLimit": "approval_threshold",
           "TenantPeriodClose": "period_close", "FinanceApprovalRequest": "held", "EntityTaxRegistration": "registration",
-          "EntityTaxActivation": "activation", "ProductTaxClassification": "product_classification"}
+          "EntityTaxActivation": "activation", "ProductTaxClassification": "product_classification",
+          "TenantRegimeMigration": "regime_migration"}
 
 
 def approval_requested(db: Session, organization_id: int, maker_id: Optional[int], what: str, *,
@@ -51,3 +52,17 @@ def approval_decided(db: Session, organization_id: int, maker_id: Optional[int],
     return in_app.notify_recipients(
         db, organization_id, in_app.APPROVAL_DECIDED, title, user_ids=[maker_id], body=body, link=link,
         entity_type=entity_type, entity_id=entity_id)
+
+
+def sale_type_decided(db: Session, row, approved: bool, reason: Optional[str]) -> int:
+    """Tell the person who asked for a sale type what Zoiko decided, with a link to that company's setup (item 222)."""
+    from app.modules.tax.enums import TRANSACTION_CLASS_LABELS
+    from app.modules.tax.models import SellerLegalEntity
+
+    e = db.get(SellerLegalEntity, row.seller_entity_id)
+    name = (e.display_name or e.legal_name) if e is not None else "your company"
+    country = row.jurisdiction.code if row.jurisdiction else ""
+    return approval_decided(
+        db, row.organization_id, row.proposed_by, f"{name}: {TRANSACTION_CLASS_LABELS[row.transaction_class]}", approved, reason=reason,
+        entity_type="EntityTaxActivation", entity_id=row.id,
+        link=f"/billing/tax/governance/country-setup?country={country}&entity={row.seller_entity_id}")

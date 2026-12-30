@@ -37,6 +37,8 @@ import { SubscriptionLimitReached } from "../../../components/billing-shared";
 import { getCurrencySelectOptions, getCountrySelectOptions, amountInputProps } from "../../../utils/currency";
 import { getCustomerTaxFields } from "../utils/countryIntelligence";
 import { nameFieldError } from "../../../utils/text-validation";
+import { STATE_COUNTRIES, STATE_LABEL, countryCodeOf, customerAddress, splitAddress, statesFor, withAddress } from "../../../utils/addressHelp";
+import AddressAssist from "../../tax-governance/AddressAssist";
 import { phoneInput, phoneProblem, PHONE_HINT } from "../../../utils/phone-rules";
 
 const CUSTOMER_TYPES = [
@@ -174,6 +176,19 @@ export default function CustomerFormDialog({
     </Field>
   );
 
+  // Item 204: the address in its own fields. What is printed is still one text, kept in step with them.
+  const cc = countryCodeOf(values.billing_country);
+  const address = customerAddress(values);
+  const setAddress = (patch, country = cc) => setValues((p) => {
+    const next = withAddress(p, patch, country || countryCodeOf(p.billing_country));
+    return p.shipping_same_as_billing ? { ...next, shipping_address: next.billing_address } : next;
+  });
+  const addressField = (field, label) => (
+    <Field label={label} htmlFor={`${idp}-billing-${field}`}>
+      <input id={`${idp}-billing-${field}`} value={address[field]} onChange={(e) => setAddress({ [field]: e.target.value })} className={FORM_CONTROL_CLASS} />
+    </Field>
+  );
+
   const taxFields = getCustomerTaxFields(values.billing_country);
 
   return (
@@ -306,18 +321,38 @@ export default function CustomerFormDialog({
 
         <FormSection title="Addresses" description="Where invoices and goods are sent." icon={MapPin}>
           <FormGrid dense>
-            <Field label="Billing Address" htmlFor={`${idp}-billing_address`} required={requireBillingAddress}>
-              <textarea
-                id={`${idp}-billing_address`}
-                rows={2}
-                aria-required={requireBillingAddress || undefined}
-                value={values.billing_address || ""}
-                onChange={set("billing_address")}
-                placeholder={isCreate ? "Street, City, State, ZIP, Country" : undefined}
-                className={FORM_CONTROL_CLASS}
-              />
-            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Billing street address" htmlFor={`${idp}-billing_address`} required={requireBillingAddress}>
+                <textarea
+                  id={`${idp}-billing_address`}
+                  rows={2}
+                  aria-required={requireBillingAddress || undefined}
+                  value={address.line1}
+                  onChange={(e) => setAddress({ line1: e.target.value })}
+                  placeholder={isCreate ? "12 George Street" : undefined}
+                  className={FORM_CONTROL_CLASS}
+                />
+              </Field>
+            </div>
+            {addressField("city", "Billing town or city")}
+            {STATE_COUNTRIES.includes(cc) ? (
+              <Field label={`Billing ${STATE_LABEL[cc].replace(/^State/, "state")}`} htmlFor={`${idp}-billing-subdivision_code`}>
+                <FullLabelSelect id={`${idp}-billing-subdivision_code`} value={address.subdivision_code} onChange={(e) => setAddress({ subdivision_code: e.target.value })} className={SELECT_CLASS}>
+                  <option value="">Not known yet</option>
+                  {statesFor(cc).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+                </FullLabelSelect>
+              </Field>
+            ) : addressField("subdivision_code", "Billing state or province")}
+            {addressField("postal_code", "Billing postcode")}
             {countrySelect("billing_country", "Billing Country", onBillingCountryChange)}
+            <AddressAssist className="sm:col-span-2" address={{ ...address, country_code: cc || splitAddress(address.line1, "")?.country_code || "" }}
+              onApply={({ country_code: found, ...patch }) => {
+                setAddress(patch, found);
+                if (found && !cc) {
+                  const option = getCountrySelectOptions().find((c) => c.code === found);
+                  if (option) (onBillingCountryChange || set("billing_country"))({ target: { value: option.value } });
+                }
+              }} />
             {isCreate ? (
               <div className="sm:col-span-2">
                 <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700">

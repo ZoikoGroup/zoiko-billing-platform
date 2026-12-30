@@ -64,6 +64,19 @@ def revision_in_use(db: Session, handoff_ref: str) -> tuple:
     return next((r for r in rows if r.id not in gone), None), True
 
 
+def fallback_note(db: Session, handoff_ref: str, source=None) -> Optional[str]:
+    """Item 230: "Using AU-10 rev 20; rev 21 has no captured evidence yet", or None. Display only: which revision counts is
+    decided by `revision_in_use`, and this changes nothing about it."""
+    source = source or revision_in_use(db, handoff_ref)[0]
+    if source is None or source.evidence_status != EvidenceStatus.CAPTURED:
+        return None
+    newer = [r.id for r in db.query(TaxLegalSourceRevision.id).filter(
+        TaxLegalSourceRevision.handoff_ref == handoff_ref, TaxLegalSourceRevision.id > source.id).order_by(TaxLegalSourceRevision.id)]
+    gone = retired_ids(db, newer) if newer else set()
+    left = [i for i in newer if i not in gone]
+    return f"Using {handoff_ref} rev {source.id}; rev {left[-1]} has no captured evidence yet" if left else None
+
+
 def _log(db: Session, actor_id: int, revision_id: int, *, new: dict, metadata: dict, reason: Optional[str] = None) -> None:
     PlatformAuditService(db).log_no_commit(
         actor_id=actor_id, actor_role="super_admin", action=PlatformAuditAction.UPDATE, entity_type=ENTITY,

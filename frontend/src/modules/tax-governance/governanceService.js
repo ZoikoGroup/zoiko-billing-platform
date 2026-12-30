@@ -221,6 +221,8 @@ const CS = `${T}/country-setup`;
 export const listSetupCountries = () => api.get(`${CS}/countries`);
 export const getCountrySetup = (country, seller_entity_id) =>
   api.get(`${CS}/${country}`, { params: seller_entity_id ? { seller_entity_id } : {} });
+/** Item 225: asks Zoiko to open the move to automatic tax for this organization. It opens nothing by itself. */
+export const askToOpenSetup = (reason) => api.post("/api/v1/tax/country-setup/ask-to-open", { reason });
 export const recordSetupRegistration = (country, body) => api.post(`${CS}/${country}/registration`, body);
 export const requestSetupSaleTypes = (country, body) => api.post(`${CS}/${country}/activations`, body);
 export const listSetupTaxCodes = () => api.get(`${CS}/tax-codes`);

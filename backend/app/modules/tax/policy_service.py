@@ -606,7 +606,7 @@ def source_dependency_status(db: Session, handoff_ref: str) -> dict:
     """A source-register entry and whether it is approved: evidence captured
     (server-hashed artifact) and reviewed by a named person. Several rows can
     share a reference: `source_lifecycle.revision_in_use` says which counts."""
-    from app.modules.tax.source_lifecycle import revision_in_use
+    from app.modules.tax.source_lifecycle import fallback_note, revision_in_use
 
     source, known = revision_in_use(db, handoff_ref)
     if source is None:
@@ -624,7 +624,12 @@ def source_dependency_status(db: Session, handoff_ref: str) -> dict:
     if licence is not None:
         approved, reason = False, licence
     return {"handoff_ref": handoff_ref, "source_id": source.id, "title": source.title, "approved": approved,
-            "reason": reason}
+            "reason": reason, "fallback": fallback_note(db, handoff_ref, source)}
+
+
+def _dependency_snapshot(db: Session, pack) -> list:
+    """What a version records about its sources: the status, without the display-only note about a newer revision."""
+    return [{k: v for k, v in source_dependency_status(db, ref).items() if k != "fallback"} for ref in pack.source_refs]
 
 
 class RulePackService(_VersionWorkflow):
@@ -678,7 +683,7 @@ class RulePackService(_VersionWorkflow):
             code=pack.code, version=pack.version, markets=declared["markets"],
             rounding_rule=declared["rounding_rule"], rounding_mode=declared["rounding_mode"],
             required_facts=declared["required_facts"], coverage=declared["coverage"],
-            source_dependencies=[source_dependency_status(self.db, ref) for ref in pack.source_refs],
+            source_dependencies=_dependency_snapshot(self.db, pack),
             notes=notes, created_by_user_id=actor_id, created_at=utcnow(), status=PlatformVersionStatus.PENDING_REVIEW,
             code_hash=code_hash(pack), valid_from=valid_from,
         )
@@ -701,7 +706,7 @@ class RulePackService(_VersionWorkflow):
         # Each edit re-records the current approval state of the sources.
         pack = rule_pack_class(row.code, row.version)
         if pack is not None:
-            row.source_dependencies = [source_dependency_status(self.db, ref) for ref in pack.source_refs]
+            row.source_dependencies = _dependency_snapshot(self.db, pack)
             self._fill_hash(row, pack)
         self._reset(row)
         self.db.flush()

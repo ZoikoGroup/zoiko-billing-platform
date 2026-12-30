@@ -157,6 +157,7 @@ export function SourceDependencies({ deps }) {
           <TaxStatusBadge status={d.approved ? "PASSED" : "FAILED"} />
           <span className={STRONG}><strong>{d.handoff_ref}</strong>{d.title ? ` ${d.title}` : ""}</span>
           {!d.approved && <span className={MUTED}>— {plainProblem(d.reason)}</span>}
+          {d.fallback && <span data-testid="source-fallback" className="w-full rounded-lg bg-amber-50 px-2 py-1 text-xs font-medium text-amber-950 dark:bg-amber-950 dark:text-amber-100">{d.fallback}</span>}
         </li>
       ))}
     </ul>

@@ -250,18 +250,21 @@ def test_registration_credit_note_refund_and_write_off_notify_too(world):
     assert any(n.title.endswith(" rejected CN-N") for n in _notes(world, world["proposer"], "approval_decided"))
 
 
-def test_other_tax_approvals_counts_pending_key_acknowledgements_for_this_organization_only(world):
+def test_a_pseudonym_key_waits_in_this_organizations_inbox_and_is_decided_there(world, monkeypatch):
+    """Item 234: it used to be a number with a link to another page. It is an item of the inbox now, and is not counted twice."""
+    from app.modules.tax import pseudonym
     from app.modules.tax.enums import TenantApprovalStatus
     from app.modules.tax.models import TaxPseudonymKeyRecord
 
     db = world["db"]
-    assert inbox.other_tax_approvals(db, world["org"].id)["count"] == 0
+    monkeypatch.setattr(pseudonym, "key_fingerprint", lambda: "fp")
     for org in ("org", "other"):
         db.add(TaxPseudonymKeyRecord(organization_id=world[org].id, fingerprint="fp", reason="remap done",
                                      status=TenantApprovalStatus.PROPOSED, proposed_by=world["proposer"].id,
                                      created_at=datetime(2026, 12, 1)))
     db.commit()
-    out = inbox.other_tax_approvals(db, world["org"].id)
-    assert out == {"count": 1, "label": "Other tax approvals", "link": "/billing/tax/governance/overview",
-                   "destination": "Tax governance"}
-    assert inbox.counts(inbox.collect(db, world["org"].id))["total"] == 0          # never added to the inbox total
+    assert inbox.other_tax_approvals(db, world["org"].id)["count"] == 0
+    items = inbox.collect(db, world["org"].id)
+    assert [i["type"] for i in items] == ["pseudonym_key"]
+    inbox.decide(db, world["org"].id, world["approver"], "pseudonym_key", items[0]["id"], approve=True, reason="Checked and agreed")
+    assert inbox.collect(db, world["org"].id) == [] and len(inbox.collect(db, world["other"].id)) == 1
