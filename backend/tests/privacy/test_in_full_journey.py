@@ -93,6 +93,16 @@ def product(j, client_for, code="SAASIN", sac="998314"):
     return p
 
 
+def gstin(j, client_for, customer, state, checked=True):
+    """The customer's GSTIN as tax evidence, and the result of a person's check on the GST portal."""
+    row = ok(client_for(j["maker"]).post(f"{T}/customers/{customer.id}/tax-ids", json={
+        "value": made_up_gstin(state), "id_type": "GSTIN", "country_code": "IN"}), 201)
+    if checked:
+        ok(client_for(j["maker"]).post(f"{T}/tax-ids/{row['id']}/verification", json={
+            "status": "VERIFIED", "method": "Checked by a person on the official GST portal", "response": {"result": "VERIFIED"}}))
+    return row["id"]
+
+
 def buyer(j, client_for, name, state=None, pin=None, country="IN"):
     c = _customer(j, name, country="India" if country == "IN" else "Singapore")
     if state or country != "IN":
@@ -126,12 +136,12 @@ def issue(j, client_for, live, customer):
     return j["db"].get(Invoice, inv_id)
 
 
-def documents(j, client_for, live, name, state, pin):
+def documents(j, client_for, live, name, state, pin, registered=None):
     """One issued invoice and its full credit note, with the text of both PDFs."""
     db = j["db"]
     customer = buyer(j, client_for, name, state, pin)
-    customer.gst_number = made_up_gstin({"KA": "29", "CH": "04"}[state])
-    db.commit()
+    if registered:
+        gstin(j, client_for, customer, registered)
     inv = issue(j, client_for, live, customer)
     text = lambda pdf: " ".join(_text(pdf).split())                               # noqa: E731
     invoice = text(generate_invoice_pdf(inv, customer, inv.items, _cfg(j), db))
@@ -142,31 +152,79 @@ def documents(j, client_for, live, name, state, pin):
     return inv, invoice, cn, text(generate_credit_note_pdf(cn, customer, _cfg(j), db=db))
 
 
-@pytest.mark.parametrize("name,state,pin,parts", [
-    ("Bengaluru Buyer", "KA", "560001", ["IGST 18% INR 180.00"]),                              # another State
-    ("Chandigarh Buyer", "CH", "160022", ["CGST 9% INR 90.00", "UTGST 9% INR 90.00"]),          # the same Union territory
-])
-def test_an_invoice_and_its_credit_note(j, client_for, live, name, state, pin, parts):
-    inv, invoice, cn, credit = documents(j, client_for, live, name, state, pin)
+SPLIT = {"KA": ["IGST 18% INR 180.00"], "CH": ["CGST 9% INR 90.00", "UTGST 9% INR 90.00"]}
+PLACE = {"KA": "Karnataka (29)", "CH": "Chandigarh (04)"}
+
+
+@pytest.mark.parametrize("name,state,pin", [("Bengaluru Buyer", "KA", "560001"), ("Chandigarh Buyer", "CH", "160022")])
+def test_an_invoice_and_its_credit_note(j, client_for, live, name, state, pin):
+    """Rules 46 and 53(1A), for a registered buyer in another State and in the seller's own Union territory."""
+    number = {"KA": "29", "CH": "04"}[state]
+    inv, invoice, cn, credit = documents(j, client_for, live, name, state, pin, registered=number)
     assert inv.status == InvoiceStatus.SENT and (inv.tax_amount, inv.total_amount) == (D("180.00"), D("1180.00"))
     assert inv.invoice_number.startswith("IV/") and len(inv.invoice_number) <= 16 and len(cn.credit_note_number) <= 16
     assert cn.tax_amount == D("180.00")
-    for item in ("Test India IN1 Pvt Ltd", made_up_gstin("04"), name, made_up_gstin({"KA": "29", "CH": "04"}[state]),
-                 "998314", "INR 1,180.00", *parts):
+    for item in ("Tax Invoice", "Test India IN1 Pvt Ltd", f"GSTIN: {made_up_gstin('04')}", name, f"GSTIN: {made_up_gstin(number)}",
+                 "998314", "INR 1,180.00", "Place of supply", PLACE[state], "Tax payable on reverse charge No", *SPLIT[state]):
         assert item in invoice, item
+    for item in ("Credit Note", made_up_gstin("04"), f"GSTIN: {made_up_gstin(number)}", inv.invoice_number, PLACE[state], "18%",
+                 "INR 1,000.00", *SPLIT[state]):
+        assert item in credit, item
+    assert "State:" not in invoice and "State:" not in credit                       # only an unregistered buyer's
     assert "VAT" not in invoice and "VAT" not in credit
-    assert ("IGST" in invoice) == (state == "KA")
-    assert made_up_gstin("04") in credit and inv.invoice_number in credit and "180.00" in credit
+    assert ("IGST" in invoice) == ("IGST" in credit) == (state == "KA")
 
 
-@pytest.mark.xfail(strict=True, reason="IN-GAP-19: the PDFs don't print everything rules 46 and 53(1A) ask for yet")
-def test_the_documents_print_the_place_of_supply_and_the_split_credit(j, client_for, live):
-    _, invoice, _, credit = documents(j, client_for, live, "Bengaluru Buyer", "KA", "560001")
-    missing = [what for what, there in {
-        "place of supply (46(n))": "place of supply" in invoice.lower(), "State name (46(n))": "Karnataka" in invoice,
-        "reverse charge (46(p))": "reverse charge" in invoice.lower(),
-        "IGST and its rate on the credit note (53(1A))": "IGST 18%" in credit}.items() if not there]
-    assert not missing, missing
+def test_an_unregistered_buyer_gets_the_state_and_its_code(j, client_for, live):
+    """Rule 46(e) and (f), rule 53(1A)(f)."""
+    _, invoice, _, credit = documents(j, client_for, live, "Mysuru Buyer", "KA", "570001")
+    for text in (invoice, credit):
+        assert "State: Karnataka (29)" in text and "GSTIN: 29" not in text
+
+
+def test_settings_cannot_hide_what_the_tax_invoice_must_show(j, client_for, live):
+    customer = buyer(j, client_for, "Mysuru Buyer", "KA", "570001")
+    inv, cfg = issue(j, client_for, live, customer), _cfg(j)
+    cfg.tax_label, cfg.show_tax_breakdown = "VAT", False
+    j["db"].commit()
+    text = " ".join(_text(generate_invoice_pdf(inv, customer, inv.items, cfg, j["db"])).split())
+    assert "IGST 18% INR 180.00" in text and "998314" in text and "VAT" not in text
+
+
+def test_the_state_of_the_gstin_decides_and_the_invoice_page_flags_it(j, client_for, live):
+    """Decision 1: GSTIN in Karnataka, address in Chandigarh, seller in Chandigarh."""
+    maker, customer = client_for(j["maker"]), buyer(j, client_for, "Two Place Buyer", "CH", "160022")
+    row = gstin(j, client_for, customer, "29", checked=False)
+    inv_id = new_invoice(j, maker, live["eid"], customer, live["saas"], currency="INR", price="1000")
+    assert "GSTIN is not verified" in _held(j, client_for, inv_id)
+    ok(maker.post(f"{T}/tax-ids/{row}/verification", json={
+        "status": "VERIFIED", "method": "Checked by a person on the official GST portal", "response": {"result": "VERIFIED"}}))
+    inv = issue(j, client_for, live, customer)
+    notes = [w["message"] for w in ok(maker.get(f"{T}/invoices/{inv.id}/tax-summary"))["warnings"] if w["code"] == "PLACE_OF_SUPPLY_REVIEW"]
+    assert len(notes) == 1 and "registered in Karnataka" in notes[0] and "address is in Chandigarh" in notes[0]
+    text = " ".join(_text(generate_invoice_pdf(inv, customer, inv.items, _cfg(j), j["db"])).split())
+    assert "IGST 18% INR 180.00" in text and "Karnataka (29)" in text and "UTGST" not in text and "Check the place" not in text
+
+
+def test_a_typed_gst_number_that_nobody_recorded_as_evidence_is_held(j, client_for, live):
+    customer = buyer(j, client_for, "Typed Buyer", "KA", "560001")
+    customer.gst_number = made_up_gstin("29")
+    j["db"].commit()
+    inv_id = new_invoice(j, client_for(j["maker"]), live["eid"], customer, live["saas"], currency="INR", price="1000")
+    assert "GSTIN is not verified" in _held(j, client_for, inv_id)
+
+
+@pytest.mark.parametrize("number,why", [(None, "Add a valid GSTIN"), ("29", "is not the one in its approved GST registration")])
+def test_no_invoice_is_issued_without_the_sellers_own_gstin(j, client_for, live, number, why):
+    maker, customer = client_for(j["maker"]), buyer(j, client_for, "Mysuru Buyer", "KA", "570001")
+    j["db"].get(SellerLegalEntity, live["eid"]).primary_tax_id = made_up_gstin(number) if number else None
+    j["db"].commit()
+    inv_id = new_invoice(j, maker, live["eid"], customer, live["saas"], currency="INR", price="1000")
+    assert save(maker, inv_id)["quote"]["status"] == "QUOTED"
+    r = maker.post(f"{INV}/{inv_id}/finalize")
+    assert r.status_code == 400 and why in r.text
+    j["db"].expire_all()
+    assert j["db"].get(Invoice, inv_id).status == InvoiceStatus.DRAFT
 
 
 def test_the_held_cases(j, client_for, live):

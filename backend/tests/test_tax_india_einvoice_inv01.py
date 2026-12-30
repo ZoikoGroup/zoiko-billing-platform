@@ -138,6 +138,7 @@ def go_indian(ind):
     """After the GB engine has made the quote: give both parties complete Indian details."""
     e = ind["entity"]
     e.country_code, e.subdivision_code, e.legal_name = "IN", "MH", "Example Seller Private Limited"
+    e.primary_tax_id, e.primary_tax_id_type = SELLER, "GSTIN"
     e.address_line1, e.address_line2, e.city, e.postal_code = "12 Test Road", "Near the lake", "Mumbai", "400 001"
     ind["db"].commit()
     set_address(ind)
@@ -547,5 +548,6 @@ def test_the_invoice_page_opens_when_a_gstin_is_wrong(ind):
     _obligation(ind)
     ind["db"].execute(sa.text("UPDATE entity_tax_registrations SET valid_to = '2020-02-01'"))
     ind["db"].commit()
-    assert _page(ind, inv) == ("The seller entity has no active GSTIN registration for this date. It can't be issued until this is "
-                               "fixed.")
+    assert _page(ind, inv) == ("The GSTIN of the company that issues this invoice is not the one in its approved GST registration for "
+                               "the tax date. Correct the company's GSTIN, or its registration, before issuing. It can't be issued "
+                               "until this is fixed.")

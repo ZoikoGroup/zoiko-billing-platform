@@ -865,6 +865,7 @@ def _build_invoice_document(
     tax_point: Optional[str] = None,
     discount_percentage: Any = None,
     round_off: Any = None,
+    extra_meta: Optional[List[tuple]] = None,
 ) -> bytes:
     """Render an invoice PDF matching the on-screen React preview design:
     purple accent, status pill, Code/HSN item table, Indian amount-in-words,
@@ -1040,6 +1041,7 @@ def _build_invoice_document(
         *([] if uk is not None and uk.seller.is_gb and not payment_terms else [meta_block("Payment Terms", payment_terms)]),
         [p("Balance Due", meta_label_style), p(_fmt_inr(balance_due, currency), balance_style)],
     ]
+    meta_rows[1:1] = [meta_block(label, value) for label, value in extra_meta or []]     # India: rule 46(n) and (p)
     meta_grid = Table(meta_rows, colWidths=[36 * mm, 36 * mm])
     meta_grid.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -1782,9 +1784,23 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
         einvoice = statutory.einvoice_facts(db, organization_id, "invoice", invoice.id)
         einvoice_draft = statutory.is_einvoice_draft(db, organization_id, invoice, einvoice, status)
 
+    # India, a company on automatic GST: the items of rule 46 the normal layout leaves out. None for everybody else.
+    from app.modules.billing.services import in_gst_document
+
+    india = in_gst_document.invoice_facts(db, invoice)
+    if india is not None:
+        tax_split = india.split
+        customer_lines = india.buyer_lines(customer_contact_lines, customer_lines)
+        for item, row in zip(items, item_rows):
+            row["hsn"] = india.sac.get(item.id) or row["hsn"]
+        if india.worked_out and not einvoice_draft and _nonzero(getattr(invoice, "tax_amount", None)):
+            invoice_label = in_gst_document.TITLE
+
     from app.modules.billing.utils.money_display import money_display
 
-    with money_display(org_config):
+    with money_display(org_config) as prefs:
+        if india is not None:
+            prefs.update(in_gst_document.DISPLAY)
         return _build_invoice_pdf_with_prefs(locals())
 
 
@@ -1822,6 +1838,7 @@ def _build_invoice_pdf_with_prefs(v: dict) -> bytes:
         einvoice_draft=v["einvoice_draft"],
         tax_split=v["tax_split"],
         einvoice=v["einvoice"],
+        extra_meta=v["india"].meta if v["india"] is not None else None,
         **_uk_invoice_kwargs(v["uk"], invoice),
     )
 
@@ -1875,6 +1892,14 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     against = _against_invoice(db, credit_note)
     if against:
         detail_rows.append(("Against Invoice", against))
+    from app.modules.billing.services import in_gst_document
+
+    india = in_gst_document.credit_note_facts(db, credit_note)       # India, automatic GST only: rule 53(1A)
+    in_layout = {}
+    if india is not None:
+        detail_rows += india.invoice.meta[:1]
+        customer_address_lines = india.invoice.buyer_lines(customer_address_lines[:3], customer_address_lines)
+        in_layout = _in_credit_note_kwargs(india, credit_note, currency)
 
     note = _customer_note(credit_note)
     item_rows = [
@@ -1899,7 +1924,19 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
         total_amount=credit_note.total_amount,
         notes=note,
         footer_text=getattr(org_config, "invoice_footer", None),
+        **in_layout,
     )
+
+
+def _in_credit_note_kwargs(india, credit_note, currency: str) -> dict:
+    """Rule 53(1A)(h): "value of taxable supply of goods or services, rate of tax and the amount of the tax credited"."""
+    rows = [(r.description, r.quantity, r.rate_label, _fmt_money(r.net, currency), _fmt_money(r.vat, currency),
+             _fmt_money(r.total, currency)) for r in india.rows]
+    return {"uk_table": (["Description", "Qty", "GST rate", "Taxable value", "GST", "Total"], rows, [51, 25, 18, 28, 24, 24]),
+            "uk_totals": [("Taxable value credited", _fmt_money(credit_note.subtotal, currency)),
+                          *_split_rows(india.split, currency),
+                          ("GST credited", _fmt_money(credit_note.tax_amount or 0, currency)),
+                          ("Total credited", _fmt_money(credit_note.total_amount, currency))]}
 
 
 def _customer_note(credit_note, reason_required: bool = False) -> Optional[str]:
