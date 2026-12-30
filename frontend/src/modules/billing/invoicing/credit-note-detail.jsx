@@ -268,7 +268,7 @@ export default function CreditNoteDetailPage() {
             {[["Name", cn.customer_name], ["Email", cn.customer_email], ["Billing address", cn.customer_billing_address],
               ["Credit not used yet", creditBalance ? money(creditBalance.outstanding_credit_balance) : null],
               cn.exchange_rate != null && Number(cn.exchange_rate) !== 1 ? ["Exchange rate", Number(cn.exchange_rate).toFixed(6)] : null].filter(Boolean)
-              .map(([k, v]) => <div key={k} className="min-w-0"><dt className={labelClass}>{k}</dt><dd className="mt-0.5 whitespace-pre-line font-medium text-slate-900 wrap-anywhere">{v || "—"}</dd></div>)}
+              .map(([k, v]) => <div key={k} className="min-w-0"><dt className={labelClass}>{k}</dt><dd className="mt-0.5 whitespace-pre-line font-medium text-slate-900 wrap-anywhere">{v || "Not given"}</dd></div>)}
           </dl>
         </section>
 

@@ -719,11 +719,11 @@ export default function InvoiceDetailPage() {
               </div>
               <div>
                 <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Email</p>
-                <p className="text-sm text-slate-900 mt-0.5">{invoice.customer_email || "—"}</p>
+                <p className="text-sm text-slate-900 mt-0.5">{invoice.customer_email || "Not given"}</p>
               </div>
               <div>
                 <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Phone</p>
-                <p className="text-sm text-slate-900 mt-0.5">{invoice.customer_phone || invoice.customer_mobile || "—"}</p>
+                <p className="text-sm text-slate-900 mt-0.5">{invoice.customer_phone || invoice.customer_mobile || "Not given"}</p>
               </div>
               {(invoice.customer_gst_number || invoice.customer_vat_number || invoice.customer_pan || invoice.customer_tax_id) && (
                 <div>
@@ -738,11 +738,11 @@ export default function InvoiceDetailPage() {
             <div className="space-y-3">
               <div>
                 <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billing Address</p>
-                <p className="text-sm text-slate-900 mt-0.5 whitespace-pre-line">{invoice.customer_billing_address || "—"}</p>
+                <p className="text-sm text-slate-900 mt-0.5 whitespace-pre-line">{invoice.customer_billing_address || "Not given"}</p>
               </div>
               <div>
                 <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Shipping Address</p>
-                <p className="text-sm text-slate-900 mt-0.5 whitespace-pre-line">{invoice.customer_shipping_address || "—"}</p>
+                <p className="text-sm text-slate-900 mt-0.5 whitespace-pre-line">{invoice.customer_shipping_address || "Not given"}</p>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 {invoice.customer_credit_days != null && (
@@ -788,7 +788,7 @@ export default function InvoiceDetailPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Tax %</span>
-                <span className="font-medium">—</span>
+                <span className="font-medium">See each line</span>
               </div>
               <div className="border-t border-slate-100 pt-2 flex justify-between">
                 <span className="font-semibold text-slate-700">Total Tax</span>
@@ -914,8 +914,8 @@ export default function InvoiceDetailPage() {
                     <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
                       <div><dt className="text-slate-500">Qty</dt><dd>{Number(item.quantity).toFixed(2)}</dd></div>
                       <div><dt className="text-slate-500">Unit Price</dt><dd>{formatDisplayCurrency(item.unit_price, "—", item.invoice_currency || currency)}</dd></div>
-                      <div><dt className="text-slate-500">Disc %</dt><dd>{item.discount_percentage ? `${Number(item.discount_percentage).toFixed(1)}%` : "—"}</dd></div>
-                      <div><dt className="text-slate-500">Tax %</dt><dd>{item.tax_percentage ? `${Number(item.tax_percentage).toFixed(1)}%` : "—"}</dd></div>
+                      <div><dt className="text-slate-500">Disc %</dt><dd>{item.discount_percentage ? `${Number(item.discount_percentage).toFixed(1)}%` : "None"}</dd></div>
+                      <div><dt className="text-slate-500">Tax %</dt><dd>{item.tax_percentage ? `${Number(item.tax_percentage).toFixed(1)}%` : "None"}</dd></div>
                     </dl>
                   </li>
                 ))}

@@ -193,6 +193,47 @@ def progress(db: Session, organization_id: int) -> dict:
     return {"countries": countries, "resume": resume or newest_done}
 
 
+_STEP_WORDS = (("country", "Country"), ("company", "Company"), ("registration", "Tax number"), ("sale_types", "What you sell"),
+               ("products", "Product tax codes"), ("customers", "Customer addresses"), ("review", "Move to automatic tax"))
+
+
+def companies_progress(db: Session, organization_id: int, viewer) -> dict:
+    """Item 300: for the Tax overview, where every company is in the same seven steps this page shows, and who has the next one.
+    A country not offered here has no steps ("steps": None): its tax is entered by hand, or already governed."""
+    from app.modules.tax.approval_fallback import org_admin_label
+    from app.modules.tax.models import SellerLegalEntity
+
+    acts = getattr(viewer.role, "value", viewer.role) == "org_admin"
+    admin = "you" if acts else org_admin_label(db, organization_id)
+    out = []
+    for e in db.query(SellerLegalEntity).filter(SellerLegalEntity.organization_id == organization_id,
+                                                SellerLegalEntity.is_active.is_(True)).order_by(SellerLegalEntity.id):
+        country = (e.country_code or "").upper()
+        row = {"entity_id": e.id, "name": e.display_name or e.legal_name, "country": country or None,
+               "country_name": (COUNTRIES.get(country) or {}).get("name") or LISTED_ONLY.get(country) or country or None,
+               "governed": e.tax_regime.name == "GOVERNED", "steps": None, "done": None, "total": None, "next": None, "link": None}
+        out.append(row)
+        if country not in COUNTRIES:
+            continue
+        d = detail(db, organization_id, country, e.id, viewer)
+        left: Dict[int, dict] = {}
+        for item in d["left"]:
+            left.setdefault(item["step"], item)
+        base = f"/billing/tax/governance/country-setup?country={country}&entity={e.id}"
+        steps = []
+        for n, (key, label) in enumerate(_STEP_WORDS, 1):
+            todo = left.get(n)
+            done = n == 1 or d["steps"][key]["done"]
+            steps.append({"n": n, "key": key, "label": label, "state": "done" if done else "waiting" if todo and todo["waits_for"] else "todo",
+                          "who": None if done else (todo or {}).get("waits_for") or admin})
+        first = d["left"][0] if d["left"] else None
+        row.update(steps=steps, done=sum(1 for s in steps if s["state"] == "done"), total=STEP_COUNT, link=base,
+                   next=first and {"step": first["step"], "label": first["label"], "button": first["button"],
+                                   "waits_for": first["waits_for"] or admin, "mine": acts and first["waits_for"] is None,
+                                   "advice": first["advice"], "link": f"{base}&step={first['step']}"})
+    return {"items": out}
+
+
 def _supported(country: str) -> str:
     country = (country or "").upper()
     if country not in COUNTRIES:

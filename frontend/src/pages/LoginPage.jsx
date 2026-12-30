@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Loader2, Eye, EyeOff, AlertCircle, ChevronRight, Building2 } from "lucide-react";
 import { apiFetch, setSession } from "../api/client";
-import { ROLE_DEFAULT_REDIRECT, VALID_ROLES } from "../config/roles";
+import { ROLE_DEFAULT_REDIRECT, ROLES, VALID_ROLES, mayFollowLink } from "../config/roles";
 import { apiUrl } from "../config/apiBase";
 import { useAuth } from "../context/AuthContext";
 
@@ -91,9 +91,9 @@ const PROVIDERS = [
 ];
 
 const PROVIDER_UNAVAILABLE = {
-  microsoft: "Microsoft sign-in isn't available yet. Continue with Google or sign in with your work email.",
-  apple: "Apple sign-in isn't available yet. Continue with Google or sign in with your work email.",
-  sso: "Company SSO isn't set up for this workspace yet. Continue with Google or sign in with your work email.",
+  microsoft: "Microsoft sign-in isn't available yet. Continue with Google or sign in with your email.",
+  apple: "Apple sign-in isn't available yet. Continue with Google or sign in with your email.",
+  sso: "Company SSO isn't set up for this workspace yet. Continue with Google or sign in with your email.",
 };
 
 // Desktop fit: after the height-based spacing has shrunk, scale the whole card
@@ -184,7 +184,9 @@ function SignInPage() {
     else setSession(data, { persist: false });
     login(data.user).then(() => {
       const fallback = defaultRedirectFor(data.user?.role);
-      const from = location.state?.from?.pathname || fallback;
+      let from = location.state?.from?.pathname || fallback;
+      // A Finance Approver starts at My work (item 303): the plain dashboard, or a page they may not open, is not where they were.
+      if (data.user?.role === ROLES.FINANCE_APPROVER && (from === "/billing" || !mayFollowLink(data.user.role, from))) from = fallback;
       navigate(from, { replace: true });
     });
   }
@@ -441,7 +443,7 @@ function SignInPage() {
                 <form onSubmit={handleSubmit} noValidate className="space-y-5 lg:space-y-[clamp(10px,2vh,20px)]">
                   <div>
                     <label htmlFor="email" className="mb-2 block text-[15px] font-semibold text-slate-900 lg:mb-[clamp(4px,0.8vh,8px)]">
-                      Work email
+                      Email
                     </label>
                     <input
                       id="email"

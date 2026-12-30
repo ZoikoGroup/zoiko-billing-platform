@@ -254,7 +254,7 @@ export default function PaymentDetailPage() {
         </div>
         <div className="kpi-card kpi-edge p-5">
           <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Method</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1 capitalize">{payment.payment_method_type || payment.payment_type?.replace(/_/g, " ") || "—"}</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1 capitalize">{payment.payment_method_type || payment.payment_type?.replace(/_/g, " ") || "Not recorded"}</p>
         </div>
         <div className="kpi-card kpi-edge p-5">
           <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Status</p>
@@ -270,7 +270,7 @@ export default function PaymentDetailPage() {
         <h3 className="text-sm font-semibold text-slate-900 mb-4">Payment Information</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8">
           <InfoRow label="Payment Number" value={payment.payment_number || `#${payment.id}`} />
-          <InfoRow label="Transaction ID" value={payment.transaction_id || payment.gateway_transaction_id} />
+          <InfoRow label="Transaction ID" value={payment.transaction_id || payment.gateway_transaction_id || "None"} />
           <InfoRow label="Customer" value={
             payment.customer_id ? (
               <button onClick={() => navigate(`/billing/customers/${payment.customer_id}`)} className="text-brand-600 hover:underline">
@@ -279,10 +279,10 @@ export default function PaymentDetailPage() {
             ) : (payment.customer_name || `Customer #${payment.customer_id}`)
           } />
           <InfoRow label="Currency" value={payment.currency} />
-          <InfoRow label="Reference" value={payment.reference_number} />
-          <InfoRow label="Gateway" value={payment.gateway} />
-          <InfoRow label="Gateway Fee" value={payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee, payment.currency) : "—"} />
-          <InfoRow label="Exchange Rate" value={payment.exchange_rate && payment.exchange_rate !== 1 ? payment.exchange_rate : "—"} />
+          <InfoRow label="Reference" value={payment.reference_number || "None"} />
+          <InfoRow label="Gateway" value={payment.gateway || "None"} />
+          <InfoRow label="Gateway Fee" value={payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee, payment.currency) : "None"} />
+          <InfoRow label="Exchange Rate" value={payment.exchange_rate && payment.exchange_rate !== 1 ? payment.exchange_rate : "Same currency"} />
           <InfoRow label="Allocated" value={formatDisplayCurrency(allocatedTotal, payment.currency)} />
           {remaining > 0 && <InfoRow label="Unallocated" value={formatDisplayCurrency(remaining, payment.currency)} />}
           <InfoRow label="Created" value={formatDisplayDate(payment.created_at)} />
@@ -795,7 +795,7 @@ export default function PaymentDetailPage() {
               <div className="flex justify-between gap-2"><span className="text-slate-500">Amount</span><span className="font-medium">{formatDisplayCurrency(payment.amount, payment.currency)}</span></div>
               <div className="flex justify-between gap-2"><span className="text-slate-500">Allocated</span><span className="font-medium text-emerald-700">{formatDisplayCurrency(allocatedTotal, payment.currency)}</span></div>
               {remaining > 0 && <div className="flex justify-between gap-2"><span className="text-slate-500">Unallocated</span><span className="font-medium text-amber-700">{formatDisplayCurrency(remaining, payment.currency)}</span></div>}
-              <div className="flex justify-between gap-2"><span className="text-slate-500">Fee</span><span className="font-medium">{payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee, payment.currency) : "—"}</span></div>
+              <div className="flex justify-between gap-2"><span className="text-slate-500">Fee</span><span className="font-medium">{payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee, payment.currency) : "None"}</span></div>
               <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-200 pt-2 mt-2">
                 <span>Net</span><span>{formatDisplayCurrency(parseFloat(payment.amount || 0) - parseFloat(payment.gateway_fee || 0), payment.currency)}</span>
               </div>

@@ -15,7 +15,7 @@ import India2027Notice from "./IndiaNotice";
 import MigrationPanel from "./MigrationPanel";
 import { regimeIs } from "./regime";
 import { AttentionColumn, CompanyCard, KpiStrip } from "./OverviewParts";
-import { useSetupProgress } from "./SetupStepper";
+import { useCompaniesSetup, useOpenChanges } from "./setupProgress";
 import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
@@ -82,7 +82,8 @@ export function entityHeading(e) {
 export function OverviewScreen({ user, onHowItWorks }) {
   const { entities, error, loading } = useLegalEntities();
   const eligibility = useEligibility(entities);
-  const progress = useSetupProgress(entities);
+  const setup = useCompaniesSetup();
+  const open = useOpenChanges(entities);
   const missingCount = entities.filter(entityIncomplete).length;
   return (
     <div className="space-y-6" aria-labelledby="t1-title" role="region">
@@ -107,9 +108,14 @@ export function OverviewScreen({ user, onHowItWorks }) {
             </div>
           ) : (
             <>
+              {setup.error ? (
+                <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                  The setup steps could not be loaded. <button type="button" onClick={setup.reload} className="min-h-9 font-semibold underline">Retry</button>
+                </p>
+              ) : null}
               <ul className="space-y-4">
                 {entities.map((e) => (
-                  <CompanyCard key={e.id} entity={e} name={entityDisplayName(e)} incomplete={entityIncomplete(e)} progress={progress[e.id]} eligibility={eligibility[e.id]} />
+                  <CompanyCard key={e.id} entity={e} name={entityDisplayName(e)} incomplete={entityIncomplete(e)} setup={setup.byId?.[e.id]} open={open[e.id]} eligibility={eligibility[e.id]} />
                 ))}
               </ul>
             </>

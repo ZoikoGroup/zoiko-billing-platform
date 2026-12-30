@@ -34,13 +34,9 @@ const ROLE_PATH_RULES = {
   // or super-admin surface of their own — server-side dependencies
   // (get_current_finance_approver / get_current_auditor_or_above) gate the
   // specific mutations/reads each can perform within /billing/*.
-  // Since 15 Dec 2026 the Finance Approver also has accounting export and payout reconciliation.
-  // The billing screens a Finance Approver may open are the read-only ones (financeApproverMayOpen); the rest go to the
+  // A Finance Approver opens exactly the pages of their own list (financeApproverMayOpen, item 295); the rest go to the
   // no-access notice, as for any role.
-  finance_approver: (pathname) =>
-    financeApproverMayOpen(pathname) ||
-    pathname === "/organization-admin/accounting-export" ||
-    pathname === "/organization-admin/payout-reconciliation",
+  finance_approver: financeApproverMayOpen,
   auditor: (pathname) =>
     pathname === "/billing" ||
     pathname.startsWith("/billing/"),

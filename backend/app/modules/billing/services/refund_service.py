@@ -461,7 +461,8 @@ class RefundService:
         refund.approved_by = updated_by
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.APPROVED.value, updated_by, reason)
-        self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "Refund", refund_id)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "Refund", refund_id,
+                       new_values={"requested_by": refund.created_by, "approved_by": updated_by, "reason": reason})
         self._notify_decided(organization_id, refund, True, reason)
         return refund
 
@@ -487,7 +488,8 @@ class RefundService:
         refund.cancellation_reason = reason
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.REJECTED.value, updated_by, reason)
-        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "Refund", refund_id)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "Refund", refund_id,
+                       new_values={"requested_by": refund.created_by, "rejected_by": updated_by, "reason": reason})
         self._notify_decided(organization_id, refund, False, reason)
         return refund
 

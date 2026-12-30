@@ -14,7 +14,7 @@ import { Button, Modal, Stepper } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 
 import { amountInputProps, amountDecimalsError, getCurrencySymbol } from "../../../utils/currency";
-import EditorOnly from "../../../components/EditorOnly";
+import EditorOnly, { IfMayOpen } from "../../../components/EditorOnly";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -623,10 +623,10 @@ export default function PaymentListPage() {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button onClick={() => navigate("/billing/payments/dashboard")}
+                <IfMayOpen href="/billing/payments/dashboard"><button onClick={() => navigate("/billing/payments/dashboard")}
                   className="px-4 py-2.5 text-sm font-medium text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30">
                   Dashboard
-                </button>
+                </button></IfMayOpen>
                 <EditorOnly><button onClick={openWizard}
                   className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30">
                   <Plus size={18} /> Record Payment

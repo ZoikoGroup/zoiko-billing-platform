@@ -235,7 +235,7 @@ export default function ReportsPage() {
           <KpiCard label="Collection rate" value={pct(collected, billed)} hint="Collected ÷ billed" icon={Percent} tone="sky"
             progress={share(collected, billed)} onClick={() => scrollTo("report-revenue-table")}
             tooltip="Share of the period's billing that has been collected so far." />
-          <KpiCard label="Average per month" value={months ? money(billed / months) : "—"} exact={months ? exact(billed / months) : undefined}
+          <KpiCard label="Average per month" value={months ? money(billed / months) : "No data"} exact={months ? exact(billed / months) : undefined}
             hint={months ? `Over ${months} active month${months === 1 ? "" : "s"}${best && Number(best.revenue) > 0 ? ` · best ${best.period}` : ""}` : "No billing in this period"}
             icon={TrendingUp} tone="violet" to="/billing/reports/forecast"
             tooltip="Billed revenue divided by the months that had any billing or collections. Opens the forecast." />
@@ -323,13 +323,13 @@ export default function ReportsPage() {
     return (
       <>
         <KpiGrid count={4} label="Invoice summary">
-          <KpiCard label="Invoices issued" value={issued == null ? "—" : issued.toLocaleString()} hint={statusData.length ? `${statusData.length} status${statusData.length === 1 ? "" : "es"}` : "In the period"}
+          <KpiCard label="Invoices issued" value={issued == null ? "No data" : issued.toLocaleString()} hint={statusData.length ? `${statusData.length} status${statusData.length === 1 ? "" : "es"}` : "In the period"}
             icon={FileText} tone="sky" to="/billing/invoices" tooltip="Invoices issued in the selected period. Opens the invoice list." />
-          <KpiCard label="Billed" value={invoiceStats ? money(total) : "—"} exact={invoiceStats ? exact(total) : undefined}
+          <KpiCard label="Billed" value={invoiceStats ? money(total) : "No data"} exact={invoiceStats ? exact(total) : undefined}
             hint={total > 0 ? `${pct(collected, total)} collected` : "Nothing billed"} icon={DollarSign} tone="indigo"
             progress={share(collected, total)} onClick={() => scrollTo("report-invoice-status")}
             tooltip="Total of invoices issued in the period; the bar is the share already collected." />
-          <KpiCard label="Outstanding" value={invoiceStats ? money(outstanding) : "—"} exact={invoiceStats ? exact(outstanding) : undefined}
+          <KpiCard label="Outstanding" value={invoiceStats ? money(outstanding) : "No data"} exact={invoiceStats ? exact(outstanding) : undefined}
             hint="Billed but not yet collected" icon={Wallet} tone="amber" to="/billing/invoices"
             valueClassName={outstanding > 0 ? "text-amber-700" : "text-slate-900"}
             tooltip="Billed minus collected for invoices issued in the period." />
@@ -396,9 +396,9 @@ export default function ReportsPage() {
             tooltip="Total of cleared payments received in the selected period." />
           <KpiCard label="Payments received" value={count.toLocaleString()} hint="Cleared in the period" icon={Receipt} tone="sky"
             spark={paymentTrend.map((p) => Number(p.count) || 0)} to="/billing/payments?status=cleared" tooltip="Number of cleared payments. Opens the payment list." />
-          <KpiCard label="Average payment" value={count ? money(collected / count) : "—"} exact={count ? exact(collected / count) : undefined}
+          <KpiCard label="Average payment" value={count ? money(collected / count) : "No data"} exact={count ? exact(collected / count) : undefined}
             hint={count ? "Collected ÷ payments" : "No payments in this period"} icon={DollarSign} tone="indigo" to="/billing/payments?status=cleared" />
-          <KpiCard label="Busiest period" value={busiest?.period || "—"} hint={busiest ? `${exact(busiest.amount)} collected` : "—"} icon={CalendarClock} tone="violet"
+          <KpiCard label="Busiest period" value={busiest?.period || "No data"} hint={busiest ? `${exact(busiest.amount)} collected` : "No data"} icon={CalendarClock} tone="violet"
             onClick={() => scrollTo("report-payment-chart")} tooltip="The period with the highest amount collected." />
         </KpiGrid>
         <div className="grid gap-6 xl:grid-cols-5">
@@ -438,10 +438,10 @@ export default function ReportsPage() {
     return (
       <>
         <KpiGrid count={4} label="Tax summary">
-          <KpiCard label="Tax charged" value={tax ? money(totalTax) : "—"} exact={tax ? exact(totalTax) : undefined} hint="On invoices in the period" icon={Percent} tone="amber"
+          <KpiCard label="Tax charged" value={tax ? money(totalTax) : "No data"} exact={tax ? exact(totalTax) : undefined} hint="On invoices in the period" icon={Percent} tone="amber"
             to="/billing/tax/reports" tooltip="Tax on invoices issued in the period. Opens the detailed tax reports." />
-          <KpiCard label="Invoices with tax" value={tax ? records.toLocaleString() : "—"} hint="Invoices carrying any tax" icon={FileText} tone="sky" to="/billing/invoices" />
-          <KpiCard label="Average per invoice" value={records ? money(totalTax / records) : "—"} exact={records ? exact(totalTax / records) : undefined}
+          <KpiCard label="Invoices with tax" value={tax ? records.toLocaleString() : "No data"} hint="Invoices carrying any tax" icon={FileText} tone="sky" to="/billing/invoices" />
+          <KpiCard label="Average per invoice" value={records ? money(totalTax / records) : "No data"} exact={records ? exact(totalTax / records) : undefined}
             hint={records ? "Tax charged ÷ taxed invoices" : "No taxed invoices"} icon={DollarSign} tone="indigo" onClick={() => scrollTo("report-tax-types")} />
           <KpiCard label="Tax types" value={taxRows.length.toLocaleString()} hint={top ? `Largest: ${top.type}` : "None charged"} icon={BarChart3} tone="orange"
             progress={top ? share(top.amount, totalTax) : null} onClick={() => scrollTo("report-tax-types")} tooltip="Distinct tax types charged; the bar is the largest type's share." />
@@ -502,15 +502,15 @@ export default function ReportsPage() {
     return (
       <>
         <KpiGrid count={4} label="Subscription summary">
-          <KpiCard label="MRR" value={reporting?.mrr != null ? money(reporting.mrr, subCurrency) : "—"} exact={reporting?.mrr != null ? exact(reporting.mrr, subCurrency) : undefined}
+          <KpiCard label="MRR" value={reporting?.mrr != null ? money(reporting.mrr, subCurrency) : "No data"} exact={reporting?.mrr != null ? exact(reporting.mrr, subCurrency) : undefined}
             hint="Active subscriptions, today" icon={RefreshCw} tone="indigo" spark={mrrTrend} to="/billing/subscriptions/reports"
             tooltip="Monthly recurring revenue from subscriptions active today." />
-          <KpiCard label="ARR" value={reporting?.arr != null ? money(reporting.arr, subCurrency) : "—"} exact={reporting?.arr != null ? exact(reporting.arr, subCurrency) : undefined}
+          <KpiCard label="ARR" value={reporting?.arr != null ? money(reporting.arr, subCurrency) : "No data"} exact={reporting?.arr != null ? exact(reporting.arr, subCurrency) : undefined}
             hint="MRR × 12" icon={TrendingUp} tone="violet" to="/billing/subscriptions/reports" />
-          <KpiCard label="New in period" value={reporting ? (Number(counts.total) || 0).toLocaleString() : "—"}
+          <KpiCard label="New in period" value={reporting ? (Number(counts.total) || 0).toLocaleString() : "No data"}
             hint={reporting?.renewals_due_30d ? `${reporting.renewals_due_30d} renewal${reporting.renewals_due_30d === 1 ? "" : "s"} due in 30 days` : "Subscriptions created"}
             icon={Users} tone="sky" to="/billing/subscriptions" />
-          <KpiCard label="Churn rate" value={reporting ? `${churn.toFixed(1)}%` : "—"} hint="Cancelled or expired, of those created" icon={Percent}
+          <KpiCard label="Churn rate" value={reporting ? `${churn.toFixed(1)}%` : "No data"} hint="Cancelled or expired, of those created" icon={Percent}
             tone={churn > 0 ? "rose" : "emerald"} progress={reporting ? churn : null} onClick={() => scrollTo("report-plan-mix")}
             tooltip="Subscriptions created in the period that were cancelled or have expired." />
         </KpiGrid>

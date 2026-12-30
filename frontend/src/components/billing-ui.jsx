@@ -18,6 +18,8 @@ import { createPortal } from "react-dom";
 import { Link, useInRouterContext } from "react-router-dom";
 import useMediaQuery, { BELOW_MD, BELOW_SM } from "../hooks/useMediaQuery";
 import { parseInstant } from "../utils/billing-helpers";
+import { getStoredUser } from "../api/client";
+import { mayFollowLink } from "../config/roles";
 import {
   ArrowLeft,
   MoreHorizontal,
@@ -358,7 +360,9 @@ export const NAVY_SURFACE = "bg-linear-to-br from-[#0B1220] via-[#101B33] to-[#0
 export function CrumbLink({ href, children, className = "" }) {
   // 44px tap height on phones (the breadcrumb row's bottom margin shrinks to match).
   const linkClass = `transition-colors hover:text-brand-600 ${className} max-sm:inline-flex max-sm:min-h-11 max-sm:items-center`;
-  return useInRouterContext()
+  const routed = useInRouterContext();
+  if (!mayFollowLink(getStoredUser()?.role, href)) return <span className={className}>{children}</span>;      // a page this role may not open
+  return routed
     ? <Link to={href} className={linkClass}>{children}</Link>
     : <a href={href} className={linkClass}>{children}</a>;
 }

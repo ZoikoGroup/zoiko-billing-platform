@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { settingsApi, taxApi, invoiceApi, invalidateConfigCache } from "../../../service/billingService";
+import LogoField from "../utils/LogoField";
+import { isUploadedLogo } from "../../../service/logoService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { getCurrencySelectOptions, amountInputProps, amountDecimalsError } from "../../../utils/currency";
 import { extractArray, formatTaxRatePercent } from "../../../utils/billing-helpers";
@@ -353,6 +355,12 @@ export default function InvoiceSettingsPage() {
   const reminderDays = Number(form.payment_reminder_days_before);
   const hasFee = !errors.feePct && !errors.feeFlat && (Number(form.late_payment_fee_percentage) > 0 || Number(form.late_payment_fee_flat) > 0);
   const knownTemplate = ["standard", "compact"].includes(form.invoice_template);
+  // An uploaded or removed logo is already saved (item 312): it is not an unsaved change of this page.
+  const logoSaved = (url) => {
+    invalidateGlobalBillingConfig();
+    setForm((f) => ({ ...f, invoice_logo_url: url }));
+    setOriginal((o) => (o ? { ...o, invoice_logo_url: url } : o));
+  };
   const orgLogo = serverConfig.logo_url || "";
   const logoPreview = !errors.logo ? (form.invoice_logo_url.trim() || orgLogo) : "";
   const currency = serverConfig.default_currency || serverConfig.base_currency || "";
@@ -509,11 +517,11 @@ export default function InvoiceSettingsPage() {
           </SettingRow>
           <SettingRow label="Invoice logo" htmlFor="is-logo"
             hint={orgLogo ? "A logo just for invoices and quotes. Leave empty to use your organization logo from Billing settings." : "A logo for invoices and quotes, as a web address (https://…). Leave empty for no logo."}>
-            <input id="is-logo" type="url" aria-label="Invoice Logo URL" placeholder={orgLogo || "https://example.com/logo.png"}
+            <LogoField kind="invoice" value={form.invoice_logo_url} onSaved={logoSaved}><input id="is-logo" type="url" aria-label="Invoice Logo URL" placeholder={orgLogo || "https://example.com/logo.png"}
               value={form.invoice_logo_url} onChange={(e) => updateField("invoice_logo_url", e.target.value)}
-              aria-invalid={errors.logo ? "true" : undefined} className={settingControlCls(errors.logo)} />
+              aria-invalid={errors.logo ? "true" : undefined} className={settingControlCls(errors.logo)} /></LogoField>
             <FieldError>{errors.logo}</FieldError>
-            {logoPreview && (
+            {logoPreview && !isUploadedLogo(form.invoice_logo_url) && (
               <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">
                 <img src={logoPreview} alt="Invoice logo preview" className="h-8 max-w-[8rem] rounded border border-slate-200 bg-white object-contain p-0.5" />
                 {form.invoice_logo_url.trim() ? "Invoice logo" : "Organization logo (used when empty)"}

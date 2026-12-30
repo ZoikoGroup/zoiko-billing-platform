@@ -1,6 +1,6 @@
 import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Lock } from "lucide-react";
 import useCapabilities from "../../hooks/useCapabilities";
 import { EmptyState, ErrorState, Spinner, SuccessMessage } from "../../components/billing-shared";
@@ -111,9 +111,9 @@ function PeriodClose({ canRequest }) {
           <button type="submit" disabled={busy} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50">Request close</button>
         </form>
       )}
-      {items.length === 0 ? <EmptyState title="No periods yet" message="Closed and waiting months appear here, with their history." /> : (
+      {items.length === 0 ? <EmptyState title="No periods yet" message="A month your Org Admin asks to close appears here, with its history." /> : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
+          <table className="stack-table w-full text-left text-sm">
             <caption className="sr-only">Periods and their status</caption>
             <thead className="bg-slate-50 text-slate-700"><tr>
               {["Month", "Seller entity", "Status", "Blockers", "Decided", "History", ""].map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}
@@ -124,13 +124,13 @@ function PeriodClose({ canRequest }) {
                 return (
                   <tr key={p.id} className="border-t border-slate-100 align-top">
                     <th scope="row" className="px-3 py-2 font-medium">{p.period}</th>
-                    <td className="px-3 py-2">{entityName(p.seller_entity_id)}</td>
-                    <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{label}</span></td>
-                    <td className="px-3 py-2">{p.unresolved_count ? `${p.unresolved_count} (${Object.entries(p.unresolved_summary).map(([k, v]) => `${k}: ${v}`).join(", ")})` : "None"}
+                    <td data-label="Seller entity" className="px-3 py-2">{entityName(p.seller_entity_id)}</td>
+                    <td data-label="Status" className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{label}</span></td>
+                    <td data-label="Blockers" className="px-3 py-2">{p.unresolved_count ? `${p.unresolved_count} (${Object.entries(p.unresolved_summary).map(([k, v]) => `${k}: ${v}`).join(", ")})` : "None"}
                       {p.override_reason && <p className="mt-1 text-xs text-slate-600">Override: {p.override_reason}</p>}</td>
-                    <td className="px-3 py-2">{p.decided_by_name ? `${p.decided_by_name}, ${when(p.decided_at)}` : "—"}</td>
-                    <td className="px-3 py-2"><details><summary className="cursor-pointer text-blue-800 underline">{p.history.length} event{p.history.length === 1 ? "" : "s"}</summary>
-                      <ol className="mt-1 space-y-1 text-xs text-slate-700">{p.history.map((h, i) => <li key={i}>{when(h.at)}: {h.event}{h.note ? ` — ${h.note}` : ""}</li>)}</ol></details></td>
+                    <td data-label="Decided" className="px-3 py-2">{p.decided_by_name ? `${p.decided_by_name}, ${when(p.decided_at)}` : "Not yet"}</td>
+                    <td data-label="History" className="px-3 py-2"><details><summary className="cursor-pointer text-blue-800 underline">{p.history.length} event{p.history.length === 1 ? "" : "s"}</summary>
+                      <ol className="mt-1 space-y-1 text-xs text-slate-700">{p.history.map((h, i) => <li key={i}>{when(h.at)}: {h.event}{h.note ? `. ${h.note}` : ""}</li>)}</ol></details></td>
                     <td className="px-3 py-2">{!canRequest && /_pending$/.test(p.status) && <Link to="/billing/approvals" className="text-sm font-medium text-blue-800 underline">Decide in Approvals</Link>}
                       {canRequest && (p.status === "closed" || p.status === "closed_override") &&
                       <button type="button" onClick={() => { setReopening(p); setFormError(null); }} className="text-sm font-medium text-blue-800 underline">Ask to reopen</button>}</td>
@@ -209,15 +209,15 @@ function ApprovalLimits({ canPropose }) {
           <button type="submit" disabled={busy} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50">Propose limit</button>
         </form>
       )}
-      {limits.length === 0 ? <EmptyState title="No limits" message="Everything needs approval." /> : (
-        <table className="w-full rounded-xl border border-slate-200 bg-white text-left text-sm">
+      {limits.length === 0 ? <EmptyState title="No limits" message="Every credit note, refund, write-off and debit note needs approval. A limit your Org Admin proposes appears here." /> : (
+        <table className="stack-table w-full rounded-xl border border-slate-200 bg-white text-left text-sm">
           <caption className="sr-only">Approval limits</caption>
           <thead className="bg-slate-50 text-slate-700"><tr>{["Currency", "Below", "Status", "Decided"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
           <tbody>{limits.map((l) => (
             <tr key={l.id} className="border-t border-slate-100"><th scope="row" className="px-3 py-2">{l.currency}</th>
-              <td className="px-3 py-2">{Number(l.amount) === 0 ? "No limit" : Number(l.amount).toLocaleString()}</td>
-              <td className="px-3 py-2 capitalize">{l.state === "proposed" ? "Waiting for approval" : l.state}</td>
-              <td className="px-3 py-2">{l.decided_at ? when(l.decided_at) : "—"}{l.decision_reason ? ` — ${l.decision_reason}` : ""}</td></tr>))}</tbody>
+              <td data-label="Below" className="px-3 py-2">{Number(l.amount) === 0 ? "No limit" : Number(l.amount).toLocaleString()}</td>
+              <td data-label="Status" className="px-3 py-2 capitalize">{l.state === "proposed" ? "Waiting for approval" : l.state}</td>
+              <td data-label="Decided" className="px-3 py-2">{l.decided_at ? when(l.decided_at) : "Not yet"}{l.decision_reason ? `: ${l.decision_reason}` : ""}</td></tr>))}</tbody>
         </table>
       )}
     </div>
@@ -226,19 +226,21 @@ function ApprovalLimits({ canPropose }) {
 
 export default function FinanceControlsPage() {
   const { can } = useCapabilities();
-  const [tab, setTab] = useState("period");
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const tab = /approval-limits\/?$/.test(pathname) ? "limits" : "period";      // each has its own page and menu entry (item 295)
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
       <header>
         <h1 className="text-2xl font-bold text-slate-900">Finance controls</h1>
         <p className="mt-1 text-sm text-slate-700">
-          Period close and approval limits. Requests made here are decided by {can("approvals.decide") ? "you" : "your Finance Approver"} in <Link to="/billing/approvals" className="font-medium text-blue-800 underline">Approvals</Link>.
+          {can("approvals.decide") ? "Your Org Admin asks here. You decide in " : "Period close and approval limits. Requests made here are decided by your Finance Approver in "}<Link to="/billing/approvals" className="font-medium text-blue-800 underline">Approvals</Link>.
         </p>
       </header>
       <div role="tablist" aria-label="Finance controls" className="flex gap-2">
         {[["period", "Period close"], ["limits", "Approval limits"]].map(([key, label]) => (
-          <button key={key} role="tab" type="button" id={`fc-tab-${key}`} aria-selected={tab === key} aria-controls="fc-panel" onClick={() => setTab(key)}
-            className={`rounded-full border px-3 py-1.5 text-sm font-medium ${tab === key ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-slate-800"}`}>{label}</button>
+          <button key={key} role="tab" type="button" id={`fc-tab-${key}`} aria-selected={tab === key} aria-controls="fc-panel" onClick={() => navigate(key === "limits" ? "/billing/finance/approval-limits" : "/billing/finance/period-close")}
+            className={`min-h-11 rounded-full md:min-h-0 border px-3 py-1.5 text-sm font-medium ${tab === key ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-slate-800"}`}>{label}</button>
         ))}
       </div>
       <div id="fc-panel" role="tabpanel" aria-labelledby={`fc-tab-${tab}`}>

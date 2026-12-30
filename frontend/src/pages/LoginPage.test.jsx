@@ -35,7 +35,7 @@ function renderLogin() {
 
 function fillForm({ email, password }) {
   if (email !== undefined) {
-    fireEvent.change(screen.getByLabelText("Work email"), {
+    fireEvent.change(screen.getByLabelText("Email"), {
       target: { value: email },
     });
   }
@@ -124,6 +124,29 @@ describe("LoginPage — request payload", () => {
     expect(opts.body.email).toBe("user@example.com");
     // Password is transmitted exactly as typed — never trimmed or altered.
     expect(opts.body.password).toBe("  padded-pass  ");
+  });
+});
+
+describe("LoginPage — where each role lands (items 294 and 303)", () => {
+  it.each([
+    ["finance_approver", undefined, "MY WORK"], ["finance_approver", "/billing", "MY WORK"],            // not "back to" the revenue dashboard
+    ["finance_approver", "/billing/settings", "MY WORK"], ["finance_approver", "/billing/credit-notes", "CREDIT NOTES"],
+    ["org_admin", undefined, "ORG ADMIN DASHBOARD"],
+  ])("%s who came from %s sees %s", async (role, from, page) => {
+    apiFetch.mockResolvedValue({ access_token: "at", refresh_token: "rt", token_type: "bearer", user: { role, email: "user@example.com" } });
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/login", state: from ? { from: { pathname: from } } : null }]}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/billing/my-work" element={<div>MY WORK</div>} />
+          <Route path="/billing/credit-notes" element={<div>CREDIT NOTES</div>} />
+          <Route path="/organization-admin/dashboard" element={<div>ORG ADMIN DASHBOARD</div>} />
+          <Route path="*" element={<div>SOMEWHERE ELSE</div>} />
+        </Routes>
+      </MemoryRouter>);
+    fillForm({ email: "user@example.com", password: "SomePass123!" });
+    submit();
+    expect(await screen.findByText(page)).toBeInTheDocument();
   });
 });
 

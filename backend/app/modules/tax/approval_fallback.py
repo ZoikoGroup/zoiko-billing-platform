@@ -56,6 +56,16 @@ def finance_approver_label(db: Session, organization_id: int) -> str:
     return f"your Finance Approver ({shown})"
 
 
+def org_admin_label(db: Session, organization_id: int) -> str:
+    """Who a step of the Org Admin waits for, with the name(s), no emails: "your Org Admin (A. Khan)"."""
+    from app.modules.auth.models import User, UserRole
+
+    names = [u.full_name for u in db.query(User).filter(
+        User.organization_id == organization_id, User.role == UserRole.ORG_ADMIN, User.is_active.is_(True)).order_by(User.id) if u.full_name]
+    shown = ", ".join(names[:2]) + (f" or {len(names) - 2} more" if len(names) > 2 else "")
+    return f"your Org Admin ({shown})" if names else "your Org Admin"
+
+
 def waits_for(db: Session, organization_id: int, item_type: str, maker_id: Optional[int], viewer=None) -> dict:
     """Item 224: who can decide this waiting item, by name and role: {"text", "people", "nobody", "advice"}. The people are the
     ones `resolve` would let decide, so the screen never names someone the server would refuse. Names only, no emails."""

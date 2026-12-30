@@ -33,7 +33,7 @@ const ORG_STRIPE = "/organization-admin/stripe-onboarding";
 // route (as in the route table) -> the sidebar link that must be current. An array lists the accepted links when a role
 // does not have the first one (e.g. the Stripe callback is "Stripe" for a Billing Admin and the Payment List for others).
 const BILLING_EXPECTED = {
-  [`${B}/my-actions`]: `${B}/my-actions`,
+  [`${B}/my-actions`]: `${B}/my-actions`, [`${B}/my-work`]: `${B}/my-work`,       // the Finance Approver's home
   [B]: B, [`${B}/reports`]: `${B}/reports`, [`${B}/reports/forecast`]: `${B}/reports/forecast`, [`${B}/settings`]: `${B}/settings`,
   [`${B}/customers`]: `${B}/customers`, [`${B}/customers/dashboard`]: `${B}/customers/dashboard`, [`${B}/customers/:id`]: `${B}/customers`,
   [`${B}/customers/billing-history`]: `${B}/customers/billing-history`, [`${B}/customers/reports`]: `${B}/customers/reports`,
@@ -61,8 +61,9 @@ const BILLING_EXPECTED = {
   [`${B}/invoicing/reports`]: `${B}/invoicing/reports`,
   [`${B}/tax`]: `${B}/tax`, [`${B}/tax/dashboard`]: `${B}/tax/dashboard`, [`${B}/tax/configuration`]: `${B}/tax/configuration`,
   [`${B}/tax/reports`]: `${B}/tax/reports`, [`${B}/tax/settings`]: `${B}/tax/settings`, [`${B}/tax/exceptions`]: `${B}/tax/exceptions`,
-  [`${B}/tax/governance`]: `${B}/tax/governance/entities`, [`${B}/tax/governance/:section`]: `${B}/tax/governance/entities`,
+  [`${B}/tax/governance`]: [`${B}/tax/governance/entities`, `${B}/tax/dashboard`], [`${B}/tax/governance/:section`]: [`${B}/tax/governance/entities`, `${B}/tax/dashboard`],
   [`${B}/approvals`]: `${B}/approvals`, [`${B}/finance/period-close`]: `${B}/finance/period-close`,
+  [`${B}/finance/approval-limits`]: [`${B}/finance/approval-limits`, `${B}/finance/period-close`],
   [`${B}/collections-receivables`]: `${B}/collections-receivables`, [`${B}/collections/dashboard`]: `${B}/collections/dashboard`,
   [`${B}/collections/:id`]: `${B}/collections-receivables`, [`${B}/promise-to-pay`]: `${B}/promise-to-pay`,
   [`${B}/credit-notes`]: `${B}/credit-notes`, [`${B}/credit-notes/dashboard`]: `${B}/credit-notes/dashboard`, [`${B}/credit-notes/:id`]: `${B}/credit-notes`,
@@ -180,6 +181,7 @@ describe("billing sidebar: exactly one correct item is current", () => {
     for (const role of roles) {
       // The Finance Approver is redirected away from pages outside its allow-list, so no sidebar state is needed there.
       if (role === "finance_approver" && !financeApproverMayOpen(filled(path))) continue;
+      if (path.endsWith("/my-work") && role !== "finance_approver") continue;      // everybody else is sent to My actions
       const found = side(role, filled(path));
       const label = `${role} on ${path}`;
       if (strict) expect(found, label).toHaveLength(1);

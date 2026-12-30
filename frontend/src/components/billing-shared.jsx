@@ -754,7 +754,7 @@ export function DashboardStatCard({
   featured = false,
 }) {
   const navigate = useNavigate();
-  const handleClick = onClick || (href ? () => navigate(href) : undefined);
+  const handleClick = onClick || (href && mayFollowLink(getStoredUser()?.role, href) ? () => navigate(href) : undefined);
   const interactive = Boolean(handleClick);
 
   const displayValue = useMemo(() => {
