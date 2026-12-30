@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.core.exceptions import BadRequestException, NotFoundException
+from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.modules.billing.debit_note_models import DebitNote, DebitNoteStatus, DocumentNumberSeries
 from app.modules.billing.services import document_numbering as numbering
 from app.modules.tax.enums import RegistrationStatus
@@ -152,7 +152,44 @@ def test_a_voided_number_is_kept_and_never_reused(w):
     assert voided.status == DebitNoteStatus.VOIDED and voided.debit_note_number == "DN/2026/00001"
     assert create(w, inv).debit_note_number == "DN/2026/00002"
     with pytest.raises(BadRequestException):
-        GovernedDebitService(w["db"]).void(w["org"].id, w["checker"].id, first.id, "again")
+        GovernedDebitService(w["db"]).void(w["org"].id, w["checker"].id, first.id, "Raised in error again")
+
+
+def test_a_void_needs_a_reason_and_the_audit_row_names_both_people(w):
+    from app.modules.billing.models import BillingAuditLog
+    note = create(w, issued(w))
+    svc = GovernedDebitService(w["db"])
+    for short in (None, "   ", "too short", "short     "):
+        with pytest.raises(BadRequestException):
+            svc.void(w["org"].id, w["checker"].id, note.id, short)
+    assert note.status == DebitNoteStatus.ISSUED
+    svc.void(w["org"].id, w["checker"].id, note.id, "Raised in error")
+    rows = [r for r in w["db"].query(BillingAuditLog).filter_by(entity_type="DebitNote", entity_id=note.id)
+            if (r.new_values or {}).get("status") == "VOIDED"]
+    assert len(rows) == 1 and rows[0].actor_id == w["checker"].id
+    assert rows[0].new_values == {"status": "VOIDED", "requested_by": w["maker"].id, "voided_by": w["checker"].id, "reason": "Raised in error"}
+
+
+def test_nobody_voids_the_debit_note_they_asked_for(w):
+    """A Billing Admin who asked for it and became a Finance Approver later is refused, by the service and over HTTP."""
+    from fastapi.testclient import TestClient
+
+    from app.core.dependencies import get_current_user, get_db
+    from app.main import app
+    from app.modules.auth.models import UserRole
+    note = create(w, issued(w))
+    with pytest.raises(ForbiddenException):
+        GovernedDebitService(w["db"]).void(w["org"].id, w["maker"].id, note.id, "Raised in error")
+    w["maker"].role = UserRole.FINANCE_APPROVER
+    w["db"].commit()
+    app.dependency_overrides.update({get_current_user: lambda: w["maker"], get_db: lambda: w["db"]})
+    try:
+        answer = TestClient(app).post(f"/api/v1/tax/debit-notes/{note.id}/void", json={"reason": "Raised in error"})
+        assert TestClient(app).post(f"/api/v1/tax/debit-notes/{note.id}/void", json={"reason": "short"}).status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+    assert answer.status_code == 403 and "different Finance Approver" in answer.text
+    assert w["db"].get(DebitNote, note.id).status == DebitNoteStatus.ISSUED
 
 
 def test_the_database_refuses_a_duplicate_number_for_a_seller(w):

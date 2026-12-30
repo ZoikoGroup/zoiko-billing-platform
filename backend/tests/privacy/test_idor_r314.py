@@ -141,7 +141,7 @@ ENDPOINTS = [
     ("debit send email", "POST", T + "/debit-notes/{debit_note_id}/send-email", None),
     ("debit pdf", "GET", T + "/debit-notes/{debit_note_id}/pdf", None),
     ("credit pdf", "GET", T + "/credit-notes/{credit_note_id}/pdf", None),
-    ("debit void", "POST", T + "/debit-notes/{debit_note_id}/void", {"reason": "x"}),
+    ("debit void", "POST", T + "/debit-notes/{debit_note_id}/void", {"reason": "Raised in error"}),
     ("einvoice cancel", "POST", T + "/einvoices/invoice/{invoice_id}/cancel", {"reason_code": "1", "remarks": "x"}),
     ("evidence bundle", "GET", T + "/evidence-bundles/registration/{registration_id}", None),
     ("finalize operation", "GET", T + "/operations/{operation_id}", None),
