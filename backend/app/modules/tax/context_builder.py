@@ -38,6 +38,7 @@ from app.modules.tax.enums import (
     VerificationStatus,
     transaction_class_for,
 )
+from app.modules.tax.india_gst import state_code
 from app.modules.tax.models import (
     CustomerExemptionCertificate,
     CustomerTaxAddress,
@@ -311,7 +312,7 @@ class TaxContextBuilder:
         tax_ids = self.db.query(CustomerTaxId).filter(
             CustomerTaxId.organization_id == organization_id, CustomerTaxId.customer_id == customer.id,
             CustomerTaxId.superseded_at.is_(None)).order_by(CustomerTaxId.id).all()
-        id_facts, business_evidence = [], []
+        id_facts, business_evidence, gst_registrations = [], [], []
         for t in tax_ids:
             expired = t.expires_at is not None and _aware(t.expires_at) <= now
             # The identifier itself is never copied into a stored context: masked form only.
@@ -320,6 +321,11 @@ class TaxContextBuilder:
                              "country_code": t.country_code, "verification_status": t.verification_status,
                              "verified_at": t.verified_at, "expires_at": t.expires_at, "source": t.source,
                              "verification_method": t.verification_method})
+            if (t.id_type or "").upper() == "GSTIN" and t.verification_status not in (VerificationStatus.NOT_VALID,
+                                                                                      VerificationStatus.INVALID):
+                # The State of the registration only (its first two digits), never the number.
+                gst_registrations.append({"tax_id_id": t.id, "state_code": state_code((t.value_normalized or "")[:2]),
+                                          "verified": t.verification_status == VerificationStatus.VERIFIED and not expired})
             if t.verification_status == VerificationStatus.VERIFIED and not expired:
                 business_evidence.append(t.id)
             elif t.verification_status == VerificationStatus.VERIFIED and expired:
@@ -377,6 +383,8 @@ class TaxContextBuilder:
         }
         if india:                       # only when present, so no existing quote's facts change
             facts["india_supply_evidence"] = india
+        if gst_registrations:
+            facts["gst_registrations"] = gst_registrations
         return facts
 
     def _jurisdictions(self, buyer: dict, issue) -> list:

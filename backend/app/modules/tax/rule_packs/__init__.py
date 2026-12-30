@@ -23,6 +23,7 @@ from app.modules.tax.rule_packs.gb_vat import UkVatDomesticServices
 from app.modules.tax.rule_packs.gb_vat_v2 import UkVatDomesticServicesV2
 from app.modules.tax.rule_packs.gb_vat_v3 import UkVatDomesticServicesV3
 from app.modules.tax.rule_packs.in_gst import IndiaGstDomesticServices
+from app.modules.tax.rule_packs.in_gst_v2 import IndiaGstDomesticServicesV2
 
 NATIVE_PACKS = (UkVatDomesticServices, AuGstDomesticServices, IndiaGstDomesticServices, EuOssB2cDigitalServices,
                 EuB2bReverseCharge)
@@ -43,3 +44,7 @@ register_rule_pack(UkVatDomesticServicesV3, catalogue_default=False)
 # Australia pilot (28 Dec 2026): version 3 (digital services within Australia, external territories held), registered the
 # same way. It decides nothing until the in-app two-person approval publishes it.
 register_rule_pack(AuGstDomesticServicesV3, catalogue_default=False)
+
+# India B5 (29 Dec 2026): version 2 (digital services, source references, one place for the place-of-supply choice), DRAFT.
+# Registered the same way. Not in retention.json, so it cannot be published until a reviewed change adds it there.
+register_rule_pack(IndiaGstDomesticServicesV2, catalogue_default=False)
