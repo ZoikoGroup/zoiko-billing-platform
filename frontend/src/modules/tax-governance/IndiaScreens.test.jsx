@@ -11,7 +11,7 @@ const { svc, current } = vi.hoisted(() => ({
   svc: Object.fromEntries([
     "listJurisdictions", "listTaxTypes", "listPeople", "listCoverage", "listTaxCodes", "listLegalEntities",
     "listRegistrations", "createRegistration", "listLegalBases", "listClassifications", "proposeClassification",
-    "searchProducts", "searchCustomers", "getCustomerTaxEvidence", "addTaxId", "retireTaxId",
+    "searchProducts", "searchCustomers", "getCustomerTaxEvidence", "addTaxId", "retireTaxId", "recordTaxIdCheck",
     "previewClassificationImpact", "getTenantEvidenceBundle", "uploadEvidence", "decideClassification", "withdrawClassification",
   ].map((k) => [k, vi.fn()])),
 }));
@@ -124,6 +124,22 @@ describe("GSTIN on customer tax IDs", () => {
     expect(await within(dialog).findByText(/check character/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Tax ID/), { target: { value: GOOD } });
     expect(await within(dialog).findByRole("status")).toHaveTextContent(/valid/);
+  });
+
+  it("records a person's check on the GST portal, only for a GSTIN that still needs one", async () => {
+    svc.recordTaxIdCheck.mockResolvedValue({});
+    const add = await openTaxIdForm();
+    fireEvent.click(within(add).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText(/held until the GSTIN is checked on the official GST portal/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Record GSTIN check" }));       // one button: the failed number has none
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^What the GST portal shows/), { target: { value: "VERIFIED" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Date of the check/), { target: { value: "2026-12-30" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Name and status/), { target: { value: "Globex India, Active" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Record" }));
+    await waitFor(() => expect(svc.recordTaxIdCheck).toHaveBeenCalledWith(91, {
+      status: "VERIFIED", method: "Checked by a person on the official GST portal",
+      response: { result: "VERIFIED", checked_on: "2026-12-30", reference: "Globex India, Active" } }));
   });
 
   it("surfaces NOT_VALID after save without the full number", async () => {

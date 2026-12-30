@@ -34,6 +34,16 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
+describe("India: place of supply to review", () => {
+  it("is shown openly, and other notes stay among the context notes", async () => {
+    m.summary.mockResolvedValue({ ...base, tax_date: "2026-12-30", currency: "INR", freshness: { status: "FRESH" }, warnings: [
+      { code: "PLACE_OF_SUPPLY_REVIEW", message: "Check the place of supply: Karnataka, not Chandigarh." }, { code: "OTHER", message: "Another note" }] });
+    renderPanel({ currency: "INR" });
+    expect(await screen.findByRole("note")).toHaveTextContent("Review before issuingCheck the place of supply: Karnataka, not Chandigarh.");
+    expect(screen.getByText("Context notes (1)")).toBeInTheDocument();
+  });
+});
+
 describe("Tax date on a governed draft", () => {
   it("missing: says so, and only a click fills in the invoice date, then works the VAT out", async () => {
     m.summary.mockResolvedValue({ ...base, tax_date: null, freshness: { status: "REFUSED" } });

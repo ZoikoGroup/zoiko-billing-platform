@@ -19,7 +19,7 @@ const ALLOWED_EXTENSIONS = ["pdf", "html", "htm", "png"];
 // Values are the API enum values (lower case).
 export const PERMISSION_CHOICES = [
   { value: "permitted", label: "Permitted", help: "We may keep and show this copy, e.g. GOV.UK pages under the Open Government Licence." },
-  { value: "restricted", label: "Restricted", help: "We may keep it as audit evidence, within the limits of the publisher's terms." },
+  { value: "restricted", label: "Restricted: internal evidence copy, not redistributed", help: "We keep a private copy as audit evidence. It is never published or passed on." },
   { value: "denied", label: "Denied", help: "The publisher doesn't allow reuse: rates citing this source are blocked." },
   { value: "unknown", label: "Unknown", help: "Not checked yet: rates citing this source can't be approved while it's unknown." },
 ];

@@ -18,7 +18,7 @@ import { parseInstant } from "../../utils/billing-helpers";
 import {
   addCertificate, addTaxId, decideClassification, decideManualResolution, getCustomerTaxEvidence, listJurisdictions,
   listClassifications, listManualResolutions, listReviewItems, listTaxCodes, previewClassificationImpact,
-  proposeClassification, proposeManualResolution, recordTaxAddress, resolveReviewItem, resolveTaxAddress,
+  proposeClassification, proposeManualResolution, recordTaxAddress, recordTaxIdCheck, resolveReviewItem, resolveTaxAddress,
   getCustomerSez, retireTaxId, revokeCertificate, searchCustomers, setCustomerSez, searchProducts, withdrawClassification, withdrawManualResolution,
 } from "./governanceService";
 
@@ -313,6 +313,15 @@ function SezField({ customerId }) {
   );
 }
 
+/** India B5, decision 1: a GSTIN decides the State of the tax only once a person has checked it on the official GST portal. */
+const GSTIN_CHECK_FIELDS = [
+  { key: "result", label: "What the GST portal shows", required: true, options: [
+    { value: "VERIFIED", label: "Active, and the name is this customer's" },
+    { value: "NOT_VALID", label: "Not active, not found, or another name" }] },
+  { key: "checked_on", label: "Date of the check", type: "date", required: true },
+  { key: "reference", label: "Name and status shown by the portal", required: true },
+];
+
 export function CustomerEvidenceScreen({ user }) {
   const [customer, setCustomer] = useState(null);
   const [evidence, setEvidence] = useState(null);
@@ -404,12 +413,21 @@ export function CustomerEvidenceScreen({ user }) {
               {(evidence.tax_ids || []).map((t) => (
                 <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                   <span className={`text-sm ${STRONG}`}>{t.value} {t.id_type ? `(${t.id_type})` : ""}
+                    {isGstinType(t.id_type) && !["NOT_VALID", "VERIFIED"].includes(t.verification_status) && (
+                      <span className={`block text-xs ${MUTED}`}>Invoices from an Indian company to this customer are held until the GSTIN is checked on the official GST portal and the result is recorded here.</span>
+                    )}
                     {t.verification_status === "NOT_VALID" && (
                       <span role="alert" className="block text-xs text-red-800">Failed validation: this tax ID will not be used. Retire it and add the corrected number.</span>
                     )}
                   </span>
                   <span className="flex items-center gap-2">
                     <TaxStatusBadge status={t.verification_status} />
+                    {writer && isGstinType(t.id_type) && !["NOT_VALID", "VERIFIED"].includes(t.verification_status) && (
+                      <AddForm title="Record GSTIN check" submitLabel="Record" fields={GSTIN_CHECK_FIELDS}
+                               onSubmit={(f) => act(`check-${t.id}`, () => recordTaxIdCheck(t.id, {
+                                 status: f.result, method: "Checked by a person on the official GST portal",
+                                 response: { result: f.result, checked_on: f.checked_on, reference: f.reference } }))} />
+                    )}
                     {writer && <Button size="sm" loading={busy === `retire-${t.id}`} onClick={() => confirm.ask({ title: "Retire this tax ID?", message: "It will no longer be used on new invoices for this customer. Invoices already issued are not changed. To use a corrected number, add it as a new tax ID.", confirmLabel: "Retire tax ID" }, () => act(`retire-${t.id}`, () => retireTaxId(t.id)))}>Retire</Button>}
                   </span>
                 </li>

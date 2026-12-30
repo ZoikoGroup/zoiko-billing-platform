@@ -173,7 +173,8 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
   const cur = summary.currency || currency;
   const totals = summary.totals;
   const blocking = summary.blocking_reasons || [];
-  const warnings = summary.warnings || [];
+  const review = (summary.warnings || []).filter((w) => w.code === "PLACE_OF_SUPPLY_REVIEW");      // India: shown openly
+  const warnings = (summary.warnings || []).filter((w) => w.code !== "PLACE_OF_SUPPLY_REVIEW");
   const canRequote = summary.status === "DRAFT" && status !== "FRESH";
   // Credit and debit notes start from the invoice's Quick actions (items 91 to 93); this section only explains the tax.
   const role = getStoredUser()?.role;
@@ -299,6 +300,13 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
           </ul>
         </div>
       )}
+
+      {review.map((w) => (
+        <div key={w.message} role="note" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="flex items-center gap-2 font-semibold"><ShieldAlert size={16} aria-hidden="true" /> Review before issuing</p>
+          <p className="mt-1">{w.message}</p>
+        </div>
+      ))}
 
       {warnings.length > 0 && (
         <details className="text-sm text-slate-700">

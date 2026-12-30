@@ -824,6 +824,11 @@ class InvoiceService:
             return None
         message, blocks = au.issue_check(self.db, inv.organization_id, inv, inv.customer,
                                          self.config_service.get_configuration(inv.organization_id))
+        if message is None and inv.status == InvoiceStatus.DRAFT:
+            from app.modules.billing.services import in_gst_document
+
+            message = in_gst_document.issue_problem(self.db, inv.organization_id, inv)
+            blocks = True
         if message is None:
             return self._einvoice_details_warning(inv)
         if inv.status != InvoiceStatus.DRAFT:
@@ -1502,6 +1507,10 @@ class InvoiceService:
                                              self.config_service.get_configuration(organization_id))
             if not blocks:                     # tax typed by hand: a warning on the invoice page, never a refusal
                 message = None
+        if message is None:                    # India, automatic GST only: the seller's GSTIN (rule 46(a))
+            from app.modules.billing.services import in_gst_document
+
+            message = in_gst_document.issue_problem(self.db, organization_id, inv)
         if message:
             raise BadRequestException(message)
 
@@ -2307,6 +2316,11 @@ class InvoiceService:
         payload["seller_tax_number"] = f"{uk.seller.terms.number_label} {uk.seller.vat_number}" if uk is not None else None
         payload["document_title"] = (uk.seller.terms.invoice_title if uk is not None and uk.seller.au_layout
                                      and (inv.tax_amount or 0) != 0 else None)
+        if uk is None and (inv.tax_amount or 0) != 0:
+            from app.modules.billing.services import in_gst_document as india
+
+            if india.governed_seller(self.db, inv.organization_id, inv) is not None:
+                payload["document_title"] = india.TITLE
         payload["buyer_tax_lines"] = (ukdoc.buyer_lines(self.db, inv.organization_id, inv.customer, uk.seller.terms)
                                       if uk is not None and uk.seller.au_layout and inv.customer is not None else [])
         payload["tax_point"] = fmt_date(uk.tax_point) if uk is not None and uk.tax_point else None

@@ -287,6 +287,7 @@ class EInvoiceService:
         """form: only for a document already sent once, to rebuild it in the form it was sent in. Otherwise the tenant's form."""
         from app.modules.billing.models import InvoiceItem
         from app.modules.tax import einvoice_inv01
+        from app.modules.tax.document_statutory import india_place_of_supply
 
         seller = self._seller_gstin(organization_id, invoice.seller_entity_id, invoice.issue_date)
         buyer = self._buyer_gstin(organization_id, invoice.customer_id)
@@ -301,7 +302,7 @@ class EInvoiceService:
         if not _DOC_NO.match(number):
             raise StatutoryRejected("The document number must be 1-16 characters (letters, digits, / and -) for the "
                                     "authority.", "DOC_NUMBER_INVALID")
-        pos = state_code((quote.supply_address or {}).get("subdivision_code"))
+        pos = india_place_of_supply(quote)
         if pos is None:
             raise StatutoryRejected("The place-of-supply state is missing or unknown.", "PLACE_OF_SUPPLY_MISSING")
         form = form or self.form_for(organization_id)

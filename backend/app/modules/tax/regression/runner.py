@@ -89,7 +89,8 @@ def _india_facts(case: dict, facts: dict) -> None:
     buyer["place_of_supply"] = {"role": "BILLING", "address": {"country_code": case["buyer_country"],
                                                                  "subdivision_code": case.get("buyer_state")}}
     if case.get("buyer_gstin_states"):
-        buyer["gst_registrations"] = [{"state_code": s, "verified": True} for s in case["buyer_gstin_states"]]
+        buyer["gst_registrations"] = [{"state_code": s, "verified": not case.get("buyer_gstin_unverified")}
+                                      for s in case["buyer_gstin_states"]]
     if case.get("buyer_sez"):
         buyer["india_supply_evidence"] = [{"kind": "SEZ_BUYER_FLAG", "buyer_status": "YES"}]
     facts["lines"] = [{"line_id": n, "hsn_sac": line.get("sac")} for n, line in enumerate(case["lines"], start=1)]

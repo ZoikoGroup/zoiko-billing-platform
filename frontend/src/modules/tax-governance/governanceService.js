@@ -83,6 +83,7 @@ export const decideManualResolution = (id, approve, body = {}) =>
   api.post(`${T}/manual-resolutions/${id}/${approve ? "approve" : "reject"}`, body);
 export const withdrawManualResolution = (id) => api.post(`${T}/manual-resolutions/${id}/withdraw`);
 export const addTaxId = (customerId, body) => api.post(`${T}/customers/${customerId}/tax-ids`, body);
+export const recordTaxIdCheck = (id, body) => api.post(`${T}/tax-ids/${id}/verification`, body);
 export const retireTaxId = (id) => api.post(`${T}/tax-ids/${id}/retire`);
 export const addCertificate = (customerId, body) => api.post(`${T}/customers/${customerId}/exemption-certificates`, body);
 export const revokeCertificate = (id) => api.post(`${T}/exemption-certificates/${id}/revoke`);
