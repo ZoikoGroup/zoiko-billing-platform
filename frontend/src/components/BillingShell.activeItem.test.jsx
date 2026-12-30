@@ -33,6 +33,7 @@ const ORG_STRIPE = "/organization-admin/stripe-onboarding";
 // route (as in the route table) -> the sidebar link that must be current. An array lists the accepted links when a role
 // does not have the first one (e.g. the Stripe callback is "Stripe" for a Billing Admin and the Payment List for others).
 const BILLING_EXPECTED = {
+  [`${B}/my-actions`]: `${B}/my-actions`,
   [B]: B, [`${B}/reports`]: `${B}/reports`, [`${B}/reports/forecast`]: `${B}/reports/forecast`, [`${B}/settings`]: `${B}/settings`,
   [`${B}/customers`]: `${B}/customers`, [`${B}/customers/dashboard`]: `${B}/customers/dashboard`, [`${B}/customers/:id`]: `${B}/customers`,
   [`${B}/customers/billing-history`]: `${B}/customers/billing-history`, [`${B}/customers/reports`]: `${B}/customers/reports`,
@@ -85,6 +86,7 @@ const ORG_ADMIN_EXPECTED = {
 const SA = "/super-admin";
 const HUB = `${SA}/command-center`;
 const SUPER_ADMIN_EXPECTED = {
+  "/super-admin/my-actions": "/super-admin/my-actions",
   [`${SA}/command-center`]: HUB, [`${SA}/dashboard`]: `${SA}/dashboard`,
   [`${SA}/organizations`]: `${SA}/organizations`, [`${SA}/organizations/:organizationId`]: `${SA}/organizations`,
   [`${SA}/plan-management`]: `${SA}/plan-management`, [`${SA}/users`]: `${SA}/users`, [`${SA}/platform/lifecycle`]: `${SA}/organizations`,

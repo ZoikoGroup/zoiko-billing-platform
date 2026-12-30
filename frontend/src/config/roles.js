@@ -35,7 +35,7 @@ export const VALID_ROLES = Object.values(ROLES);
 // What a Finance Approver may open (16 Dec 2026): the inbox, finance controls, and the read-only money and tax screens.
 // Anything that creates or edits is not on the list (the server refuses it as well). Matched by the start of the path.
 export const FINANCE_APPROVER_ALLOWED_PREFIXES = [
-  "/billing/approvals", "/billing/finance", "/billing/customers", "/billing/invoices", "/billing/credit-notes",
+  "/billing/my-actions", "/billing/approvals", "/billing/finance", "/billing/customers", "/billing/invoices", "/billing/credit-notes",
   "/billing/debit-notes", "/billing/invoicing/reports", "/billing/payments", "/billing/refunds", "/billing/write-offs",
   "/billing/credits", "/billing/disputes", "/billing/tax/dashboard", "/billing/tax/exceptions", "/billing/tax/governance", "/billing/tax/reports",
   "/billing/reports", "/billing/workspace/dashboard", "/billing/workspace/notifications", "/billing/workspace/help",

@@ -34,6 +34,13 @@ CHANGE_EXPIRY_DAYS = 7
 ENFORCING = {"enforce", "on"}
 LOOSENING_ORDER = {"off": 0, "audit": 1, "on": 2, "enforce": 2}
 PENDING, APPLIED, REJECTED, WITHDRAWN, EXPIRED = "pending", "applied", "rejected", "withdrawn", "expired"
+#: Item 225: an organization asked Zoiko to switch a flag on for it. A wish, not a change: nothing is in effect and no
+#: administrator has asked yet, so it is never "pending" and can't be confirmed.
+ASKED, TAKEN, DECLINED = "asked", "taken", "declined"
+#: The only flags an organization may ask for.
+ASKABLE = ("tenant_regime_migration",)
+#: Item 232: one switch per country; "Approve standard sale-type requests by policy".
+POLICY_APPROVAL = "tax_policy_approval."
 INHERIT = "inherit"
 INDIA_FLAGS = ("india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice")
 
@@ -143,6 +150,10 @@ def _build_registry() -> dict:
                                          kind="india", modes=ONOFF, default="off")
     reg["india_2027_einvoice_notice"] = dict(label="India: show the 1 January 2027 e-invoice scope notice (04/2026-CT). Read-only notice",
                                              kind="india", modes=ONOFF, default="off")
+    # Item 232 (29 Dec 2026): standard sale-type requests approved by policy, per country. OFF until the Tax Lead decides.
+    for code, name in (("GB", "United Kingdom"), ("AU", "Australia")):
+        reg[POLICY_APPROVAL + code] = dict(label=f"Approve standard sale-type requests by policy: {name}", kind="tax_policy",
+                                           modes=ONOFF, default="off")
     return reg
 
 
@@ -235,6 +246,8 @@ def _env_mode(key: str) -> str:
         return "off"                                    # no environment switch: per tenant (or global) only
     if key == "tenant_regime_migration":
         return "on" if getattr(settings, "TENANT_REGIME_MIGRATION", False) else "off"
+    if key.startswith(POLICY_APPROVAL):
+        return "off"                                    # no environment switch: two platform administrators, in the database only
     if key in INDIA_FLAGS:
         return "off"                                    # no environment switch: per tenant (or global) in the database only; the shared role-alignment default must never turn these on
     from app.core.role_alignment import env_mode
@@ -342,13 +355,87 @@ def request_change(db: Session, actor, key: str, organization_id: Optional[int],
         ch = RolloutChange(flag_key=key, organization_id=organization_id, from_mode=current, to_mode=to_mode, reason=reason,
                            status=PENDING, requested_by=actor.id, requested_at=_now())
         db.add(ch)
+        _take_asks(db, actor, key, organization_id)
         db.flush()
         _audit(db, actor, "requested", key, organization_id, current, target, reason, {"change_id": ch.id})
         db.commit()
-        return {"state": "pending_confirmation", "change": view_change(ch)}
+        return {"state": "pending_confirmation", "change": view_change(ch, *_people(db, [ch])),
+                "who_can_confirm": second_admins(db, actor.id)}
     after = _apply(db, actor, key, organization_id, to_mode, reason)
     db.commit()
     return {"state": "applied", "mode": after}
+
+
+# ── an organization asks (item 225) ─────────────────────────────────────────────────────────────────────────────
+def open_ask(db: Session, key: str, organization_id: int) -> Optional[RolloutChange]:
+    return (db.query(RolloutChange).filter_by(flag_key=key, organization_id=organization_id, status=ASKED)
+            .order_by(RolloutChange.id.desc()).first())
+
+
+def ask(db: Session, actor, key: str, organization_id: int, reason: str) -> dict:
+    """An Org Admin asks Zoiko to switch a flag on for their own organization. Asking twice returns the waiting request.
+    It changes nothing: an administrator still makes the change and a second one still confirms it."""
+    if key not in ASKABLE:
+        raise NotFoundException("Rollout flag", key)
+    reason = _clean_reason(reason)
+    if effective(db, key, organization_id)[0] in ENFORCING:
+        raise ConflictException("This is already open for your organization.", error_code="ROLLOUT_NO_CHANGE")
+    if open_ask(db, key, organization_id) is None and _waiting(db, key, organization_id) is None:
+        ch = RolloutChange(flag_key=key, organization_id=organization_id, from_mode=effective(db, key, organization_id)[0],
+                           to_mode="on", reason=reason, status=ASKED, requested_by=actor.id, requested_at=_now())
+        db.add(ch)
+        db.flush()
+        from app.modules.super_admin.audit_service import PlatformAuditService
+        from app.modules.super_admin.models import PlatformAuditAction
+
+        PlatformAuditService(db).log_no_commit(
+            actor_id=actor.id, actor_role="org_admin", action=PlatformAuditAction.CREATE, entity_type="rollout_flag",
+            organization_id=organization_id, metadata={"flag": key, "event": "asked", "scope": "tenant", "change_id": ch.id},
+            reason=reason)
+        db.commit()
+    return ask_state(db, key, organization_id)
+
+
+def _waiting(db: Session, key: str, organization_id: int) -> Optional[RolloutChange]:
+    """A fresh change to this flag that a second administrator has not decided, for this organization or for everyone."""
+    rows = db.query(RolloutChange).filter(RolloutChange.flag_key == key, RolloutChange.status == PENDING,
+                                          (RolloutChange.organization_id == organization_id)
+                                          | (RolloutChange.organization_id.is_(None))).order_by(RolloutChange.id.desc()).all()
+    return next((r for r in rows if _fresh(r) and r.to_mode in ENFORCING), None)
+
+
+def ask_state(db: Session, key: str, organization_id: int) -> dict:
+    """What the organization sees: open | asked (waits for an administrator) | confirming (waits for the second one) |
+    declined (with the reason) | closed. No Zoiko names."""
+    if effective(db, key, organization_id)[0] in ENFORCING:
+        return {"state": "open"}
+    if (p := _waiting(db, key, organization_id)) is not None:
+        return {"state": "confirming", "asked_at": p.requested_at.isoformat()}
+    last = (db.query(RolloutChange).filter(RolloutChange.flag_key == key, RolloutChange.organization_id == organization_id,
+                                           RolloutChange.status.in_((ASKED, DECLINED))).order_by(RolloutChange.id.desc()).first())
+    if last is not None and last.status == ASKED:
+        return {"state": "asked", "asked_at": last.requested_at.isoformat()}
+    if last is not None:
+        return {"state": "declined", "reason": last.decision_reason, "asked_at": last.requested_at.isoformat()}
+    return {"state": "closed"}
+
+
+def decline_ask(db: Session, actor, change_id: int, reason: str) -> dict:
+    ch = db.get(RolloutChange, change_id)
+    if ch is None or ch.status != ASKED:
+        raise NotFoundException("Request from an organization", change_id)
+    reason = _clean_reason(reason)
+    ch.status, ch.decided_by, ch.decided_at, ch.decision_reason = DECLINED, actor.id, _now(), reason
+    _audit(db, actor, "ask_declined", ch.flag_key, ch.organization_id, ch.from_mode, ch.from_mode, reason, {"change_id": ch.id})
+    db.commit()
+    return {"state": DECLINED, "change": view_change(ch, *_people(db, [ch]))}
+
+
+def _take_asks(db: Session, actor, key: str, organization_id: Optional[int]) -> None:
+    """The administrator acted on it: the wish is done, whatever the second administrator then decides."""
+    q = db.query(RolloutChange).filter_by(flag_key=key, status=ASKED)
+    for ch in (q if organization_id is None else q.filter_by(organization_id=organization_id)).all():
+        ch.status, ch.decided_by, ch.decided_at = TAKEN, actor.id, _now()
 
 
 def _fresh(ch: RolloutChange) -> bool:
@@ -426,8 +513,40 @@ def back_to_audit(db: Session, actor, key: str, organization_id: Optional[int], 
 
 
 # ── views ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def view_change(ch: RolloutChange) -> dict:
+def second_admins(db: Session, requester_id: Optional[int]) -> list:
+    """The platform administrators who may confirm a change this person asked for, as "Name (email)". Staff screens only."""
+    from app.core.people import person_label
+    from app.modules.auth.models import PlatformRole, User, UserRole
+
+    return [person_label(u) for u in db.query(User).filter(
+        User.role == UserRole.SUPER_ADMIN, User.is_active.is_(True), User.id != (requester_id or 0),
+        User.holds_platform_role(PlatformRole.PLATFORM_ADMINISTRATOR)).order_by(User.email)]
+
+
+def _people(db: Session, changes) -> tuple:
+    """({organization id: name}, {user id: "Name (email)"}) for these changes (item 220)."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+    from app.modules.organizations.models import Organization
+
+    orgs = {c.organization_id for c in changes if c.organization_id}
+    users = {c.requested_by for c in changes if c.requested_by}
+    return ({i: n for i, n in db.query(Organization.id, Organization.organization_name).filter(Organization.id.in_(orgs or {0}))},
+            {u.id: person_label(u) for u in db.query(User).filter(User.id.in_(users or {0}))})
+
+
+def waiting_changes(db: Session, status: str = PENDING) -> list:
+    """Every change waiting for a second administrator, or (status=ASKED) every request from an organization. Oldest first."""
+    rows = [c for c in db.query(RolloutChange).filter_by(status=status).order_by(RolloutChange.id)
+            if c.flag_key in REGISTRY and (status != PENDING or _fresh(c))]
+    names = _people(db, rows)
+    return [{**view_change(c, *names), "label": REGISTRY[c.flag_key]["label"],
+             "who_can_confirm": second_admins(db, c.requested_by) if status == PENDING else None} for c in rows]
+
+
+def view_change(ch: RolloutChange, organizations: Optional[dict] = None, people: Optional[dict] = None) -> dict:
     return {"id": ch.id, "flag": ch.flag_key, "organization_id": ch.organization_id, "from": ch.from_mode, "to": ch.to_mode,
+            "organization": (organizations or {}).get(ch.organization_id), "requested_by_label": (people or {}).get(ch.requested_by),
             "reason": ch.reason, "status": ch.status, "requested_by": ch.requested_by,
             "requested_at": ch.requested_at.isoformat() if ch.requested_at else None, "decided_by": ch.decided_by,
             "decision_reason": ch.decision_reason, "expires_in_days": CHANGE_EXPIRY_DAYS}
@@ -455,7 +574,7 @@ def console(db: Session, days: int = 30) -> dict:
     overrides: dict = {}
     for s in db.query(RolloutSetting).filter(RolloutSetting.organization_id.isnot(None)).order_by(RolloutSetting.id):
         overrides.setdefault(s.flag_key, []).append(s)
-    pending = [c for c in db.query(RolloutChange).filter_by(status=PENDING).order_by(RolloutChange.id) if _fresh(c)]
+    pending = waiting_changes(db)
     flags = []
     for key, d in REGISTRY.items():
         mode, source = effective(db, key)
@@ -467,10 +586,11 @@ def console(db: Session, days: int = 30) -> dict:
                          "organization_code": (names.get(s.organization_id) or ("", ""))[1], "mode": s.mode, "reason": s.reason,
                          "would_count": per.get(s.organization_id, 0), "updated_at": s.updated_at.isoformat() if s.updated_at else None}
                         for s in overrides.get(key, [])],
-            "pending": [view_change(c) for c in pending if c.flag_key == key]})
+            "pending": [c for c in pending if c["flag"] == key]})
     from app.modules.tax import certification_enforcement as cert
 
     linked = [{"key": m["flag"], "label": f"Certification: {m['flag']}", "mode": m["mode"], "source": m["source"],
                "managed_on": "/super-admin/tax-certification"} for m in cert.all_modes(db)]
     return {"flags": flags, "certification": linked, "cache_seconds": CACHE_TTL_SECONDS, "days": days,
+            "pending": pending, "asked": waiting_changes(db, ASKED),
             "organizations": [{"id": i, "name": n, "code": c} for i, (n, c) in sorted(names.items())][:500]}

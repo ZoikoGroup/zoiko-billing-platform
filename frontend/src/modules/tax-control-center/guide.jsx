@@ -1,3 +1,4 @@
+import { actionsChanged, sentTo } from "../../service/myActionsService";
 import { createContext, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronDown, HelpCircle, Lock, Search, UserCheck } from "lucide-react";
@@ -183,6 +184,10 @@ export function useActions({ onDone, done, toast }) {
       await onDone?.(result, key);
       const say = done?.(key, result);
       if (say) toast?.show(...[].concat(say));
+      actionsChanged();
+      // Item 222: who can decide it, by name. Asked after the toast, so a slow or failed answer never delays the result.
+      const item = key === "submit" && Array.isArray(say) && say[1]?.to?.split("?item=")[1];
+      if (item) sentTo("super_admin", item.replace(/-(\d+)$/, ":$1")).then((r) => { if (r?.text) toast?.show(`${say[0]} ${r.text}.`, say[1]); });
       return result;
     } catch (err) {
       if (reason) setAsking({ key, text: reason, error: plainError(err) }); else setError(plainError(err));

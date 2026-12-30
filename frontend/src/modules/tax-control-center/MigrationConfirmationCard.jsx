@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionBar, DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, useStepUp } from "./shared";
+import { useFocused } from "./SetupBundles";
+import { actionsChanged } from "../../service/myActionsService";
 import { decideRegimeMigration, listRegimeMigrationCards } from "./migrationConfirmService";
 
 /* Tenant approvals: "Move to governed tax". Zoiko's Tenant Tax Approver sees the readiness checklist recorded at the request,
@@ -10,10 +12,11 @@ import { decideRegimeMigration, listRegimeMigrationCards } from "./migrationConf
 
 const MARK = { ok: "Ready", info: "Note", warning: "Check", blocker: "Blocked" };
 
-function Card({ item, busy, onConfirm, onDecline }) {
+function Card({ item, busy, focused, onConfirm, onDecline }) {
+  const ref = useFocused(focused);
   const d = item.dry_run;
   return (
-    <li className="py-3" aria-label={`Move to governed tax for ${item.organization_name}`}>
+    <li ref={ref} tabIndex={-1} className={`py-3 focus:outline-none ${focused ? "rounded-lg px-3 ring-2 ring-brand-600" : ""}`} aria-label={`Move to governed tax for ${item.organization_name}`}>
       <p className={`font-semibold ${STRONG}`}>Move to governed tax #{item.id}: {item.organization_name}</p>
       <p className={`text-xs ${MUTED}`}>
         {item.seller_entity?.legal_name} ({item.seller_entity?.country_code || "—"}), from {item.effective_date}. Reason given: {item.reason}
@@ -44,7 +47,8 @@ function Card({ item, busy, onConfirm, onDecline }) {
   );
 }
 
-export default function MigrationConfirmationCard() {
+/** `skip`: the moves that are already shown with their sale types above (item 231). */
+export default function MigrationConfirmationCard({ skip = [], focus }) {
   const [data, setData] = useState({ items: [], recent_rollbacks: [] });
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -64,7 +68,7 @@ export default function MigrationConfirmationCard() {
     setNotice(null);
     try {
       const out = await stepUp.run((body) => decideRegimeMigration(item.id, approve, { ...body, ...(reason ? { reason } : {}) }));
-      if (out) { setNotice(`${approve ? "Confirmed" : "Declined"} the move for ${item.organization_name}.`); load(); }
+      if (out) { setNotice(`${approve ? "Confirmed" : "Declined"} the move for ${item.organization_name}.`); load(); actionsChanged(); }
     } catch (err) {
       setError(err?.message || "The decision failed.");
     } finally {
@@ -72,7 +76,8 @@ export default function MigrationConfirmationCard() {
     }
   };
 
-  const { items, recent_rollbacks: rolled } = data;
+  const { recent_rollbacks: rolled } = data;
+  const items = (data.items || []).filter((i) => !skip.includes(i.id));
   if (!items?.length && !rolled?.length && !notice) return null;
   return (
     <div className="mb-6" role="region" aria-label="Moves to governed tax">
@@ -80,7 +85,7 @@ export default function MigrationConfirmationCard() {
       <InlineError message={error} />
       {notice && <p role="status" className="mb-2 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
       <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-        {items.map((item) => <Card key={item.id} item={item} busy={busy} onConfirm={setConfirming} onDecline={setDeclining} />)}
+        {items.map((item) => <Card key={item.id} item={item} busy={busy} focused={focus === `regime_migration:${item.id}`} onConfirm={setConfirming} onDecline={setDeclining} />)}
       </ul>
       {rolled?.length > 0 && (
         <div className="mt-3">

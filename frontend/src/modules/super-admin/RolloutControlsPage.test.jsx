@@ -5,11 +5,11 @@ import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../../service/commercialService", () => ({
   getRolloutConsole: vi.fn(), setRolloutFlag: vi.fn(), rolloutBackToAudit: vi.fn(), confirmRolloutChange: vi.fn(),
-  rejectRolloutChange: vi.fn(), withdrawRolloutChange: vi.fn(), getRoleAlignmentReport: vi.fn(),
+  rejectRolloutChange: vi.fn(), declineRolloutAsk: vi.fn(), withdrawRolloutChange: vi.fn(), getRoleAlignmentReport: vi.fn(),
 }));
 import RolloutControlsPage, { groupFlags } from "./RolloutControlsPage";
 import RoleAlignmentPage from "./RoleAlignmentPage";
-import { getRolloutConsole, setRolloutFlag, rolloutBackToAudit, confirmRolloutChange, getRoleAlignmentReport } from "../../service/commercialService";
+import { getRolloutConsole, setRolloutFlag, rolloutBackToAudit, confirmRolloutChange, declineRolloutAsk, getRoleAlignmentReport } from "../../service/commercialService";
 
 const flag = (over = {}) => ({
   key: "debit_note.approval", label: "Debit note waits for the Finance Approver", kind: "approval", modes: ["off", "audit", "enforce"],
@@ -19,7 +19,7 @@ const data = (over = {}) => ({
   flags: [flag()], certification: [{ key: "REPORTING", label: "Certification: REPORTING", mode: "audit", source: "default" }],
   organizations: [{ id: 7, name: "Pilot Ltd", code: "PIL" }], can_manage: true, me: 1, ...over,
 });
-const renderPage = () => render(<MemoryRouter><RolloutControlsPage /></MemoryRouter>);
+const renderPage = (at = "/super-admin/rollout-controls?view=advanced") => render(<MemoryRouter initialEntries={[at]}><RolloutControlsPage /></MemoryRouter>);
 beforeEach(() => vi.clearAllMocks());
 
 describe("Rollout controls", () => {
@@ -141,18 +141,105 @@ describe("Rollout controls: intro, badges, groups, merged Summary tab", () => {
     expect(screen.queryByText(/Would count/)).toBeNull();
   });
 
-  it("has Rules and Summary tabs; Rules is current at /super-admin/rollout-controls, Summary at /super-admin/role-alignment", async () => {
+  it("has Simple, Advanced and Summary tabs; Simple is current at /super-admin/rollout-controls, Summary at /super-admin/role-alignment", async () => {
     getRolloutConsole.mockResolvedValue(data());
     const { unmount } = render(<MemoryRouter><RolloutControlsPage /></MemoryRouter>);
     expect(screen.getByRole("heading", { name: "Rollout controls", level: 1 })).toBeInTheDocument();
-    expect(screen.getByTestId("tab-rules")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("tab-simple")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("tab-rules")).toHaveAttribute("href", "/super-admin/rollout-controls?view=advanced");
     expect(screen.getByTestId("tab-summary")).toHaveAttribute("href", "/super-admin/role-alignment");
     unmount();
     getRoleAlignmentReport.mockResolvedValue({ mode: "off", modes_by_action: {}, action_labels: {}, totals_by_action: {}, items: [], tenants_without_finance_approver: [] });
     render(<MemoryRouter><RoleAlignmentPage /></MemoryRouter>);
     expect(screen.getByTestId("tab-summary")).toHaveAttribute("aria-current", "page");
-    expect(screen.getByTestId("tab-rules")).toHaveAttribute("href", "/super-admin/rollout-controls");
+    expect(screen.getByTestId("tab-simple")).toHaveAttribute("href", "/super-admin/rollout-controls");
     expect(await screen.findByText("Mode of each rule")).toBeInTheDocument();
-    expect(getRolloutConsole).not.toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Rollout controls: Simple tab and what waits (items 220 and 233)", () => {
+  const move = (over = {}) => flag({ key: "tenant_regime_migration", label: "Tenant move from legacy to governed tax", kind: "tax_migration", modes: ["off", "on"], mode: "off", ...over });
+  const pending = { id: 3, flag: "tenant_regime_migration", requested_by: 1, requested_by_label: "Pat Admin (pat@example.com)", requested_at: "2026-12-29T10:00:00+00:00", to: "on", reason: "Pilot is ready", organization_id: 7, organization: "Pilot Ltd",
+    label: "Tenant move", who_can_confirm: ["Sam Second (sam@example.com)"] };
+  const orgs = [{ id: 7, name: "Pilot Ltd", code: "PIL" }, { id: 8, name: "Test AU Pty Ltd", code: "TAU" }];
+  const simple = () => renderPage("/super-admin/rollout-controls");
+
+  it("says who each switch is on for in plain words, and leaves technical rules to Advanced", async () => {
+    getRolloutConsole.mockResolvedValue(data({ flags: [
+      move({ tenants: [{ organization_id: 7, organization: "Pilot Ltd", mode: "on" }] }), flag({ mode: "enforce", tenants: [{ organization_id: 8, organization: "Test AU Pty Ltd", mode: "off" }] }),
+      flag({ key: "tax_policy_approval.AU", modes: ["off", "on"], mode: "off" }), flag({ key: "zoikosuite.outbox_recording", modes: ["off", "on"] })] }));
+    simple();
+    const on = async (key) => within(await screen.findByTestId(`switch-${key}`)).getByTestId("on-for");
+    expect(await on("tenant_regime_migration")).toHaveTextContent("Pilot Ltd");
+    expect(await on("debit_note.approval")).toHaveTextContent("Everyone except Test AU Pty Ltd");
+    expect(await on("tax_policy_approval.AU")).toHaveTextContent("Nobody");
+    expect(screen.queryByText(/zoikosuite/)).toBeNull();
+    expect(screen.queryByTestId("flag-debit_note.approval")).toBeNull();
+  });
+
+  it("turns a switch on for several organizations with one reason, and says first who must confirm", async () => {
+    getRolloutConsole.mockResolvedValue(data({ flags: [move()], organizations: orgs, second_admins: ["Sam Second (sam@example.com)"] }));
+    setRolloutFlag.mockResolvedValue({ state: "pending_confirmation", items: [{ organization_id: 7, state: "pending_confirmation" }, { organization_id: 8, state: "unchanged", message: "already on here." }] });
+    simple();
+    await userEvent.click(await screen.findByRole("button", { name: /Turn on for/ }));
+    const form = screen.getByRole("form", { name: /Turn on/ });
+    expect(within(form).getByTestId("second-person")).toHaveTextContent("Sam Second (sam@example.com)");
+    const ask = within(form).getByRole("button", { name: "Ask for the second confirmation" });
+    expect(ask).toHaveAccessibleDescription("Choose at least one organization.");
+    await userEvent.click(within(form).getByRole("checkbox", { name: /Pilot Ltd/ }));
+    await userEvent.type(within(form).getByLabelText("Find an organization"), "test au");
+    expect(within(form).getByRole("checkbox", { name: /Pilot Ltd/ })).toBeChecked();       // a chosen one stays visible
+    await userEvent.click(within(form).getByRole("checkbox", { name: /Test AU/ }));
+    await userEvent.type(within(form).getByLabelText(/Reason/), "Both are ready");
+    await userEvent.click(ask);
+    await waitFor(() => expect(setRolloutFlag).toHaveBeenCalledWith("tenant_regime_migration", expect.objectContaining({ organization_ids: [7, 8], mode: "on", reason: "Both are ready" })));
+    expect(await screen.findByRole("status")).toHaveTextContent(/Waiting for a different platform administrator.*Test AU Pty Ltd: already on here/);
+  });
+
+  it("lists what waits on every tab with the organization, who asked and who may confirm; the requester only withdraws", async () => {
+    getRoleAlignmentReport.mockResolvedValue({ mode: "off", modes_by_action: {}, action_labels: {}, totals_by_action: {}, items: [], tenants_without_finance_approver: [] });
+    for (const at of ["simple", "advanced", "summary"]) {
+      getRolloutConsole.mockResolvedValue(data({ flags: [move()], pending: [pending], me: 1 }));
+      const { unmount } = at === "summary" ? render(<MemoryRouter><RoleAlignmentPage /></MemoryRouter>) : renderPage(`/super-admin/rollout-controls${at === "advanced" ? "?view=advanced" : ""}`);
+      const box = await screen.findByTestId("waiting-3");
+      expect(box).toHaveTextContent("For Pilot Ltd"); expect(box).toHaveTextContent("Sam Second (sam@example.com)");
+      expect(within(box).queryByRole("button", { name: "Confirm" })).toBeNull();
+      expect(within(box).getByRole("button", { name: "Withdraw my request" })).toBeInTheDocument();
+      unmount();
+    }
+    getRolloutConsole.mockResolvedValue(data({ flags: [move()], pending: [pending], me: 2 }));
+    confirmRolloutChange.mockResolvedValue({ state: "applied" });
+    renderPage("/super-admin/rollout-controls?change=3");
+    const box = await screen.findByTestId("waiting-3");
+    expect(box).toHaveFocus();                                                             // the link in My actions opens it
+    expect(box).toHaveTextContent("Asked by Pat Admin (pat@example.com)");
+    await userEvent.click(within(box).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(confirmRolloutChange).toHaveBeenCalledWith(3, expect.any(Object)));
+  });
+
+  it("item 225: an organization's request opens the ready-filled form, or is declined with a reason", async () => {
+    const ask = { id: 9, flag: "tenant_regime_migration", organization_id: 8, organization: "Test AU Pty Ltd", requested_by_label: "Olly Admin", reason: "Ready to start automatic GST" };
+    getRolloutConsole.mockResolvedValue(data({ flags: [move()], organizations: orgs, asked: [ask] }));
+    setRolloutFlag.mockResolvedValue({ state: "pending_confirmation" });
+    declineRolloutAsk.mockResolvedValue({});
+    simple();
+    let box = await screen.findByTestId("asked-9");
+    await userEvent.click(within(box).getByRole("button", { name: "Decline" }));
+    await userEvent.type(within(box).getByLabelText(/Reason for declining/), "Not in the pilot");
+    await userEvent.click(within(box).getByRole("button", { name: "Decline the request" }));
+    await waitFor(() => expect(declineRolloutAsk).toHaveBeenCalledWith(9, "Not in the pilot"));
+    box = await screen.findByTestId("asked-9");
+    await userEvent.click(within(box).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(within(box).getByRole("button", { name: "Turn on for Test AU Pty Ltd" }));
+    await userEvent.click(within(box).getByRole("button", { name: "Ask for the second confirmation" }));
+    await waitFor(() => expect(setRolloutFlag).toHaveBeenCalledWith("tenant_regime_migration", expect.objectContaining({ organization_id: 8, mode: "on", reason: "Ready to start automatic GST" })));
+  });
+
+  it("someone who only reads sees the list without any button to change it", async () => {
+    getRolloutConsole.mockResolvedValue(data({ flags: [move()], pending: [pending], can_manage: false, me: 5 }));
+    simple();
+    const box = await screen.findByTestId("waiting-3");
+    expect(within(box).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Turn on for/ })).toBeNull();
   });
 });

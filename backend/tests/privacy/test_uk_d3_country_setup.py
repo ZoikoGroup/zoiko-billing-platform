@@ -106,7 +106,8 @@ def test_vat_number_is_format_checked_recorded_once_never_verified_and_shown_mas
     first = client.post(f"{BASE}/GB/registration", json=body)
     assert first.status_code == 200 and first.json()["result"] == "created", first.text
     assert client.post(f"{BASE}/GB/registration", json=body).json() == {"result": "exists",
-                                                                         "registration_id": first.json()["registration_id"]}
+                                                                         "registration_id": first.json()["registration_id"],
+                                                                         "waiting": True}
     rows = db.query(EntityTaxRegistration).filter(EntityTaxRegistration.seller_entity_id == eid).all()
     assert len(rows) == 1 and rows[0].registration_number == "GB123456789"
     step = client.get(f"{BASE}/GB", params={"seller_entity_id": eid}).json()["steps"]["registration"]

@@ -27,6 +27,7 @@ import { plainProblems } from "./plainText";
 import { InsertReference, ownReference, useGateReferences } from "./gateReferences";
 import { marketItem } from "./itemLabels";
 import { MarketDuties, MarketPartWarning } from "./separation";
+import { MarketBatch, marketGroups } from "./MarketBatch";
 
 import { platformRolesOf } from "../../config/roles";
 /* P6 Market availability: jurisdiction × tax type × transaction class -> the
@@ -362,6 +363,16 @@ function GateText({ label, text }) {
   );
 }
 
+/** Item 230: the market rests on an older evidence of its source while the newest one has none yet. Information only. */
+export function SourceFallbacks({ version }) {
+  return (version.source_fallbacks || []).map((f) => (
+    <p key={`${f.gate}-${f.message}`} data-testid="source-fallback" className="mt-1 flex items-start gap-1.5 rounded-lg bg-amber-50 p-2 text-xs font-medium text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+      <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">Gate {GATES.find((g) => g.key === f.gate)?.no || f.gate}: {f.message}</span>
+    </p>
+  ));
+}
+
 /** Every launch gate with its evidence. What a reference says is judged only while the version can still be changed. */
 export function GateList({ version }) {
   const problems = useMemo(() => gateProblems(version.mode, version.gates || {},
@@ -372,7 +383,8 @@ export function GateList({ version }) {
       {version.mode === "PROVIDER_APPROVED" && (
         <p className={`mb-2 text-xs ${MUTED}`}>Provider market: gate 05 must be PASSED with evidence (rule G1).</p>
       )}
-      <ul className="space-y-2">
+      <SourceFallbacks version={version} />
+      <ul className="mt-2 space-y-2">
         {GATES.map((g) => {
           const entry = version.gates?.[g.key] || {};
           return (
@@ -528,6 +540,7 @@ export default function MarketAvailabilityScreen({ user }) {
   const [form, setForm] = useState(null);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const [saves, setSaves] = useState(0);
+  const [batchNotice, setBatchNotice] = useState(null);
   const [country, setCountry] = useCountryChoice();
   useOpenFromLink(list.items, setOpen);
   const gatesPassed = (r) => { const c = gateCount(r.mode, r.gates); return c.passed / c.required; };
@@ -565,6 +578,13 @@ export default function MarketAvailabilityScreen({ user }) {
                              onClick={() => setForm({ existing: null })}>Draft availability</Button>}
       </div>
       <InlineError message={list.error} />
+      {batchNotice && <p role="status" className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{batchNotice}</p>}
+      {canApproveTaxRegistry(platformRolesOf(user)) && marketGroups(current.filter((v) => v.status === "APPROVED" && !approveBlockedReason(user, v)),
+        { country: (v) => countryOfJurisdiction(v.jurisdiction_code), tax: (v) => `${v.jurisdiction_code} ${v.tax_type}` }).map((g) => (
+        <MarketBatch key={g.key} group={g} actions={["publish"]} waitingWord="are approved and wait to be published" labelOf={marketItem}
+          contentOf={(v) => <><MarketPartWarning versionId={v.id} /><AvailabilityFacts version={v} /><SourceFallbacks version={v} /></>}
+          onDone={(text) => { setBatchNotice(text); list.reload(); }} />
+      ))}
       <CountrySummary versions={current} country={country} />
       {tools.toolbar}
       <TaxTable dim={isClosed} caption="Market availability versions" sortName="availability" columns={columns} rows={tools.rows} onOpen={setOpen} cards

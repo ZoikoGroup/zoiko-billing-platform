@@ -81,8 +81,25 @@ APPROVED_BY_LABEL = {
     "finance_approver": "Finance Approver", "org_admin": "Another Org Admin",
     "single_user_self_approved": "SINGLE_USER_SELF_APPROVED (the only Org Admin approved their own entry)",
     "no_check": "No tenant check (recorded while the organization had no Finance Approver)",
+    "not_switched_on": "No tenant check (the Finance Approver check for tax numbers was not switched on when this was recorded)",
     "waiting": "Waiting for the organization's check", "rejected": "Rejected by the organization",
 }
+
+
+def _no_check(db: Session, reg: EntityTaxRegistration) -> str:
+    """Why nobody in the organization checked this registration (item 212): it had no Finance Approver then, or it had one and
+    the check was not switched on. New records say which; for older ones, a Finance Approver account that already existed."""
+    from app.modules.auth.models import User, UserRole
+    from app.modules.billing.models import BillingAuditAction, BillingAuditLog
+
+    created = db.query(BillingAuditLog).filter(
+        BillingAuditLog.organization_id == reg.organization_id, BillingAuditLog.entity_type == "EntityTaxRegistration",
+        BillingAuditLog.entity_id == reg.id, BillingAuditLog.action == BillingAuditAction.CREATE).first()
+    known = ((created.new_values if created else None) or {}).get("finance_approver_at_request")
+    if known is None:
+        known = db.query(User.id).filter(User.organization_id == reg.organization_id, User.role == UserRole.FINANCE_APPROVER,
+                                         User.created_at <= reg.created_at).first() is not None
+    return "not_switched_on" if known else "no_check"
 
 
 def registration_approved_by(reg: EntityTaxRegistration) -> dict:
@@ -99,7 +116,8 @@ def registration_approved_by(reg: EntityTaxRegistration) -> dict:
     elif state == "rejected":
         how = "rejected"
     elif state != "approved" or reg.checked_by is None:
-        how = "no_check"
+        db = object_session(reg)
+        how = _no_check(db, reg) if db is not None else "no_check"
     else:
         db = object_session(reg)
         rows = db.query(BillingAuditLog).filter(BillingAuditLog.organization_id == reg.organization_id,
@@ -371,6 +389,9 @@ def decide(db: Session, user, kind: str, proposal_id: int, *, approve: bool, rea
     svc = TenantTaxService(db)
     if kind == "activation":
         decided = svc.decide_activation(organization_id, user.id, proposal_id, approve=approve, reason=reason)
+        from app.modules.tax.approval_notices import sale_type_decided
+
+        sale_type_decided(db, decided, approve, reason)
     elif kind == "legal_basis":
         decided = svc.decide_legal_basis(organization_id, user.id, proposal_id, approve=approve, reason=reason)
     elif kind == "einvoice_obligation":

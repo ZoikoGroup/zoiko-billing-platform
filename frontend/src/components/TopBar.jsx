@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Bell, ChevronDown, User, Building, LogOut, Menu, X, HelpCircle } from "lucide-react";
+import { Bell, ChevronDown, User, Building, ListChecks, LogOut, Menu, X, HelpCircle } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCommandCenter } from "../context/CommandCenterContext";
 import { ROLE_LABELS } from "../config/roles";
@@ -8,6 +8,8 @@ import ZoikoMark from "./ZoikoMark";
 import { getMyOrganization, getOrganizationDetails } from "../service/orgAdminService";
 import NotificationBell from "./notifications/NotificationBell";
 import DisplayNameDialog from "./DisplayNameDialog";
+import useMyActions from "../hooks/useMyActions";
+import { hasMyActions, myActionsPath } from "../service/myActionsService";
 import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
 
 const NOTIFICATIONS_ROUTE_BY_ROLE = {
@@ -68,6 +70,24 @@ function OrgContext({ role }) {
         </p>
       </div>
     </div>
+  );
+}
+
+/** My actions (item 221): how many things this person can decide or must do next. No number while it is not known. */
+function MyActionsLink({ role }) {
+  const { mine } = useMyActions(role);
+  const label = mine > 0 ? `My actions (${mine} waiting for you)` : "My actions";
+  return (
+    <Link to={myActionsPath(role)} aria-label={label} title={label}
+      className="relative p-3 sm:p-2 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
+      <ListChecks size={20} />
+      {mine > 0 && (
+        <span data-testid="my-actions-badge" aria-hidden="true"
+          className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-blue-700 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
+          {mine > 99 ? "99+" : mine}
+        </span>
+      )}
+    </Link>
   );
 }
 
@@ -169,6 +189,8 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
             <HelpCircle size={20} />
           </Link>
         )}
+
+        {hasMyActions(role) ? <MyActionsLink role={role} /> : null}
 
         {/* Notification Icon — links to each role's real (non-fabricated)
             notifications feed: the org-scoped billing feed for org_admin /

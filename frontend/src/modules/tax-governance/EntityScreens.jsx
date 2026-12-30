@@ -6,6 +6,10 @@ import { Button, EmptyState, Field, Skeleton, FORM_CONTROL_CLASS, FormGrid, Form
 import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
+import AddressAssist, { Suggest } from "./AddressAssist";
+import { countryName } from "../../utils/geo";
+import { emailProblem, nextShortCode, possibleDuplicate, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
+import { phoneProblem } from "../../utils/phone-rules";
 import { LocationFields } from "./GeoFields";
 import India2027Notice from "./IndiaNotice";
 import MigrationPanel from "./MigrationPanel";
@@ -122,7 +126,7 @@ const ENTITY_FIELDS = ["entity_code", "legal_name", "country_code", "subdivision
                        "address_line1", "city", "postal_code", "primary_tax_id", "contact_email", "contact_phone"];
 const CONTACT_FIELDS = ["contact_email", "contact_phone"];      // optional; can be emptied again
 
-function EntityFormModal({ open, existing, onClose, onDone }) {
+function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   const base = useId();
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
@@ -157,15 +161,38 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
   };
   const set = (patch) => setForm((v) => ({ ...v, ...patch }));
   const labels = { entity_code: "Entity code", legal_name: "Legal name", country_code: "Country",
-                   subdivision_code: "State / province", timezone: "Timezone", address_line1: "Address",
-                   city: "City", postal_code: "Postal code", primary_tax_id: "Primary tax ID",
+                   subdivision_code: "State / province", timezone: "Timezone", address_line1: "Street address",
+                   city: "Town or city", postal_code: "Postcode", primary_tax_id: "Primary tax ID",
                    contact_email: "Contact email (optional)", contact_phone: "Contact phone (optional)" };
+  // Items 208 to 211: suggestions beside the field; nothing changes until the button is pressed and nothing stops the save.
+  const others = entities.filter((e) => e.id !== existing?.id);
+  const codes = others.map((e) => e.entity_code).filter(Boolean);
+  const country = form.country_code;
+  const codeTaken = codes.some((c) => c.toUpperCase() === String(form.entity_code || "").trim().toUpperCase());
+  const nextCode = country && !existing ? nextShortCode(country, codes) : null;
+  const twin = !existing && possibleDuplicate(form.legal_name || "", others);
+  const fullName = !existing && country ? suggestedLegalName(form.legal_name || "", country) : null;
+  const phoneBad = form.contact_phone && form.contact_phone !== existing?.contact_phone ? phoneProblem(form.contact_phone, { country: countryName(country) }) : null;
+  const prefixed = country ? withCallingCode(form.contact_phone || "", country) : null;
+  const emailBad = emailProblem(form.contact_email);
+  const notes = {
+    legal_name: <>
+      {twin ? <Suggest warn>You already have {twin.legal_name}. Add a second one only if it is another company.</Suggest> : null}
+      {fullName ? <Suggest action={`Use "${fullName}"`} onClick={() => set({ legal_name: fullName })}>Type the name as registered.</Suggest> : null}
+    </>,
+    entity_code: codeTaken ? <Suggest warn action={nextCode ? `Use ${nextCode}` : undefined} onClick={() => set({ entity_code: nextCode })}>This code is already used.</Suggest>
+      : nextCode && !form.entity_code ? <Suggest action={`Use ${nextCode}`} onClick={() => set({ entity_code: nextCode })}>It is part of your invoice numbers.</Suggest> : null,
+    contact_email: emailBad ? <Suggest warn>{emailBad}</Suggest> : null,
+    contact_phone: phoneBad ? <Suggest warn>{phoneBad}</Suggest>
+      : prefixed ? <Suggest action={`Use ${prefixed}`} onClick={() => set({ contact_phone: prefixed })}>Add the country code.</Suggest> : null,
+  };
   const textField = (f) => (
     <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")} error={fieldErrors[f]}>
       <input id={`${base}-${f}`} className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
              placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
              required={!existing && (f === "entity_code" || f === "legal_name")}
              onChange={(e) => setForm((v) => ({ ...v, [f]: e.target.value }))} />
+      {notes[f]}
     </Field>
   );
   return (
@@ -176,7 +203,10 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
       <FormGrid>
         {["entity_code", "legal_name"].map((f) => textField(f))}
         <LocationFields base={base} form={form} set={set} errors={fieldErrors} countryLabel="Country" />
-        {["address_line1", "city", "postal_code", "primary_tax_id", ...CONTACT_FIELDS].map((f) => textField(f))}
+        {["address_line1", "city", "postal_code"].map((f) => textField(f))}
+        <AddressAssist className="sm:col-span-2" address={{ line1: form.address_line1, city: form.city, subdivision_code: form.subdivision_code, postal_code: form.postal_code, country_code: country }}
+          onApply={({ line1, country_code: _cc, ...patch }) => set(line1 === undefined ? patch : { address_line1: line1, ...patch })} />
+        {["primary_tax_id", ...CONTACT_FIELDS].map((f) => textField(f))}
         <p className="text-xs text-slate-600 dark:text-slate-300 sm:col-span-2">
           The contact email and phone are printed on this company's invoices, quotations and emails. If they are empty, none are
           printed for a further company. The default company on manual tax prints the contact details from Billing settings.
@@ -241,7 +271,7 @@ export function EntitiesScreen({ user }) {
           </li>
         ))}
       </ul>
-      <EntityFormModal open={Boolean(form)} existing={form?.existing} onClose={() => setForm(null)}
+      <EntityFormModal open={Boolean(form)} existing={form?.existing} entities={entities} onClose={() => setForm(null)}
                        onDone={() => { setForm(null); setReload((n) => n + 1); }} />
     </section>
   );

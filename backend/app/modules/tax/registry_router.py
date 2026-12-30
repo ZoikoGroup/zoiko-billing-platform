@@ -63,6 +63,7 @@ from app.modules.tax.policy_schemas import (
     RollbackProposeRequest,
     AvailabilityDraftRequest,
     CodeSetDraftRequest,
+    MarketBatchRequest,
     PolicyActionRequest,
     RulePackAmendRequest,
     RulePackRegisterRequest,
@@ -737,6 +738,17 @@ def market_gate_references(country: Optional[str] = Query(None, max_length=10), 
 def market_tenant_deciders(version_id: int, db: Session = Depends(get_db),
                            current_user=Depends(require_capability("tax_registry.read"))):
     return tcc_guidance.tenant_deciders(db, MarketAvailabilityService(db).get(version_id), current_user)
+
+
+@admin_router.post("/market-availability/batch/{action}",
+                   summary="Approve, reject or publish several markets of one country; each checked and recorded separately (MFA)")
+def decide_markets(action: Literal["approve", "reject", "publish"], data: MarketBatchRequest, db: Session = Depends(get_db),
+                   current_user=Depends(require_capability("tax_registry.approve"))):
+    from app.modules.tax import market_batch
+
+    reason = require_decision_reason(data.reason, action)
+    return market_batch.decide(db, current_user, data.ids, action, reason, before_change=lambda: require_tax_step_up(
+        db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code)))
 
 
 def _availability_action(action: str, capability: str, step_up: bool):

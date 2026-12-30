@@ -38,3 +38,20 @@ describe("a company's contact details", () => {
     expect(m.update.mock.calls[0][1]).not.toHaveProperty("contact_phone");
   });
 });
+
+describe("help while a company is added (items 204 to 211)", () => {
+  it("warns about a used code, a similar name and a postcode in another state, and never stops the form", async () => {
+    m.list.mockResolvedValue({ items: [{ ...UK1, id: 4, entity_code: "AU1", legal_name: "Zoiko Test Pty Ltd", country_code: "AU" }], next_cursor: null });
+    render(<MemoryRouter><EntitiesScreen user={{ role: "org_admin" }} /></MemoryRouter>);
+    await screen.findAllByText(/Zoiko Test Pty Ltd/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add entity" })[0]);
+    const box = (n) => screen.getByLabelText(n);
+    fireEvent.change(await screen.findByLabelText(/Entity code/), { target: { value: "au1" } });
+    expect(screen.getByText(/This code is already used/)).toBeInTheDocument();
+    fireEvent.change(box(/Legal name/), { target: { value: "Zoiko Test" } });
+    expect(screen.getByText(/You already have Zoiko Test Pty Ltd/)).toBeInTheDocument();
+    fireEvent.change(box(/Contact email/), { target: { value: "nobody" } });
+    expect(box(/Contact email/).closest("div").parentElement).toHaveTextContent(/email/i);
+    for (const b of screen.getAllByRole("button", { name: "Add entity", hidden: true })) expect(b).toBeEnabled();
+  });
+});

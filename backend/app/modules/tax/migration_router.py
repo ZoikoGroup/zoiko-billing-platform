@@ -44,7 +44,7 @@ def get_current_migration_viewer(current_user=Depends(get_current_user)):
 def list_migrations(seller_entity_id: Optional[int] = Query(None), db: Session = Depends(get_db),
                     organization_id: int = Depends(get_organization_id), viewer=Depends(get_current_migration_viewer)):
     tm.require_enabled(organization_id)
-    return {"items": tm.list_for(db, organization_id, seller_entity_id)}
+    return {"items": tm.list_for(db, organization_id, seller_entity_id, viewer)}
 
 
 @router.get("/readiness/{seller_entity_id}", summary="Readiness checklist for one seller")
@@ -64,7 +64,7 @@ def post_dry_run(seller_entity_id: int, limit: int = Query(10, ge=1, le=50), db:
 def post_request(body: RequestBody, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
                  admin=Depends(get_current_org_admin)):
     row = tm.request(db, organization_id, admin, body.seller_entity_id, body.effective_date, body.reason)
-    return tm.view(db, row)
+    return tm.view(db, row, admin)
 
 
 def _approve(approve_it: bool):
@@ -72,7 +72,7 @@ def _approve(approve_it: bool):
                 organization_id: int = Depends(get_organization_id), viewer=Depends(get_current_migration_viewer)):
         row = tm.approve(db, organization_id, viewer, migration_id, approve_it=approve_it, reason=body.reason,
                          confirm_self=body.confirm_self_approval)
-        return tm.view(db, row)
+        return tm.view(db, row, viewer)
     return handler
 
 
@@ -106,4 +106,4 @@ def post_rollback(migration_id: int, body: ReasonBody, db: Session = Depends(get
 def post_cancel(migration_id: int, body: ReasonBody, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
                 admin=Depends(get_current_org_admin)):
     tm.require_enabled(organization_id)
-    return tm.view(db, tm.cancel(db, organization_id, admin, migration_id, body.reason))
+    return tm.view(db, tm.cancel(db, organization_id, admin, migration_id, body.reason), admin)

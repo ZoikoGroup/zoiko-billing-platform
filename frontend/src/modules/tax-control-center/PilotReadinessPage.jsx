@@ -1,12 +1,13 @@
 import DateInput from "../../components/DateInput";
 import { useEffect, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
 import { Button, PageHeader } from "../../components/billing-ui";
 import RoleAccessNotice from "../../components/RoleAccessNotice";
 import { canReadConfiguration, platformRolesOf } from "../../config/roles";
 import { CERTIFICATION_READERS, RELEASE_SIGNATORY, TAX_PUBLISHER, canReadCertification, canReadTaxRegistry } from "./access";
+import PilotCompanies from "./PilotCompanies";
 import { getFilingPreview, getPilotReconciliations, getPilotTenants, getReadiness, tickTenantTest } from "./pilotService";
 import { CountryFlag, InlineError, MUTED, PANEL, STRONG, TaxStatusBadge, countryName, formatShortDate, formatShortDateTime } from "./shared";
 
@@ -86,7 +87,10 @@ export default function PilotReadinessPage() {
   const user = getStoredUser();
   const roles = platformRolesOf(user);
   const allowed = canReadCertification(roles);
-  const [country, setCountry] = useState(rememberedChoice);
+  const [params] = useSearchParams();
+  const linked = COUNTRIES.find((c) => c.key === params.get("country"))?.key;
+  const [country, setCountry] = useState(linked || rememberedChoice);
+  const [reload, setReload] = useState(0);
   const [data, setData] = useState(null);
   const [tenants, setTenants] = useState([]);
   const [recs, setRecs] = useState([]);
@@ -101,7 +105,8 @@ export default function PilotReadinessPage() {
       .then(([r, t, c]) => { if (alive) { setData(r); setTenants(t.items || []); setRecs(c.items || []); } })
       .catch((e) => alive && setError(e?.message || "Couldn't load pilot readiness."));
     return () => { alive = false; };
-  }, [allowed, country]);
+  }, [allowed, country, reload]);
+  useEffect(() => { if (linked) setCountry(linked); }, [linked]);
   if (!user) return <Navigate to="/login" replace />;
   if (!allowed) return <RoleAccessNotice title="Pilot readiness" roles={CERTIFICATION_READERS} />;
   const choose = (key) => {
@@ -173,11 +178,8 @@ export default function PilotReadinessPage() {
           ))}
         </section>
       )}
-      <section className={PANEL} aria-label="Pilot tenants">
-        <h2 className={`text-base font-semibold ${STRONG}`}>Pilot tenants</h2>
-        {tenants.length === 0 ? <p className={MUTED}>No pilot tenants are named. Everyone is unchanged.</p> : (
-          <ul className="text-sm">{tenants.map((t) => <li key={t.id}>Scope {t.scope_id}, tenant {t.organization_id}: {t.status}</li>)}</ul>)}
-      </section>
+      <PilotCompanies key={`pilots-${country}`} pilots={tenants.filter((t) => !t.country || t.country === country)} scopes={data?.items || []} place={countryName(COUNTRIES.find((c) => c.key === country).code)}
+        roles={roles} me={user.id} focus={params.get("pilot")} onChanged={() => setReload((n) => n + 1)} />
       <section className={PANEL} aria-label="Daily reconciliation">
         <h2 className={`text-base font-semibold ${STRONG}`}>Daily reconciliation</h2>
         {recs.length === 0 ? <p className={MUTED}>No reconciliation has run. It runs only for scopes that have pilot tenants.</p> : (

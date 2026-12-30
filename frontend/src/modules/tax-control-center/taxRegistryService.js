@@ -96,6 +96,8 @@ export function stagedRateAction(id, action, body = {}) {
 }
 
 // ── Market availability (P6) ────────────────────────────────────────────
+/** Item 223: action = approve | reject | publish; body = {ids, reason, code?}. Answers {items: [{id, label, result, message}]}. */
+export const decideMarkets = (action, body) => api.post(`${BASE}/market-availability/batch/${action}`, body);
 export const draftAvailability = (body) => api.post(`${BASE}/market-availability`, body);
 export const amendAvailability = (id, body) => api.patch(`${BASE}/market-availability/${id}`, body);
 

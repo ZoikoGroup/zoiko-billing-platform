@@ -57,9 +57,10 @@ describe("Set up Australia", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a company in Australia", hidden: true }));
     const form = screen.getByRole("form", { name: "New company", hidden: true });
     const put = (label, value) => fireEvent.change(within(form).getByLabelText(label), { target: { value } });
-    put(/Legal name/, "Banksia Pty Ltd"); put(/Short code \(for example AU1\)/, "AU2"); put(/^Address/, "1 George Street");
+    put(/Legal name/, "Banksia Pty Ltd"); put(/Short code \(for example AU1\)/, "AU2"); put(/Street address/, "1 George Street");
     put(/Town or city/, "Sydney"); put(/Postcode/, "2000"); put(/State or territory/, "NSW");
     fireEvent.submit(form);
+    fireEvent.click(within(screen.getByTestId("company-summary")).getByRole("button", { name: "Add company", hidden: true }));
     await waitFor(() => expect(m.entity).toHaveBeenCalledWith(expect.objectContaining({ country_code: "AU", subdivision_code: "NSW" })));
   });
 
@@ -69,6 +70,7 @@ describe("Set up Australia", () => {
     const states = screen.getByLabelText("State or territory");
     fireEvent.change(states, { target: { value: "VIC" } });
     expect(states).toHaveValue("VIC");
+    fireEvent.click(screen.getByRole("button", { name: "Change country", hidden: true }));     // the customer's own country is never asked again
     fireEvent.change(screen.getByLabelText("Country code"), { target: { value: "GB" } });
     expect(screen.getByLabelText("UK region")).toHaveValue("");
     expect(screen.queryByLabelText("State or territory")).toBeNull();

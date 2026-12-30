@@ -208,3 +208,28 @@ def test_filing_preview_refuses_other_countries_and_bad_periods(client_for, peop
     r = client_for(people["aud"]).get(f"{B}/scopes/{g['id']}/filing-preview",
                                       params={"period_start": "2026-11-30", "period_end": "2026-11-01"})
     assert r.status_code == 400
+
+
+# ── item 229 (29 Dec 2026): name and remove a pilot company, and see it in My actions ───────────────────────────
+
+def test_a_pilot_company_is_listed_by_name_and_waits_for_the_people_who_may_sign(client_for, people, db_session):
+    from app.modules.tax.certification_models import TaxCertificationEvent as Event
+
+    s = _scope(client_for, people)
+    org = make_organization(db_session, code="PLT9", name="Pilot Nine")
+    db_session.commit()
+    names = client_for(people["a"]).get(f"{B}/pilot/organizations")
+    assert (org.id, "PLT9") in {(o["id"], o["code"]) for o in names.json()["items"]}
+    assert client_for(people["pub"]).get(f"{B}/pilot/organizations").status_code == 403      # they can't name one
+    pid = _pilot(db_session, people, client_for, s["id"], org.id)
+    listed = lambda: client_for(people["a"]).get(f"{B}/pilot/tenants").json()["items"]  # noqa: E731
+    (row,) = listed()
+    assert row["organization_name"] == "Pilot Nine" and row["country"] == "UK" and row["scope_title"] and row["created_by_label"]
+    mine = lambda who: {r["key"]: r["group"] for r in client_for(people[who]).get("/api/super-admin/my-actions").json()["items"]}  # noqa: E731
+    assert mine("pub")[f"pilot:{pid}"] == "decide" and mine("b")[f"pilot:{pid}"] == "decide"
+    assert mine("c")[f"pilot:{pid}"] == "waiting"                                  # a signatory without G8
+    _activate(client_for, people, pid)
+    assert f"pilot:{pid}" not in mine("pub") and listed()[0]["publisher_label"]
+    assert client_for(people["a"]).post(f"{B}/pilot-tenants/{pid}/revoke", json={"reason": ""}).status_code == 422
+    assert client_for(people["a"]).post(f"{B}/pilot-tenants/{pid}/revoke", json={"reason": "The pilot ended"}).status_code == 200
+    assert listed() == [] and db_session.query(Event).filter(Event.scope_id == s["id"]).count() >= 3

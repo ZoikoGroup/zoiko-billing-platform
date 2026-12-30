@@ -21,6 +21,13 @@ export const decideTenantProposal = (item, approve, body = {}) => {
   return api.post(`${TAX}/${path}/${item.id}/${approve ? "approve" : "reject"}`, body);
 };
 
+// Item 231: a company's sale types and its move on one screen; each part is checked and recorded on its own.
+export const listTenantBundles = () => api.get(`${SA}/tenant-tax-approvals/bundles`);
+export const decideTenantBundle = (entityId, body) => api.post(`${SA}/tenant-tax-approvals/bundles/${entityId}/decide`, body);
+// Item 232: what policy approved, and taking one back.
+export const listPolicyApprovals = () => api.get(`${SA}/tenant-tax-approvals/by-policy`);
+export const reversePolicyApproval = (id, body) => api.post(`${SA}/tenant-tax-approvals/by-policy/${id}/reverse`, body);
+
 // D-R2-b: view-only evidence of a PENDING proposal; every call is audited server side.
 export const getTenantEvidenceReference = (item) => api.get(`${SA}/tenant-tax-approvals/${item.kind}/${item.id}/evidence`);
 

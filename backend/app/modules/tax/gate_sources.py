@@ -139,6 +139,20 @@ class GateSources:
                 out.append((f"cites {name}, whose usage rights are recorded as denied", False))
         return out
 
+    def fallbacks(self, row) -> list:
+        """Item 230, display only: [{gate, message}] for each source a gate names whose newer revision has no evidence yet, so
+        the reader sees which revision the gate rests on. It never refuses anything."""
+        out = []
+        for gate in MarketGate:
+            entry = (row.gates or {}).get(gate.name) or {}
+            for ref in dict.fromkeys(ref for ref, _, _ in self.cited(str(entry.get("evidence_ref") or ""))):
+                used = self.latest.get(ref)
+                newer = [i for i, r in self.rows.items() if r.handoff_ref == ref and used is not None and i > used and i not in self.retired]
+                if newer:
+                    out.append({"gate": gate.name,
+                                "message": f"Using {ref} rev {used}; rev {max(newer)} has no captured evidence yet"})
+        return out
+
     def _earlier_version(self, row, version_id: int) -> bool:
         """Whether that is a version of the same country, tax and class that was live before this one."""
         old = self.db.get(type(row), version_id)
@@ -181,4 +195,5 @@ def gate_errors(db: Session, row, *, repeats_published: bool = False) -> list:
 def with_warnings(db: Session, rows, view) -> list:
     """The API view of each market, plus `gate_warnings`: display only, worked out on every read, never stored."""
     register = GateSources(db)
-    return [{**view(r), "gate_warnings": [] if r.status in _CLOSED else register.findings(r)} for r in rows]
+    return [{**view(r), "gate_warnings": [] if r.status in _CLOSED else register.findings(r),
+             "source_fallbacks": [] if r.status in _CLOSED else register.fallbacks(r)} for r in rows]

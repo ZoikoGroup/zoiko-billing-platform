@@ -139,6 +139,7 @@ const TaxExceptionsPage = lazyRoute(() => import("./modules/billing/tax/exceptio
 // ZB-TAX-ARCH-001 Phase 5b: tenant Settings → Taxes (governance screens T1–T8).
 const TaxGovernancePage = lazyRoute(() => import("./modules/tax-governance/TaxGovernancePage"));
 const ApprovalsPage = lazyRoute(() => import("./modules/approvals/ApprovalsPage"));
+const MyActionsPage = lazyRoute(() => import("./modules/my-actions/MyActionsPage"));
 const FinanceControlsPage = lazyRoute(() => import("./modules/approvals/FinanceControlsPage"));
 
 const CommercialOrganizationsPage = lazyRoute(() => import("./modules/super-admin/OrganizationsPage"));
@@ -261,6 +262,7 @@ const BILLING_ROUTES = [
   { path: "/billing/tax/exceptions", element: <TaxExceptionsPage /> },
   { path: "/billing/tax/governance", element: <Navigate to="/billing/tax/governance/overview" replace /> },
   { path: "/billing/tax/governance/:section", element: <TaxGovernancePage /> },
+  { path: "/billing/my-actions", element: <MyActionsPage /> },
   { path: "/billing/approvals", element: <ApprovalsPage /> },
   { path: "/billing/finance/period-close", element: <FinanceControlsPage /> },
   { path: "/billing/collections-receivables", element: <CollectionsReceivablesPage /> },
@@ -332,6 +334,7 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/webhook-inbox", element: <WebhookInboxPage /> },
   { path: "/super-admin/ops-health", element: <OpsHealthPage /> },
   { path: "/super-admin/role-alignment", element: <RoleAlignmentPage /> },
+  { path: "/super-admin/my-actions", element: <MyActionsPage /> },
   { path: "/super-admin/rollout-controls", element: <RolloutControlsPage /> },
   { path: "/super-admin/platform-roles", element: <PlatformRolesPage /> },
   { path: "/super-admin/zoiko-staff", element: <PlatformStaffPage /> },

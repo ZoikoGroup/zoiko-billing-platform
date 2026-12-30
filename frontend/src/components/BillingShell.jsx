@@ -20,6 +20,7 @@ import {
   Tags,
   CreditCard,
   Layers,
+  ListChecks,
   ListFilter,
   Percent,
   DollarSign,
@@ -63,6 +64,7 @@ import { FINANCE_APPROVER_ALLOWED_PREFIXES, ROLE_LABELS, financeApproverMayOpen,
 import useCockpitStatus from "../hooks/useCockpitStatus";
 import useIsDesktopViewport from "../hooks/useIsDesktopViewport";
 import TopBar from "./TopBar";
+import NextStepPanel, { useNextStepOpen } from "../modules/my-actions/NextStepPanel";
 import PrivilegedSessionBanner from "./PrivilegedSessionBanner";
 import TriageStrip from "./TriageStrip";
 import CommandPalette from "./CommandPalette";
@@ -225,6 +227,7 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
   {
     label: "Command Center",
     items: [
+      { label: "My actions", href: "/super-admin/my-actions", icon: ListChecks },
       // The hub opens the governance, tenant-health, notifications and launch-readiness pages (its lenses and bell link).
       { label: "Command Center Hub", href: "/super-admin/command-center", icon: Gauge,
         match: ["/super-admin/governance", "/super-admin/tenant-health", "/super-admin/notifications", "/super-admin/launch-readiness"] },
@@ -387,6 +390,7 @@ export const FOOTER_NAV_ITEMS = [
 // Approvals inbox (16 Dec 2026): the Org Admin sees it, the Finance Approver decides in it. `badge` shows the waiting count.
 export const APPROVALS_NAV_ITEM = { label: "Approvals", href: "/billing/approvals", icon: ClipboardCheck, badge: true };
 // Period close and approval limits, shown only while the server says the person may use them.
+export const MY_ACTIONS_NAV_ITEM = { label: "My actions", href: "/billing/my-actions", icon: ListChecks };
 export const FINANCE_CONTROLS_NAV_ITEM = { label: "Finance controls", href: "/billing/finance/period-close", icon: Scale };
 
 // A Finance Approver sees only what they can use: the inbox, finance controls, invoices / customers / notes to read, the
@@ -801,7 +805,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   // approvals, workspace, every section, footer), so no page lights up two items or the wrong one.
   const currentHref = pickCurrent([
     ...(showOrgNav ? visibleTop : []),
-    ...(showApprovals ? [APPROVALS_NAV_ITEM] : []),
+    ...(showApprovals ? [MY_ACTIONS_NAV_ITEM, APPROVALS_NAV_ITEM] : []),
     ...(showFinanceControls ? [FINANCE_CONTROLS_NAV_ITEM] : []),
     ...(showWorkspace ? WORKSPACE_NAV_ITEMS : []),
     ...sectionsForRole.flatMap((section) => section.children || [section]),
@@ -902,6 +906,9 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 
         {showApprovals || showFinanceControls ? (
           <div className={`${finance ? "mb-4" : "mb-6"} space-y-1.5`} data-testid="finance-nav">
+            {showApprovals ? (
+              <MenuItem item={MY_ACTIONS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
+            ) : null}
             {showApprovals ? (
               <MenuItem item={APPROVALS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
                 badgeCount={approvalsWaiting} />
@@ -1147,6 +1154,7 @@ export default function BillingShell({ children }) {
   const sidebarCollapsed = isSuperAdmin && collapsed;
   // Below lg the sidebar is an off-canvas drawer; at lg+ it is always shown.
   const isDesktopNav = useIsDesktopViewport(1024);
+  const [nextStepOpen, setNextStepOpen] = useNextStepOpen();
   const drawerOpen = sidebarOpen && !isDesktopNav;
   const asideRef = useRef(null);
 
@@ -1233,7 +1241,7 @@ export default function BillingShell({ children }) {
         </aside>
 
         {/* Main billing workspace — flex-1, scrolls independently */}
-        <main className={`flex-1 min-w-0 pt-[65px] ${drawerOpen ? "overflow-y-hidden" : "overflow-y-auto"} ${sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-72"}`}>
+        <main className={`relative flex-1 min-w-0 pt-[65px] ${drawerOpen ? "overflow-y-hidden" : "overflow-y-auto"} ${sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-72"}`}>
           {role === "super_admin" && (
             <>
               <PrivilegedSessionBanner />
@@ -1249,7 +1257,7 @@ export default function BillingShell({ children }) {
               the TopBar; kept so page endings don't shift). */}
           {/* overflow-x: clip avoids turning this element into a scroll container,
               which would prevent sticky page bars from pinning to <main>. */}
-          <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8">
+          <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:has-[[data-testid=next-step-panel]]:pr-[20.5rem]">
             {/* Super-admin page headers all take the sidebar's navy. */}
             <NoAccessNotice />
             <MfaOffBanner role={role} path={shellPath} />
@@ -1276,6 +1284,7 @@ export default function BillingShell({ children }) {
                 )}
               </Suspense>
             </PageHeaderAccentContext.Provider>
+            {lock.locked || lock.checking ? null : <NextStepPanel role={role} open={nextStepOpen} onOpen={setNextStepOpen} />}
           </div>
         </main>
 
