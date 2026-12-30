@@ -18,10 +18,10 @@ from app.core.exceptions import BadRequestException, ConflictException, NotFound
 from app.modules.auth.models import User
 from app.modules.billing.models import BillingCustomer, CreditNote, CreditNoteStatus, Refund, RefundStatus, WriteOff, WriteOffStatus
 from app.modules.tax.decision_reason import DECISION_REASON_MIN
-from app.modules.tax import inbox_tax_requests
+from app.modules.tax import inbox_tax_requests, number_check
 from app.modules.tax.enums import TenantApprovalStatus
 from app.modules.tax.finance_approvals import KIND_LABEL as HELD_LABEL, FinanceApprovalRequest
-from app.modules.tax.models import EntityTaxActivation, EntityTaxRegistration
+from app.modules.tax.models import EntityTaxActivation, EntityTaxRegistration, SellerLegalEntity
 from app.modules.tax.tenant_tax_service import TenantTaxService, view_activation, view_registration
 
 TABS = ("tax", "credit", "debit", "export", "period")
@@ -203,6 +203,10 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         diff = ([{"field": "Registration", "old": None, "new": f"New, status {changes.get('status', 'ACTIVE')}"}] if new_record else
                 _number_check_diff(changes) or
                 [{"field": k.replace("_", " "), "old": _plain(v.get(k)), "new": changes[k]} for k in sorted(changes)])
+        if v["certificates"]:                                     # part of the version: swapped while under review = look again
+            newest = v["certificates"][-1]
+            diff = diff + [{"field": "Certificate", "old": None, "new": (newest["filename"] or "attached")
+                            + (f" (replaced, version {newest['version']})" if newest["version"] > 1 else "")}]
         items.append(_item(
             "registration", r.id, "New tax registration" if new_record else "Change to a tax registration",
             f"{v['jurisdiction_code'] or v['country_code'] or ''} {v['tax_type'] or ''} {v['registration_number']}".strip(),
@@ -210,6 +214,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
             impact="Tax is charged under this registration only after approval." if new_record else
             "The registration stays as it is until you approve.",
             consequence="Approving makes this registration effective for tax. Rejecting leaves it not effective."))
+        items[-1]["number_check"] = number_check.advice(r, db.get(SellerLegalEntity, r.seller_entity_id))  # item 326: flags in approval_advice
 
     # Activations: step 1 of 2 (Zoiko's tax approver decides after this)
     for a in db.query(EntityTaxActivation).filter(

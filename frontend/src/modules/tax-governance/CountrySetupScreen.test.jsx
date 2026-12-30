@@ -117,7 +117,7 @@ describe("Set up a country", () => {
     renderScreen();
     await chooseUk();
     fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB123456789" } });
-    fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: "2026-01-01" } });
+    fireEvent.change(screen.getByLabelText(/Effective date of registration \(from the VAT certificate\)/), { target: { value: "2026-01-01" } });
     m.detail.mockResolvedValue(detail({ registration: { registration_id: 1, number: "•••••6789", state: "waiting",
       waiting_for: "your Finance Approver", valid_from: "2026-01-01" } }));
     fireEvent.click(screen.getByRole("button", { name: "Save number" }));

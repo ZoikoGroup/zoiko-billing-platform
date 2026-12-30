@@ -174,6 +174,7 @@ ENDPOINTS = [
     ("einvoice obligation reject", "POST", T + "/einvoice-obligations/{obligation_id}/reject", {"reason": "x"}),
     ("legal entity get", "GET", T + "/legal-entities/{entity_id}", None),
     ("legal entity patch", "PATCH", T + "/legal-entities/{entity_id}", {"legal_name": "Hijack"}),
+    ("legal entity checked name", "POST", T + "/legal-entities/{entity_id}/use-checked-name", {"name": "Hijack"}),
     ("legal entity delete", "DELETE", T + "/legal-entities/{entity_id}", None),
     ("legal entity default", "POST", T + "/legal-entities/{entity_id}/set-default", None),
     ("legal entity regime", "POST", T + "/legal-entities/{entity_id}/regime",
@@ -257,6 +258,24 @@ def test_tenant_b_cannot_record_or_read_a_number_check_of_tenant_a(client_for, w
             assert client.post(url, **form).status_code == 404
 
 
+def test_tenant_b_cannot_replace_or_read_a_certificate_of_tenant_a(client_for, world):
+    """Item 325: replacing is a form with a file, so it has its own test too."""
+    base = f"{T}/registrations/{world['ids']['registration_id']}"
+    file = lambda extra: {"file": ("c.pdf", b"%PDF-1.4 " + SECRET.encode() + extra, "application/pdf")}  # noqa: E731
+    form = lambda extra: {"data": {"reason": "The first scan was unreadable"}, "files": file(extra)}      # noqa: E731
+    admin = client_for(next(u for u in world["a_users"] if u.role.value == "org_admin"))
+    first = admin.post(f"{base}/evidence", files=file(b" 1"))
+    assert first.status_code in (200, 201), first.text                       # control: A's own registration
+    assert admin.post(f"{base}/certificate/replace", **form(b" 2")).status_code == 200
+    assert SECRET in admin.get(f"{base}/certificates/1").text and SECRET in admin.get(f"{base}/certificates/2").text
+    for user in world["b_users"]:
+        client = client_for(user)
+        for r in (client.post(f"{base}/certificate/replace", **form(b" 3")), client.get(f"{base}/certificates/1"), client.get(f"{base}/certificates/2")):
+            assert r.status_code in (403, 404) and SECRET not in r.text, f"{user.role.value}: {r.status_code} {r.text[:150]}"
+        if user.role.value == "org_admin":
+            assert client.post(f"{base}/certificate/replace", **form(b" 3")).status_code == 404
+
+
 def test_payment_methods_of_another_tenants_customer_is_404_not_400(client_for, world):
     """R3 follow-up 3: the customer lookup comes before the Stripe connection check, so tenant B always gets 404."""
     url = B + "/stripe/customers/{customer_id}/payment-methods".format(**world["ids"])
@@ -292,6 +311,9 @@ def test_platform_routes_refuse_tenant_users(client_for, world):
 COVERAGE_EXEMPT = {
     "test_tenant_b_cannot_record_or_read_a_number_check_of_tenant_a": [
         "/api/v1/tax/registrations/{registration_id}/number-check", "/api/v1/tax/registrations/{registration_id}/number-check/file",
+    ],
+    "test_tenant_b_cannot_replace_or_read_a_certificate_of_tenant_a": [
+        "/api/v1/tax/registrations/{registration_id}/certificate/replace", "/api/v1/tax/registrations/{registration_id}/certificates/{version}",
     ],
     "UK Part D set-up routes (23 Dec 2026): the path parameter is a country code such as GB, not a record id; the "
     "seller_entity_id they take is looked up in the caller's organization (another tenant's company is 404), driven in "

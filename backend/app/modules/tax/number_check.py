@@ -3,19 +3,101 @@ the page showed, with a screenshot or PDF. This app calls nobody. The record is 
 organization has a Finance Approver it waits for them like every other change, and the person who recorded it can't approve it."""
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, time, timezone
+from difflib import SequenceMatcher
 from typing import Optional
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
-from app.modules.tax.enums import VerificationStatus
-from app.modules.tax.models import EntityTaxRegistration, TaxEvidenceFile
+from app.modules.tax.enums import RegistrationStatus, VerificationStatus
+from app.modules.tax.models import EntityTaxRegistration, SellerLegalEntity, TaxEvidenceFile
 
 #: country -> (the method kept on the registration, where a person looks the number up)
 PLACES = {"GB": ("MANUAL_HMRC", "HMRC: check a UK VAT number"), "AU": ("MANUAL_ABN_LOOKUP", "ABN Lookup")}
 METHODS = {method: place for method, place in PLACES.values()}
+SHORT = {"GB": "HMRC", "AU": "ABN Lookup"}
 RESULTS = {"valid": VerificationStatus.VERIFIED, "not_valid": VerificationStatus.NOT_VALID, "review": VerificationStatus.REVIEW_REQUIRED}
+
+
+_WORDS = {"limited": "ltd", "proprietary": "pty", "company": "co", "and": "", "street": "st", "road": "rd", "avenue": "ave", "lane": "ln",
+          "square": "sq", "suite": "ste", "level": "lvl"}
+
+
+def _words(text: Optional[str]) -> list:
+    """Lower case, no punctuation, one spelling for Ltd, Pty, Street and the like."""
+    clean = re.sub(r"[^\w\s]", "", re.sub(r"[-/,&]", " ", (text or "").casefold()))
+    return [w for w in (_WORDS.get(w, w) for w in clean.split()) if w]
+
+
+def _country(row: EntityTaxRegistration) -> str:
+    return (row.country_code or (row.jurisdiction.country_code or row.jurisdiction.code if row.jurisdiction else "") or "").split("-")[0]
+
+
+def _by_hand(said) -> Optional[dict]:
+    return said if isinstance(said, dict) and said.get("source") == "recorded by a person" else None
+
+
+def _address_differs(country: str, shown: str, entity: SellerLegalEntity) -> bool:
+    """HMRC shows the full address; ABN Lookup shows only the state and postcode. Only what the company has recorded is compared."""
+    joined = "".join(_words(shown))
+    postcode = "".join(_words(entity.postal_code))
+    if postcode and postcode not in joined:
+        return True
+    if country == "AU":
+        state = (entity.subdivision_code or "").split("-")[-1].casefold()
+        return bool(state) and state not in _words(shown)
+    seen = set(_words(shown))
+    return any(w not in seen for w in _words(entity.address_line1) + _words(entity.city))
+
+
+def advice(row: EntityTaxRegistration, entity: Optional[SellerLegalEntity]) -> list:
+    """What the Finance Approver should look at before deciding (item 326), in words. It never blocks a decision."""
+    country = _country(row)
+    if country not in PLACES or entity is None:
+        return []
+    said = _by_hand((row.pending_changes or {}).get("verification_response")) or _by_hand(row.verification_response)
+    if said is None:
+        return ["No number check recorded yet"]
+    place, name, address, out = SHORT[country], said.get("name"), said.get("address"), []
+    if name and _words(name) != _words(entity.legal_name):
+        out.append(f"Differs: name. {place} shows \u201c{name}\u201d; the company's legal name is \u201c{entity.legal_name}\u201d.")
+    if address and _address_differs(country, address, entity):
+        ours = ", ".join(filter(None, (entity.address_line1, entity.address_line2, entity.city, entity.postal_code)))
+        out.append(f"Differs: address. {place} shows \u201c{address}\u201d; the company's address is \u201c{ours}\u201d.")
+    return out
+
+
+def name_as_checked(entity: SellerLegalEntity) -> Optional[dict]:
+    """Item 327: the name the newest approved check shows, when it is the company's name in another spelling or case.
+    A clearly different name is not offered: that is for a person to look into, not to copy."""
+    db = object_session(entity)
+    if db is None or entity.country_code not in PLACES:
+        return None
+    checks = [s for s in (_by_hand(r.verification_response) for r in db.query(EntityTaxRegistration).filter(
+        EntityTaxRegistration.organization_id == entity.organization_id, EntityTaxRegistration.seller_entity_id == entity.id,
+        EntityTaxRegistration.status == RegistrationStatus.ACTIVE).order_by(EntityTaxRegistration.id)
+        if _country(r) == entity.country_code) if s and s.get("result") == "valid" and s.get("name")]
+    if not checks:
+        return None
+    said = max(checks, key=lambda s: s.get("checked_on") or "")
+    ours, theirs = " ".join(_words(entity.legal_name)), " ".join(_words(said["name"]))
+    if said["name"] == entity.legal_name or (ours != theirs and SequenceMatcher(None, ours, theirs).ratio() < 0.8):
+        return None
+    return {"name": said["name"], "place": SHORT[entity.country_code], "checked_on": said.get("checked_on")}
+
+
+def use_checked_name(db: Session, organization_id: int, actor_id: int, entity_id: int, *, name: str) -> SellerLegalEntity:
+    """One click by an Org Admin. `name` is what the screen offered, so a newer check can't slip in unseen."""
+    from app.modules.tax.legal_entity_service import LegalEntityService
+
+    service = LegalEntityService(db)
+    offer = name_as_checked(service.get_entity(entity_id, organization_id))
+    if offer is None or offer["name"] != name:
+        raise BadRequestException("The name offered here has changed. Reload the page and look again.")
+    return service.update_entity(entity_id, organization_id, actor_id, legal_name=name,
+                                 audit_note=f"The name as {offer['place']} shows it, from the number check of {offer['checked_on']}")
 
 
 def _row(db: Session, organization_id: int, registration_id: int) -> EntityTaxRegistration:

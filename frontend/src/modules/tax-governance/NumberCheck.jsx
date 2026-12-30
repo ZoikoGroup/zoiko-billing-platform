@@ -5,6 +5,7 @@ import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "
 import { shortDate } from "../../utils/dateText";
 import { MUTED, STRONG } from "../tax-control-center/shared";
 import { recordNumberCheck } from "./smartHelpService";
+import { CHECK_DAY_WARNING } from "./registrationDate";
 
 /* Item 245: a person looked the number up at HMRC or ABN Lookup and records what the page showed, with a screenshot or PDF.
  * The app calls nobody. Where the organization has a Finance Approver, the record waits for them. */
@@ -30,7 +31,8 @@ function CheckForm({ registration, onClose, onDone }) {
     <FormModal open onClose={onClose} onSubmit={submit} busy={busy} error={error} title={`Record a check of ${registration.registration_number}`} submitLabel="Save the check"
       description={`Look the number up on ${placeOf(registration)} yourself, then write down what the page showed. The app does not look it up for you.`}>
       <FormGrid>
-        <Field label="Day of the check" htmlFor={`${id}-d`} required><DateInput id={`${id}-d`} className={FORM_CONTROL_CLASS} value={form.checked_on} max={today} required onChange={(e) => set({ checked_on: e.target.value })} /></Field>
+        <Field label="Day of the check" htmlFor={`${id}-d`} required><DateInput id={`${id}-d`} className={FORM_CONTROL_CLASS} value={form.checked_on} max={today} required onChange={(e) => set({ checked_on: e.target.value })} />
+          {form.checked_on && form.checked_on === registration.valid_from ? <p role="status" className="mt-1 text-xs font-medium text-amber-900">The registration is recorded as starting on this same day. {CHECK_DAY_WARNING}. Look at the certificate.</p> : null}</Field>
         <Field label="What the page showed" htmlFor={`${id}-r`} required><Select id={`${id}-r`} value={form.result} placeholder="Choose…" options={RESULTS} onChange={(result) => set({ result })} /></Field>
         <Field label="Name shown" htmlFor={`${id}-n`} required={form.result === "valid"}><input id={`${id}-n`} autoComplete="off" className={FORM_CONTROL_CLASS} maxLength={255} value={form.name} onChange={(e) => set({ name: e.target.value })} /></Field>
         <Field label="Address shown (optional)" htmlFor={`${id}-a`}><input id={`${id}-a`} autoComplete="off" className={FORM_CONTROL_CLASS} maxLength={500} value={form.address} onChange={(e) => set({ address: e.target.value })} /></Field>

@@ -85,7 +85,7 @@ describe("GSTIN on seller registrations", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "5" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: BAD } });
     expect(await within(dialog).findByText(/check character/)).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText(/^Valid from/), { target: { value: "2025-01-01" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Effective date of registration \(from the registration certificate\)/), { target: { value: "2025-01-01" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add registration" }));
     await waitFor(() => expect(svc.createRegistration).toHaveBeenCalledWith(expect.objectContaining({ registration_number: BAD })));
   });

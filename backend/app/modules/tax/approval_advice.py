@@ -115,6 +115,8 @@ def _flags(facts: _Facts, item: dict) -> List[dict]:
         add("warning", item["warning"])
     if item.get("needs_mfa"):
         add("needs_code", "It needs a code from your authenticator app.")
+    for text in item.get("number_check") or []:              # item 326: no check yet, or a name or address that differs
+        add("number_check", text)
     if kind not in MONEY_TYPES:
         add("wider", _WIDER.get(kind, _WIDER_DEFAULT))
         return out

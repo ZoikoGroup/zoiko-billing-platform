@@ -822,7 +822,8 @@ def attach_obligation_evidence(db, organization_id: int, actor_id: int, kind: st
     if kind == "legal_basis" and row.status != TenantApprovalStatus.PROPOSED:
         raise BadRequestException(f"Legal basis {row.id} is {row.status.name}; evidence is attached while proposed.")
     if row.evidence_file_id is not None:
-        raise BadRequestException("This record already has its evidence document; it is write-once.")
+        raise BadRequestException("This record already has its evidence document; it is write-once."
+                                  + (" Use Replace, with a reason." if kind == "registration" else ""))
     stored = store_evidence_file(db, organization_id, actor_id, content=content, media_type=media_type,
                                  filename=filename, expected_sha256=expected_sha256)
     row.evidence_file_id = stored.id
@@ -839,7 +840,12 @@ def obligation_evidence(db, organization_id: int, kind: str, record_id: int):
 
     model = EntityTaxRegistration if kind == "registration" else EntityTaxLegalBasis
     row = db.query(model).filter(model.id == record_id, model.organization_id == organization_id).first()
-    stored = db.get(TaxEvidenceFile, row.evidence_file_id) if row is not None and row.evidence_file_id else None
+    if kind == "registration" and row is not None:
+        from app.modules.tax.registration_certificate import current
+
+        stored = current(db, row)                                 # item 325: the newest certificate
+    else:
+        stored = db.get(TaxEvidenceFile, row.evidence_file_id) if row is not None and row.evidence_file_id else None
     if stored is None or stored.organization_id != organization_id:
         raise NotFoundException("Evidence", record_id)
     return stored
@@ -863,6 +869,16 @@ def _number_check(row: EntityTaxRegistration) -> Optional[dict]:
     return {k: said.get(k) for k in ("place", "checked_on", "result", "name", "address", "filename")}
 
 
+def _certificates(row: EntityTaxRegistration) -> list:
+    """Every certificate the registration has had, oldest first (item 325)."""
+    from sqlalchemy.orm import object_session
+
+    from app.modules.tax.registration_certificate import history
+
+    db = object_session(row) if row.evidence_file_id else None
+    return history(db, row) if db is not None else []
+
+
 def view_registration(row: EntityTaxRegistration) -> dict:
     return {
         "id": row.id, "seller_entity_id": row.seller_entity_id, "jurisdiction_id": row.jurisdiction_id,
@@ -874,7 +890,7 @@ def view_registration(row: EntityTaxRegistration) -> dict:
         "verification_method": row.verification_method, "verified_at": row.verified_at,
         "number_check": _number_check(row),
         "verification_expires_at": row.verification_expires_at, "evidence_ref": row.evidence_ref,
-        "evidence_attached": row.evidence_file_id is not None,
+        "evidence_attached": row.evidence_file_id is not None, "certificates": _certificates(row),
         "notes": row.notes, "created_by": row.created_by, "created_at": row.created_at,
         "check_state": row.check_state, "pending_changes": row.pending_changes,
         "check_proposed_by": row.check_proposed_by, "checked_by": row.checked_by, "checked_at": row.checked_at,

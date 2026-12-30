@@ -27,6 +27,8 @@ export const listTaxCodes = () => api.get(`${T}/tax-codes`);
 export const listLegalEntities = ({ cursor } = {}) => api.get(`${T}/legal-entities`, page({ cursor }));
 export const createLegalEntity = (body) => api.post(`${T}/legal-entities`, body);
 export const updateLegalEntity = (id, body) => api.patch(`${T}/legal-entities/${id}`, body);
+/** Item 327: the name offered on the company, as HMRC or ABN Lookup shows it. */
+export const applyCheckedName = (id, name) => api.post(`${T}/legal-entities/${id}/use-checked-name`, { name });
 export const setDefaultLegalEntity = (id) => api.post(`${T}/legal-entities/${id}/set-default`);
 export const getRegimeEligibility = (id) => api.get(`${T}/legal-entities/${id}/regime-eligibility`);
 export const proposeRegimeChange = (id, body) => api.post(`${T}/legal-entities/${id}/regime`, body);
@@ -49,6 +51,15 @@ export function uploadEvidence(kind, id, file, sha256) {
   if (sha256) form.append("sha256", sha256);
   return api.post(`${T}/${kind}/${id}/evidence`, form);
 }
+
+/** Item 325: the replaced file is kept; the reason goes to the audit log. */
+export function replaceCertificate(id, file, reason) {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("reason", reason);
+  return api.post(`${T}/registrations/${id}/certificate/replace`, form);
+}
+export const getCertificateFile = (id, version) => api.get(`${T}/registrations/${id}/certificates/${version}`, { responseType: "blob" });
 
 // ── T4 activations ─────────────────────────────────────────────────────
 export const listActivations = ({ seller_entity_id, cursor } = {}) =>

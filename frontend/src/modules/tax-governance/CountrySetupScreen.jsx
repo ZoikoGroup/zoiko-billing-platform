@@ -21,6 +21,7 @@ import {
   recordSetupRegistration, requestSetupSaleTypes, setEntityNumbering, updateLegalEntity,
 } from "./governanceService";
 import MigrationPanel from "./MigrationPanel";
+import { CHECK_DAY_WARNING, EFFECTIVE_DATE_HINT, effectiveDateLabel, looksLikeCheckDay } from "./registrationDate";
 import { applyOldCountry } from "./smartHelpService";
 
 /* UK Part D, D3 and D4: "Set up a country". One page: choose the country, the company, its VAT number, what it sells,
@@ -504,8 +505,9 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
           onChange={(e) => setNumber(e.target.value)} />
       </Field>
       {!rec && (
-        <Field label="Registered from" htmlFor={`${id}-vfrom`} required hint="The date on your registration certificate.">
+        <Field label={effectiveDateLabel(country)} htmlFor={`${id}-vfrom`} required hint={EFFECTIVE_DATE_HINT}>
           <DateInput id={`${id}-vfrom`} className={FORM_CONTROL_CLASS} required value={from} max={today()} onChange={(e) => setFrom(e.target.value)} />
+          {looksLikeCheckDay(from) && <p role="status" className="mt-1 text-xs font-medium text-amber-900">{CHECK_DAY_WARNING}</p>}
         </Field>
       )}
       <div className="sm:col-span-2"><Button type="submit" variant="primary" loading={busy}>{rec ? "Confirm number" : "Save number"}</Button></div>
