@@ -142,6 +142,31 @@ def build_currency_rates(db: Session, organization_id: int, base_currency: Optio
     return rates
 
 
+def conversion_details(db: Session, organization_id: int, currencies: List[str]) -> Dict[str, Any]:
+    """Item 267: the base currency and, for each other currency, the saved rate converted totals use and its date. `rate` None =
+    no rate is saved, so converted totals count that currency 1 to 1 and the screen has to say so."""
+    from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+
+    base = BillingConfigurationService(db).get_default_currency(organization_id)
+    exchange = ExchangeRateService(db)
+    config = exchange.repo.get_currency_view(organization_id)
+    rates = []
+    for currency in currencies:
+        if not currency or currency == base:
+            continue
+        rate = saved = None
+        try:
+            rate, _, saved = exchange._get_cached_rate(config, currency, base)
+            if rate is None:
+                rate, _, saved = exchange._get_legacy_rate(config, currency, base)
+        except Exception:  # noqa: BLE001 - the dashboard still shows its per-currency figures
+            rate = None
+        rates.append({"currency": currency, "rate": float(rate) if rate is not None else None,
+                      "date": saved.date().isoformat() if rate is not None and saved is not None else None})
+    return {"base": base, "rates": rates}
+
+
 def base_money(db: Session, organization_id: int):
     """R2-15: returns f(value) -> JSON number quantized (Decimal, half-up) to the org base currency's minor units.
     For analytics queries that sum amounts converted with the cached rates: the SQL sum is exact, the rate
@@ -288,6 +313,21 @@ class BillingMetrics:
         return int(self.db.query(func.count(Invoice.id)).filter(
             *self._invoice_filters(overdue_invoice_clause(), customer_id)
         ).scalar() or 0)
+
+    def by_currency(self, start: Optional[date] = None, end: Optional[date] = None) -> List[Dict[str, Any]]:
+        """Item 267: billed revenue, outstanding and overdue in each invoice currency, never converted. The same rows as
+        billed_revenue(), outstanding() and overdue(), so converting each figure and adding them gives those totals."""
+        out: Dict[str, Dict[str, Any]] = {}
+
+        def add(key, column, *filters):
+            for currency, amount in self.db.query(Invoice.currency, func.coalesce(func.sum(column), 0)).filter(*filters).group_by(Invoice.currency):
+                row = out.setdefault(currency or "", {"currency": currency or None, "revenue": 0, "outstanding": 0, "overdue": 0})
+                row[key] = money_json(Decimal(str(amount or 0)), currency)
+
+        add("revenue", Invoice.total_amount, *self._invoice_filters(billed_invoice_clause(), None, start, end))
+        add("outstanding", Invoice.balance_due, *self._invoice_filters(open_invoice_clause(), None))
+        add("overdue", Invoice.balance_due, *self._invoice_filters(overdue_invoice_clause(), None))
+        return sorted(out.values(), key=lambda r: r["currency"] or "")
 
     # ── per customer ─────────────────────────────────────────────────────
 

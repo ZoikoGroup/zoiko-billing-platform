@@ -298,6 +298,7 @@ class OrganizationDirectoryService:
                 "email": u.email,
                 "first_name": u.first_name,
                 "last_name": u.last_name,
+                "role": u.role.value.lower(),
                 "is_active": bool(u.is_active),
                 "is_verified": bool(u.is_verified),
                 "last_login_at": u.last_login_at,

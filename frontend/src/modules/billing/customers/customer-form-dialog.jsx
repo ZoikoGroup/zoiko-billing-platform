@@ -18,7 +18,7 @@
  */
 
 import FullLabelSelect from "../../../components/FullLabelSelect";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, CreditCard, FileText, MapPin, Receipt, Users } from "lucide-react";
 import {
   Button,
@@ -34,11 +34,14 @@ import {
 import { useSellerEntities } from "../tax/seller-entity-picker";
 import { CompanyField } from "../products/ProductTaxFields";
 import { SubscriptionLimitReached } from "../../../components/billing-shared";
-import { getCurrencySelectOptions, getCountrySelectOptions, amountInputProps } from "../../../utils/currency";
+import { getCountrySelectOptions, getCurrencyForCountry, amountInputProps } from "../../../utils/currency";
+import { CountryPicker, CurrencyPicker } from "../../../components/OptionPicker";
 import { getCustomerTaxFields } from "../utils/countryIntelligence";
 import { nameFieldError } from "../../../utils/text-validation";
-import { STATE_COUNTRIES, STATE_LABEL, countryCodeOf, customerAddress, splitAddress, statesFor, withAddress } from "../../../utils/addressHelp";
-import AddressAssist from "../../tax-governance/AddressAssist";
+import { changeBillingCountry, countryCodeOf, customerAddress, withAddress } from "../../../utils/addressHelp";
+import BillingAddressFields from "./billing-address-fields";
+import { getKnownTowns } from "../../tax-governance/smartHelpService";
+import { Suggest } from "../../tax-governance/AddressAssist";
 import { phoneInput, phoneProblem, PHONE_HINT } from "../../../utils/phone-rules";
 
 const CUSTOMER_TYPES = [
@@ -87,7 +90,6 @@ function customerFieldErrors(values) {
  *  loading, error, limitError, onDismissLimit
  *  singular, plural, defaultCustomerType, requireBillingAddress, requireTaxId
  *  paymentTermsCreditDays   PAYMENT_TERMS_CREDIT_DAYS map
- *  onBillingCountryChange   the page's existing billing-country handler (currency prompt)
  */
 export default function CustomerFormDialog({
   mode,
@@ -106,7 +108,6 @@ export default function CustomerFormDialog({
   requireBillingAddress,
   requireTaxId,
   paymentTermsCreditDays,
-  onBillingCountryChange,
 }) {
   const isCreate = mode === "create";
   const idp = isCreate ? "customer-new" : "customer-edit";
@@ -153,6 +154,7 @@ export default function CustomerFormDialog({
     <Field label={label} htmlFor={`${idp}-${field}`} required={required} error={fieldErrors[field]} hint={hint}>
       <input
         id={`${idp}-${field}`}
+        autoComplete="off"
         type={type}
         aria-label={ariaLabel}
         aria-required={required || undefined}
@@ -167,12 +169,7 @@ export default function CustomerFormDialog({
 
   const countrySelect = (field, label, onChange) => (
     <Field label={label} htmlFor={`${idp}-${field}`}>
-      <FullLabelSelect id={`${idp}-${field}`} value={values[field] || ""} onChange={onChange || set(field)} className={SELECT_CLASS}>
-        <option value="">Select Country</option>
-        {getCountrySelectOptions().map((c) => (
-          <option key={c.code} value={c.value}>{c.label}</option>
-        ))}
-      </FullLabelSelect>
+      <CountryPicker id={`${idp}-${field}`} value={values[field] || ""} onChange={onChange || ((v) => setValues((p) => ({ ...p, [field]: v })))} className={SELECT_CLASS} />
     </Field>
   );
 
@@ -183,13 +180,25 @@ export default function CustomerFormDialog({
     const next = withAddress(p, patch, country || countryCodeOf(p.billing_country));
     return p.shipping_same_as_billing ? { ...next, shipping_address: next.billing_address } : next;
   });
-  const addressField = (field, label) => (
-    <Field label={label} htmlFor={`${idp}-billing-${field}`}>
-      <input id={`${idp}-billing-${field}`} value={address[field]} onChange={(e) => setAddress({ [field]: e.target.value })} className={FORM_CONTROL_CLASS} />
-    </Field>
-  );
-
   const taxFields = getCustomerTaxFields(values.billing_country);
+
+  // Item 260: another country takes out what only the old one has, says so, and can be undone. Item 261: its currency is
+  // filled in while nobody chose one (new customer), else offered under the field.
+  const [cleared, setCleared] = useState(null);              // {country, items, before}
+  const [currencyChosen, setCurrencyChosen] = useState(!isCreate);
+  const [currencyFrom, setCurrencyFrom] = useState(null);    // the country the currency was filled in from
+  const countryCurrency = getCurrencyForCountry(values.billing_country)?.code || "";
+  const [towns, setTowns] = useState([]);
+  useEffect(() => { let on = true; getKnownTowns().then((t) => on && setTowns(t)); return () => { on = false; }; }, []);
+  const chooseCountry = (country) => {
+    const result = changeBillingCountry(values, country, getCustomerTaxFields);
+    let next = result.customer;
+    if (next.shipping_same_as_billing) next = { ...next, shipping_country: country, shipping_address: next.billing_address };
+    const currency = getCurrencyForCountry(country)?.code;
+    if (currency && !currencyChosen) { next = { ...next, currency }; setCurrencyFrom(country); }
+    setCleared(result.cleared.length ? { country, items: result.cleared, before: values } : null);
+    setValues(next);
+  };
 
   return (
     <Modal
@@ -261,12 +270,15 @@ export default function CustomerFormDialog({
         <FormSection title="Billing terms" description="Currency, payment terms and credit." icon={CreditCard}>
           <FormGrid cols={4} dense>
             <Field label="Currency" htmlFor={`${idp}-currency`}>
-              <FullLabelSelect id={`${idp}-currency`} value={values.currency || ""} onChange={set("currency")} className={SELECT_CLASS}>
-                <option value="">Select</option>
-                {getCurrencySelectOptions().map((c) => (
-                  <option key={c.value} value={c.value}>{isCreate ? `${c.value} - ${c.label}` : c.value}</option>
-                ))}
-              </FullLabelSelect>
+              <CurrencyPicker id={`${idp}-currency`} value={values.currency || ""} className={SELECT_CLASS}
+                countries={[values.billing_country, companies.find((e) => e.id === Number(values.billed_by_entity_id))?.country_code].filter(Boolean)}
+                onChange={(currency) => { setCurrencyChosen(true); setCurrencyFrom(null); setValues((p) => ({ ...p, currency })); }} />
+              {currencyFrom && values.currency === countryCurrency ? <Suggest>Filled in from {currencyFrom}. Change it if they pay in another one.</Suggest>
+                : countryCurrency && values.currency !== countryCurrency ? (
+                  <Suggest action={`Use ${countryCurrency}`} onClick={() => setValues((p) => ({ ...p, currency: countryCurrency }))}>
+                    Customers in {values.billing_country} usually pay in {countryCurrency}.
+                  </Suggest>
+                ) : null}
             </Field>
             <Field label="Payment Terms" htmlFor={`${idp}-payment_terms`}>
               <FullLabelSelect
@@ -321,36 +333,23 @@ export default function CustomerFormDialog({
 
         <FormSection title="Addresses" description="Where invoices and goods are sent." icon={MapPin}>
           <FormGrid dense>
-            <div className="sm:col-span-2">
-              <Field label="Billing street address" htmlFor={`${idp}-billing_address`} required={requireBillingAddress}>
-                <textarea
-                  id={`${idp}-billing_address`}
-                  rows={2}
-                  aria-required={requireBillingAddress || undefined}
-                  value={address.line1}
-                  onChange={(e) => setAddress({ line1: e.target.value })}
-                  placeholder={isCreate ? "12 George Street" : undefined}
-                  className={FORM_CONTROL_CLASS}
-                />
-              </Field>
+            <div className="sm:col-span-2 sm:max-w-[calc(50%-0.5rem)]">
+              {countrySelect("billing_country", "Billing Country", chooseCountry)}
+              {!values.billing_country && <p className="mt-1 text-xs text-slate-600">Choose the country first: the fields below follow it.</p>}
             </div>
-            {addressField("city", "Billing town or city")}
-            {STATE_COUNTRIES.includes(cc) ? (
-              <Field label={`Billing ${STATE_LABEL[cc].replace(/^State/, "state")}`} htmlFor={`${idp}-billing-subdivision_code`}>
-                <FullLabelSelect id={`${idp}-billing-subdivision_code`} value={address.subdivision_code} onChange={(e) => setAddress({ subdivision_code: e.target.value })} className={SELECT_CLASS}>
-                  <option value="">Not known yet</option>
-                  {statesFor(cc).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
-                </FullLabelSelect>
-              </Field>
-            ) : addressField("subdivision_code", "Billing state or province")}
-            {addressField("postal_code", "Billing postcode")}
-            {countrySelect("billing_country", "Billing Country", onBillingCountryChange)}
-            <AddressAssist className="sm:col-span-2" address={{ ...address, country_code: cc || splitAddress(address.line1, "")?.country_code || "" }}
-              onApply={({ country_code: found, ...patch }) => {
+            {cleared && cleared.country === values.billing_country && (
+              <p role="status" data-testid="country-cleared" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 sm:col-span-2">
+                Taken out because {cleared.country ? `the country is now ${cleared.country}` : "the country was removed"}: {cleared.items.map(([label, value]) => `${label} (${value})`).join(", ")}.{" "}
+                <button type="button" className="font-semibold underline underline-offset-2"
+                  onClick={() => { setValues(cleared.before); setCleared(null); }}>Undo</button>
+              </p>
+            )}
+            <BillingAddressFields idp={idp} cc={cc} address={address} towns={towns} required={requireBillingAddress} placeholder={isCreate ? "12 George Street" : undefined}
+              onChange={(patch, found) => {
                 setAddress(patch, found);
                 if (found && !cc) {
                   const option = getCountrySelectOptions().find((c) => c.code === found);
-                  if (option) (onBillingCountryChange || set("billing_country"))({ target: { value: option.value } });
+                  if (option) setValues((p) => ({ ...p, billing_country: option.value, currency: (!currencyChosen && getCurrencyForCountry(option.value)?.code) || p.currency }));
                 }
               }} />
             {isCreate ? (
@@ -378,6 +377,7 @@ export default function CustomerFormDialog({
               <>
                 <Field label="Shipping Address" htmlFor={`${idp}-shipping_address`}>
                   <textarea
+                    autoComplete="off"
                     id={`${idp}-shipping_address`}
                     rows={2}
                     value={values.shipping_address || ""}
@@ -409,7 +409,7 @@ export default function CustomerFormDialog({
             ))}
             {!values.billing_country && (
               <p className="text-xs text-slate-500 sm:col-span-2">
-                Select a billing country above to show its relevant tax identifier(s).
+                Choose the billing country above to show its relevant tax identifier(s).
                 {isCreate && requireTaxId ? " A tax ID is required for new customers." : ""}
               </p>
             )}

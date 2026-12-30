@@ -564,6 +564,13 @@ class CreditNoteService:
             **result,
         }
 
+    def _document_title(self, cn: CreditNote) -> str:
+        """The heading of its PDF: "Adjustment Note" when it adjusts GST for an Australian company, else "Credit Note"."""
+        from app.modules.billing.services import au_gst_document, uk_vat_document as doc
+
+        return doc.AU_TERMS.adjustment_title if Decimal(str(cn.tax_amount or 0)) != 0 and au_gst_document.prints_reason(
+            self.db, cn.organization_id, cn) else "Credit Note"
+
     def _email_details(self, cn: CreditNote, organization_id: int) -> Dict[str, Any]:
         """The same facts as the PDF: the invoice it is against, net and tax, and whether it was taken off that invoice."""
         from app.modules.billing.services.credit_note_flow import tax_name_of
@@ -577,7 +584,7 @@ class CreditNoteService:
         applied = {a.invoice_number for a in self.app_repo.list_by_credit_note(organization_id, cn.id) if a.invoice_number}
         seller = cn.invoice.seller_entity_id if cn.invoice is not None else None
         applied_to = ", ".join(sorted(applied))
-        return {"against_invoice": against, "applied_to": applied_to,
+        return {"document_title": self._document_title(cn), "against_invoice": against, "applied_to": applied_to,
                 "not_applied": "" if applied_to else "yes", "tax_name": tax_name_of(self.db, organization_id, seller),
                 "net_amount": format_amount(Decimal(str(cn.total_amount or 0)) - tax, cn.currency) if tax else "",
                 "tax_amount": format_amount(tax, cn.currency) if tax else ""}
@@ -638,8 +645,8 @@ class CreditNoteService:
             event_type=event_type,
             status=comm_status,
             recipient=email,
-            subject=f"Credit Note {cn.credit_note_number}",
-            body_preview=f"Credit note {cn.credit_note_number} sent to {email}",
+            subject=f"{self._document_title(cn)} {cn.credit_note_number}",
+            body_preview=f"{self._document_title(cn).capitalize()} {cn.credit_note_number} sent to {email}",
             event_metadata={"email_delivered": email_delivered, "trigger": trigger},
             created_by=actor_id,
         )

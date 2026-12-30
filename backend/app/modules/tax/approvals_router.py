@@ -50,8 +50,11 @@ def list_approvals(tab: Optional[str] = Query(None), mine: bool = Query(False, d
                    organization_id: int = Depends(get_organization_id), viewer=Depends(get_approvals_viewer)):
     items = approvals_inbox.collect(db, organization_id)
     shown = [i for i in items if (tab in (None, "", "all") or i["tab"] == tab) and (not mine or i["created_by_id"] == viewer.id)]
-    counts = {**approvals_inbox.counts(items), "mine": sum(1 for i in items if i["created_by_id"] == viewer.id)}
+    decided = approvals_inbox.history(db, organization_id)                      # item 277: the Decided tab has a count, as long as its list
+    counts = {**approvals_inbox.counts(items), "mine": sum(1 for i in items if i["created_by_id"] == viewer.id), "decided": len(decided)}
+    last = decided[0] if decided else None
     return {"items": approvals_inbox.view_for(shown, viewer, db, organization_id), "counts": counts,
+            "last_decided": last and {k: last[k] for k in ("title", "status", "decided_by", "decided_at", "link")},
             "waiting_for_zoiko": approvals_inbox.waiting_for_zoiko(db, organization_id),
             "fallback_banner": approval_fallback.banner_for(db, organization_id, viewer, items),
             "approver_situation": approval_fallback.situation_for(db, organization_id, viewer),

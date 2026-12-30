@@ -25,6 +25,15 @@ check switched on (`backend/tests/test_au_production_setup.py`). Nobody has run 
 the rest. This page describes the app with the release of items 203 to 235 (29 December 2026). Where the older app differs, it
 says "before that release".
 
+**Less typing, with the release of items 236 to 279** (30 December 2026). These fill in, suggest and check. A person still
+confirms, signs, approves and publishes every step below, and can change what was filled in:
+
+- **Launch a country** (a tab of the Tax Control Center) shows every step from the sources to the pilot, who owns it and what is next.
+- Step 1: **Compare with manifest** on the Source register compares a list of file hashes with the captured evidence.
+- Step 5: choose Australia in the country filter, then **Draft all sale types for Australia** makes the four drafts. In a draft,
+  **Fill from records** fills a gate from what the app already holds, and says so when a record is missing.
+- After step 5: **Pilot readiness** has the go/no-go record (PDF and Word), its named sign-offs and the pause rehearsal.
+
 All pages in steps 1 to 5 are under **Super Admin → Tax & Compliance → Tax Control Center**.
 
 ## Before you start
@@ -275,7 +284,9 @@ Click **Check and add**, read the summary, then **Add company**.
       unless the rollout rule "Activation request waits for the Finance Approver" was switched on for the organization (it is off by
       default).
 - [ ] **Tenant approver:** decides them in Super Admin → **Tenant Approvals**. It can wait for the move and decide everything on
-      one screen (last approval below). This person must not have drafted, submitted or published any Australian market.
+      one screen (last approval below). This person must not have drafted, submitted, approved or published an active Australian
+      market. Since the release of items 236 to 279 the same rule covers the **move** to automatic tax, not only the sale types;
+      the refusal names who can confirm.
 - [ ] **Org Admin or Billing Admin**, Products: in **Products & Pricing**, create "SaaS plan". Set **Sold by** to Test AU Pty Ltd,
       **Default Price** 100.00, **Preferred Currency** AUD and **Tax code** DIG-STD. The tax code then waits for the Finance
       Approver. **Finance Approver:** approve it in **Approvals**.

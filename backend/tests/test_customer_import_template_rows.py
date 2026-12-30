@@ -18,7 +18,7 @@ def test_downloaded_template_round_trips_without_creating_instruction_customers(
     template, _ = CustomerImportService(db_session).generate_template("csv")
     assert b"# Tags: Optional" in template                       # the instruction lines are really in the file
     headers, rows = __import__("app.modules.billing.services.customer_import_service", fromlist=["_parse_csv"])._parse_csv(template)
-    assert len(rows) == 2                                        # only the two example customers
+    assert len(rows) == 3                                        # only the example customers (AU, UK, IN)
     assert not any(str(v).startswith("#") for r in rows for v in r.values())
 
 

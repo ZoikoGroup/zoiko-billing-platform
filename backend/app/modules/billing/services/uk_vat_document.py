@@ -226,11 +226,17 @@ def seller(db: Optional[Session], organization_id: Optional[int], document, org_
     legal = _clean(getattr(entity, "legal_name", None)) if entity is not None else ""
     address: List[str] = []
     if entity is not None:
+        from app.modules.billing.services import printed_address
+
+        own = {"address_line1": _clean(entity.address_line1), "address_line2": _clean(entity.address_line2), "city": _clean(entity.city),
+               "state": _clean(getattr(entity, "subdivision_code", None)) if country == "AU" else "", "postal_code": _clean(entity.postal_code)}
+        in_country = _country_name(_clean(entity.country_code).upper())
+        if printed_address.applies_to(document):                # item 275: no part of the address twice
+            own = printed_address.tidy(*(own[f] for f in printed_address.FIELDS), in_country)
         entity_lines = [
-            _clean(entity.address_line1), _clean(entity.address_line2),
-            ", ".join(filter(None, [_clean(entity.city), _clean(getattr(entity, "subdivision_code", None))
-                                    if country == "AU" else "", _clean(entity.postal_code)])),
-            _country_name(_clean(entity.country_code).upper()),
+            own["address_line1"], own["address_line2"],
+            ", ".join(filter(None, [own["city"], own["state"], own["postal_code"]])),
+            in_country,
         ]
         if _clean(entity.address_line1):                        # an entity address needs at least its first line
             address = [l for l in entity_lines if l]

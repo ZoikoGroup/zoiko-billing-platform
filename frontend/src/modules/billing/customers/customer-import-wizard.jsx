@@ -38,9 +38,13 @@ const CUSTOMER_FIELDS = [
   { value: "employee_count",    label: "Employee Count",        required: false },
   { value: "customer_type",     label: "Customer Type",         required: false },
   { value: "status",            label: "Status",                required: false },
-  { value: "billing_address",   label: "Billing Address",       required: false },
+  { value: "billing_address",   label: "Billing Street",        required: false },
+  { value: "address_city",      label: "Town",                  required: false },
+  { value: "address_state",     label: "State",                 required: false },
+  { value: "address_postcode",  label: "Postcode",              required: false },
   { value: "shipping_address",  label: "Shipping Address",      required: false },
   { value: "billing_country",   label: "Billing Country",       required: false },
+  { value: "billed_by_code",    label: "Billed by (company short code)", required: false },
   { value: "shipping_country",  label: "Shipping Country",      required: false },
   { value: "payment_terms",     label: "Payment Terms",         required: false },
   { value: "currency",          label: "Currency",              required: false },
@@ -566,6 +570,13 @@ export default function CustomerImportWizard({ onClose, onImported, customerLimi
           </div>
         )}
 
+        {preview.addresses_to_confirm > 0 && (
+          <div data-testid="addresses-to-confirm" className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-950">
+            <Info size={14} className="flex-shrink-0" />
+            <span>{preview.addresses_to_confirm} {preview.addresses_to_confirm === 1 ? "row still needs" : "rows still need"} an address confirmed after the import. The rows are marked below.</span>
+          </div>
+        )}
+
         {/* Per-row table */}
         <div className="rounded-2xl border border-slate-200 overflow-hidden">
           <div className="bg-slate-50 px-4 py-2.5 flex items-center justify-between">
@@ -620,7 +631,8 @@ export default function CustomerImportWizard({ onClose, onImported, customerLimi
                       </td>
                     )}
                     <td className="px-3 py-2 text-slate-500 max-w-[200px]">
-                      {[...(row.errors || []), ...(row.warnings || [])].slice(0, 2).join("; ") || "—"}
+                      {[...(row.errors || []), ...(row.warnings || [])].join("; ") || (row.address_to_confirm ? null : "—")}
+                      {row.address_to_confirm && <span className="block font-medium text-blue-900">{row.address_to_confirm}</span>}
                     </td>
                   </tr>
                 ))}

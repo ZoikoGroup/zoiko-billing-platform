@@ -9,6 +9,7 @@ import {
   getEvidenceBundle, amendStagedRate, getStagedRateComparison, listComponents, listJurisdictions, listRateVersionsForKey,
   listSourceRevisions, listStagedRates, runRegression, runRetroPreview, stageRate, stagedRateAction,
 } from "./taxRegistryService";
+import { getRateHints } from "./launchService";
 import { rateItem } from "./itemLabels";
 import {
   CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
@@ -186,6 +187,22 @@ export function RateFormModal({ open, onClose, onDone, existing, user, fillEmpty
     .filter((s) => !emptySeed || (s.evidence_status === "CAPTURED" && s.redistribution_permission === "PERMITTED"))
     .map((s) => ({ value: s.id, label: sourceOption(s) }));
 
+  // Item 241: what the chosen source says about place, date and page. The rate itself is always typed by the maker.
+  const [hints, setHints] = useState(null);
+  const chooseSource = async (e) => {
+    const id = e?.target ? e.target.value : e;
+    setForm((f) => ({ ...f, source_revision_id: id }));
+    setHints(null);
+    if (!id) return;
+    try {
+      const h = await getRateHints(id);
+      setHints({ ...h, for: String(id) });
+      setForm((f) => (String(f.source_revision_id) !== String(id) ? f : { ...f, component_id: f.component_id || (!existing && h.component_id) || "", valid_from: f.valid_from || h.valid_from || "" }));
+    } catch { /* only help: the fields stay as they are */ }
+  };
+  useEffect(() => { if (!open) setHints(null); }, [open]);
+  const said = hints && hints.for === String(form.source_revision_id) ? hints : null;
+
   const keyComponent = form.component_id, keyCode = form.tax_code, keyScope = form.product_scope;
   useEffect(() => {
     if (!open || !keyComponent || !String(keyCode || "").trim()) { setVersions(null); return undefined; }
@@ -232,6 +249,7 @@ export function RateFormModal({ open, onClose, onDone, existing, user, fillEmpty
   const text = (key, label, props = {}) => (
     <GuidedField label={label} htmlFor={ids[key]} required={props.required} help={FIELD_HELP[key]}>
       <input autoComplete="off" id={ids[key]} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
+      {key === "rate_percent" && said && <p data-testid="rate-page" className={`mt-1 text-xs font-medium ${STRONG}`}>{said.place ? `See ${said.reference || said.title}, ${said.place}` : `See ${[said.reference, said.citation || said.title].filter(Boolean).join(", ")}`}. Type the rate as it is written there.</p>}
     </GuidedField>
   );
   const keyLine = existing
@@ -260,8 +278,14 @@ export function RateFormModal({ open, onClose, onDone, existing, user, fillEmpty
                                           required: emptySeed })}
         <GuidedField label="Legal source" htmlFor={ids.source_revision_id} required help={FIELD_HELP.legal_source} className="sm:col-span-2"
                hint={emptySeed ? "Only sources with captured evidence and permitted redistribution." : country ? `Sources for ${countryName(country)} only.` : undefined}>
-          <Select id={ids.source_revision_id} value={form.source_revision_id} onChange={set("source_revision_id")}
+          <Select id={ids.source_revision_id} value={form.source_revision_id} onChange={chooseSource}
                   placeholder="Choose a source…" required options={sourceOptions} />
+          {said && (
+            <p role="status" data-testid="rate-hints" className={`mt-1 text-xs ${MUTED}`}>
+              {[said.jurisdiction && `Jurisdiction on the source: ${said.jurisdiction.name}`, said.valid_from && `date on the source: ${dateInWords(said.valid_from) || said.valid_from}`].filter(Boolean).join(", ")}
+              {said.valid_from && String(form.valid_from) === said.valid_from ? " (filled in below; check it)" : ""}{said.date_note ? ` ${said.date_note}` : ""}
+            </p>
+          )}
         </GuidedField>
         <DateField id={ids.valid_from} help={FIELD_HELP.valid_from} label="Valid from (local legal date)" value={form.valid_from} onChange={set("valid_from")} />
         <DateField id={ids.valid_to} help={FIELD_HELP.valid_to} label="Valid to (exclusive)" value={form.valid_to} onChange={set("valid_to")} />

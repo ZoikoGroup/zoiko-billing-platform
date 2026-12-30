@@ -24,6 +24,7 @@ import {
   useActions, useCountryChoice, useListTools, useOpenFromLink, versionDone, withHelp,
 } from "./guide";
 import { plainProblems } from "./plainText";
+import { DraftAllModal, FillButton, FilledFrom, useGateFill } from "./GateFill";
 import { InsertReference, ownReference, useGateReferences } from "./gateReferences";
 import { marketItem } from "./itemLabels";
 import { MarketDuties, MarketPartWarning } from "./separation";
@@ -141,7 +142,7 @@ function useAllJurisdictions(open) {
   return items;
 }
 
-export function GateEditor({ mode, gates, onChange, existing = null, country }) {
+export function GateEditor({ mode, gates, onChange, existing = null, country, fill = null }) {
   const problems = gateProblems(mode, gates);
   const required = mandatoryGates(mode);
   const refs = useGateReferences(country);
@@ -156,6 +157,13 @@ export function GateEditor({ mode, gates, onChange, existing = null, country }) 
             ? "Calculating market: gates 01, 02 and 04 must be PASSED with evidence; the others PASSED or not applicable with a note."
             : "Not a calculating mode: record the gates as they stand."}
       </p>
+      {fill && (
+        <div className="flex flex-wrap items-center gap-2" data-testid="fill-all">
+          <FillButton fill={fill} gates={gates} onChange={onChange} wanted={GATES.filter((g) => !gates[g.key]?.evidence_ref && !gates[g.key]?.notes).map((g) => g.key)}>Fill empty gates from records</FillButton>
+          <span className={`text-xs ${MUTED}`}>Uses only what the app already holds. Check each one before you save.</span>
+          {fill.error && <span role="alert" className="text-xs font-medium text-red-800">{fill.error}</span>}
+        </div>
+      )}
       {GATES.map((g) => {
         const entry = gates[g.key] || {};
         const base = `gate-${g.key}`;
@@ -177,7 +185,11 @@ export function GateEditor({ mode, gates, onChange, existing = null, country }) 
                 <input autoComplete="off" id={`${base}-ev`} className={FORM_CONTROL_CLASS} value={entry.evidence_ref || ""} placeholder={gateExample(g, country)}
                        aria-invalid={wrongRef ? true : undefined}
                        onChange={(e) => update(g.key, "evidence_ref", e.target.value)} maxLength={1000} />
-                <InsertReference gate={g} refs={refs} existing={existing} value={entry.evidence_ref} onPick={(v) => update(g.key, "evidence_ref", v)} />
+                <div className="mt-1 flex flex-wrap items-start gap-x-4 gap-y-1">
+                  {fill && g.no !== "07" && <FillButton fill={fill} gates={gates} onChange={onChange} wanted={[g.key]} label={`Fill gate ${g.no} from records`}>Fill from records</FillButton>}
+                  <InsertReference gate={g} refs={refs} existing={existing} value={entry.evidence_ref} onPick={(v) => update(g.key, "evidence_ref", v)} />
+                </div>
+                <FilledFrom said={fill?.filled[g.key]} entry={entry} />
               </GuidedField>
               <GuidedField label="Notes" htmlFor={`${base}-notes`} error={wrongNotes} className="sm:col-span-2 lg:col-span-3">
                 <input autoComplete="off" id={`${base}-notes`} aria-invalid={wrongNotes ? true : undefined} className={FORM_CONTROL_CLASS} value={entry.notes || ""}
@@ -185,7 +197,7 @@ export function GateEditor({ mode, gates, onChange, existing = null, country }) 
               </GuidedField>
             </FormGrid>
             {g.no === "07" && !existing && (
-              <p className={`mt-2 text-xs ${MUTED}`}>Leave this gate empty for now. It names this market&apos;s own number, which the market gets when the draft is saved.</p>
+              <p className={`mt-2 text-xs ${MUTED}`}>Leave this gate empty. It names this market&apos;s own number and is filled in when the draft is saved.</p>
             )}
             {others.length > 0 && (
               <ul className="mt-2 list-disc pl-5 text-xs text-amber-900 dark:text-amber-200" aria-label={`Gate ${g.no} problems`}>
@@ -252,6 +264,8 @@ function AvailabilityFormModal({ open, existing, copyOf, markets = [], onClose, 
         : blank);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, existing, copyOf]);
+  const fill = useGateFill({ jurisdiction_id: place, tax_type_id: fixed?.tax_type_id ?? form.tax_type_id, transaction_class: fixed?.transaction_class ?? form.transaction_class,
+    mode: form.mode, version_id: existing?.id });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e }));
 
   const submit = async () => {
@@ -277,7 +291,7 @@ function AvailabilityFormModal({ open, existing, copyOf, markets = [], onClose, 
     try {
       const saved = existing
         ? await amendAvailability(existing.id, common)
-        : await draftAvailability({ ...common, jurisdiction_id: Number(form.jurisdiction_id),
+        : await draftAvailability({ ...common, fill_own_number: true, jurisdiction_id: Number(form.jurisdiction_id),
                                     tax_type_id: Number(form.tax_type_id), transaction_class: apiEnum(form.transaction_class) });
       onDone(saved);
     } catch (err) {
@@ -331,7 +345,7 @@ function AvailabilityFormModal({ open, existing, copyOf, markets = [], onClose, 
         Tenants may configure their own approved rate here (needs gate 01 PASSED)
       </label>
       <CopyGates key={place || "none"} markets={siblings} onCopy={(m) => setForm((f) => ({ ...f, gates: copiedGates(m.gates) }))} />
-      <GateEditor existing={existing} country={fixed?.jurisdiction_code || jurisdictions.find((j) => String(j.id) === String(form.jurisdiction_id))?.code} mode={form.mode} gates={form.gates} onChange={(gates) => setForm((f) => ({ ...f, gates }))} />
+      <GateEditor fill={fill} existing={existing} country={fixed?.jurisdiction_code || jurisdictions.find((j) => String(j.id) === String(form.jurisdiction_id))?.code} mode={form.mode} gates={form.gates} onChange={(gates) => setForm((f) => ({ ...f, gates }))} />
       <GuidedField label="Notes" htmlFor={`${base}-n`}>
         <textarea autoComplete="off" id={`${base}-n`} rows={2} className={FORM_CONTROL_CLASS} value={form.notes} onChange={set("notes")} />
       </GuidedField>
@@ -541,6 +555,7 @@ export default function MarketAvailabilityScreen({ user }) {
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const [saves, setSaves] = useState(0);
   const [batchNotice, setBatchNotice] = useState(null);
+  const [draftingAll, setDraftingAll] = useState(false);         // item 240
   const [country, setCountry] = useCountryChoice();
   useOpenFromLink(list.items, setOpen);
   const gatesPassed = (r) => { const c = gateCount(r.mode, r.gates); return c.passed / c.required; };
@@ -574,8 +589,13 @@ export default function MarketAvailabilityScreen({ user }) {
           <h2 id="availability-title" className={`text-lg font-bold ${STRONG}`}>Market availability</h2>
           <p className={`text-sm ${MUTED}`}>Nothing calculates tax in a market until every required gate has passed and a second person publishes it.</p>
         </div>
-        {canWrite && <Button variant="primary" size="sm" icon={Plus} className="max-sm:min-h-11" title="Starts a new version. Nothing changes until a second person approves it."
-                             onClick={() => setForm({ existing: null })}>Draft availability</Button>}
+        {canWrite && (
+          <div className="flex flex-wrap gap-2">
+            {country && <Button size="sm" className="max-sm:min-h-11" title="One draft per sale type, filled in from the records. None is submitted." onClick={() => setDraftingAll(true)}>Draft all sale types for {countryName(country) || country}</Button>}
+            <Button variant="primary" size="sm" icon={Plus} className="max-sm:min-h-11" title="Starts a new version. Nothing changes until a second person approves it."
+                    onClick={() => setForm({ existing: null })}>Draft availability</Button>
+          </div>
+        )}
       </div>
       <InlineError message={list.error} />
       {batchNotice && <p role="status" className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{batchNotice}</p>}
@@ -595,6 +615,8 @@ export default function MarketAvailabilityScreen({ user }) {
         {open && <AvailabilityDetail key={open.id} highlight={saves} version={open} user={user} onEdit={() => setForm({ existing: open })} onCopy={() => setForm({ copyOf: open })}
                                      onChanged={(updated) => { setOpen(updated); list.reload(); }} />}
       </DetailModal>
+      {draftingAll && <DraftAllModal country={country} name={countryName(country) || country} onClose={() => setDraftingAll(false)}
+        onDone={(rows) => { setDraftingAll(false); setBatchNotice(`${rows.length} draft${rows.length === 1 ? "" : "s"} created: ${rows.map((r) => `#${r.id}`).join(", ")}. Next: check and validate each one.`); list.reload(); }} />}
       <AvailabilityFormModal open={Boolean(form)} existing={form?.existing} copyOf={form?.copyOf} markets={list.items} onClose={() => setForm(null)}
                              onDone={(saved) => { setForm(null); if (saved?.id) { setOpen(saved); setSaves((n) => n + 1); } list.reload(); }} />
     </section>

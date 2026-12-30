@@ -5,7 +5,7 @@ import { renderWithRouter } from "../test/renderWithRouter";
 // Smoke tests for the customer profile's ConfirmModal (shared Modal), driven
 // from the header's Deactivate button.
 
-const m = vi.hoisted(() => ({ get: vi.fn(), deactivate: vi.fn() }));
+const m = vi.hoisted(() => ({ get: vi.fn(), deactivate: vi.fn(), update: vi.fn() }));
 
 vi.mock("../../../service/billingService", () => {
   // Every list/detail call the profile tabs make resolves empty.
@@ -13,7 +13,7 @@ vi.mock("../../../service/billingService", () => {
     get: (t, k) => (k in t ? t[k] : (t[k] = vi.fn(() => Promise.resolve([])))),
   });
   return {
-    customerApi: stub({ get: (...a) => m.get(...a), deactivate: (...a) => m.deactivate(...a) }),
+    customerApi: stub({ get: (...a) => m.get(...a), deactivate: (...a) => m.deactivate(...a), update: (...a) => m.update(...a) }),
     invoiceApi: stub(), paymentApi: stub(), contractApi: stub(),
     subscriptionApi: stub(), creditNoteApi: stub(), quoteApi: stub(),
     settingsApi: stub({ getConfig: vi.fn(() => Promise.resolve({})) }),
@@ -65,5 +65,27 @@ describe("Customer profile ConfirmModal", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(m.deactivate).not.toHaveBeenCalled();
+  });
+});
+
+describe("item 268: the edit page has the address in its own fields", () => {
+  it("shows street, town, state and postcode, offers the split, and saves the parts", async () => {
+    m.get.mockResolvedValue({ ...CUSTOMER, billing_country: "Australia", billing_address: "1 taylors road, NSW 2000", custom_fields: { channel: "web" } });
+    m.update.mockResolvedValue({});
+    renderWithRouter(<CustomerProfilePage />, { routePath: "/billing/customers/:id", initialEntries: ["/billing/customers/42"] });
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Edit/ }))[0]);
+    const street = await screen.findByLabelText(/Billing street address/);
+    expect(street).toHaveValue("1 taylors road, NSW 2000");
+    expect(screen.getByLabelText(/Billing state/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Split/i }));
+    expect(street).toHaveValue("1 taylors road");
+    expect(screen.getByLabelText("Billing town or city")).toHaveValue("");                 // never the street
+    expect(screen.getByLabelText("Billing postcode")).toHaveValue("2000");
+    fireEvent.change(screen.getByLabelText("Billing town or city"), { target: { value: "Sydney" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Save/ })[0]);
+    await waitFor(() => expect(m.update).toHaveBeenCalled());
+    const sent = m.update.mock.calls[0][1];
+    expect(JSON.stringify(sent)).toContain("Sydney");
+    expect(sent.custom_fields.channel).toBe("web");                                         // nothing else is lost
   });
 });

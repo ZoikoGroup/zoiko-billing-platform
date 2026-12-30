@@ -11,6 +11,7 @@ INBOX_LINK = "/billing/approvals"
 _OPENS = {"CreditNote": "credit_note", "Refund": "refund", "WriteOff": "write_off", "ApprovalLimit": "approval_threshold",
           "TenantPeriodClose": "period_close", "FinanceApprovalRequest": "held", "EntityTaxRegistration": "registration",
           "EntityTaxActivation": "activation", "ProductTaxClassification": "product_classification",
+          "ProductTaxCodeBatch": "product_tax_codes",
           "TenantRegimeMigration": "regime_migration"}
 
 

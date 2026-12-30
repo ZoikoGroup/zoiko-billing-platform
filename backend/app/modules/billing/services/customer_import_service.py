@@ -103,7 +103,16 @@ FIELD_ALIASES: Dict[str, str] = {
     "account type": "customer_type",
     "status": "status",
     "account status": "status",
+    # split address (item 248): checked in the preview and recorded as the customer's tax address
+    "city": "address_city", "town": "address_city", "billing city": "address_city", "suburb": "address_city", "town / city": "address_city",
+    "state": "address_state", "region": "address_state", "billing state": "address_state", "state / region": "address_state",
+    "postcode": "address_postcode", "postal code": "address_postcode", "zip": "address_postcode", "zip code": "address_postcode",
+    "billing postcode": "address_postcode",
+    # the company that bills this customer, by its short code (item 262)
+    "billed by": "billed_by_code", "billed by (company short code)": "billed_by_code", "billed by company": "billed_by_code",
     # address
+    "billing street": "billing_address",
+    "street": "billing_address",
     "billing address": "billing_address",
     "address": "billing_address",
     "street address": "billing_address",
@@ -431,11 +440,15 @@ class CustomerImportService:
         effective_map = dict(_auto_map_columns(headers))
         effective_map.update({k: v for k, v in (column_map or {}).items() if v})
 
+        from app.modules.tax import import_columns
+
         customer_svc = CustomerService(self.db)
         org_currency = customer_svc._resolve_org_currency(organization_id)
 
         # Pre-fetch existing customers once — used for org-scoped duplicate detection.
         existing_by_code, existing_by_email = self._get_existing_maps(organization_id)
+        existing_names = {c.company_name.strip().lower(): c for c in existing_by_code.values() if (c.company_name or "").strip()}
+        self._companies = import_columns.company_codes(self.db, organization_id) if "billed_by_code" in effective_map.values() else {}
 
         mapped_rows = []
         for i, raw_row in enumerate(raw_rows):
@@ -452,12 +465,19 @@ class CustomerImportService:
                 ),
             ))
 
+        # Item 266: rows without a code show the number they will get.
+        customer_svc.reserved_codes = frozenset(m["customer_code"] for _, _, m, _, _ in mapped_rows if m.get("customer_code"))
+        unnumbered = [m for _, _, m, errors, _ in mapped_rows if not errors and not m.get("customer_code")]
+        for m, number in zip(unnumbered, customer_svc.preview_codes(organization_id, len(unnumbered)) if unnumbered else []):
+            m.update(customer_code=number, customer_code_auto=True)
+
         processed: List[Dict[str, Any]] = []
         counts = {"valid": 0, "duplicate": 0, "invalid": 0, "warning": 0}
 
         # Within-file duplicate tracking (customer_code / email)
         seen_codes: Dict[str, int] = {}
         seen_emails: Dict[str, int] = {}
+        seen_names: Dict[str, int] = {}
 
         for row_num, raw_row, mapped, errors, warnings in mapped_rows:
 
@@ -492,17 +512,36 @@ class CustomerImportService:
                     matched_id = existing.id
                     matched_code = existing.customer_code
 
+            # A row without a code: the same name is the only sign that the file was imported before (item 266).
+            name_key = (mapped.get("company_name") or "").strip().lower()
+            # Two different email addresses say it is another customer: then the name is only pointed out below.
+            if not existing and mapped.get("customer_code_auto") and name_key in existing_names and not (email and existing_names[name_key].email):
+                existing = existing_names[name_key]
+                dup_note = f"You already have a customer named '{mapped['company_name']}'"
+                matched_id, matched_code = existing.id, existing.customer_code
+
             # 2) Duplicate within the same file
             if not existing and code and code in seen_codes:
                 dup_note = f"Duplicate customer code '{code}' appears earlier in this file (row {seen_codes[code]})"
             if not existing and not dup_note and email and email in seen_emails:
                 dup_note = f"Duplicate email '{email}' appears earlier in this file (row {seen_emails[email]})"
 
+            if not existing and not dup_note and mapped.get("customer_code_auto") and name_key in seen_names:
+                dup_note = f"'{mapped['company_name']}' appears earlier in this file (row {seen_names[name_key]})"
+
             if not existing:
                 if code:
                     seen_codes[code] = row_num
                 if email:
                     seen_emails[email] = row_num
+
+            # With a code of its own, the same name is only pointed out: two customers may share one (item 262).
+            if not dup_note and name_key:
+                if name_key in existing_names:
+                    warnings = warnings + [f"You already have a customer named '{mapped['company_name']}'. Check that this is another one."]
+                elif name_key in seen_names:
+                    warnings = warnings + [f"'{mapped['company_name']}' is also in row {seen_names[name_key]} of this file."]
+                seen_names.setdefault(name_key, row_num)
 
             if dup_note:
                 processed.append(_row_result(
@@ -519,6 +558,9 @@ class CustomerImportService:
             else:
                 processed.append(_row_result(row_num, raw_row, "valid", mapped=mapped))
                 counts["valid"] += 1
+
+        for row in processed:                           # item 274
+            row["address_to_confirm"] = import_columns.still_to_confirm(row["mapped_data"]) if row["status"] != "invalid" else None
 
         session_id, expires_at = save_import_session(self.db, "customer", organization_id, {
             "rows": processed,
@@ -537,6 +579,7 @@ class CustomerImportService:
             "warning": counts["warning"],
             "rows": processed,
             "summary_stats": counts,
+            "addresses_to_confirm": sum(1 for r in processed if r["address_to_confirm"]),
         }
 
     # ------------------------------------------------------------------
@@ -586,6 +629,8 @@ class CustomerImportService:
 
         per_row_actions = per_row_actions or {}
         customer_svc = CustomerService(self.db)
+        customer_svc.reserved_codes = frozenset(
+            m["customer_code"] for m in (r.get("mapped_data") or {} for r in all_rows) if m.get("customer_code") and not m.get("customer_code_auto"))
 
         # Audit: import started (only once, on the first batch)
         if offset == 0:
@@ -714,36 +759,22 @@ class CustomerImportService:
             "Email", "Alternate Email", "First Name", "Last Name",
             "Mobile", "Phone", "Website", "Designation", "Industry",
             "Employee Count", "Customer Type", "Status",
-            "Billing Address", "Shipping Address", "Billing Country", "Shipping Country",
+            "Billing Street", "Town", "State", "Postcode", "Shipping Address", "Billing Country", "Shipping Country",
             "Payment Terms", "Currency", "Credit Limit", "Credit Days", "Price List",
             "GST Number", "VAT Number", "PAN", "TIN", "Tax Category", "Tax ID", "Tax ID Type",
-            "Notes", "Tags",
+            "Billed by (company short code)", "Notes", "Tags",
         ]
-        example_rows = [
-            [
-                "Acme Corp", "Acme Corp", "Acme Corporation",
-                "billing@acme.com", "finance@acme.com", "", "",
-                "+1-555-0100", "+1-555-0199", "https://acme.example",
-                "Procurement", "Technology", "250",
-                "business", "active",
-                "100 Market St, San Francisco", "100 Market St, San Francisco",
-                "US", "US",
-                "net_30", "USD", "25000.00", "30", "Standard",
-                "", "", "", "", "standard", "", "",
-                "Key enterprise account", '{"priority":"high"}',
-            ],
-            [
-                "Bright Startups Inc", "Bright Startups", "",
-                "", "", "Jane", "Doe",
-                "+1-555-0200", "", "https://bright.example", "CEO", "Software",
-                "12",
-                "individual", "active",
-                "10 Innovation Drive", "",
-                "CA", "",
-                "net_15", "CAD", "5000.00", "15", "SMB",
-                "", "", "", "", "", "", "",
-                "Monthly SaaS customer", "",
-            ],
+        def example(name, legal, email, phone, industry, kind, street, town, state, postcode, country, currency, note):
+            return [name, name, legal, email, "", "", "", "", phone, "", "", industry, "", kind, "active", street, town, state, postcode, "",
+                    country, "", "net_30", currency, "", "30", "", "", "", "", "", "", "", "", "", note, ""]
+
+        example_rows = [                      # one per country the app sets up; made-up companies
+            example("Harbour Cafe", "Harbour Cafe Pty Ltd", "accounts@harbourcafe.example.com", "+61 2 5550 0100", "Hospitality", "business",
+                    "12 George Street", "Sydney", "NSW", "2000", "AU", "AUD", "Australian business"),
+            example("Thames Design", "Thames Design Ltd", "accounts@thamesdesign.example.com", "+44 20 7946 0100", "Design", "business",
+                    "10 Example Street", "London", "England", "EC1A 1AA", "GB", "GBP", "UK business"),
+            example("Deccan Software", "Deccan Software Private Limited", "accounts@deccansoftware.example.com", "+91 40 5550 0100", "Software", "business",
+                    "5 Example Road", "Hyderabad", "Telangana", "500001", "IN", "INR", "Indian business"),
         ]
         notes = [
             [
@@ -762,9 +793,12 @@ class CustomerImportService:
                 "Optional. Integer >= 0.",
                 "Optional. business | individual | non_profit | government. Defaults to business.",
                 "Optional. active | inactive | suspended | closed. Defaults to active.",
+                "Optional. The street only, e.g. 12 George Street. Needed when Town, State or Postcode is filled.",
+                "Optional.",
+                "Optional. A code or name, e.g. NSW or New South Wales. It has to fit the postcode.",
                 "Optional.",
                 "Optional.",
-                "Optional. 2-letter ISO code e.g. US, IN, CA.",
+                "Optional. Needed with Town, State or Postcode. A name or 2-letter ISO code e.g. US, IN, CA.",
                 "Optional.",
                 "Optional. due_on_receipt | net_15 | net_30 | net_45 | net_60 | net_90. Defaults to net_30.",
                 "Optional. 3-letter code e.g. USD, EUR, INR. Defaults to org currency.",
@@ -778,6 +812,7 @@ class CustomerImportService:
                 "Optional.",
                 "Optional.",
                 "Optional.",
+                "Optional. The short code of the company that bills this customer, e.g. AU1 (Tax governance, Legal entities). Empty: your default company.",
                 "Optional. Free-text notes.",
                 "Optional. JSON object, e.g. {\"priority\":\"high\"}",
             ]
@@ -907,18 +942,12 @@ class CustomerImportService:
             if contains_emoji(mapped.get(name_field)):
                 errors.append(f"{name_label} can't contain emojis")
 
-        # Customer code is OPTIONAL on import: if absent it is auto-generated
-        # from the company name (uniqueness enforced per org). This removes
-        # the common duplicate-id problem where the importer data carried its
-        # own customer id column.
+        # Customer code is OPTIONAL on import: without one the row gets the next
+        # number of the customer series, like a customer added by hand (item 266).
+        # preview_import fills in the numbers it expects.
         customer_code = mapped.get("customer_code", "")
         if customer_code and len(customer_code) > 50:
             errors.append("Customer Code exceeds 50 characters")
-        elif not customer_code and company_name and not errors:
-            # Generate now so preview shows the real code that will be stored,
-            # and duplicate detection against existing/existing-map stays accurate.
-            customer_code = self._generate_customer_code(company_name, organization_id)
-            mapped["customer_code"] = customer_code
 
         # --- Customer type ---
         ctype = (mapped.get("customer_type") or "").lower().strip()
@@ -948,6 +977,13 @@ class CustomerImportService:
         from app.modules.auth.country_currency import resolve_country_code
         from app.modules.billing.utils.country_tax_profiles import get_country_tax_profile
 
+        from app.modules.tax import import_columns
+
+        territory = import_columns.territory_in(mapped, "billing_country")             # item 263: NF, CX, CC
+        shipping_territory = import_columns.territory_in(mapped, "shipping_country")
+        if shipping_territory:
+            mapped["shipping_territory"] = shipping_territory
+            warnings.append(f"Delivery address: {import_columns.territory_note(shipping_territory)}")
         billing_country_code = None
         for country_field, display_name in (("billing_country", "Billing Country"), ("shipping_country", "Shipping Country")):
             raw_country = (mapped.get(country_field) or "").strip()
@@ -960,6 +996,16 @@ class CustomerImportService:
                 mapped[country_field] = resolved
                 if country_field == "billing_country":
                     billing_country_code = resolved
+
+        # --- Split address (item 248) ---
+        problems, notes = import_columns.check_address(mapped, territory)
+        errors.extend(problems)
+        warnings.extend(notes)
+        company_id, problem = import_columns.check_company(mapped.pop("billed_by_code", ""), getattr(self, "_companies", {}))
+        if problem:
+            errors.append(problem)
+        elif company_id:
+            mapped["billed_by_entity_id"] = company_id
 
         # --- Currency ---
         currency = (mapped.get("currency") or "").upper().strip()
@@ -1068,6 +1114,7 @@ class CustomerImportService:
         cleaned = {k: v for k, v in mapped.items() if k in CUSTOMER_ALLOWED_FIELDS}
         cleaned["customer_code"] = customer_code
         cleaned["company_name"] = company_name
+        cleaned.update({k: mapped[k] for k in (*import_columns.ADDRESS, "shipping_territory") if mapped.get(k)})
 
         return cleaned, errors, warnings
 
@@ -1078,9 +1125,17 @@ class CustomerImportService:
         user_id: int,
         mapped: Dict[str, Any],
     ) -> BillingCustomer:
-        data = {k: v for k, v in mapped.items() if v != "" and v is not None}
+        from app.modules.tax import import_columns
+
+        mapped = dict(mapped)
+        if mapped.pop("customer_code_auto", False):                     # the series gives it now
+            mapped.pop("customer_code", None)
+        parts, shipping = import_columns.address_parts(mapped), mapped.pop("shipping_territory", None)
+        data = {k: v for k, v in import_columns.with_address(mapped, parts).items() if v != "" and v is not None}
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
-        return svc.create_customer(organization_id=organization_id, created_by=user_id, **data)
+        customer = svc.create_customer(organization_id=organization_id, created_by=user_id, **data)
+        import_columns.record_address(self.db, organization_id, user_id, customer, parts, shipping)
+        return customer
 
     def _update_customer_from_mapped(
         self,
@@ -1090,34 +1145,30 @@ class CustomerImportService:
         user_id: int,
         mapped: Dict[str, Any],
     ) -> BillingCustomer:
-        data = {k: v for k, v in mapped.items() if v != "" and v is not None}
+        from app.modules.tax import import_columns
+
+        mapped = dict(mapped)
+        if mapped.pop("customer_code_auto", False):                     # an existing customer keeps its code
+            mapped.pop("customer_code", None)
+        country_given = bool(mapped.get("billing_country"))
+        parts, shipping = import_columns.address_parts(mapped), mapped.pop("shipping_territory", None)
+        if parts is not None:
+            mapped["custom_fields"] = dict(svc.get_customer(customer_id, organization_id).custom_fields or {})
+        data = {k: v for k, v in import_columns.with_address(mapped, parts).items() if v != "" and v is not None}
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
-        return svc.update_customer(
+        customer = svc.update_customer(
             customer_id=customer_id,
             organization_id=organization_id,
             updated_by=user_id,
             **data,
         )
-
-    def _generate_customer_code(self, company_name: str, organization_id: int) -> str:
-        """
-        Auto-generate a unique customer_code from a company name.
-        Converts to uppercase, keeps only alphanumerics, truncates to 20 chars,
-        then appends -2, -3 … if the code already exists in the org.
-        """
-        # Build base slug from company name
-        slug = re.sub(r"[^A-Z0-9]", "", company_name.upper())[:20].rstrip("-")
-        if not slug:
-            slug = "CUST"
-        code = slug
-        suffix = 2
-        while self.repo.exists(organization_id, customer_code=code):
-            code = f"{slug}-{suffix}"
-            suffix += 1
-        return code
+        import_columns.record_address(self.db, organization_id, user_id, customer, parts, shipping, country_given=country_given)
+        return customer
 
     def _make_unique_code(self, mapped: Dict[str, Any], organization_id: int) -> Dict[str, Any]:
         """Generate a unique customer_code for 'create_copy' duplicate strategy."""
+        if mapped.get("customer_code_auto"):
+            return mapped
         base_code = f"{mapped.get('customer_code', 'COPY')}-COPY"
         code = base_code
         suffix = 1

@@ -388,9 +388,9 @@ export const FOOTER_NAV_ITEMS = [
 ];
 
 // Approvals inbox (16 Dec 2026): the Org Admin sees it, the Finance Approver decides in it. `badge` shows the waiting count.
-export const APPROVALS_NAV_ITEM = { label: "Approvals", href: "/billing/approvals", icon: ClipboardCheck, badge: true };
+export const APPROVALS_NAV_ITEM = { label: "Approvals", href: "/billing/approvals", icon: ClipboardCheck, badge: true, hint: "Every request and decision" };
 // Period close and approval limits, shown only while the server says the person may use them.
-export const MY_ACTIONS_NAV_ITEM = { label: "My actions", href: "/billing/my-actions", icon: ListChecks };
+export const MY_ACTIONS_NAV_ITEM = { label: "My actions", href: "/billing/my-actions", icon: ListChecks, hint: "What you do next" };
 export const FINANCE_CONTROLS_NAV_ITEM = { label: "Finance controls", href: "/billing/finance/period-close", icon: Scale };
 
 // A Finance Approver sees only what they can use: the inbox, finance controls, invoices / customers / notes to read, the
@@ -502,6 +502,12 @@ export function toggleSectionIn(choice, section, pathname, search, sections) {
   return { label: open ? null : section.label, route: routeKey(pathname, search) };
 }
 
+// Item 277: on a page that belongs to no section (Approvals, My actions, ...) the menu opens the section this person had open
+// last, on this device; an Org Admin who never opened one sees Customers. Still one open section at a time.
+const LAST_SECTION_KEY = "zoiko_sidebar_section";
+const readLastSection = (role) => { try { return window.localStorage.getItem(`${LAST_SECTION_KEY}:${role}`); } catch { return null; } };
+const writeLastSection = (role, label) => { try { window.localStorage.setItem(`${LAST_SECTION_KEY}:${role}`, label || ""); } catch { /* not remembered */ } };
+
 const sectionPanelId = (label) => `nav-section-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sectionStyle = false, current, badgeCount, currentHref }) {
@@ -567,7 +573,10 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
       }`}
     >
       <item.icon className="h-4 w-4 shrink-0" />
-      <span className="flex-1 truncate">{item.label}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{item.label}</span>
+        {item.hint ? <span aria-hidden="true" className={`block truncate text-[11px] font-normal ${selfActive ? "text-white" : "text-[#94A3B8]"}`}>{item.hint}</span> : null}
+      </span>
       {item.badge && typeof badgeCount === "number" && badgeCount > 0 ? (
         <span data-testid="approvals-badge" aria-label={`${badgeCount} waiting`}
           className="ml-auto inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-bold leading-5 text-slate-900">
@@ -822,13 +831,21 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   const currentRoute = routeKey(pathname, search);
   useEffect(() => { setSectionChoice(null); }, [currentRoute]);
 
+  const ownSection = routeSectionLabel(accordionSections, pathname, search);
+  useEffect(() => { if (ownSection) writeLastSection(role, ownSection); }, [role, ownSection, currentRoute]);
+  const lastSection = ownSection ? null : readLastSection(role) ?? (role === "org_admin" ? "Customers" : null);
+  // On a page without a section, the remembered one counts as this page's choice until the person makes another.
+  const withLast = (choice) => (choice?.route === currentRoute || !lastSection ? choice : { label: lastSection, route: currentRoute });
+
   function isSectionExpanded(section) {
-    return sectionExpandedIn(sectionChoice, section, pathname, search, accordionSections);
+    return sectionExpandedIn(withLast(sectionChoice), section, pathname, search, accordionSections);
   }
 
   function toggleSection(section) {
-    setSectionChoice((prev) => toggleSectionIn(prev, section, pathname, search, accordionSections));
+    setSectionChoice((prev) => toggleSectionIn(withLast(prev), section, pathname, search, accordionSections));
   }
+  const chosenLabel = sectionChoice?.route === currentRoute ? sectionChoice.label : undefined;
+  useEffect(() => { if (chosenLabel !== undefined) writeLastSection(role, chosenLabel); }, [role, chosenLabel]);
 
   // Trial over, nothing paid: the workspace is closed and only the Zoiko
   // Subscription page (to pay) is reachable — the navigation says so.

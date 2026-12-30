@@ -13,7 +13,7 @@ from app.modules.billing.repositories.invoice import Invoice, InvoiceRepository
 from app.modules.billing.repositories.payment import Payment, PaymentRepository
 from app.modules.billing.repositories.subscription import SubscriptionRepository
 from app.modules.billing.services.exchange_rate_service import ExchangeRateService
-from app.modules.billing.services.metrics import BillingMetrics, build_currency_rates, rate_case
+from app.modules.billing.services.metrics import BillingMetrics, build_currency_rates, conversion_details, rate_case
 from app.modules.billing.services.settings_service import BillingConfigurationService
 # MONTH_NAMES/get_period_dates/period_to_months live in utils/date_utils.py
 # (Phase 2: repositories/invoice.py and repositories/payment.py needed these
@@ -124,7 +124,10 @@ class BillingDashboardService:
             Payment.status == "pending",
         ).scalar() or 0)
 
+        by_currency = m.by_currency(rev_start, rev_end)
         result = {
+            "by_currency": by_currency,
+            "conversion": conversion_details(self.db, organization_id, [r["currency"] for r in by_currency]),
             "total_revenue": total_revenue,
             "billed_revenue": total_revenue,
             "collected_revenue": collected,

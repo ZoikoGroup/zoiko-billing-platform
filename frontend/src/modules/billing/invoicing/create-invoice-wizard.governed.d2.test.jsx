@@ -62,6 +62,9 @@ vi.mock("../../../service/billingService", () => ({
   },
 }));
 
+const mockHelp = vi.fn();
+vi.mock("../../tax-governance/smartHelpService", async (o) => ({ ...(await o()), getInvoiceHelp: (...a) => mockHelp(...a), getKnownTowns: () => Promise.resolve([]) }));
+
 import CreateInvoiceWizard from "./create-invoice-wizard";
 
 const ORG_SETTINGS = {
@@ -186,6 +189,7 @@ beforeEach(() => {
   mockEnsureQuote.mockResolvedValue({ action: "created" });
   mockEstimate.mockRejectedValue(new Error("no estimate"));
   mockReadiness.mockResolvedValue({ configured: false });
+  mockHelp.mockResolvedValue(null);
 });
 
 const E = (id, over = {}) => ({ id, entity_code: `E${id}`, legal_name: `Entity ${id} Ltd`, country_code: "GB", is_active: true, is_default: false, ...over });
@@ -402,6 +406,20 @@ describe("CreateInvoiceWizard: governed tax (UK Part D)", () => {
     mockEstimate.mockResolvedValue({ ...ESTIMATE, tax_word: "GST" });
     await uk1ToLines({ ...UK1, country_code: "AU", legal_name: "Harbour Pty Ltd" });
     await waitFor(() => expect(screen.getByTestId("governed-vat-note")).toHaveTextContent(/^GST \(estimate/));
+  });
+
+  it("says on the customer step that the company can't charge tax there, and never that manual rates apply (249, 269)", async () => {
+    const warning = "Test AU Pty Ltd can't charge GST to customers in New Zealand in this pilot. The invoice will be held when you save.";
+    mockHelp.mockResolvedValue({ invoice_series: "AU1/2026", example: "AU1/2026/00002", warning });
+    mockListLegalEntities.mockResolvedValue({ items: [{ ...GOV, country_code: "AU", legal_name: "Test AU Pty Ltd" }] });
+    mockCustomerGet.mockResolvedValue({ ...CUSTOMER_FULL, billing_country: "New Zealand" });
+    renderWizard();
+    await selectCustomer();
+    expect(await screen.findByTestId("market-warning")).toHaveTextContent(warning);           // before any line is typed
+    expect(screen.queryByText(/will be prioritized/)).toBeNull();
+    clickNext();
+    await screen.findByLabelText(/invoice date/i);
+    expect(screen.getByText(/Given on save from the series AU1\/2026 \(for example AU1\/2026\/00002\)/)).toBeInTheDocument();
   });
 
   it("a manual-tax company keeps its warnings, and asks for no estimate (83, 84)", async () => {

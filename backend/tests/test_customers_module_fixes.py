@@ -26,7 +26,7 @@ def test_template_instruction_lines_are_not_data_rows(db_session, svc_cls):
     template, _ = svc.generate_template("csv")
     assert b"# " in template  # the template really carries instruction lines
     parsed = svc.parse_file(template, "template.csv")
-    assert parsed["total_data_rows"] == 2, "only the two example rows are data"
+    assert parsed["total_data_rows"] == (3 if svc_cls is CustomerImportService else 2), "only the example rows are data"      # item 262: one per country
     for row in parsed["sample_rows"]:
         assert not is_comment_row(row.values())
 

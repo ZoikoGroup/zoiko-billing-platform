@@ -1,8 +1,7 @@
 import { useEffect } from "react";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import {
-  Activity, BadgeCheck, BookOpenCheck, Coins, Copy, FileSearch, FileStack, Globe2, History, Inbox, Landmark, LayoutDashboard, ListTree, Map, Percent, Radar,
-} from "lucide-react";
+  Activity, BadgeCheck, BookOpenCheck, Coins, Copy, FileSearch, FileStack, Globe2, History, Inbox, Landmark, LayoutDashboard, ListTree, Map, Percent, Radar, ListChecks } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
 import { ScrollRow } from "../../components/scroll-row";
@@ -10,6 +9,7 @@ import { useMfaSettings } from "../../service/mfaSettings";
 import { PageHeader } from "../../components/billing-ui";
 import { canReadTaxRegistry } from "./access";
 import { NoAccess } from "./shared";
+import CountryChecklistScreen from "./CountryChecklistScreen";
 import ApprovalsInboxScreen from "./ApprovalsInboxScreen";
 import SourceRegisterScreen from "./SourceRegisterScreen";
 import RatesScreen from "./RatesScreen";
@@ -34,6 +34,7 @@ import { platformRolesOf } from "../../config/roles";
 export const TAX_SECTIONS = [
   { key: "overview", label: "Overview", icon: LayoutDashboard, element: OverviewScreen },
   { key: "inbox", label: "Approvals inbox", icon: Inbox, element: ApprovalsInboxScreen },
+  { key: "launch", label: "Launch a country", icon: ListChecks, element: CountryChecklistScreen },
   { key: "sources", label: "Source register", icon: Landmark, element: SourceRegisterScreen },
   { key: "source-monitoring", label: "Source monitoring", icon: Radar, element: SourceMonitoringScreen },
   { key: "rates", label: "Rates & change review", icon: Percent, element: RatesScreen },

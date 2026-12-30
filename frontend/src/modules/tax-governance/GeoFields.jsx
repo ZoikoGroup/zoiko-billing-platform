@@ -1,9 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
+import { Flag } from "../../components/OptionPicker";
 import {
-  FREE_TEXT_MAX, countryOptions, defaultTimezone, hasSubdivisionList, subdivisionOptions, timezoneOptions, timezonesFor,
+  FREE_TEXT_MAX, countryOptions, defaultTimezone, suggestedTimezone, hasSubdivisionList, subdivisionOptions, timezoneOptions, timezonesFor,
 } from "../../utils/geo";
+import { AU_TERRITORIES } from "../../utils/addressHelp";
 
 /* Searchable pick-from-a-list control. The name is shown; the code is what onChange receives. Typing never stores free
  * text: leaving the box without choosing puts the chosen name back. */
@@ -43,7 +45,7 @@ export function SearchSelect({ id, value, onChange, options, placeholder = "Sear
             <li key={o.value} role="option" aria-selected={o.value === value}
                 className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-slate-100" : ""}`}
                 onMouseDown={(e) => { e.preventDefault(); choose(o); }}>
-              {o.label} <span className="text-xs text-slate-500">{o.value}</span>
+              {o.flag ? <span className="mr-2.5 inline-flex align-[-2px]"><Flag code={o.flag} /></span> : null}{o.label}
             </li>
           ))}
         </ul>
@@ -52,20 +54,21 @@ export function SearchSelect({ id, value, onChange, options, placeholder = "Sear
   );
 }
 
+const COUNTRY_CHOICES = countryOptions.map((c) => ({ ...c, flag: c.value }));
 export const CountryField = ({ id, value, onChange, error, required, label = "Country" }) => (
   <Field label={label} htmlFor={id} required={required} error={error}>
-    <SearchSelect id={id} value={value || ""} onChange={onChange} options={countryOptions} placeholder="Search for a country" required={required} invalid={!!error} />
+    <SearchSelect id={id} value={value || ""} onChange={onChange} options={COUNTRY_CHOICES} placeholder="Search for a country" required={required} invalid={!!error} />
   </Field>
 );
 
 /** A list when ISO publishes subdivisions for the country; otherwise short free text with a hint. */
-export function SubdivisionField({ id, country, value, onChange, error, label = "State / province" }) {
+export function SubdivisionField({ id, country, value, onChange, error, label = "State / province", territories = false }) {
   const list = hasSubdivisionList(country);
   const options = useMemo(() => {
-    const base = subdivisionOptions(country);
+    const base = [...subdivisionOptions(country), ...(territories && country === "AU" ? AU_TERRITORIES : [])];
     return value && list && !base.some((o) => o.value === value)
       ? [{ value, label: `${value} (not on the list)` }, ...base] : base;
-  }, [country, value, list]);
+  }, [country, value, list, territories]);
   if (!country) {
     return <Field label={label} htmlFor={id} error={error} hint="Choose a country first."><input id={id} className={FORM_CONTROL_CLASS} disabled value="" readOnly /></Field>;
   }
@@ -98,13 +101,18 @@ export function TimezoneField({ id, country, value, onChange, error, label = "Ti
 export function LocationFields({ base, form, set, errors = {}, countryLabel = "Country", withTimezone = true, requiredCountry }) {
   const onCountry = (cc) => {
     const patch = { country_code: cc, subdivision_code: "" };
-    if (withTimezone && (!form.timezone || !timezonesFor(cc).includes(form.timezone))) patch.timezone = defaultTimezone(cc);
+    if (withTimezone && (!form.timezone || !timezonesFor(cc).includes(form.timezone))) patch.timezone = cc === "AU" ? "" : defaultTimezone(cc);   // Australia: from its state
     set(patch);
+  };
+  const onState = (state) => {
+    const zone = suggestedTimezone(form.country_code, state);
+    const own = form.timezone && form.timezone !== suggestedTimezone(form.country_code, form.subdivision_code);
+    set({ subdivision_code: state, ...(withTimezone && zone && !own ? { timezone: zone } : {}) });
   };
   return (
     <>
       <CountryField id={`${base}-country_code`} value={form.country_code} onChange={onCountry} error={errors.country_code} label={countryLabel} required={requiredCountry} />
-      <SubdivisionField id={`${base}-subdivision_code`} country={form.country_code} value={form.subdivision_code} onChange={(v) => set({ subdivision_code: v })} error={errors.subdivision_code} />
+      <SubdivisionField id={`${base}-subdivision_code`} country={form.country_code} value={form.subdivision_code} onChange={onState} error={errors.subdivision_code} />
       {withTimezone && <TimezoneField id={`${base}-timezone`} country={form.country_code} value={form.timezone} onChange={(v) => set({ timezone: v })} error={errors.timezone} />}
     </>
   );

@@ -15,6 +15,7 @@ import { extractArray, formatDisplayCurrency, formatCompactMoney, formatDisplayD
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
 import { listApprovalHistory, listApprovals } from "../../../service/approvalsService";
+import { ConversionNote, CurrencyFigures, exactFigures, perCurrency } from "./currency-figures";
 import { ApprovalsWaiting, approvalActivity, rangeWords } from "./approvals-waiting";
 import {
   DashboardChartCard as ChartCard, DashboardEmptyPanel as EmptyStateWidget,
@@ -790,6 +791,9 @@ export default function ZoikoBillingModule() {
   const period = rangeWords(dateRangeValue, dateRange);
   const exactMoney = (v) => formatDisplayCurrency(Number(v || 0), baseCurrency);
   const pctOf = (part, whole) => (Number(whole) > 0 ? Math.min(100, (Number(part || 0) / Number(whole)) * 100) : 0);
+  const revenueRows = perCurrency(d.kpis || d.full?.kpis, "revenue");                    // item 267
+  const outstandingRows = perCurrency(d.kpis || d.full?.kpis, "outstanding");
+  const overdueRows = outstandingRows?.filter((x) => Number(x.overdue) > 0) || [];
   const revenueSpark = revenueChartData.map((x) => Number(x.revenue) || 0);
   const collectedSpark = revenueChartData.some((x) => x.collected != null) ? revenueChartData.map((x) => Number(x.collected) || 0) : null;
   const mrrSpark = Array.isArray(subscriptionReporting?.mrr_trend) ? subscriptionReporting.mrr_trend.map((x) => Number(x.mrr) || 0) : null;
@@ -872,12 +876,12 @@ export default function ZoikoBillingModule() {
 
           <KpiSection title="Revenue & collections" description="Billed revenue and how much of it has been collected">
             <KpiGrid count={4}>
-              {r.full ? <KpiCard label="Total Revenue" period={period} value={money(kpis.totalRevenue)} exact={exactMoney(kpis.totalRevenue)} icon={DollarSign} tone="indigo"
-                hint="Billed on issued invoices" to="/billing/reports" spark={revenueSpark}
+              {r.full ? <KpiCard label="Total Revenue" period={period} value={revenueRows ? <CurrencyFigures rows={revenueRows} field="revenue" /> : money(kpis.totalRevenue)} exact={revenueRows ? exactFigures(revenueRows, "revenue") : exactMoney(kpis.totalRevenue)} icon={DollarSign} tone="indigo"
+                hint="Billed on issued invoices" to="/billing/reports" spark={revenueRows ? undefined : revenueSpark}
                 trend={revenueSpark.length >= 2 ? { value: formatGrowth(kpis.monthlyGrowth), direction: kpis.monthlyGrowth < 0 ? "down" : "up" } : undefined}
-                tooltip="Issued invoices (not drafts or cancelled) in your base currency; the chip compares the last two months" /> : <KpiCardSkeleton />}
-              {r.full ? <KpiCard label="Outstanding" period="All open invoices" value={money(kpis.outstandingAmount)} exact={exactMoney(kpis.outstandingAmount)} icon={Wallet} tone="amber"
-                hint={kpis.overdueAmount > 0 ? `${exactMoney(kpis.overdueAmount)} of it overdue` : "Nothing overdue"} to="/billing/invoices"
+                tooltip={revenueRows ? "Issued invoices (not drafts or cancelled), in the currency of each invoice" : "Issued invoices (not drafts or cancelled) in your base currency; the chip compares the last two months"} /> : <KpiCardSkeleton />}
+              {r.full ? <KpiCard label="Outstanding" period="All open invoices" value={outstandingRows ? <CurrencyFigures rows={outstandingRows} field="outstanding" /> : money(kpis.outstandingAmount)} exact={outstandingRows ? exactFigures(outstandingRows, "outstanding") : exactMoney(kpis.outstandingAmount)} icon={Wallet} tone="amber"
+                hint={outstandingRows ? (overdueRows.length ? `${exactFigures(overdueRows, "overdue")} overdue` : "Nothing overdue") : kpis.overdueAmount > 0 ? `${exactMoney(kpis.overdueAmount)} of it overdue` : "Nothing overdue"} to="/billing/invoices"
                 progress={pctOf(kpis.overdueAmount, kpis.outstandingAmount)} valueClassName={kpis.outstandingAmount > 0 ? "text-amber-700" : "text-slate-900"}
                 tooltip="Unpaid balance on open invoices; the bar is the overdue share" /> : <KpiCardSkeleton />}
               {r.full ? <KpiCard label="Paid Amount" period={period} value={money(kpis.paidAmount)} exact={exactMoney(kpis.paidAmount)} icon={CheckCircle} tone="emerald"
@@ -887,6 +891,7 @@ export default function ZoikoBillingModule() {
                 hint="Share of billed revenue collected" to="/billing/payments" progress={kpis.collectionRate}
                 tooltip="Cleared payments divided by billed revenue for the same range" /> : <KpiCardSkeleton />}
             </KpiGrid>
+            {r.full && <ConversionNote kpis={d.kpis || d.full?.kpis} />}
           </KpiSection>
 
           <KpiSection title="Customers & subscriptions" description="Recurring revenue, relationships and what is waiting to be paid">

@@ -198,11 +198,10 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
                 if reg_parts:
                     legal_entity = f"{company_name} — {', '.join(reg_parts)}"
 
-                addr_parts = [
-                    config.address_line1, config.address_line2,
-                    config.city, config.state, config.postal_code, config.country,
-                ]
-                billing_address = ", ".join(p for p in addr_parts if p)
+                from app.modules.billing.services.printed_address import one_line
+
+                billing_address = one_line(config.address_line1, config.address_line2, config.city, config.state,
+                                           config.postal_code, config.country)
 
                 return {
                     "company_name": company_name,
@@ -2114,9 +2113,13 @@ def send_credit_note_email(
     details: dict = None,             # against_invoice, net_amount, tax_amount, tax_name, applied_to (each optional)
 ) -> bool:
     attachments = [(pdf_filename or f"{credit_note_number}.pdf", pdf_bytes)] if pdf_bytes else None
+    title = (details or {}).get("document_title") or "Credit Note"            # "Adjustment Note" in Australia, as on the PDF (item 258)
     return send_approval_email(email, "credit_note_issued.html", {
         **(issuer or {}),
-        "subject": f"Credit note {credit_note_number} from {{{{company_name}}}}",
+        "subject": f"{title.capitalize()} {credit_note_number} from {{{{company_name}}}}",
+        "document_title": title,
+        "document_heading": title if title != "Credit Note" else "Credit Note Issued",
+        "document_word": title.lower(),
         "customer_name": customer_name,
         "credit_note_number": credit_note_number,
         "issue_date": issue_date,

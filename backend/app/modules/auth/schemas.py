@@ -230,6 +230,8 @@ class TokenResponse(BaseModel):
     # new org straight to checkout (/platform-invoice/<token>/checkout).
     payment_token: Optional[str] = None
     start_mode: Optional[str] = None
+    # Registration only (item 279): the trial that was really attached; None when none was.
+    trial_ends_at: Optional[datetime] = None
 
 
 class SuccessResponse(BaseModel):

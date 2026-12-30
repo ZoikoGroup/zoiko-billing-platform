@@ -197,7 +197,7 @@ jobs:
               exit 1
             fi
           done
-          python -m pytest tests/test_tax_phase1_registry_pg.py tests/test_tax_phase2_pg.py tests/test_tax_phase3a_pg.py tests/test_tax_phase3b_pg.py tests/test_tax_phase4a_pg.py tests/test_tax_phase4a2_pg.py tests/test_tax_phase4c_pg.py tests/test_tax_phase8_pg.py tests/test_invoice_revision_triggers_pg.py tests/test_einvoice_encryption.py tests/test_au_abn_check_pg.py -v -rs             --junitxml=tax-pg-results.xml || {
+          python -m pytest tests/test_tax_phase1_registry_pg.py tests/test_tax_phase2_pg.py tests/test_tax_phase3a_pg.py tests/test_tax_phase3b_pg.py tests/test_tax_phase4a_pg.py tests/test_tax_phase4a2_pg.py tests/test_tax_phase4c_pg.py tests/test_tax_phase8_pg.py tests/test_invoice_revision_triggers_pg.py tests/test_einvoice_encryption.py tests/test_au_abn_check_pg.py tests/privacy/test_au_every_type_pg.py -v -rs             --junitxml=tax-pg-results.xml || {
             python scripts/ci_annotate_failures.py junit tax-pg-results.xml
             exit 1
           }
@@ -218,6 +218,22 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
           python -m pytest tests/test_tax_rule_pack_retention.py -v
+      - name: Golden reports of the UK, Australian and Indian rule packs (item 239)
+        # One small JSON file per country, for the Tax Reviewer to upload on the rule-pack version. On a pull request the
+        # commit is the branch's own (the merge commit that is tested never lands on main).
+        env:
+          GOLDEN_REPORT_DIR: golden-reports
+          GOLDEN_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          GOLDEN_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python -m pytest -q -p tests.golden_report_plugin tests/test_golden_signed_fixtures.py
+          tests/test_uk_b5_digital_pack.py tests/test_au_b5_digital_pack.py tests/test_tax_india_gst.py
+      - name: Upload golden reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: golden-reports
+          path: backend/golden-reports/
       - name: Run privacy control tests (ZB-SEC-PRIV-001 E05)
         run: python -m pytest tests/privacy/ -m control -v
       - name: Upload privacy control evidence report

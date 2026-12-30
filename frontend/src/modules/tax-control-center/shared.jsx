@@ -66,8 +66,8 @@ const STATUS_STYLES = {
   INVALID: { icon: XCircle, label: "Invalid", tone: "red" },
   NOT_VALID: { icon: XCircle, label: "Not valid", tone: "red" },        // R2-12: the backend's GSTIN check outcome
   UNAVAILABLE: { icon: Clock, label: "Check unavailable", tone: "amber" },
-  GOVERNED: { icon: ShieldCheck, label: "Governed", tone: "blue" },
-  LEGACY_MANUAL: { icon: FileEdit, label: "Legacy manual", tone: "slate" },
+  GOVERNED: { icon: ShieldCheck, label: "Automatic tax", tone: "green", help: "Automatic (governed) tax: worked out from this company's registrations and the approved rules." },
+  LEGACY_MANUAL: { icon: FileEdit, label: "Legacy manual", tone: "slate", help: "Manual tax: invoices use the tax rates you enter yourself." },
   EFFECTIVE: { icon: CheckCircle2, label: "In effect", tone: "green" },
   NOT_EFFECTIVE: { icon: XCircle, label: "Not in effect", tone: "red" },
   SUSPENDED: { icon: Lock, label: "Suspended", tone: "red" },
@@ -145,10 +145,10 @@ export const statusText = (status) => STATUS_STYLES[status]?.label || humanize(s
 
 /** A status as icon + text: the meaning never depends on colour. */
 export function TaxStatusBadge({ status, note, title }) {
-  const meta = STATUS_STYLES[status] || { icon: Circle, label: humanize(status), tone: "slate" };
+  const meta = STATUS_STYLES[status] || STATUS_STYLES[String(status || "").toUpperCase()] || { icon: Circle, label: humanize(status), tone: "slate" };
   const Icon = meta.icon;
   return (
-    <span title={title} className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONES[meta.tone]}`}>
+    <span title={title || meta.help} className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONES[meta.tone]}`}>
       <Icon size={13} className="shrink-0" aria-hidden="true" />
       <span>{meta.label}{note ? ` · ${note}` : ""}</span>
     </span>

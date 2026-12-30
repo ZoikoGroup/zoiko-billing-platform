@@ -12,6 +12,7 @@ import {
 import {
   DecisionBar, EntitySelect, EvidenceUpload, SectionTitle, TenantEvidenceExport, canPropose, useLegalEntities, useTenantNames,
 } from "./common";
+import NumberCheck from "./NumberCheck";
 import { GstinFeedback } from "./GstinInput";
 import { isIndianGstRegistration } from "./indiaGst";
 import {
@@ -153,6 +154,7 @@ export function ObligationsScreen({ user }) {
             {proposer && !r.evidence_attached && (
               <div className="mt-2"><EvidenceUpload kind="registrations" id={r.id} label="Registration certificate" onDone={() => setReload((n) => n + 1)} /></div>
             )}
+            <NumberCheck registration={r} canRecord={["org_admin", "finance_approver"].includes(user?.role)} onDone={() => setReload((n) => n + 1)} />
             <TenantEvidenceExport user={user} kind="registration" id={r.id} />
           </li>
         ))}

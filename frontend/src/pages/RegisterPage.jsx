@@ -296,7 +296,7 @@ export default function RegisterPage() {
           email: form.adminEmail.trim(),
           startMode,
           planName: selectedPlan.name,
-          trialDays: TRIAL_DAYS,
+          trialEndsAt: res?.trial_ends_at || null,          // what was really attached (item 279)
         },
       });
     } catch (err) {

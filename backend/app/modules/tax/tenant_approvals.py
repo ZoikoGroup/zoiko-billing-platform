@@ -365,6 +365,31 @@ def market_conflict(db: Session, kind: str, row, user) -> Optional[str]:
     return None
 
 
+def move_conflict(db: Session, move, user) -> Optional[str]:
+    """Item 236: the same separation for a company's move to automatic tax. Whoever drafted, submitted, approved or published a
+    market that is active in the company's country may not confirm or decline it. Names who can."""
+    part = _part_in_country(db, move.seller_entity_id, user.id)
+    if part is None:
+        return None
+    able = [u.email for u in active_approvers(db) if u.id != user.id and _part_in_country(db, move.seller_entity_id, u.id) is None]
+    who = f"It can be confirmed by {', '.join(able)}." if able else "Nobody can confirm it yet: name a Tenant Tax Approver who had no part in this country's markets."
+    return f"You {part} an active market of this country, so a different approver must decide the move. {who}"
+
+
+def _part_in_country(db: Session, seller_entity_id: int, user_id: int) -> Optional[str]:
+    from app.modules.tax.enums import PlatformVersionStatus
+    from app.modules.tax.models import SellerLegalEntity
+    from app.modules.tax.policy_models import TaxMarketAvailabilityVersion as M
+    from app.modules.tax.registry_models import TaxJurisdiction as J
+
+    entity = db.get(SellerLegalEntity, seller_entity_id)
+    if entity is None or not entity.country_code:
+        return None
+    rows = db.query(M).join(J, J.id == M.jurisdiction_id).filter(M.status == PlatformVersionStatus.ACTIVE,
+                                                                J.country_code == entity.country_code).order_by(M.id)
+    return next(filter(None, (market_part(m, user_id) for m in rows)), None)
+
+
 def decide(db: Session, user, kind: str, proposal_id: int, *, approve: bool, reason: Optional[str],
            before_change=None) -> dict:
     """Run the decision as the tenant service would, for the proposal's own
