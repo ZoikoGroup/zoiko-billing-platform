@@ -11,9 +11,9 @@ Don't start step 1 until every row marked OPEN is done. The Tax Lead's decisions
 | 1 | DECIDED: a buyer with a GSTIN is taxed by the State of that GSTIN, only when it is verified | Done | It decides IGST or CGST + SGST/UTGST |
 | 2 | DECIDED: rounding stays at 2 decimals per line | Done | It is part of the pack |
 | 3 | OPEN, but doesn't stop step 1: the SGST rate notification of the pilot company's State. There is no Indian pilot company yet | Tax Lead names the State; Rugvedh captures it | Without it, every sale within a State is held |
-| 4 | **OPEN:** the legal check of the redistribution wording, and whether the app may keep a private copy of each PDF. **Don't capture an Indian source or stage an Indian rate before this** | Tax Lead | The app refuses a rate whose source is "Unknown", and a rule pack whose source is "Denied". **Capture evidence** stores the whole PDF, while the decision is citation and hash only (IN-GAP-17) |
+| 4 | **OPEN, before step 2 only:** legal confirms the wording "Internal evidence copy, not redistributed". The sources can be captured now | Tax Lead | No Indian rate may be **approved in production** before this (IN-GAP-17) |
 | 5 | OPEN: version 2 added to `retention.json` with its code hash, in a reviewed pull request | Rugvedh, Tax Lead | **Publish** is refused without it |
-| 6 | OPEN: the India B5 pull request (#254) and the one after it, with these decisions, are merged and deployed | Tax Lead | The deploy loads India's authority `IN-CBIC` and the four tax components. It also lets a digital product carry a SAC: before it, every software invoice would be held |
+| 6 | OPEN: the pull request with these decisions is merged and deployed (#254 is merged) | Tax Lead | The deploy loads India's authority `IN-CBIC` and the four tax components, and the pack with the decisions |
 | 7 | The Indian invoice and credit note layout (IN-GAP-19), in the same pull request as the decisions | Built; the Tax Lead reviews it | **A real company can't go live** without it |
 
 E-invoicing stays **off** for the pilot. Don't switch on `india_einvoice_inv01_v12` or live e-invoicing.
@@ -80,7 +80,7 @@ The rule pack can't be validated until the first eight are captured. The last th
 | IN-10-A2 | Notification No. 15/2025-Union Territory Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010459/ENG` | `IN-10-amend-2_Notification-15-2025-UTR-wef-22Sep2025_2026-12-22.pdf` |
 
 - [ ] **Maker:** click **Register source** for each row, with the citation (document, section, page) from step 2 or from the pack's own source list.
-- [ ] **Maker:** open each source and use **Capture evidence**. Only after row 4 above is settled. Set the **Redistribution permission** the Tax Lead gives you.
+- [ ] **Maker:** open each source and use **Capture evidence**. Under **Redistribution permission** choose **"Restricted: internal evidence copy, not redistributed"** for every Indian source. Not "Permitted": the documents carry no such licence.
 - [ ] **Checker:** open each source. Under **Compare with expected SHA-256**, paste the value from the manifest and click **Compare**. It must say "Matches". Then fill in the table.
 - [ ] If a source was registered by mistake and has no evidence yet, retire it with a reason and register it again. A source with evidence can't be retired. **Don't start step 2 until all eleven rows are signed.**
 
@@ -104,19 +104,19 @@ Page: **Rates & change review**. There is no Indian row to fill in: click **Stag
 
 | Component | Rate % | Valid from | Legal source | Quote and page |
 |---|---|---|---|---|
-| `IN-IGST` | `18` | 22 September 2025 | IN-09 | p.9, serial 21(ii), Heading 9983: "Other professional, technical and business services other than (i) above. 18"; serial 22, Heading 9984: "18". Start, IN-09-A2 p.1: "with effect from the 22nd day of September, 2025" |
-| `IN-CGST` | `9` | 22 September 2025 | IN-04 | p.9, serials 21(ii) and 22: "9". Start, IN-04-A2 p.1 |
-| `IN-UTGST` | `9` | 22 September 2025 | IN-10 | p.9, serials 21(ii) and 22: "9". Start, IN-10-A2 p.1 |
+| `IN-IGST` | `18` | 22 September 2025 | IN-09 | p.9, serial 21(ii), Heading 9983: "Other professional, technical and business services other than (i) above. 18" Start, IN-09-A2 p.1: "with effect from the 22nd day of September, 2025" |
+| `IN-CGST` | `9` | 22 September 2025 | IN-04 | p.9, serial 21(ii): "9". Start, IN-04-A2 p.1 |
+| `IN-UTGST` | `9` | 22 September 2025 | IN-10 | p.9, serial 21(ii): "9". Start, IN-10-A2 p.1 |
 | `IN-SGST` | **NOT FOUND** | **NOT FOUND** | The State's own notification | **Don't enter it.** The central notifications don't set it. Waits for a pilot company (decision 3) |
 
 What the originals do and don't show:
 
-- **Only Headings 9983 and 9984.** Other service headings have other rates in the same table. A product outside 9983 and 9984 needs its own check before it gets the general rate.
-- **9983 has an exception.** Serial 21(i), advertising space in print media, is 2.5% CGST and 5% IGST. Don't sell it under the general code.
+- **Only Heading 9983.** The pack holds every other service code, because no current rate is confirmed for it. That includes Heading 9984 (telecommunication, broadcasting, online content). Details: IN-GAP-16.
+- **9983 has two exceptions.** Advertising space in print media (998363) has another rate; the pack holds it. Work for renewable energy plants belongs to serial 38, and the service code doesn't show it: keep such a company out of the pilot.
 - **The amendments held** (05/2025, 15/2025 from 22 September 2025, 06/2026 from 1 November 2026) don't change these rates. 15/2025 changes only the description of 21(ii) (IN-04-amend-2 p.5).
-- **Why 22 September 2025** (decision 6): it is the date of the newest notification held that touches serial 21(ii). It replaces the description and doesn't print the 9% or 18% again; serial 22 isn't in it. The rates themselves are printed only in the 2017 notifications.
+- **Why 22 September 2025** (decision 6): it is the date of the newest notification held that touches serial 21(ii). It replaces the description and doesn't print the 9% or 18% again. The rates themselves are printed only in the 2017 notifications.
 - **An invoice with an earlier tax date is held**, because no rate is published for it.
-- **NOT FOUND:** the amendments between 2017 and 2024.
+- **NOT FOUND:** some IGST and UTGST amendments between 2018 and January 2025 (IN-GAP-16). The CGST ones are complete (IN-44).
 
 For each row:
 
@@ -129,20 +129,20 @@ For each row:
 
 Page: **Rule packs**.
 
-- [ ] **Maker:** register **version 2** as a draft. Today its code hash is `fd5f0e9007699b5e52581c9c683843de400fe699c0fefb308b14bf0ca51c5c4c`. Any change to the pack changes it, so compare it with `retention.json`.
+- [ ] **Maker:** register **version 2** as a draft. Today its code hash is `20aead4b89929eb52f13327e1c34b80a2fb51d71b8cbc8edf011d138a83b1efa`. Any change to the pack changes it, so compare it with `retention.json`.
 - [ ] **Maker:** attach the golden report:
 
 | Field | Value |
 |---|---|
 | Suite | `tests/test_in_b5_pack.py` |
 | Commit | The commit on `main` that was deployed |
-| Passed | `42` (check it against that CI run) |
+| Passed | `52` (check it against that CI run) |
 | Failed | `0` |
 | CI run URL | The green CI run for that code |
-| Notes | "Draft cases DRAFT-INB5-001 to 018, also run on PostgreSQL" |
+| Notes | "Draft cases DRAFT-INB5-001 to 020, also run on PostgreSQL" |
 
 - [ ] **Maker:** leave the start date empty, as for Australia. **Validate**, **Run regression**, then **Submit for approval**. The regression report has **0 cases** for India: the regression set holds only UK and Australian ones. It satisfies the app but proves nothing, so rely on the golden report.
-- [ ] **Checker:** open **Fixtures**. Seventeen can be signed. Compare each with its source line, then **Sign all pending**. 005 is not offered: it needs the SGST rate.
+- [ ] **Checker:** open **Fixtures**. Nineteen can be signed. Compare each with its source line, then **Sign all pending**. 005 is not offered: it needs the SGST rate.
 - [ ] **Checker:** **Approve**, then **Publish** → **Publish now**. If the app says the version is not in `retention.json`, stop: row 5 above isn't done.
 - [ ] **Maker:** export the evidence from the rule pack's Evidence section.
 
@@ -223,7 +223,7 @@ So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** 
 | Code, legal name | `IN1`, Test India IN1 Pvt Ltd |
 | Country, State | India, Chandigarh |
 | Address, city, PIN code | 1 Sample Road, Chandigarh, 160017 |
-| Primary tax ID | `04AAAAA0000A1ZA`. **Fill it in here as well.** An invoice is blocked when it is empty, invalid, or not the GSTIN in the approved registration |
+| Primary tax ID | `04AAAAA0000A1ZA`. **Fill it in here as well.** An invoice is blocked when it is empty, invalid, of another State than the one above, or not the GSTIN in the approved registration |
 | Aggregate turnover | Up to Rs 5 crore |
 
 - [ ] **Org Admin**, **Registrations → Add registration**: country India, tax type GST, the same GSTIN, valid from 1 April 2026.
@@ -259,7 +259,7 @@ One "SaaS plan", INR 1,000.00. Don't type any tax.
 | (l), (m) | Rate and amount of each tax | Printed |
 | (n) | Place of supply with the name of the State, between States | Printed on every invoice, for example "Karnataka (29)" |
 | (p) | Whether the tax is payable on reverse charge | Printed: "No" |
-| (q) | Signature | "Authorized Signatory" only. The rule waives it for an electronic invoice under the IT Act 2000 (p.44). For the tax adviser |
+| (q) | Signature | "This is a computer-generated document issued electronically" instead of a signature. The rule waives it for an electronic invoice under the IT Act 2000 (p.44). For the accountant |
 
 - [ ] The title is "Tax Invoice".
 - [ ] **Review flag:** give the Karnataka customer a billing address in Chandigarh and make a new draft. The tax is still IGST 180.00, and the invoice page shows "Review before issuing" with both States. The flag isn't on the PDF. Then put the address back.
@@ -276,7 +276,9 @@ One "SaaS plan", INR 1,000.00. Don't type any tax.
 | (f) | Unregistered buyer: State and its code | Printed |
 | (g) | Number and date of the original invoice | Printed |
 | (h) | Taxable value, **rate** and amount of the tax | Printed: 1,000.00, 18%, IGST 180.00 |
-| (i) | Signature | **Missing.** For the tax adviser |
+| (i) | Signature | The same statement. For the accountant: does the waiver cover credit notes? |
+
+- [ ] **Debit note:** make one for the Chandigarh or Karnataka invoice. It prints the same place of supply as its invoice.
 
 ### 6d. Held cases
 
@@ -285,6 +287,8 @@ Each one must be refused with its reason, and must never show 0%.
 | Case | Reason shown |
 |---|---|
 | Product without a SAC | "the line needs a valid SAC" |
+| Product with a service code of Heading 9984, for example `998431` | "no current rate is confirmed for service code 998431" |
+| Company whose GSTIN is of another State than the company | "The company's GSTIN is registered in …", on **Finalize** |
 | Customer outside India (export) | "… is not in the tax reference registry", or outside the pack's coverage for a country Zoiko knows |
 | Buyer marked "Buyer is an SEZ unit: Yes" (set by an Org Admin or Finance Approver) | "SEZ supply rules are not approved" |
 | Customer without a confirmed address | "The customer's tax address is not confirmed" |
@@ -302,7 +306,7 @@ Each one must be refused with its reason, and must never show 0%.
 - [ ] Both pre-checks above are answered for the real company.
 - [ ] The real company's GSTIN is the same in Legal entities and in Registrations, and a person has checked it on the official GST portal. The app checks only its form.
 - [ ] Its State has a published SGST rate, or it is in a Union territory without a legislature (UTGST).
-- [ ] What it sells is in Heading 9983 or 9984 and isn't one of the special cases of IGST Act s 12(3) to (14), such as training, events, property or telecommunication (IN-GAP-15).
+- [ ] What it sells is in Heading 9983, isn't advertising in print media or work for renewable energy plants, and isn't one of the special cases of IGST Act s 12(3) to (14), such as training, events, property or telecommunication (IN-GAP-15).
 - [ ] A different person approves: the account that published the Indian markets can't approve a company's Indian requests.
 
 ## If something goes wrong

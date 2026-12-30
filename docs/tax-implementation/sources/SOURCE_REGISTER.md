@@ -1004,6 +1004,46 @@ India rows IN-21 to IN-40 and IN-W04 to IN-W09 were added on 29 Dec 2026. IN-22 
 - Facts / what to fetch: EMPTY effective date: no date is given here; IN-39 continues this advisory and gives it. || p.1 (RCMIMP): "Recipient generated self-invoices for import of services from suppliers located outside India, where the registered recipient is liable to pay tax under RCM." || p.1 (point 3): "Under the existing B2B e-Invoice framework, invoices are ordinarily reported by registered suppliers." || An advisory is guidance, not a notification.
 - Status: DRAFT; reviewer: (empty)
 
+### IN-41 Notification No. 11/2017-Central Tax (Rate), updated version as amended up to 1 April 2019
+- Authority: Central Board of Indirect Taxes and Customs (Government of India)
+- URL: https://www.gstcouncil.gov.in/sites/default/files/2024-02/11-rate_notification-cgst-01.04.2019.pdf
+- Section: Table serials 21 and 22, p.34
+- Governs: CGST rate, history check
+- Effective date: EMPTY
+- Retrieved: 2026-12-30 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "has no legal binding or force" (this copy is a convenience text; the Gazette has the force of law) || p.34, serial 21(ii): "Other professional, technical and business services other than (i) above [and serial number 38 below]", rate 9 || p.34, serial 22: "(i) Supply consisting only of e-book.", rate 2.5; "(ii) Telecommunications, broadcasting and information supply services other than (i) above.", rate 9 || p.34 (footnote 79): "Substituted vide notification No. 13/2018-Central Tax (Rate) dt 26.07.2018" || No later consolidated text was found on the CBIC or GST Council sites on 30 December 2026.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-42 Notification No. 8/2017-Integrated Tax (Rate), updated version as amended up to 1 April 2019
+- Authority: Central Board of Indirect Taxes and Customs (Government of India)
+- URL: https://www.gstcouncil.gov.in/sites/default/files/2024-02/8-rate_notification-igst-01.04.2019.pdf
+- Section: Table serials 21 and 22, p.33 and p.34
+- Governs: IGST rate, history check
+- Effective date: EMPTY
+- Retrieved: 2026-12-30 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "has no legal binding or force" (this copy is a convenience text; the Gazette has the force of law) || p.33, serial 21(ii): "Other professional, technical and business services other than (i) above [and serial number 38 below]", rate 18 || p.34, serial 22(ii): "Telecommunications, broadcasting and information supply services other than (i) above.", rate 18 || p.34 (footnote 80): "Substituted vide notification No. 14/2018- Integrated Tax (Rate) dt 26.07.2018" || NEEDS SOURCE: the amendments from April 2019 to 2020 and from 2023 to January 2025.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-43 Notification No. 11/2017-Union Territory Tax (Rate), updated version as amended up to 25 January 2018
+- Authority: Central Board of Indirect Taxes and Customs (Government of India)
+- URL: https://www.gstcouncil.gov.in/sites/default/files/2024-02/consolidated_notification_ugst_11.pdf
+- Section: Table serials 21 and 22, p.21
+- Governs: UTGST rate, history check
+- Effective date: EMPTY
+- Retrieved: 2026-12-30 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "has no legal binding or force" (this copy is a convenience text; the Gazette has the force of law) || p.21, serial 21(ii): "Other professional, technical and business services other than (i) above.", rate 9 || p.21, serial 22: "Telecommunications, broadcasting and information supply services.", rate 9 || Older than the change of serial 22 in July 2018. NEEDS SOURCE: the amendments from January 2018 to 2020 and from 2023 to January 2025.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-44 Amendments to 11/2017-Central Tax (Rate) from July 2018 to October 2024 (17 notifications)
+- Authority: Central Board of Indirect Taxes and Customs (Government of India)
+- URL: https://www.gstcouncil.gov.in/sites/default/files/2024-05/download_2024-05-17t160210.063.pdf
+- Section: serials 21 and 22; the note at the end of each
+- Governs: CGST rate: shows which amendments touch serials 21 and 22
+- Effective date: EMPTY
+- Retrieved: 2026-12-30 (ORIGINAL_PDF)
+- Facts / what to fetch: IN-44a p.3 (13/2018), for serial 22: "Supply consisting only of e-book", then item (ii) for the rest || IN-44b p.2 (27/2018), in serial 21(ii): "and serial number 38 below" || IN-44e p.3 (20/2019), new item 21(ia): "exploration, mining or drilling of petroleum crude or natural gas or both", omitted again by 15/2025 (IN-04-amend-2 p.5) || None of the others changes serial 21 or 22 || Each names the one before it, from 03/2019 to 07/2024; IN-04-amend-1, 2 and 3 continue the chain to 06/2026. 15/2021 and 22/2021 name the same one because 22/2021 supersedes 15/2021 || IN-44a p.3 (13/2018): "was last amended by notification No. 1/2018-Central Tax (Rate), dated the 25thJanuary" || IN-44b p.3 (27/2018): "was last amended by notification No. 17/2018-Central Tax (Rate), dated the 26th July" || IN-44c p.12 (03/2019): "was last amended by notification No. 30/2018-Central Tax (Rate)" || IN-44d p.1 (10/2019): "was last amended by notification No.3/2019-Central Tax (Rate), dated the 29th March" || IN-44e p.5 (20/2019): "was last amended by notification No. 10/2019-Central Tax (Rate), dated the 10th May" || IN-44f p.1 (26/2019): "was last amended by notification No. 20/2019-Central Tax (Rate)" || IN-44g p.1 (02/2020): "was last amended by notification No. 26/2019 - Central Tax (Rate)" || IN-44h p.2 (02/2021): "was last amended by notification No. 02/2020 - Central Tax (Rate), dated the 26th March" || IN-44i p.1 (04/2021): "was last amended by notification No. 02/2021 - Central Tax (Rate), dated the 2nd June" || IN-44j p.3 (06/2021): "was last amended by notification No. 04/2021 - Central Tax (Rate), dated the 14th June" || IN-44k p.2 (15/2021): "last amended by notification No. 06/2021 - Central Tax (Rate), dated the 30th September" || IN-44l p.1 (22/2021): "last amended by notification No. 06/2021 - Central Tax (Rate), dated the 30th September" || IN-44m p.8 (03/2022): "last amended vide notification no. 22/2021-Central Tax (Rate), dated the 31st December" || IN-44n p.1 (05/2023): "last amended vide notification number 03/2022-Central Tax (Rate), dated the 13th July" || IN-44o p.3 (06/2023): "last amended vide notification number 05/2023-Central Tax (Rate), dated the 9th May" || IN-44p p.2 (12/2023): "was last amended vide notification number 06/2023-Central Tax (Rate)" || IN-44q p.1 (07/2024): "last amended vide notification number 12/2023-Central Tax (Rate)"
+- Status: DRAFT; reviewer: (empty)
+
 ## Licences: Australian sources
 
 Read 28 December 2026 (AU-21 to AU-23: 29 December 2026). "In the app" is the Redistribution permission to choose when the evidence is captured, as the Tax Lead

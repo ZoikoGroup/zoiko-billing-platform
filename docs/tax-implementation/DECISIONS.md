@@ -224,10 +224,25 @@ Open question 2 of PR #242.
 | 1 | Place of supply of a buyer with a GSTIN: reading B, the State of the GSTIN, only when that GSTIN is verified. Not verified: held. Supply address in another State: the GSTIN's State is used, with a review flag on the invoice | In the pack. Cases 015, 016, 017. A person records the check of the GSTIN in Customer tax evidence. The flag is on the invoice page in the app, not on the customer's PDF |
 | 2 | Rounding stays at 2 decimals per line. s 170 is about amounts payable, not invoice lines | In the pack, as before. Cases 013, 014 |
 | 3 | No Indian pilot company yet. Sales within a State stay held until there is one and its State's SGST notification is captured | IN-GAP-13. Case 005 has no expected value |
-| 4 | The app's refusal of an unknown permission is not bypassed. Originals stay private; the app stores the citation and hash only. No India rate is staged before a legal check of the permission wording | IN-GAP-17. **Open point:** the app's evidence step stores the whole PDF, not only its hash, and a rate needs that step. So no Indian source is captured yet either |
+| 4 | The app's refusal of an unknown permission is not bypassed. Originals stay private; the app stores the citation and hash only. No India rate is staged before a legal check of the permission wording | IN-GAP-17. Replaced in part by decision 9 |
 | 5 | India is added to "Set up a country", in a separate pull request | Not built yet (IN-GAP-20) |
 | 6 | The rates start on the date of the newest notification held that confirms the rate, not on 1 July 2017. An earlier tax date is refused | 22 September 2025. Case 018. See the note under question 6 |
 | 7 | Separate pull request, merged before any real Indian company: title "Tax Invoice"; the rule 46 and rule 53(1A) items; no issue without the seller's GSTIN | Built, for Indian companies on automatic GST (IN-GAP-19, IN-GAP-21) |
+
+**Follow-up decisions, Tax Lead, 30 December 2026 (DRAFT, an Indian chartered accountant confirms them)**
+
+| # | Decision | Where it is |
+| --- | --- | --- |
+| 8 | Serial 21(ii) (Heading 9983) from 22 September 2025. Heading 9984 stays held until the current text of all three notifications confirms its rate | In the pack: only Heading 9983 is taxed. Engineering applied the same rule to every other heading, and to 998363 (print media advertising, serial 21(i), another rate). Cases 019, 020. What was found: IN-GAP-16 |
+| 9 | A private copy of each source in the app's database is accepted: internal evidence, access-controlled, never published, redistributed or put in the repository. Recorded as "Internal evidence copy, not redistributed". Legal confirms the wording before any India rate is approved in production | The choice "Restricted: internal evidence copy, not redistributed" in Capture evidence. This replaces "citation and hash only" in decision 4 |
+| 10 | In place of the signature, the invoice and the credit note print "This is a computer-generated document issued electronically" | For Indian companies on automatic GST. The accountant confirms rule 46(q) and whether the waiver covers credit notes, rule 53(1A)(i) |
+| 11 | A debit note prints the place of supply. Issue is blocked when the State in the seller's GSTIN isn't the company's own State | For Indian companies on automatic GST |
+
+**Questions for the Indian chartered accountant**
+
+1. The decisions 1 to 11 above.
+2. Does the statement in decision 10 satisfy rule 46(q) for an electronic invoice?
+3. Does that waiver also cover credit notes and debit notes, rule 53(1A)(i)?
 
 The questions as they were put to the Tax Lead follow, for the record.
 
