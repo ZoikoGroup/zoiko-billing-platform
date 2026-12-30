@@ -87,9 +87,8 @@ describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
 describe("Finance Approver sidebar (15 Dec 2026)", () => {
   it("has accounting export and payout reconciliation, and no Stripe or user management", () => {
     side("finance_approver", "/billing");
-    fireEvent.click(screen.getByRole("button", { name: /Payments & Integrations/ }));
-    expect(screen.getByRole("link", { name: /Accounting Export/ })).toHaveAttribute("href", "/organization-admin/accounting-export");
-    expect(screen.getByRole("link", { name: /Payout Reconciliation/ })).toHaveAttribute("href", "/organization-admin/payout-reconciliation");
+    expect(screen.getByRole("link", { name: /Accounting export/i })).toHaveAttribute("href", "/organization-admin/accounting-export");
+    expect(screen.getByRole("link", { name: /Payout reconciliation/i })).toHaveAttribute("href", "/organization-admin/payout-reconciliation");
     expect(screen.queryByRole("link", { name: /^Stripe$/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /User Management/ })).toBeNull();
   });

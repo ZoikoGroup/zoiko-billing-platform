@@ -220,7 +220,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
         <div>
           <dt className="text-xs text-slate-500">Net</dt>
           <dd className="font-medium text-slate-900">
-            {totals ? formatDisplayCurrency(Number(totals.subtotal) - Number(totals.discount_amount || 0), "—", cur) : "Not determined"}
+            {totals ? formatDisplayCurrency(Number(totals.subtotal) - Number(totals.discount_amount || 0), "—", cur) : "Not known yet"}
           </dd>
         </div>
         <div>
@@ -231,7 +231,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
         </div>
         <div>
           <dt className="text-xs text-slate-500">Gross</dt>
-          <dd className="font-medium text-slate-900">{totals ? formatDisplayCurrency(totals.total_amount, "—", cur) : "Not determined"}</dd>
+          <dd className="font-medium text-slate-900">{totals ? formatDisplayCurrency(totals.total_amount, "—", cur) : "Not known yet"}</dd>
         </div>
       </dl>
 
