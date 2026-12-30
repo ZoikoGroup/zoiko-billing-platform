@@ -68,9 +68,10 @@ def test_country_status_comes_from_the_records_and_a_listed_country_is_not_offer
     gb = _status(client)
     assert gb["status"] == "ready" and gb["missing"] == []
     assert _status(client, "AU")["status"] == "preparing"                 # offered since 28 Dec 2026, pack not switched on
-    assert _status(client, "IN")["status"] == "not_available"
-    assert client.get(f"{BASE}/IN").json()["steps"] is None
-    r = client.post(f"{BASE}/IN/activations", json={"seller_entity_id": cs["au"].id, "sale_types": ["B2B_SERVICES"],
+    assert _status(client, "IN")["status"] == "preparing"                 # offered since 30 Dec 2026
+    assert _status(client, "US")["status"] == "not_available"
+    assert client.get(f"{BASE}/US").json()["steps"] is None
+    r = client.post(f"{BASE}/US/activations", json={"seller_entity_id": cs["au"].id, "sale_types": ["B2B_SERVICES"],
                                                     "effective_from": "2026-01-01"})
     assert r.status_code == 400 and "can't be set up here yet" in r.json()["message"]
 
