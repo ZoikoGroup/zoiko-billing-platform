@@ -3,8 +3,9 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Copy, Plus } from "lucide-react";
 
 import { Button, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
-import { canWriteTaxRegistry } from "./access";
+import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { getEvidenceBundle, listAuthorities, listSourceRevisions, registerSourceRevision, retireSource } from "./taxRegistryService";
+import ManifestCompare from "./ManifestCompare";
 import EvidenceCapture, { EvidenceCaptured, ShaCompare, exactBytes } from "./EvidenceCapture";
 import {
   ACTION_HELP, FIELD_HELP, GuideBar, GuidedField, GuideLayout, STEP_CARDS, plainError, useActions, useCountryChoice,
@@ -251,6 +252,7 @@ export default function SourceRegisterScreen({ user }) {
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const list = useCursorList(({ cursor }) => listSourceRevisions({ cursor }), [], { all: true });
   const [registering, setRegistering] = useState(false);
+  const [comparing, setComparing] = useState(false);          // item 238
   const [open, setOpen] = useState(null);
   const [showRetired, setShowRetired] = useState(false);
   const [country, setCountry] = useCountryChoice();
@@ -310,7 +312,10 @@ export default function SourceRegisterScreen({ user }) {
           <h2 id="sources-title" className={`text-lg font-bold ${STRONG}`}>Source register</h2>
           <p className={`text-sm ${MUTED}`}>Legal sources behind every rate. A source without captured evidence cannot back an approved rate.</p>
         </div>
-        {canWrite && <Button variant="primary" size="sm" icon={Plus} className="max-sm:min-h-11" title={ACTION_HELP.source.register} onClick={() => setRegistering(true)}>Register source</Button>}
+        <div className="flex flex-wrap gap-2">
+          {(canWrite || canApproveTaxRegistry(platformRolesOf(user))) && <Button size="sm" className="max-sm:min-h-11" title="Compares a list of hashes with the captured evidence. Changes nothing." onClick={() => setComparing(true)}>Compare with manifest</Button>}
+          {canWrite && <Button variant="primary" size="sm" icon={Plus} className="max-sm:min-h-11" title={ACTION_HELP.source.register} onClick={() => setRegistering(true)}>Register source</Button>}
+        </div>
       </div>
       <InlineError message={list.error} />
       {tools.toolbar}
@@ -318,6 +323,7 @@ export default function SourceRegisterScreen({ user }) {
                 empty={list.loading ? "Loading…" : tools.active ? "No sources match these filters." : "No source revisions yet."} />
       <LoadMore list={list} noun="sources" />
 
+      {comparing && <ManifestCompare onClose={() => setComparing(false)} />}
       <RegisterSourceModal open={registering} onClose={() => setRegistering(false)} sources={list.items}
                            onDone={(created) => { setRegistering(false); list.reload(); setOpen(created);
                              toast.show("Registered. Next: Capture evidence. Who: a Tax Reviewer."); }} />

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { AlertTriangle, Building2, Plus } from "lucide-react";
+import { AlertTriangle, Building2, Clock, Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { Button, EmptyState, Field, Skeleton, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
@@ -7,7 +7,7 @@ import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
 import AddressAssist, { Suggest } from "./AddressAssist";
-import { countryName } from "../../utils/geo";
+import { countryName, suggestedTimezone } from "../../utils/geo";
 import { emailProblem, nextShortCode, possibleDuplicate, stateName, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
 import { phoneProblem } from "../../utils/phone-rules";
 import { LocationFields } from "./GeoFields";
@@ -24,6 +24,7 @@ import {
   createLegalEntity, getRegimeEligibility, listRegimeChanges, proposeRegimeChange,
   setDefaultLegalEntity, updateLegalEntity, withdrawRegimeChange,
 } from "./governanceService";
+import { getIssuingCompany, getKnownTowns } from "./smartHelpService";
 
 /* T1 Overview, T2 Legal entities and T5 Regime (ZB-TAX-ARCH-001 Phase 5b). */
 
@@ -132,6 +133,8 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [towns, setTowns] = useState([]);
+  useEffect(() => { if (open) getKnownTowns().then(setTowns); }, [open]);
   const [checking, setChecking] = useState(false);              // item 211: a new company is read once more before it is added
   useEffect(() => {
     if (open) {
@@ -191,7 +194,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   };
   const textField = (f) => (
     <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")} error={fieldErrors[f]}>
-      <input id={`${base}-${f}`} className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
+      <input id={`${base}-${f}`} autoComplete="off" className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
              placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
              required={!existing && (f === "entity_code" || f === "legal_name")}
              onChange={(e) => setForm((v) => ({ ...v, [f]: e.target.value }))} />
@@ -226,7 +229,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
         {["entity_code", "legal_name"].map((f) => textField(f))}
         <LocationFields base={base} form={form} set={set} errors={fieldErrors} countryLabel="Country" />
         {["address_line1", "city", "postal_code"].map((f) => textField(f))}
-        <AddressAssist className="sm:col-span-2" address={{ line1: form.address_line1, city: form.city, subdivision_code: form.subdivision_code, postal_code: form.postal_code, country_code: country }}
+        <AddressAssist company className="sm:col-span-2" towns={towns} address={{ line1: form.address_line1, city: form.city, subdivision_code: form.subdivision_code, postal_code: form.postal_code, country_code: country }}
           onApply={({ line1, country_code: _cc, ...patch }) => set(line1 === undefined ? patch : { address_line1: line1, ...patch })} />
         {["primary_tax_id", ...CONTACT_FIELDS].map((f) => textField(f))}
         <p className="text-xs text-slate-600 dark:text-slate-300 sm:col-span-2">
@@ -250,13 +253,45 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   );
 }
 
+/** Item 255: which company new invoices use, in one line. */
+export function defaultHelp(issuing) {
+  const others = (issuing?.countries || []).map((c) => `customers in ${c.country} can use ${c.code || c.company}`);
+  const tail = others.length ? `; ${others.join(", ")}` : "";
+  return `Used when the customer has no "Billed by"${tail}.`;
+}
+
+/** Item 254: a company with no timezone, and the one its state or country suggests. Saved only when the admin presses it. */
+function NoTimezone({ entity, admin, busy, onUse }) {
+  const zone = suggestedTimezone(entity.country_code, entity.subdivision_code);
+  return (
+    <span className="flex flex-wrap items-center gap-2" data-testid="no-timezone">
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900"><Clock size={12} aria-hidden="true" />No timezone</span>
+      {admin && zone ? <Button size="sm" loading={busy} onClick={() => onUse(entity, zone)}>Use {zone}</Button>
+        : <span className={`text-xs ${MUTED}`}>Choose one with Edit: it decides the date of an invoice.</span>}
+    </span>
+  );
+}
+
 export function EntitiesScreen({ user }) {
   const [reload, setReload] = useState(0);
   const { entities, error } = useLegalEntities(reload);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [issuing, setIssuing] = useState(null);
+  useEffect(() => {
+    let on = true;
+    getIssuingCompany().then((r) => on && setIssuing(r)).catch(() => {});       // only help: the list works without it
+    return () => { on = false; };
+  }, [reload]);
   const admin = isOrgAdmin(user?.role);
+  const saveTimezone = async (e, timezone) => {
+    setBusy(`tz-${e.id}`);
+    setActionError(null);
+    try { await updateLegalEntity(e.id, { timezone, expected_version: e.version }); setReload((n) => n + 1); }
+    catch (err) { setActionError(err?.message || "Couldn't save the timezone."); }
+    finally { setBusy(null); }
+  };
   const makeDefault = async (e) => {
     setBusy(e.id);
     setActionError(null);
@@ -271,6 +306,11 @@ export function EntitiesScreen({ user }) {
         {admin && <Button variant="primary" size="sm" icon={Plus} onClick={() => setForm({ existing: null })}>Add entity</Button>}
       </div>
       <InlineError message={error || actionError} />
+      {(issuing?.warnings || []).map((w) => (
+        <p key={w} role="note" data-testid="issuing-warning" className="mb-3 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <AlertTriangle size={15} aria-hidden="true" className="mt-0.5 shrink-0" /><span>{w}</span>
+        </p>
+      ))}
       <ul className="space-y-3">
         {entities.map((e) => (
           <li key={e.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
@@ -279,10 +319,11 @@ export function EntitiesScreen({ user }) {
               <TaxStatusBadge status={e.tax_regime} />
             </div>
             <DefinitionList rows={[
-              ["Country", [e.country_code, e.subdivision_code].filter(Boolean).join("-") || null],
-              ["Timezone", e.timezone], ["Primary tax ID", e.primary_tax_id],
+              ["Country", countryName(e.country_code) || e.country_code || null],
+              ...(e.subdivision_code ? [["State", stateName(e.country_code, e.subdivision_code)]] : []),
+              ["Timezone", e.timezone || <NoTimezone entity={e} admin={admin} busy={busy === `tz-${e.id}`} onUse={saveTimezone} />], ["Primary tax ID", e.primary_tax_id],
               ...(e.country_code === "IN" ? [["Aggregate turnover", { upto_5cr: "Up to Rs 5 crore", above_5cr: "More than Rs 5 crore" }[e.aggregate_turnover_band] || "Not set"]] : []),
-              ["Default issuing entity", e.is_default ? "Yes" : "No"],
+              ["Default issuing entity", <span key="d">{e.is_default ? "Yes" : "No"}{e.is_default ? <span className={`block text-xs font-normal ${MUTED}`}>{defaultHelp(issuing)}</span> : null}</span>],
             ]} />
             {admin && (
               <div className="mt-2 flex flex-wrap gap-2">

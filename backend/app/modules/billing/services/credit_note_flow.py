@@ -26,6 +26,14 @@ def _percent(value) -> str:
     return (text.rstrip("0").rstrip(".") if "." in text else text) + "%"
 
 
+def seller_country(db: Session, organization_id: int, entity_id: Optional[int]) -> Optional[str]:
+    """The country of the issuing company: the screen offers reasons that fit it (item 250)."""
+    from app.modules.tax.models import SellerLegalEntity
+
+    return db.query(SellerLegalEntity.country_code).filter(
+        SellerLegalEntity.id == entity_id, SellerLegalEntity.organization_id == organization_id).scalar() if entity_id else None
+
+
 def needs_invoice_message(db: Session, organization_id: int, customer) -> Optional[str]:
     """Why a credit without an invoice is not possible for this customer's company, or None when it is."""
     from app.modules.tax.enums import EntityTaxRegime
@@ -52,7 +60,8 @@ def flow_for(db: Session, organization_id: int, *, invoice_id: Optional[int] = N
 
         inv = InvoiceService(db).get_invoice(invoice_id, organization_id)
         out = {"flow": "manual", "invoice_id": inv.id, "invoice_number": inv.invoice_number, "tax_line": None, "debit_tax_line": None,
-               "message": None, "reason_is_printed": _prints_reason(db, organization_id, inv)}
+               "message": None, "reason_is_printed": _prints_reason(db, organization_id, inv),
+               "seller_country": seller_country(db, organization_id, inv.seller_entity_id)}
         if inv.tax_quote_id is None:
             return out
         from app.modules.tax.quote_models import TaxQuoteComponent, TaxQuoteLine

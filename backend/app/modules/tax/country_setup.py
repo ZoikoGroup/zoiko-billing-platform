@@ -416,10 +416,11 @@ def customers_without_tax_address(db: Session, organization_id: int, who: Dict[i
     """Customers with no structured tax address (CustomerTaxAddress). The billing country typed on a customer is
     shown as a suggestion only: it is never treated as confirmed."""
     from app.modules.billing.models import BillingCustomer as C
+    from app.modules.tax.enums import AddressRole
     from app.modules.tax.models import CustomerTaxAddress as A
 
-    located = dict(db.query(A.customer_id, A.country_code).filter(
-        A.organization_id == organization_id, A.superseded_at.is_(None), A.country_code.isnot(None)).all())
+    addresses = db.query(A).filter(A.organization_id == organization_id, A.superseded_at.is_(None), A.country_code.isnot(None)).all()
+    located = {a.customer_id: a.country_code for a in addresses}
     custs = (db.query(C).filter(C.organization_id == organization_id, C.deleted_at.is_(None), C.is_active.is_(True))
              .order_by(C.display_name, C.id).all())
     todo = [c for c in custs if c.id not in located]
@@ -454,7 +455,21 @@ def customers_without_tax_address(db: Session, organization_id: int, who: Dict[i
     def needed(c):
         return (code_of[c.id] == country and who.get(c.id) != OTHER) or (code_of[c.id] is None and who.get(c.id) == THIS)
 
-    here, elsewhere = [c for c in todo if needed(c)], [c for c in todo if not needed(c)]
+    # Item 271: billed by this company, but in another country. They can be confirmed here too; their invoices are held.
+    def outside(c):
+        return who.get(c.id) == THIS and code_of[c.id] not in (None, country)
+
+    here, elsewhere = [c for c in todo if needed(c)], [c for c in todo if not needed(c) and not outside(c)]
+    abroad = [c for c in custs if outside(c)]
+    waiting = [c for c in abroad if c.id not in located]
+    out["outside"] = {"total": len(abroad), "missing": len(waiting), "items": [view(c) for c in waiting[:limit]],
+                      "confirmed": [{"customer_id": c.id, "name": c.display_name, "country_code": code_of[c.id]}
+                                    for c in abroad if c.id in located][:limit]}
+    # Item 274: a country without town, postcode and street (an older import): used for tax, and still to be completed.
+    bare = {a.customer_id for a in addresses if a.role == AddressRole.BILLING and not (a.city or a.postal_code or a.line1)}
+    partial = [c for c in custs if c.id in bare and code_of[c.id] == country and who.get(c.id) != OTHER]
+    out["incomplete"] = {"total": len(partial), "items": [
+        {**(v := view(c)), "suggested": {**v["suggested"], "country_code": country}} for c in partial[:limit]]}
     out["here"] = {"total": sum(1 for c in custs if needed(c)), "missing": len(here), "items": [view(c) for c in here[:limit]]}
     out["elsewhere"] = {"missing": len(elsewhere),
                         "items": [{**view(c), "billed_by": who.get(c.id, NOBODY)} for c in elsewhere[:limit]]}
@@ -556,6 +571,15 @@ def known_towns(db: Session, organization_id: int, country: str) -> List[dict]:
             key = (re.sub(r"\s", "", pc).upper(), city.strip().lower())
             seen.setdefault(key, {"postal_code": key[0], "city": city.strip(), "subdivision_code": state or None})
     return list(seen.values())[:200]
+
+
+def all_known_towns(db: Session, organization_id: int) -> List[dict]:
+    """`known_towns` of every country in use, with its country: the forms warn about a town that belongs to another place (item 265)."""
+    from app.modules.tax.models import CustomerTaxAddress as A, SellerLegalEntity as E
+
+    used = {cc for (cc,) in db.query(E.country_code).filter(E.organization_id == organization_id).distinct()}
+    used |= {cc for (cc,) in db.query(A.country_code).filter(A.organization_id == organization_id, A.superseded_at.is_(None)).distinct()}
+    return [{**t, "country_code": cc} for cc in sorted(filter(None, used)) for t in known_towns(db, organization_id, cc)]
 
 
 def whats_left(d: dict) -> List[dict]:

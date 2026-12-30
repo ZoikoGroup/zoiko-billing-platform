@@ -16,8 +16,11 @@ vi.mock("../../../service/billingService", () => ({
 }));
 vi.mock("./india-statutory", () => ({ default: () => null, GstSplit: () => null, componentsOfSummary: () => [] }));
 
+const first = vi.hoisted(() => ({ get: vi.fn(), confirm: vi.fn() }));
+vi.mock("../../tax-governance/smartHelpService", () => ({ getFirstInvoice: (...a) => first.get(...a), confirmFirstPdf: (...a) => first.confirm(...a) }));
+
 import { createRoot } from "react-dom/client";
-import GovernedTaxPanel, { TaxDateEditor } from "./governed-tax-panel";
+import GovernedTaxPanel, { FirstPdfCheck, TaxDateEditor } from "./governed-tax-panel";
 
 const base = { invoice_id: 7, governed: true, status: "DRAFT", currency: "GBP", blocking_reasons: [], warnings: [], lines: [] };
 const renderPanel = (props = {}) => render(<MemoryRouter><GovernedTaxPanel invoiceId={7} currency="GBP" issueDate="2026-12-23" {...props} /></MemoryRouter>);
@@ -26,6 +29,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.update.mockResolvedValue({});
   m.ensure.mockResolvedValue({ action: "created" });
+  first.get.mockResolvedValue({ items: [] });
+  first.confirm.mockResolvedValue({});
 });
 afterEach(() => cleanup());
 
@@ -120,5 +125,26 @@ describe("Held invoice: plain next step (D-UKD-10)", () => {
     const steps = await screen.findAllByTestId("blocking-next-step");
     expect(steps).toHaveLength(1);
     expect(steps[0]).toHaveTextContent("Set up a country > Products");
+  });
+});
+
+describe("items 251 and 257", () => {
+  it("shows component, rate and source, also for a line without a component", async () => {
+    m.summary.mockResolvedValue({ ...base, status: "SENT", currency: "AUD", tax_date: "2026-12-01", freshness: { status: "COMMITTED" },
+      rule_pack: { code: "AU-GST-DOMESTIC-SERVICES", version: "3" }, lines: [
+        { line_number: 1, tax_code: "DIG-STD", taxable_amount: "100.00", components: [{ component_code: "GST", label: "GST", rate_percent: "10.0000", tax_amount: "10.00" }] },
+        { line_number: 2, tax_code: "DIG-STD", taxable_amount: "0.00", components: [] }] });
+    renderPanel({ currency: "AUD" });
+    const cell = (await screen.findAllByText("AU-GST-DOMESTIC-SERVICES v3 · tax code DIG-STD"));
+    expect(cell).toHaveLength(2);
+    expect(cell[0].closest("tr")).toHaveTextContent(/GST10%/);
+    expect(cell[1].closest("tr")).toHaveTextContent(/None—/);
+  });
+  it("asks once whether the first PDF was checked, and a person says so", async () => {
+    first.get.mockResolvedValue({ items: [{ invoice_id: 7, steps: [{ key: "pdf", done: false }] }] });
+    render(<FirstPdfCheck invoiceId={7} />);
+    fireEvent.click(await screen.findByRole("button", { name: "I checked the PDF" }));
+    await waitFor(() => expect(first.confirm).toHaveBeenCalledWith(7));
+    expect(await screen.findByText(/The PDF check is recorded/)).toBeInTheDocument();
   });
 });

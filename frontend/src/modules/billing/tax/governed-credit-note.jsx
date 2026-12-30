@@ -6,6 +6,7 @@ import { Button, FORM_CONTROL_CLASS, Modal, Skeleton } from "../../../components
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { AlreadyCredited, FactList, noteHint, reasonHint, reasonRows } from "../invoicing/credit-note-ui";
+import { ReasonMismatch, ReasonTemplates } from "../invoicing/reason-help";
 
 /* Governed credit note (ZB-TAX-ARCH-001 Phase 5d, pilot step 3.4).
  * A credit for a SENT governed invoice is reversed from the invoice's
@@ -67,7 +68,7 @@ function Hint({ id, text, count, max }) {
   );
 }
 
-export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCreated, taxLine, reasonPrinted }) {
+export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCreated, taxLine, reasonPrinted, country }) {
   const base = useId();
   const [data, setData] = useState(null);
   const [mode, setMode] = useState("full");
@@ -231,6 +232,8 @@ export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCr
               <label htmlFor={`${base}-r`} className="block text-sm font-semibold text-slate-900">{printed ? "Reason (required)" : "Reason (internal, required)"}</label>
               <textarea id={`${base}-r`} rows={2} maxLength={2000} className={`${FORM_CONTROL_CLASS} mt-1`} value={reason} aria-required="true" aria-describedby={`${base}-rh`} onChange={(e) => setReason(e.target.value)} />
               <Hint id={`${base}-rh`} text={`At least ${REASON_MIN} characters. ${reasonHint(printed, customerNote)}`} count={reason.trim().length} />
+              <ReasonTemplates country={country} number={number} value={reason} onPick={setReason} />
+              <ReasonMismatch reason={reason} full={mode === "full"} />
             </div>
             <div>
               <label htmlFor={`${base}-n`} className="block text-sm font-semibold text-slate-900">Note to customer (optional)</label>
@@ -244,6 +247,7 @@ export default function GovernedCreditNoteModal({ invoiceId, open, onClose, onCr
           <section aria-label="Review" data-testid="credit-review" className="space-y-4">
             <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-slate-900 focus:outline-none">Check it before you submit</h3>
             <p className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm font-medium text-blue-950">{plain}</p>
+            <ReasonMismatch reason={reason} full={mode === "full"} />
             <Totals totals={totals} name={words.name} money={money} />
             <ul className="space-y-1 text-sm text-slate-800" aria-label="Lines credited">
               {totals.lines.map((l) => <li key={l.invoice_item_id} className="flex justify-between gap-4"><span className="min-w-0 wrap-anywhere">{l.description}</span><span className="shrink-0 tabular-nums">{money(l.credited_net)} net</span></li>)}

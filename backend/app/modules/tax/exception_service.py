@@ -217,7 +217,13 @@ class TaxExceptionService:
             for line in view["lines"]:
                 for comp in line["components"]:
                     comp["source"] = sources.get(comp["rate_version_id"])
+        held = None
+        if invoice.status == InvoiceStatus.DRAFT and fresh["status"] != FRESH:              # items 270, 273
+            from app.modules.tax.held_invoice import explain
+
+            held = explain(self.db, organization_id, invoice, quote, fresh["code"], fresh["reasons"])
         return {
+            "held": held,
             "invoice_id": invoice.id, "governed": True, "tax_regime": EntityTaxRegime.GOVERNED.name,
             "status": invoice.status.name, "tax_date": invoice.tax_date, "currency": invoice.currency,
             "tax_word": tax_word(self.db, invoice.seller_entity_id),

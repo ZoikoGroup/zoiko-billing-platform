@@ -198,11 +198,10 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
                 if reg_parts:
                     legal_entity = f"{company_name} — {', '.join(reg_parts)}"
 
-                addr_parts = [
-                    config.address_line1, config.address_line2,
-                    config.city, config.state, config.postal_code, config.country,
-                ]
-                billing_address = ", ".join(p for p in addr_parts if p)
+                from app.modules.billing.services.printed_address import one_line
+
+                billing_address = one_line(config.address_line1, config.address_line2, config.city, config.state,
+                                           config.postal_code, config.country)
 
                 return {
                     "company_name": company_name,

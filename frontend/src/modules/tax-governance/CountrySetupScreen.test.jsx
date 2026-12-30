@@ -6,7 +6,7 @@ import { Link, MemoryRouter } from "react-router-dom";
 
 const m = vi.hoisted(() => ({
   countries: vi.fn(), detail: vi.fn(), reg: vi.fn(), sale: vi.fn(), codes: vi.fn(), products: vi.fn(), customers: vi.fn(),
-  entity: vi.fn(), update: vi.fn(), numbering: vi.fn(), open: vi.fn(),
+  entity: vi.fn(), update: vi.fn(), numbering: vi.fn(), open: vi.fn(), old: vi.fn(),
 }));
 vi.mock("./governanceService", () => ({
   listSetupCountries: (...a) => m.countries(...a),
@@ -23,6 +23,7 @@ vi.mock("./governanceService", () => ({
   listLegalEntities: vi.fn().mockResolvedValue({ items: [] }),
   listPeople: vi.fn().mockResolvedValue({ items: [] }),
 }));
+vi.mock("./smartHelpService", async (o) => ({ ...(await o()), getKnownTowns: () => Promise.resolve([]), applyOldCountry: (...a) => m.old(...a) }));
 vi.mock("./MigrationPanel", () => ({ default: () => <div data-testid="migration-panel-stub" /> }));
 
 import { CountrySetupScreen } from "./CountrySetupScreen";
@@ -478,5 +479,26 @@ describe("Set up a country: less manual work (items 203 to 225)", () => {
     await waitFor(() => expect(m.open).toHaveBeenCalledWith("Albion UK Ltd is ready to start automatic VAT in the United Kingdom."));
     expect(await screen.findByText("Requested · waiting for a platform admin")).toBeInTheDocument();
     expect(screen.queryByTestId("migration-panel-stub")).toBeNull();
+  });
+
+  it("items 271 and 274: customers abroad and those with only a country are confirmable here, and marked", async () => {
+    const customer = (id, name, over = {}) => ({ customer_id: id, name, suggested: {}, billed_by: "this", ...over });
+    m.detail.mockResolvedValue(detail({ customers: { done: true, total: 1, missing: 0, items: [], here: { total: 1, missing: 0, items: [] },
+      elsewhere: { missing: 0, items: [] },
+      outside: { total: 2, missing: 1, items: [customer(61, "Kiwi Ltd", { suggested: { country_code: "NZ" } })], confirmed: [{ customer_id: 62, name: "Paris SARL", country_code: "FR" }] },
+      incomplete: { total: 1, items: [customer(63, "Leeds Ltd", { suggested: { country_code: "GB" } })] } } }));
+    m.old.mockResolvedValue({ items: [{ customer_id: 61, result: "created", country: "NZ", warnings: [] }] });
+    renderScreen();
+    await chooseUk();
+    const outside = await screen.findByTestId("outside-customers");
+    expect(outside).toHaveTextContent("outside the United Kingdom (2)");
+    expect(within(outside).getAllByText("Will be held: outside the United Kingdom")).toHaveLength(2);
+    expect(outside).toHaveTextContent("Paris SARL France: address confirmed");
+    expect(screen.getByTestId("incomplete-customers")).toHaveTextContent("Leeds Ltd");
+    fireEvent.click(screen.getByRole("button", { name: "Use the country from the old address (1)", hidden: true }));
+    expect(screen.getByTestId("old-country")).toHaveTextContent("Kiwi Ltd: New Zealand");
+    expect(m.old).not.toHaveBeenCalled();                                                   // a person confirms first
+    fireEvent.click(screen.getByRole("button", { name: "Yes, use this country", hidden: true }));
+    await waitFor(() => expect(m.old).toHaveBeenCalledWith([61]));
   });
 });

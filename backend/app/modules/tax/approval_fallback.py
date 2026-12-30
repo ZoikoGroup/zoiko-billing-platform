@@ -183,7 +183,12 @@ def situation_for(db: Session, organization_id: int, viewer) -> dict:
         mode = "sole_admin"
     else:
         mode = "org_admins"
-    return {"mode": mode, "has_finance_approver": mode == "finance_approver", "link": "/organization-admin/users",
+    from app.modules.auth.models import User, UserRole
+
+    # Item 277: the page names the people. Names only, no emails.
+    names = [u.full_name for u in db.query(User).filter(
+        User.organization_id == organization_id, User.role == UserRole.FINANCE_APPROVER, User.is_active.is_(True)).order_by(User.id) if u.full_name]
+    return {"mode": mode, "has_finance_approver": mode == "finance_approver", "link": "/organization-admin/users", "approvers": names,
             "banner": MESSAGES.get(mode), "message": MESSAGES.get(mode)}
 
 

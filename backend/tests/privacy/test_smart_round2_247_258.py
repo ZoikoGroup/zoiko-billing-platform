@@ -202,7 +202,7 @@ def test_249_help_before_the_lines(v3, client_for):  # noqa: F811
     far = make_buyer(v3, "NZ", "NZB")
     v3["db"].commit()
     warned = get(far, v3["au"])
-    assert "no active market for customers in New Zealand" in warned["warning"] and warned["customer_country"] == "NZ"
+    assert "to customers in New Zealand in this pilot. The invoice will be held when you save." in warned["warning"] and warned["customer_country"] == "NZ"
     v3["db"].query(CustomerTaxAddress).filter_by(customer_id=far.id).delete()
     v3["db"].commit()
     assert "no country" in get(far, v3["au"])["warning"]

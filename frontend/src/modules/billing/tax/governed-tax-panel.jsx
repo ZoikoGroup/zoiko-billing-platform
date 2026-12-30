@@ -7,9 +7,43 @@ import { Button } from "../../../components/billing-ui";
 import EInvoicePanel, { GstSplit, componentsOfSummary } from "./india-statutory";
 import { governedTaxApi, invoiceApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { confirmFirstPdf, getFirstInvoice } from "../../tax-governance/smartHelpService";
+import { actionsChanged } from "../../../service/myActionsService";
 import { TaxStatusBadge, ownerLabel } from "./governed-tax-status";
 
 const titleize = (value) => String(value || "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+
+/** Item 257: "AU-GST-DOMESTIC-SERVICES v3 · tax code DIG-STD". */
+const sourceOf = (summary, line) => [summary.rule_pack?.code && `${summary.rule_pack.code} v${String(summary.rule_pack.version).replace(/^v/i, "")}`,
+  line.tax_code && `tax code ${line.tax_code}`].filter(Boolean).join(" · ");
+
+/** Item 251: "I checked the PDF" for the first invoice of a company that has just moved to automatic tax. The person who looked says
+ *  so; it ticks the step in Next step and changes nothing on the invoice. */
+export function FirstPdfCheck({ invoiceId }) {
+  const [state, setState] = useState(null);               // null | "ask" | "done"
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let on = true;
+    getFirstInvoice().then((r) => {
+      const mine = (r?.items || []).find((c) => c.invoice_id === Number(invoiceId));
+      if (on && mine?.steps.some((s) => s.key === "pdf" && !s.done)) setState("ask");
+    }).catch(() => {});
+    return () => { on = false; };
+  }, [invoiceId]);
+  if (!state) return null;
+  const confirm = async () => {
+    setBusy(true); setError(null);
+    try { await confirmFirstPdf(invoiceId); setState("done"); actionsChanged(); } catch (e) { setError(e?.message || "Couldn't save it. Try again."); } finally { setBusy(false); }
+  };
+  return state === "done" ? <p role="status" className="text-sm font-medium text-emerald-900">Thank you. The PDF check is recorded.</p> : (
+    <div data-testid="first-pdf-check" className="flex flex-wrap items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
+      <span className="min-w-0 flex-1">This is this company's first invoice with automatic tax. Download the PDF, check the names, numbers and tax, then confirm.</span>
+      <Button size="sm" loading={busy} onClick={confirm}>I checked the PDF</Button>
+      {error && <span role="alert" className="text-red-800">{error}</span>}
+    </div>
+  );
+}
 
 // Governed tax for one invoice (ZB-TAX-ARCH-001 §11, invoice editor/approval):
 // net, tax per component, gross, tax date, legal treatment, engine and source
@@ -72,7 +106,7 @@ export function TaxDateEditor({ invoiceId, taxDate, issueDate, onSaved, taxWord 
   );
 }
 
-export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSummary, issueDate }) {
+export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSummary, issueDate, reload = 0 }) {
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
   const [quoting, setQuoting] = useState(false);
@@ -87,7 +121,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
     }
   }, [invoiceId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, reload]);
   // D2: a governed draft whose result is missing or out of date is worked out when it is opened, the same way as
   // after a save (the server returns the current result if nothing changed; provider tax is never requested).
   const autoTried = useRef(false);
@@ -169,6 +203,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
       </div>
 
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      {canCredit && <FirstPdfCheck invoiceId={invoiceId} />}
 
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
         {summary.status === "DRAFT" ? (
@@ -215,18 +250,19 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
               </tr>
             </thead>
             <tbody>
-              {summary.lines.flatMap((line) => (line.components || []).map((comp, i) => (
-                <tr key={`${line.line_number}-${comp.component_code}-${i}`} className="border-t border-slate-100 align-top">
+              {summary.lines.flatMap((line) => (line.components?.length ? line.components : [null]).map((comp, i) => (
+                <tr key={`${line.line_number}-${comp?.component_code || "none"}-${i}`} className="border-t border-slate-100 align-top">
                   <td className="py-1.5 pr-3">{line.line_number}</td>
                   <td className="py-1.5 pr-3">
                     <span className="font-medium">{titleize(line.outcome)}</span>
                     {line.legal_reason && <span className="block text-xs text-slate-500">{line.legal_reason}</span>}
                   </td>
-                  <td className="py-1.5 pr-3">{comp.label || comp.component_code}</td>
-                  <td className="py-1.5 pr-3">{Number(comp.rate_percent)}%</td>
-                  <td className="py-1.5 pr-3 text-right">{formatDisplayCurrency(comp.tax_amount, "—", cur)}</td>
+                  <td className="py-1.5 pr-3">{comp ? comp.label || comp.component_code : "None"}</td>
+                  <td className="py-1.5 pr-3">{comp ? `${Number(comp.rate_percent)}%` : "—"}</td>
+                  <td className="py-1.5 pr-3 text-right">{formatDisplayCurrency(comp ? comp.tax_amount : 0, "—", cur)}</td>
                   <td className="py-1.5 text-xs text-slate-600">
-                    {comp.source
+                    <span className="block font-medium text-slate-800">{sourceOf(summary, line)}</span>
+                    {!comp ? null : comp.source
                       ? `${comp.source.source_ref ? `[${comp.source.source_ref}] ` : ""}${comp.source.source_title || ""} · rate version ${comp.source.rate_version_id}`
                       : titleize(comp.rate_source)}
                   </td>

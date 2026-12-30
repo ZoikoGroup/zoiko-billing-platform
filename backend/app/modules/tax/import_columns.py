@@ -144,9 +144,87 @@ def with_address(data: dict, parts: Optional[dict]) -> dict:
     return {**data, "billing_address": text, "custom_fields": {**(data.get("custom_fields") or {}), "billing_address_parts": {**parts, "text": text}}}
 
 
-def record_address(db: Session, organization_id: int, actor_id: int, customer, parts: Optional[dict], shipping_territory: Optional[str] = None) -> None:
-    """The tax address of an imported customer, recorded like a person's own entry on the customer page. A delivery address in an
-    external territory is recorded too: the tax rules hold the invoice because of it."""
+def still_to_confirm(mapped: dict) -> Optional[str]:
+    """Item 274: what is still missing from the row's tax address after the import, in plain words, or None."""
+    from app.modules.tax.geo_reference import country_name
+
+    country = mapped.get("billing_country") or ""
+    if not country:
+        return "No country: tax can't be worked out until you add it on the customer."
+    if country not in _POSTCODE:
+        return None
+    names = {"address_city": "town", "address_state": "state", "address_postcode": "postcode"}
+    missing = [n for k, n in names.items() if not str(mapped.get(k) or "").strip() and not (k == "address_state" and country == "GB")]
+    if not missing:
+        return None
+    text = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
+    return f"The country is saved as {country_name(country)}. Confirm the {text} afterwards."
+
+
+def island_in_text(text) -> Optional[str]:
+    """The external territory an old one-box address names, by its own postcode at the end or by its name; else None. Without it,
+    saving only "Australia" would charge GST where it doesn't apply."""
+    from app.modules.tax.geo_reference import external_territories
+
+    said = re.sub(r"[\s,.]*\b(australia|au|aus)$", "", " ".join(_plain(text).split()).rstrip(" ,."))
+    last = re.search(r"\b(\d{4})$", said)
+    for code, (name, own) in external_territories().items():
+        named = any(re.search(rf"\b{re.escape(n)}\b", said) for n in (_plain(name), _plain(name.replace("(Keeling) ", ""))))
+        if (last and last[1] == own) or (named and not last):
+            return code
+    return None
+
+
+def record_country(db: Session, organization_id: int, actor_id: int, customer, country: str):
+    """The country of an address that has no separate fields, for tax (item 274). An address in an external territory keeps it."""
+    from app.modules.tax.buyer_evidence_service import BuyerEvidenceService
+    from app.modules.tax.enums import AddressRole
+    from app.modules.tax.geo_reference import external_territories
+
+    island = island_in_text(customer.billing_address) if country == "AU" else None
+    city, postcode = external_territories()[island] if island else (None, None)
+    return BuyerEvidenceService(db).record_address(organization_id, actor_id, customer.id, role=AddressRole.BILLING, country_code=country,
+                                                   subdivision_code=island, postal_code=postcode, city=city)
+
+
+def _current_country(db: Session, organization_id: int, customer_id: int) -> Optional[str]:
+    from app.modules.tax.enums import AddressRole
+    from app.modules.tax.models import CustomerTaxAddress as A
+
+    return db.query(A.country_code).filter(A.organization_id == organization_id, A.customer_id == customer_id, A.role == AddressRole.BILLING,
+                                           A.superseded_at.is_(None)).scalar()
+
+
+def use_old_country(db: Session, organization_id: int, actor_id: int, customer_ids: List[int]) -> dict:
+    """Item 274: for customers imported before, the country of the old address becomes the tax address's country. The person saw
+    the list and confirmed it. A customer whose tax address already has a country is left alone."""
+    from app.modules.auth.country_currency import resolve_country_code
+    from app.modules.billing.models import BillingCustomer as C
+    from app.modules.tax.geo_reference import country_name
+
+    rows = {c.id: c for c in db.query(C).filter(C.organization_id == organization_id, C.deleted_at.is_(None), C.id.in_(customer_ids))}
+    out = []
+    for cid in dict.fromkeys(customer_ids):
+        customer = rows.get(cid)
+        country = resolve_country_code(customer.billing_country) if customer is not None and customer.billing_country else None
+        if customer is None:
+            out.append({"customer_id": cid, "result": "error", "message": "This customer was not found."})
+        elif not country:
+            out.append({"customer_id": cid, "result": "error", "message": "The old address has no country. Add it on the customer."})
+        elif _current_country(db, organization_id, cid):
+            out.append({"customer_id": cid, "result": "skipped", "message": "This customer already has a confirmed country."})
+        else:
+            row = record_country(db, organization_id, actor_id, customer, country)
+            notes = [territory_note(row.subdivision_code)] if row.subdivision_code else []
+            out.append({"customer_id": cid, "result": "created", "country": country_name(country), "warnings": notes})
+    return {"items": out}
+
+
+def record_address(db: Session, organization_id: int, actor_id: int, customer, parts: Optional[dict], shipping_territory: Optional[str] = None,
+                   country_given: bool = True) -> None:
+    """The tax address of an imported customer, recorded like a person's own entry on the customer page: all its fields, or only
+    the country when the file has no separate fields (item 274; an address somebody confirmed before in that country stays). A
+    delivery address in an external territory is recorded too: the tax rules hold the invoice because of it."""
     from app.modules.tax import country_setup
 
     if shipping_territory:
@@ -158,6 +236,11 @@ def record_address(db: Session, organization_id: int, actor_id: int, customer, p
                                                 subdivision_code=shipping_territory, city=external_territories()[shipping_territory][0])
 
     if parts is None:
+        from app.modules.auth.country_currency import resolve_country_code
+
+        country = resolve_country_code(customer.billing_country) if country_given and customer.billing_country else None
+        if country and _current_country(db, organization_id, customer.id) != country:
+            record_country(db, organization_id, actor_id, customer, country)
         return
     result = country_setup.bulk_confirm_addresses(db, organization_id, actor_id, [{**parts, "customer_id": customer.id, "country_code": customer.billing_country}])
     problem = next((r["message"] for r in result["items"] if r["result"] == "error"), None)

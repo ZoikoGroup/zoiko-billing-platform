@@ -356,7 +356,7 @@ def test_arch_t01_missing_rate_is_not_determined_and_blocks_issue(w):
     early = quote(w, draft(w, [(w["svc_product"], 100, 1, False)], tax_date=date(2010, 6, 1)))
     assert early.status == TaxQuoteStatus.NEEDS_EVIDENCE and early.refusal_code == "NOT_DETERMINED"
     assert not q.lines
-    with pytest.raises(TaxIssuanceBlocked, match="NOT_DETERMINED"):
+    with pytest.raises(TaxIssuanceBlocked, match="Held: VAT can't be worked out yet because .*Nothing was sent"):
         finalize(w, inv)
     w["db"].refresh(inv)
     assert inv.status == InvoiceStatus.DRAFT
@@ -373,7 +373,7 @@ def test_arch_t01_unresolved_buyer_address_blocks(w):
 
 def test_no_quote_means_no_issue(w):
     inv = draft(w, [(w["svc_product"], 100, 1, False)])
-    with pytest.raises(TaxIssuanceBlocked, match="work the tax out on the invoice page"):
+    with pytest.raises(TaxIssuanceBlocked, match="Work it out on the invoice page first"):
         finalize(w, inv)
 
 

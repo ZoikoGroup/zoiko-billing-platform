@@ -1,15 +1,16 @@
+import TaxCodeDialog from "./tax-code-dialog";
 import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Package, Search, Filter, X, ChevronDown, ArrowUpDown, RefreshCw, Download, Plus, AlertCircle, CheckCircle, Clock, Archive, Image, Eye, Copy, RotateCcw, CreditCard, Upload, Sparkles, Trash2, Loader2, Pencil,
-  Boxes, Gauge, Layers, Tag,
-} from "lucide-react";
+  Boxes, Gauge, Layers, Tag, Percent } from "lucide-react";
 
 import HRPage from "../../../components/HRPage";
 import { Button, Modal } from "../../../components/billing-ui";
 import { productApi } from "../../../service/billingService";
 import { formatDisplayDate, formatDisplayCurrency } from "../../../utils/billing-helpers";
+import { CurrencyPicker } from "../../../components/OptionPicker";
 import { getCurrencySelectOptions, amountInputProps, amountDecimalsError } from "../../../utils/currency";
 
 // R3-3: default, list and cost price are money in the product's currency: at most that currency's decimals.
@@ -144,6 +145,7 @@ export default function ProductListPage() {
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
 
+  const [taxCodesFor, setTaxCodesFor] = useState(null);         // item 247: the product ids under review
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
   const { entities: companies } = useSellerEntities();
@@ -706,13 +708,9 @@ export default function ProductListPage() {
           </div>
           <div>
             <label htmlFor="product-f-preferred-currency" className="block text-sm font-medium text-slate-700 mb-1">Preferred Currency</label>
-            <FullLabelSelect id="product-f-preferred-currency" value={data.currency || baseCurrency}
-              onChange={(e) => setData((p) => ({ ...p, currency: e.target.value, currency_picked: true }))}
-              className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
-              {getCurrencySelectOptions().map((c) => (
-                <option key={c.value} value={c.value}>{c.value}</option>
-              ))}
-            </FullLabelSelect>
+            <CurrencyPicker id="product-f-preferred-currency" value={data.currency || baseCurrency} base={baseCurrency}
+              onChange={(currency) => setData((p) => ({ ...p, currency, currency_picked: true }))}
+              className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
@@ -1233,6 +1231,7 @@ export default function ProductListPage() {
           )}
         </div>
 
+        {taxCodesFor && <TaxCodeDialog productIds={taxCodesFor} onClose={() => setTaxCodesFor(null)} />}
         {selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center gap-3 px-6 py-3 bg-gradient-to-r from-brand-50 to-sky-50 border-b border-brand-100">
             <span className="text-sm font-medium text-brand-700">{selectedIds.size} selected</span>
@@ -1255,6 +1254,10 @@ export default function ProductListPage() {
                 <RotateCcw size={14} /> Restore
               </button>
             )}
+            <button onClick={() => setTaxCodesFor(Array.from(selectedIds))}
+              className="flex items-center gap-1 px-3 py-1.5 bg-brand-700 text-white rounded-lg text-xs font-medium hover:bg-brand-800">
+              <Percent size={14} /> Suggest tax codes
+            </button>
             <button onClick={handleBulkDelete} disabled={bulkActionLoading}
               className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 disabled:opacity-50">
               <Trash2 size={14} /> Delete

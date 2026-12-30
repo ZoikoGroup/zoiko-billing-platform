@@ -42,6 +42,9 @@ export default function MyActionsPage() {
   return (
     <div className="space-y-5" data-testid="my-actions">
       <PageHeader title="My actions" description={ready ? (mine ? `${mine} ${mine === 1 ? "thing needs" : "things need"} you.` : "Nothing needs you right now.") : "Everything you can decide or must do next."} />
+      {["org_admin", "finance_approver"].includes(role) ? (
+        <p className="-mt-3 text-sm text-slate-700">Only what is yours to do next, from every area. <Link to="/billing/approvals" className="font-semibold text-blue-800 underline">Approvals</Link> lists every request and what was decided.</p>
+      ) : null}
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
           Your actions could not be loaded.

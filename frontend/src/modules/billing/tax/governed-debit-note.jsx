@@ -4,6 +4,7 @@ import { FilePlus2 } from "lucide-react";
 import { Button, Field, FORM_CONTROL_CLASS, Modal } from "../../../components/billing-ui";
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayCurrency } from "../../../utils/billing-helpers";
+import { ReasonTemplates } from "../invoicing/reason-help";
 
 /* Governed debit note (P1-6, R2-12). An additional charge for an ISSUED governed invoice: the tax is computed by the
  * server from the original invoice's committed snapshot (same components, rates and rounding), never today's rates.
@@ -12,7 +13,7 @@ import { formatDisplayCurrency } from "../../../utils/billing-helpers";
 
 const AMOUNT = /^\d+(\.\d{1,3})?$/;
 
-export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCreated, taxLine }) {
+export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCreated, taxLine, country }) {
   const base = useId();
   const errorId = `${base}-error`;
   const [data, setData] = useState(null);
@@ -93,6 +94,7 @@ export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCre
               <input id={`${base}-reason`} className={FORM_CONTROL_CLASS} value={reason}
                      aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
                      onChange={(e) => { setReason(e.target.value); setPreview(null); }} />
+              <ReasonTemplates debit country={country} number={data.invoice_number} value={reason} onPick={(t) => { setReason(t); setPreview(null); }} />
             </Field>
 
             {preview && (

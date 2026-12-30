@@ -8,7 +8,8 @@ import {
   quoteApi, customerApi, productApi, pricingApi, settingsApi, governedTaxApi
 } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, amountInputProps, amountDecimalsError, UNIT_RATE_STEP } from "../../../utils/currency";
+import { CurrencyPicker } from "../../../components/OptionPicker";
+import { amountInputProps, amountDecimalsError, UNIT_RATE_STEP } from "../../../utils/currency";
 import { CalculationEngine, summarizeDiscountBeforeTax } from "../utils/calculation-engine";
 import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -758,10 +759,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Currency</label>
-          <FullLabelSelect value={form.currency} onChange={(e) => setForm((p) => ({ ...p, currency: e.target.value }))}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            {getCurrencySelectOptions().map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </FullLabelSelect>
+          <CurrencyPicker aria-label="Currency" value={form.currency} onChange={(currency) => setForm((p) => ({ ...p, currency }))} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Discount %</label>

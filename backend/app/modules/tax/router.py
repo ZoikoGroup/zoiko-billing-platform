@@ -1376,6 +1376,27 @@ def issuing_company_explained(db: Session = Depends(get_db), organization_id: in
     return invoice_help.issuing(db, organization_id)
 
 
+@router.get("/known-towns", summary="Towns this organization already saved (item 265)")
+def tax_known_towns(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    """Item 265: the towns this organization already saved, by country and postcode. Its own records only."""
+    from app.modules.tax import country_setup
+
+    return country_setup.all_known_towns(db, organization_id)
+
+
+class CustomerIds(_PydBase):
+    customer_ids: list[int] = Field(..., min_length=1, max_length=200)
+
+
+@router.post("/customers/use-old-country", summary="Use the country of the old address for customers imported without one (item 274). "
+             "The person confirmed the list", dependencies=[Depends(get_current_billing_admin)])
+def customers_use_old_country(data: CustomerIds, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                              current_user=Depends(get_current_user)):
+    from app.modules.tax import import_columns
+
+    return import_columns.use_old_country(db, organization_id, current_user.id, data.customer_ids)
+
+
 @router.post("/products/suggest-tax-codes", summary="Suggested tax codes for the selected products (nothing is stored, item 247)",
              dependencies=[Depends(get_current_billing_admin)])
 def suggest_product_tax_codes(data: ProductIds, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):

@@ -1379,7 +1379,7 @@ export default function OrgAdminOrganizationPage() {
 
               <section className="form-section" aria-labelledby="org-sec-address">
                 <h3 className="form-section-title" id="org-sec-address">Address</h3>
-                <EditField id="org-edit-address" label="Street Address" value={editForm.address} onChange={setField("address")} textarea autoComplete="street-address" />
+                <EditField id="org-edit-address" label="Street Address" value={editForm.address} onChange={setField("address")} textarea autoComplete="off" />
                 <div className="form-grid">
                   <SelectField id="org-edit-country" label="Country" value={editForm.country} onChange={setCountry}
                     options={COUNTRIES.map((c) => ({ value: c, label: c }))} placeholder="Select a country…"
@@ -1389,11 +1389,11 @@ export default function OrgAdminOrganizationPage() {
                       options={statesFor(editForm.country).map((st) => ({ value: st, label: st }))} placeholder="Select a state / region…"
                       error={formErrors.state} />
                   ) : (
-                    <EditField id="org-edit-state" label="State / Region" value={editForm.state} onChange={setField("state")} error={formErrors.state} maxLength={100} autoComplete="address-level1"
+                    <EditField id="org-edit-state" label="State / Region" value={editForm.state} onChange={setField("state")} error={formErrors.state} maxLength={100} autoComplete="off"
                       hint={editForm.country ? undefined : "Choose a country to pick from its states."} />
                   )}
-                  <EditField id="org-edit-city" label="City" value={editForm.city} onChange={setField("city")} error={formErrors.city} maxLength={100} autoComplete="address-level2" />
-                  <EditField id="org-edit-postal_code" label="Postal Code" value={editForm.postal_code} onChange={setField("postal_code")} error={formErrors.postal_code} maxLength={20} mono autoComplete="postal-code" />
+                  <EditField id="org-edit-city" label="City" value={editForm.city} onChange={setField("city")} error={formErrors.city} maxLength={100} autoComplete="off" />
+                  <EditField id="org-edit-postal_code" label="Postal Code" value={editForm.postal_code} onChange={setField("postal_code")} error={formErrors.postal_code} maxLength={20} mono autoComplete="off" />
                 </div>
               </section>
 

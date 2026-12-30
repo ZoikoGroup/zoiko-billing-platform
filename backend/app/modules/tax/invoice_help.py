@@ -60,8 +60,8 @@ def before_lines(db: Session, organization_id: int, customer_id: int, seller_ent
     svc, today = TenantTaxService(db), date.today()
     acts = db.query(Act).filter(Act.organization_id == organization_id, Act.seller_entity_id == e.id, Act.status == TenantApprovalStatus.APPROVED).all()
     if not any((a.jurisdiction.country_code or a.jurisdiction.code) == country and svc.effective_state(a, today)["effective"] for a in acts):
-        out["warning"] = (f"{_name(e)} has no active market for customers in {country_name(country)}. {word} on this invoice "
-                          "would be held, and it couldn't be issued.")
+        out["warning"] = (f"{_name(e)} can't charge {word} to customers in {country_name(country)} in this pilot. The invoice will be "
+                          "held when you save.")
     return out
 
 

@@ -8,7 +8,8 @@ import { useConfirmationDialog } from "../../../components/billing-shared";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { contractApi, productApi, pricingApi, settingsApi } from "../../../service/billingService";
 import { formatDisplayCurrency, extractArray, deductionSign } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, amountInputProps, amountDecimalsError, currencyStep } from "../../../utils/currency";
+import { CurrencyPicker } from "../../../components/OptionPicker";
+import { amountInputProps, amountDecimalsError, currencyStep } from "../../../utils/currency";
 import { summarizeDocumentTotals } from "../utils/calculation-engine";
 import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
 
@@ -411,7 +412,6 @@ export default function ContractEditPage() {
     }
   };
 
-  const currencyOptions = useMemo(() => getCurrencySelectOptions(), []);
 
   // Unsaved = the fields or line items differ from what was loaded. `value`
   // is recalculated from the items, so it isn't compared on its own. After a
@@ -496,9 +496,7 @@ export default function ContractEditPage() {
             </div>
             <div>
               <label className={labelClass}>Currency</label>
-              <select value={form.currency} onChange={(e) => setForm((p) => ({ ...p, currency: e.target.value }))} className={inputClass}>
-                {currencyOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
+              <CurrencyPicker aria-label="Currency" value={form.currency} onChange={(currency) => setForm((p) => ({ ...p, currency }))} className={inputClass} />
             </div>
           </div>
         </div>
