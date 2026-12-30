@@ -17,12 +17,12 @@ const click = (name) => async (p) => { await p.getByRole("button", { name }).fir
 const show = (what) => async (p) => { const el = what(p).first(); await el.waitFor(); await el.evaluate((e) => e.scrollIntoView({ block: "center" })); };
 // name, address, who, what to do first, and the new part (its contrast is measured; the rest of the page is older work)
 const VIEWS = [
-  { name: "340-company-page", path: `${GOV}/entities`, who: ORG, part: "[data-testid=ready-to-invoice]" },
+  { name: "340-company-page", path: `${GOV}/entities`, who: ORG, part: "[data-testid=ready-to-invoice]", open: NEW ? show((p) => p.getByTestId("ready-to-invoice")) : null },
   { name: "340-org-admin-home", path: "/organization-admin/dashboard", who: ORG, part: "[data-testid=ready-to-invoice]", open: NEW ? show((p) => p.getByTestId("ready-to-invoice")) : null },
   { name: "341-record-a-check", path: `${GOV}/registrations`, who: ORG, open: click(/Record a (new )?check/), part: "[role=dialog]" },
   { name: "343-tax-before-issue", path: `/billing/invoices/${DRAFT}`, who: ORG, open: click(/^Finalize$/), part: NEW ? "[data-testid=tax-before-issue]" : null },
   { name: "343-held-before-issue", path: `/billing/invoices/${HELD}`, who: ORG, open: click(/^Finalize$/), part: NEW ? "[data-testid=tax-before-issue]" : null },
-  { name: "344-dry-run", path: `${GOV}/regime?entity=4`, who: ORG, open: async (p) => { await click(/Run a dry run/)(p); await show((x) => x.getByTestId("dry-run"))(p); }, part: "[data-testid=dry-run]" },
+  { name: "344-dry-run", path: `${GOV}/regime?entity=4`, who: ORG, open: async (p) => { await click(/Run a dry run/)(p); await show((x) => x.getByTestId("dry-run"))(p); }, part: NEW ? "main li[data-testid^=ready-], [data-testid=dry-run]" : null },
   { name: "345-pilot-readiness", path: "/super-admin/pilot-readiness?country=UK", who: STAFF, open: show((p) => NEW ? p.getByTestId("pilot-logos") : p.getByRole("heading", { name: /^Pilot organizations/ })), part: "[data-testid=pilot-logos]" },
 ];
 
@@ -105,6 +105,11 @@ test("journey: a check is approved with a suggested reason, then the address HMR
   await approve(browser);
   await record(browser, "ZOIKO LOCAL DEMO LTD", "5 Sample Road, Leeds, LS1 4AP");
   await approve(browser);
+  if (NEW) await each(browser, ORG, "342-address-offer", async (page) => {
+    await page.goto(`${WEB}${GOV}/entities`);
+    await show((p) => p.getByTestId("checked-address-1"))(page);
+    return "[data-testid=checked-address-1]";
+  });
   await each(browser, ORG, "342-address-differs", async (page) => {
     await page.goto(`${WEB}${GOV}/entities`);
     await page.getByText("PRIMARY —").first().waitFor();

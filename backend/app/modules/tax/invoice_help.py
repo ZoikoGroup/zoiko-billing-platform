@@ -118,6 +118,9 @@ def before_issue(db: Session, organization_id: int, invoice, view: dict) -> list
 
     seller = db.get(SellerLegalEntity, invoice.seller_entity_id) if invoice.seller_entity_id else None
     customer = db.query(BillingCustomer).filter(BillingCustomer.id == invoice.customer_id, BillingCustomer.organization_id == organization_id).first()
+    from app.modules.tax.auto_quote import tax_word
+    from app.modules.tax.country_setup import COUNTRIES
+
     here, there = seller.country_code if seller else None, customer_country(db, organization_id, customer) if customer else None
 
     def who(country, word):
@@ -128,11 +131,12 @@ def before_issue(db: Session, organization_id: int, invoice, view: dict) -> list
     rules = engine.get("name")
     if engine.get("kind") == EngineKind.NATIVE_RULE_PACK.name:
         rules = f"{ADJECTIVE.get(here, 'Zoiko')} rule pack v{version}"
+    word = (COUNTRIES.get(here) or {}).get("tax_label") or tax_word(db, invoice.seller_entity_id)
     names = {i.id: i.description for i in db.query(InvoiceItem).filter(InvoiceItem.organization_id == organization_id, InvoiceItem.invoice_id == invoice.id)}
     out = []
     for line in view["lines"]:
         why = [who(here, "seller"), who(there, "customer"), line["tax_code"], rules]
-        out.append({"line_number": line["line_number"], "item": names.get(line["document_line_id"]) or f"Line {line['line_number']}",
+        out.append({"line_number": line["line_number"], "tax_word": word, "item": names.get(line["document_line_id"]) or f"Line {line['line_number']}",
                     "includes_tax": bool(line["is_tax_inclusive"]), "net": line["taxable_base"], "tax": line["tax_amount"], "total": line["line_total"],
                     "rate": rate_text(line["effective_rate"], "0%"), "no_tax": OUTCOME.get(line["outcome"]), "why": ", ".join(w for w in why if w)})
     return out

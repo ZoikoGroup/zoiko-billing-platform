@@ -20,14 +20,14 @@ function Row({ row }) {
   const tone = done ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100"
     : row.required ? "bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100" : "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100";
   return (
-    <li data-testid={`ready-${row.key}`} data-done={String(Boolean(done))} className="flex items-start gap-3 py-2">
+    <li data-testid={`ready-${row.key}`} data-done={String(Boolean(done))} className="flex flex-wrap items-start gap-x-3 py-2 sm:flex-nowrap">
       <span className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${tone}`}><Icon size={14} aria-hidden="true" /></span>
       <span className="min-w-0 flex-1 text-sm">
         <span className="block font-semibold text-slate-900 first-letter:uppercase dark:text-slate-50">{row.label}
           <span className="sr-only">: {done ? "done" : checking ? "checking" : row.required ? "needed before the first invoice" : "optional, not done"}</span></span>
         <span className="block break-words text-slate-700 dark:text-slate-200">{url ? LOGO_WORDS[logo || "checking"] : row.detail}</span>
       </span>
-      {!done && !checking && row.link ? <Link to={row.link} className={LINK}>{row.button}</Link> : null}
+      {!done && !checking && row.link ? <Link to={row.link} className={`${LINK} ml-7 basis-full sm:ml-0 sm:basis-auto`}>{row.button}</Link> : null}
     </li>
   );
 }

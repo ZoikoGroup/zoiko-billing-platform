@@ -137,7 +137,8 @@ describe("343: the tax before issuing", () => {
 
 it("344: an empty dry run says why", () => {
   expect(dryRunText({ checked: 0 }, "0 checked")).toBe("No invoices yet, so there's nothing to compare. Moving now is safe.");
-  expect(dryRunText({ checked: 2 }, "2 checked")).toBe("2 checked");
+  expect(dryRunText({ checked: 2 }, "2 checked", true)).toBe("2 checked");
+  expect(dryRunText({ checked: 0 }, "0 checked", true)).toBe("No invoices yet, so there's nothing to compare. Fix the items marked \"Fix first\", then moving is safe.");
 });
 
 it("345: pilot readiness has a row per pilot company, and never opens a link to another website", () => {

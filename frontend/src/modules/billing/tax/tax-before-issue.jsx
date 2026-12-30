@@ -3,7 +3,8 @@ import { formatDisplayCurrency } from "../../../utils/billing-helpers";
 /* Item 343: before a governed draft is issued, one plain line per item says how much tax is in it and why; a held draft says why it is
  * held and what to do. The figures and the reasons come from the server; nothing is worked out here. */
 
-export function taxSentence(line, currency, word) {
+export function taxSentence(line, currency) {
+  const word = line.tax_word || "VAT";
   const money = (v) => formatDisplayCurrency(v, "—", currency);
   if (line.no_tax) return `${money(line.total)}, no ${word} (${line.no_tax.toLowerCase()}).`;
   return line.includes_tax ? `${money(line.total)} includes ${money(line.tax)} ${word} (${line.rate}).`
@@ -12,7 +13,7 @@ export function taxSentence(line, currency, word) {
 
 export default function TaxBeforeIssue({ summary, currency }) {
   if (!summary?.governed || summary.status !== "DRAFT") return null;
-  const word = summary.tax_word || "VAT";
+  const word = summary.explained?.[0]?.tax_word || summary.tax_word || "VAT";
   const cur = summary.currency || currency;
   if (summary.held) {
     return (
@@ -29,7 +30,7 @@ export default function TaxBeforeIssue({ summary, currency }) {
       <ul className="mt-1 max-h-60 space-y-2 overflow-y-auto" tabIndex={summary.explained.length > 4 ? 0 : undefined} aria-label={`${word} per item`}>
         {summary.explained.map((l) => (
           <li key={l.line_number} className="break-words">
-            <span className="font-medium">{l.item}:</span> {taxSentence(l, cur, word)} <span className="text-slate-700">Why: {l.why}.</span>
+            <span className="font-medium">{l.item}:</span> {taxSentence(l, cur)} <span className="text-slate-700">Why: {l.why}.</span>
           </li>
         ))}
       </ul>

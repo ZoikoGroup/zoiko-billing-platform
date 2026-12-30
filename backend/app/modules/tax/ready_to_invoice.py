@@ -49,7 +49,8 @@ def _registration(db: Session, e):
 
 def _details(e, automatic: bool) -> tuple:
     needed = [("legal name", None if _text(e.legal_name).lower() in _NO_NAME else e.legal_name), ("country", e.country_code),
-              ("street address", e.address_line1), ("town or city", e.city)] + ([("postcode", e.postal_code)] if automatic else [])
+              ("street address", e.address_line1), ("town or city", e.city)] + ([("postcode", e.postal_code)] if automatic else []) \
+        + ([("State", e.subdivision_code)] if automatic and (cs.COUNTRIES.get(e.country_code) or {}).get("needs_state") else [])
     missing = [label for label, v in needed if not _text(v)]
     return not missing, ("Missing: " + ", ".join(missing) + ".") if missing else "Name and address are complete."
 
@@ -82,7 +83,8 @@ def _products(db: Session, e, automatic: bool, billed: dict) -> tuple:
     """(done, detail, button)"""
     if not automatic:
         return True, "Not needed while this company enters its tax by hand.", None
-    p = cs.unclassified_products(db, e.organization_id, billed["products"])
+    sac = bool((cs.COUNTRIES.get(e.country_code) or {}).get("needs_sac"))         # India: the service code is needed too
+    p = cs.unclassified_products(db, e.organization_id, billed["products"], needs_sac=sac)
     if p["total"] + p["others"]["total"] == 0:
         return False, "There is no product yet. Add what you sell.", "Add a product"
     if cs._step_done(p):
@@ -91,18 +93,17 @@ def _products(db: Session, e, automatic: bool, billed: dict) -> tuple:
     waiting = sum(1 for i in todo["items"] if i["state"] == "waiting")
     if waiting == todo["missing"]:
         return False, f"{_some(waiting, 'tax code waits', 'tax codes wait')} for your Finance Approver.", "See the tax codes"
-    return False, f"{_some(todo['missing'] - waiting, 'product has', 'products have')} no tax code yet.", "Choose tax codes"
+    return False, f"{_some(todo['missing'] - waiting, 'product has', 'products have')} no tax code{' with a SAC' if sac else ''} yet.", "Choose tax codes"
 
 
 def _tax(db: Session, e, automatic: bool) -> tuple:
     """(done, detail, button, link)"""
     from app.modules.billing.models import TaxRate
     from app.modules.tax import tenant_migration
-    from app.modules.tax.auto_quote import tax_word
 
     review = _setup(e, 7) or "/billing/tax/governance/regime"
     if e.tax_regime == EntityTaxRegime.GOVERNED:
-        return True, f"Automatic {tax_word(db, e.id) if e.country_code in ('GB', 'AU') else 'tax'} is on.", None, review
+        return True, f"Automatic {(cs.COUNTRIES.get(e.country_code) or {}).get('tax_label', 'tax')} is on.", None, review
     if automatic:
         move = next((m for m in tenant_migration.list_for(db, e.organization_id, e.id) if m["status"] in ("REQUESTED", "APPROVED", "CONFIRMED")), None)
         if move is not None and move["status"] == "CONFIRMED":
