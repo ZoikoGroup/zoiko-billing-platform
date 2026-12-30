@@ -125,7 +125,8 @@ function CountryPause({ initial, user, onChanged }) {
         </div>
       </div>
       <InlineError message={actions.error} />
-      <ReasonModal {...actions.dialog} item={itemOf(state, waiting)} busy={false} minLength={DECISION_REASON_MIN} title={modal[0]} description={modal[1]}
+      <ReasonModal {...actions.dialog} item={itemOf(state, waiting)} busy={false} minLength={DECISION_REASON_MIN} title={modal[0]}
+                   help={asking && asking !== "reject" ? { staff: true, action: asking === "approve" ? "approve" : "request", type: "market_pause", flag: country, mode: asking === "approve" ? undefined : asking } : null} description={modal[1]}
                    submitLabel={{ approve: "Approve", reject: "Reject" }[asking] || "Send for approval"}
                    onCancel={actions.stopAsking} onSubmit={submit} />
       {stepUp.modal}

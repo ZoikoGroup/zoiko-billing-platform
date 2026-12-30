@@ -1,3 +1,4 @@
+import SmartReason from "../../../components/SmartReason";
 import { ROLE_LABELS } from "../../../config/roles";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -526,6 +527,7 @@ export default function RefundDetailPage() {
             </p>
             <textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} rows={2} placeholder="Reason (optional)"
               className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+          <SmartReason ask={{ action: "cancel", type: "refund", ids: [refund.id] }} value={cancelReason} onPick={setCancelReason} />
         </Modal>
       )}
     </HRPage>

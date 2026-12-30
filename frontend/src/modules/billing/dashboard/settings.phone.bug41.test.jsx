@@ -63,3 +63,13 @@ describe("BUG-41 Billing Phone", () => {
     expect(screen.getByText("Bad address")).toBeInTheDocument();
   });
 });
+
+it("item 333: an empty billing email says Not set and its example can't be read as a saved address", async () => {
+  render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+  const field = await screen.findByLabelText("Billing Email", { selector: "input" });
+  expect(field).toHaveValue("");
+  expect(field.placeholder).toBe("e.g. billing@example.com");
+  expect(screen.getByTestId("billing_email-not-set")).toHaveTextContent("Not set");
+  fireEvent.change(field, { target: { value: "accounts@example.com" } });
+  expect(screen.queryByTestId("billing_email-not-set")).toBeNull();
+});

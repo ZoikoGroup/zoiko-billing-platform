@@ -8,6 +8,13 @@ import {
 import { productApi } from "../../../service/billingService";
 import { IMPORT_INTERRUPTED_MESSAGE, isImportSessionExpired, PREVIEW_CHANGED_MESSAGE, sameImportPreview } from "../../../utils/import-session";
 
+/** Item 334: how the new products' prices are read, and whether the file or the organization's settings say so. */
+export function taxInclusiveWords(t) {
+  if (!t) return [];
+  const line = (n, yes, from) => (n ? `${n} ${n === 1 ? "product" : "products"} will be imported as ${yes ? "including" : "not including"} tax (from your ${from}).` : null);
+  return [line(t.from_settings, t.setting, "settings"), line(t.file_yes, true, "file"), line(t.file_no, false, "file")].filter(Boolean);
+}
+
 // ─── Step metadata ────────────────────────────────────────────────────────────
 const STEPS = [
   { id: 1, label: "Upload" },
@@ -91,11 +98,11 @@ function StepBar({ current }) {
               <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-300
                 ${done ? "bg-brand-600 text-white shadow-lg shadow-brand-200"
                        : active ? "bg-brand-600 text-white ring-4 ring-brand-200"
-                                : "bg-slate-100 text-slate-500"}`}>
+                                : "bg-slate-100 text-slate-600"}`}>
                 {done ? <CheckCircle size={18} /> : step.id}
               </div>
               <span className={`mt-1 text-xs font-medium whitespace-nowrap
-                ${active ? "text-brand-700" : done ? "text-brand-500" : "text-slate-500"}`}>
+                ${active ? "text-brand-700" : done ? "text-brand-600" : "text-slate-600"}`}>
                 {step.label}
               </span>
             </div>
@@ -494,6 +501,8 @@ export default function ImportWizardModal({ onClose, onImported }) {
   const renderStep4 = () => {
     if (!preview) return null;
     const { total, valid, invalid, duplicate, warning, rows } = preview;
+    const refused = (rows || []).filter((r) => r.status === "invalid");
+    const taxLines = taxInclusiveWords(preview.tax_inclusive);
     const visibleRows = showAllRows ? rows : rows?.slice(0, 50);
 
     if (confirmProgress) {
@@ -522,9 +531,9 @@ export default function ImportWizardModal({ onClose, onImported }) {
         <div className="grid grid-cols-4 gap-3">
           {[
             { label: "Total Rows",  value: total,     color: "bg-slate-100 text-slate-700", icon: Layers },
-            { label: "Valid",       value: valid,     color: "bg-emerald-100 text-emerald-700", icon: CheckCircle },
+            { label: "Ready",       value: (valid || 0) + (warning || 0), color: "bg-emerald-100 text-emerald-700", icon: CheckCircle },
             { label: "Duplicates",  value: duplicate, color: "bg-amber-100 text-amber-700",   icon: AlertTriangle },
-            { label: "Errors",      value: invalid,   color: "bg-red-100 text-red-700",       icon: AlertCircle },
+            { label: "Refused",     value: invalid,   color: "bg-red-100 text-red-700",       icon: AlertCircle },
           ].map(({ label, value, color, icon: Icon }) => (
             <div key={label} className={`rounded-2xl p-3 ${color}`}>
               <div className="flex items-center gap-1.5 mb-1">
@@ -536,6 +545,12 @@ export default function ImportWizardModal({ onClose, onImported }) {
           ))}
         </div>
 
+        {taxLines.length > 0 && (
+          <div data-testid="import-tax-inclusive" className="space-y-1 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
+            {taxLines.map((t) => <p key={t}>{t}</p>)}
+          </div>
+        )}
+
         {warning > 0 && (
           <div className="flex items-center gap-2 p-3 bg-yellow-50 border border-yellow-200 rounded-xl text-xs text-yellow-700">
             <AlertTriangle size={14} className="flex-shrink-0" />
@@ -544,10 +559,13 @@ export default function ImportWizardModal({ onClose, onImported }) {
         )}
 
         {invalid > 0 && (
-          <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
-            <AlertCircle size={14} className="flex-shrink-0" />
-            <span>{invalid} rows have errors and will be skipped. Fix these in your file and re-import.</span>
-          </div>
+          <section aria-label="Rows that will be refused" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+            <p className="flex items-center gap-2 font-semibold"><AlertCircle size={16} className="shrink-0" aria-hidden="true" /> {invalid === 1 ? "1 row will be refused" : `${invalid} rows will be refused`}</p>
+            <ul tabIndex={0} aria-label="Refused rows and why" className="mt-1 max-h-40 space-y-1 overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-red-700">
+              {refused.map((r) => <li key={r.row_index} className="break-words"><strong>Row {r.row_index}{r.mapped_data?.name ? ` (${r.mapped_data.name})` : ""}:</strong> {(r.errors || []).join("; ")}</li>)}
+            </ul>
+            <p className="mt-1">The other rows can still be imported. Correct these in your file and import it again.</p>
+          </section>
         )}
 
         {/* Per-row table */}
@@ -613,7 +631,7 @@ export default function ImportWizardModal({ onClose, onImported }) {
           </div>
         </div>
 
-        {valid === 0 && duplicate === 0 && (
+        {valid === 0 && !warning && duplicate === 0 && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-center">
             <p className="text-sm font-semibold text-red-700 mb-1">No valid rows to import</p>
             <p className="text-xs text-red-600">Please fix the errors in your file and try again.</p>
@@ -694,7 +712,7 @@ export default function ImportWizardModal({ onClose, onImported }) {
     // Duplicates are actionable too (skip/overwrite/create copy per the
     // chosen strategy) -- only block when there's truly nothing to do with
     // any row in the file.
-    if (step === 4) return preview && (preview.valid > 0 || preview.duplicate > 0);
+    if (step === 4) return preview && (preview.valid > 0 || preview.warning > 0 || preview.duplicate > 0);
     return true;
   };
 
@@ -739,7 +757,7 @@ export default function ImportWizardModal({ onClose, onImported }) {
       const action = perRowActions[r.row_index] || duplicateStrategy;
       return action === "overwrite" || action === "create_copy";
     }).length;
-    return (preview.valid || 0) + dupWillImport;
+    return (preview.valid || 0) + (preview.warning || 0) + dupWillImport;   // rows with a warning are imported too
   };
 
   const nextLabel = () => {
@@ -809,7 +827,7 @@ export default function ImportWizardModal({ onClose, onImported }) {
             </button>
 
             <div className="flex items-center gap-3">
-              {step === 4 && preview?.valid === 0 && preview?.duplicate === 0 && (
+              {step === 4 && preview?.valid === 0 && !preview?.warning && preview?.duplicate === 0 && (
                 <span className="text-xs text-red-600 font-medium">No valid rows to import</span>
               )}
               {nextLabel() && (

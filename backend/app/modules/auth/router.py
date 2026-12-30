@@ -550,7 +550,13 @@ def list_users(
         )
     total = query.count()
     users = query.order_by(User.created_at.desc()).offset(skip).limit(limit).all()
-    return UserListResponse(users=users, total=total)
+    from app.modules.super_admin.org_admins import invites_sent_at
+
+    sent = invites_sent_at(db, users)
+    shown = [UserResponse.model_validate(u) for u in users]
+    for u in shown:
+        u.invite_sent_at = sent.get(u.id)
+    return UserListResponse(users=shown, total=total)
 
 
 @user_router.get("/users/summary", response_model=UserSummaryResponse, summary="User status summary counts")
@@ -643,6 +649,13 @@ def create_user(
     return service.invite_user(db, current_user, data, background_tasks=background_tasks)
 
 
+def refuse_last_org_admin(db, user) -> None:
+    """Item 332: always on for a deactivation; the per-action mode below still covers a change of role."""
+    from app.modules.super_admin.org_admins import refuse_last_org_admin as refuse
+
+    refuse(db, user)
+
+
 def _refuse_released(user) -> None:
     from app.modules.super_admin.user_admin_service import RELEASED_ACCOUNT, is_released
 
@@ -712,6 +725,7 @@ def update_user(
         from app.modules.super_admin.platform_role_service import guard_last_holder
 
         guard_last_holder(db, user)                     # R2-8 (no-op for tenant users)
+        refuse_last_org_admin(db, user)
 
     _guard_last_org_admin(db, user, org_id, leaving=(data.is_active is False and user.is_active))
 
@@ -789,6 +803,7 @@ def deactivate_user(
     from app.modules.super_admin.platform_role_service import guard_last_holder
 
     guard_last_holder(db, user)                         # R2-8 (no-op for tenant users)
+    refuse_last_org_admin(db, user)
     _guard_last_org_admin(db, user, org_id, leaving=True)
     was_fa = user.role == UserRole.FINANCE_APPROVER and user.is_active
     user.is_active = False

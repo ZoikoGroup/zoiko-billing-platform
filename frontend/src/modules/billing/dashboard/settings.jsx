@@ -542,11 +542,15 @@ function Toggle({ id, checked, onChange, label, description, disabled = false })
 
 // Label on top, control, then one line of guidance (or the error) underneath.
 // Keeping guidance below the control lines every input up across a grid row.
-function Field({ label, description, tooltip, children, className = "", error, id }) {
+/** `empty`: item 333, a field with no saved value says so, so an example never looks like a saved address. */
+function Field({ label, description, tooltip, children, className = "", error, id, empty = false }) {
   const help = description || tooltip;
   return (
     <div className={`min-w-0 ${className}`} role="group" aria-label={label} data-field={id}>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <label htmlFor={id} className="block text-sm font-medium text-slate-700">{label}</label>
+        {empty && <span data-testid={`${id}-not-set`} className="rounded-md border border-dashed border-amber-600 bg-amber-50 px-1.5 text-xs font-medium italic text-amber-800">Not set</span>}
+      </div>
       {children}
       {error
         ? <p className="mt-1.5 text-xs text-red-600" role="alert">{error}</p>
@@ -1748,26 +1752,26 @@ export default function BillingSettingsPage() {
           <Card title="Business details" icon={Building2}
             description="Shown in the header of invoices, quotes and customer emails.">
             <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
-              <Field id="company_name" label="Company Name" description="Your trading name as customers should see it.">
+              <Field id="company_name" empty={!String(form.company_name || "").trim()} label="Company Name" description="Your trading name as customers should see it.">
                 <Input id="company_name" ariaLabel="Company Name" value={form.company_name} onChange={(e) => update("company_name", e.target.value)} />
               </Field>
-              <Field id="website" label="Website" description="Filling this in suggests billing@ and support@ addresses for your domain." error={fieldErrors.website}>
-                <Input id="website" ariaLabel="Website" type="url" placeholder="https://example.com" value={form.website} onChange={(e) => update("website", e.target.value)} />
+              <Field id="website" empty={!String(form.website || "").trim()} label="Website" description="Filling this in suggests billing@ and support@ addresses for your domain." error={fieldErrors.website}>
+                <Input id="website" ariaLabel="Website" type="url" placeholder="e.g. https://example.com" value={form.website} onChange={(e) => update("website", e.target.value)} />
               </Field>
-              <Field id="billing_email" label="Billing Email" description="Invoices are sent from and replies go to this address." error={fieldErrors.billing_email}>
-                <Input id="billing_email" ariaLabel="Billing Email" type="email" placeholder="billing@example.com" value={form.billing_email} onChange={(e) => update("billing_email", e.target.value)} />
+              <Field id="billing_email" empty={!String(form.billing_email || "").trim()} label="Billing Email" description="Invoices are sent from and replies go to this address." error={fieldErrors.billing_email}>
+                <Input id="billing_email" ariaLabel="Billing Email" type="email" placeholder="e.g. billing@example.com" value={form.billing_email} onChange={(e) => update("billing_email", e.target.value)} />
               </Field>
-              <Field id="support_email" label="Support Email" description="Shown to customers as the place to ask questions." error={fieldErrors.support_email}>
-                <Input id="support_email" ariaLabel="Support Email" type="email" placeholder="support@example.com" value={form.support_email} onChange={(e) => update("support_email", e.target.value)} />
+              <Field id="support_email" empty={!String(form.support_email || "").trim()} label="Support Email" description="Shown to customers as the place to ask questions." error={fieldErrors.support_email}>
+                <Input id="support_email" ariaLabel="Support Email" type="email" placeholder="e.g. support@example.com" value={form.support_email} onChange={(e) => update("support_email", e.target.value)} />
               </Field>
-              <Field id="billing_phone" label="Billing Phone" description="Printed on invoices. Include the country code." error={fieldErrors.billing_phone}>
-                <Input id="billing_phone" ariaLabel="Billing Phone" type="tel" placeholder="+1 555 010 0000" value={form.billing_phone} onChange={phoneInput((e) => update("billing_phone", e.target.value))}
+              <Field id="billing_phone" empty={!String(form.billing_phone || "").trim()} label="Billing Phone" description="Printed on invoices. Include the country code." error={fieldErrors.billing_phone}>
+                <Input id="billing_phone" ariaLabel="Billing Phone" type="tel" placeholder="e.g. +1 555 010 0000" value={form.billing_phone} onChange={phoneInput((e) => update("billing_phone", e.target.value))}
                   onBlur={() => { const problem = billingPhoneProblem(); if (problem) setFieldErrors((prev) => ({ ...prev, billing_phone: problem })); }} />
               </Field>
               <Field id="logo_url" label="Logo URL" description="Upload the picture, or paste a public https:// link to it. Used on invoices, quotes, emails and the public invoice page." error={fieldErrors.logo_url}>
                 <LogoField kind="company" value={form.logo_url} onSaved={(url) => logoSaved("logo_url", url)}><div className="flex items-center gap-3">
                   <div className="min-w-0 flex-1">
-                    <Input id="logo_url" ariaLabel="Logo URL" type="url" placeholder="https://example.com/logo.png" value={form.logo_url} onChange={(e) => update("logo_url", e.target.value)} />
+                    <Input id="logo_url" ariaLabel="Logo URL" type="url" placeholder="e.g. https://example.com/logo.png" value={form.logo_url} onChange={(e) => update("logo_url", e.target.value)} />
                   </div>
                   {/^https?:\/\/.+/.test(form.logo_url || "") && (
                     <img src={form.logo_url} alt="Logo preview" className="h-10 w-16 shrink-0 rounded-md border border-slate-200 bg-white object-contain p-1"
@@ -1807,19 +1811,19 @@ export default function BillingSettingsPage() {
           <Card title="Address" icon={MapPin}
             description="Your registered business address, printed on invoices. The country also sets which registration and tax fields apply.">
             <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
-              <Field id="address_line1" label="Address Line 1" className="md:col-span-2" error={fieldErrors.address_line1}>
+              <Field id="address_line1" empty={!String(form.address_line1 || "").trim()} label="Address Line 1" className="md:col-span-2" error={fieldErrors.address_line1}>
                 <Input id="address_line1" ariaLabel="Address Line 1" placeholder="Street and number" value={form.address_line1} onChange={(e) => update("address_line1", e.target.value)} />
               </Field>
               <Field id="address_line2" label="Address Line 2" className="md:col-span-2" description="Optional: suite, floor, building.">
                 <Input id="address_line2" ariaLabel="Address Line 2" value={form.address_line2} onChange={(e) => update("address_line2", e.target.value)} />
               </Field>
-              <Field id="city" label="City" error={fieldErrors.city}>
+              <Field id="city" empty={!String(form.city || "").trim()} label="City" error={fieldErrors.city}>
                 <Input id="city" ariaLabel="City" value={form.city} onChange={(e) => update("city", e.target.value)} />
               </Field>
               <Field id="state" label="State / Province" error={fieldErrors.state}>
                 <Input id="state" ariaLabel="State / Province" value={form.state} onChange={(e) => update("state", e.target.value)} />
               </Field>
-              <Field id="postal_code" label="Postal Code" error={fieldErrors.postal_code}>
+              <Field id="postal_code" empty={!String(form.postal_code || "").trim()} label="Postal Code" error={fieldErrors.postal_code}>
                 <Input id="postal_code" ariaLabel="Postal Code" {...postcodeField(form.postal_code, countryCodeOf(form.country), (v) => update("postal_code", v))} />
                 {!fieldErrors.postal_code && postcodeWarning(form.postal_code, countryCodeOf(form.country)) && (
                   <p role="status" className="mt-1 text-xs font-medium text-amber-900">{postcodeWarning(form.postal_code, countryCodeOf(form.country))}</p>

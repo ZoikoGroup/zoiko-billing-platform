@@ -25,7 +25,7 @@ in-memory SQLite fixture — never BILLING_DATABASE_URL. conftest is untouched.
 import pytest
 
 from app.core.exceptions import (
-    AlreadyExistsException,
+    ConflictException,
     BadRequestException,
     ForbiddenException,
     NotFoundException,
@@ -108,6 +108,7 @@ def _invite(db, actor, org_id, email, role=UserRole.ORG_ADMIN, **kwargs):
         phone=kwargs.get("phone", ""),
         role=role,
         send_invite=kwargs.get("send_invite", True),
+        handover_from=kwargs.get("handover_from", []),
     )
     return invite_super_admin_user(data=payload, current_user=actor, db=db)
 
@@ -213,7 +214,7 @@ def test_invite_rejects_duplicate_email_across_orgs(db_session):
     sa = _sa_user(db_session)
     _tenant_user(db_session, org_a.id, "taken@example.com")
 
-    with pytest.raises(AlreadyExistsException):
+    with pytest.raises(ConflictException, match="One email can have one account"):
         _invite(db_session, sa, org_b.id, "taken@example.com")
 
 
@@ -451,6 +452,7 @@ def test_deactivate_then_reactivate_writes_two_audited_events(db_session):
     org = _org(db_session, "DR")
     sa = _sa_user(db_session)
     user = _tenant_user(db_session, org.id, "cycle@dr.example")
+    _tenant_user(db_session, org.id, "stays@dr.example")          # item 332: the last active Org Admin can't be deactivated
 
     _set_status(db_session, sa, user, False, reason="Suspected compromise")
     db_session.refresh(user)

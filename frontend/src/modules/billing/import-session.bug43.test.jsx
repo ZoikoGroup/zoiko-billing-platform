@@ -80,3 +80,26 @@ describe.each([["customer", CustomerImportWizard], ["product", ProductImportWiza
     expect(api.importPreview).toHaveBeenCalledTimes(before);
   });
 });
+
+describe("item 334: product import preview", () => {
+  const openPreview = async (body) => {
+    api.importPreview.mockResolvedValue(body);
+    const { container } = render(<ProductImportWizard onClose={() => {}} onImported={() => {}} />);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(["a,b"], "f.csv", { type: "text/csv" })] } });
+    fireEvent.click(await enabled("Next"));
+    fireEvent.click(await enabled("Validate & Preview"));
+  };
+
+  it("says how prices are read, lists each refused row with its reason, and counts rows with a warning", async () => {
+    const bad = { ...row(5, "invalid"), errors: ["Price must be a number", "Type is required"] };
+    await openPreview({ ...preview("s1", [row(2), row(3), row(4, "warning"), bad]), warning: 1, invalid: 1, tax_inclusive: { setting: true, from_settings: 2, file_yes: 1, file_no: 0 } });
+    expect(await screen.findByTestId("import-tax-inclusive")).toHaveTextContent("2 products will be imported as including tax (from your settings).1 product will be imported as including tax (from your file).");
+    expect(screen.getByRole("list", { name: /Refused rows/ })).toHaveTextContent("Row 5 (N5): Price must be a number; Type is required");
+    expect(button(/^Import 3/)).toBeEnabled();
+  });
+
+  it("a file where every row only has a warning can be imported", async () => {
+    await openPreview({ ...preview("s1", [row(2, "warning")]), warning: 1 });
+    expect(await enabled(/^Import 1/)).toBeEnabled();
+  });
+});

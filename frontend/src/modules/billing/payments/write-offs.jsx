@@ -493,6 +493,7 @@ export default function WriteOffsPage() {
             value={cancelModal.reason}
             onChange={(e) => setCancelModal((p) => ({ ...p, reason: e.target.value }))}
             className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+          <SmartReason ask={cancelModal.open ? { action: "cancel", type: "write_off", ids: [cancelModal.id] } : null} value={cancelModal.reason} onPick={(reason) => setCancelModal((p) => ({ ...p, reason }))} />
         </Field>
       </FormModal>
     </div>

@@ -828,6 +828,7 @@ class ImportPreviewResult(BaseModel):
     invalid: int
     warning: int
     rows: List[ImportRowPreview]
+    tax_inclusive: Optional[Dict[str, Any]] = None      # products only (item 334)
     summary_stats: Dict[str, int]
 
 
@@ -3304,6 +3305,10 @@ class RefundApproveRequest(BaseModel):
 
 class RefundRejectRequest(BaseModel):
     reason: str = Field(..., min_length=1)
+
+
+class CreditNoteVoidRequest(BaseModel):
+    reason: Optional[str] = Field(None, max_length=2000)
 
 
 class RefundCancelRequest(BaseModel):

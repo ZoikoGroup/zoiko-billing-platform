@@ -204,6 +204,7 @@ class UserResponse(BaseModel):
     is_verified: bool = False
     mfa_enrolment_required: bool = False   # invited Zoiko staff only: must enrol MFA before any page works
     last_login_at: Optional[datetime] = None
+    invite_sent_at: Optional[datetime] = None  # the users list only: when the newest invitation link was made (item 337)
     created_at: datetime
     platform_role: Optional[str] = None  # only meaningful for role == super_admin; None means no platform role assigned (grants no capabilities)
     # Every platform role the user holds (a user may hold several; platform_role above is the primary one).

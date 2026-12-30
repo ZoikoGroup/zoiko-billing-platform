@@ -503,6 +503,13 @@ class ProductImportService:
                 processed.append(_row_result(row_num, raw_row, "valid", mapped=mapped))
                 counts["valid"] += 1
 
+        # Item 334: what "price includes tax" will be for the new products, and where it comes from.
+        from app.modules.tax.product_tax_info import includes_tax_default
+
+        said = [r["mapped_data"].get("tax_inclusive") for r in processed if r["status"] in ("valid", "warning")]
+        tax_inclusive = {"setting": includes_tax_default(self.db, organization_id), "from_settings": sum(1 for v in said if v is None),
+                         "file_yes": sum(1 for v in said if v is True), "file_no": sum(1 for v in said if v is False)}
+
         # Stored in import_sessions (survives a restart and works across workers): rows, duplicate strategy, category option, organization
         session_id, expires_at = save_import_session(self.db, "product", organization_id, {
             "rows": processed,
@@ -521,6 +528,7 @@ class ProductImportService:
             "invalid": counts["invalid"],
             "warning": counts["warning"],
             "rows": processed,
+            "tax_inclusive": tax_inclusive,
             "summary_stats": counts,
         }
 

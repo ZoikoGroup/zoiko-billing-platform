@@ -168,7 +168,10 @@ from app.modules.super_admin.schemas import (
     TenantHealthOverviewResponse,
     UserMembershipChangeRequest,
     UserRoleChangeRequest,
+    EmailUseRequest,
     ReleaseEmailRequest,
+    SetupCopyPreviewRequest,
+    SetupCopyRequest,
     UserStatusChangeRequest,
     BillingCommandKpis,
     BillingSparklines,
@@ -407,6 +410,28 @@ def set_user_status(
     return {"message": f"User {'activated' if data.is_active else 'deactivated'}."}
 
 
+@router.post("/setup-copy/preview", summary="What copying one organization's setup to another would do (counts only)")
+def preview_setup_copy(data: SetupCopyPreviewRequest, current_user=Depends(get_current_super_admin), db: Session = Depends(get_db)):
+    from app.modules.super_admin import setup_copy
+
+    return setup_copy.preview(db, data.source_id, data.target_id)
+
+
+@router.post("/setup-copy", summary="Copy products, plans, categories, price settings and invoice wording to another organization")
+def copy_setup(data: SetupCopyRequest, current_user=Depends(get_current_super_admin), db: Session = Depends(get_db)):
+    from app.modules.super_admin import setup_copy
+
+    return setup_copy.copy(db, current_user.id, data.source_id, data.target_id, reason=data.reason, mark=data.mark)
+
+
+@router.post("/users/email-use", summary="Does a tenant account already have this email? (Zoiko staff only)")
+def email_in_use(data: EmailUseRequest, current_user=Depends(get_current_super_admin), db: Session = Depends(get_db)):
+    """Item 336: asked before an Org Admin is invited. A POST, so the email is in no address bar and no access log."""
+    from app.modules.super_admin.org_admins import email_use
+
+    return email_use(db, data.email, data.organization_id)
+
+
 @router.post("/users/{user_id}/release-email", response_model=SuccessResponse, summary="Free the email a deactivated tenant account holds")
 def release_user_email(
     user_id: int,
@@ -447,6 +472,7 @@ def invite_super_admin_user(
             last_name=data.last_name,
             phone=data.phone,
             send_invite=data.send_invite,
+            handover_from=data.handover_from,
         )
     except ValueError as exc:
         raise BadRequestException(str(exc)) from exc

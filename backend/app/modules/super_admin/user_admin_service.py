@@ -32,8 +32,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
-    AlreadyExistsException,
     BadRequestException,
+    ConflictException,
     ForbiddenException,
     NotFoundException,
 )
@@ -130,6 +130,7 @@ class UserAdminService:
         last_name: str = "",
         phone: str = "",
         send_invite: bool = True,
+        handover_from: list[int] | None = None,
     ) -> User:
         if role not in _TENANT_ROLES:
             raise BadRequestException(
@@ -147,7 +148,12 @@ class UserAdminService:
         email = (email or "").strip().lower()
         existing = self.db.query(User).filter(func.lower(User.email) == email, User.role != UserRole.SUPER_ADMIN).first()
         if existing:
-            raise AlreadyExistsException("User", "email")
+            from app.modules.super_admin.org_admins import email_use
+
+            raise ConflictException(email_use(self.db, email, org.id)["message"], error_code="ALREADY_EXISTS")
+        from app.modules.super_admin.org_admins import HANDOVER, handover_ids
+
+        takes_over = handover_ids(self.db, org.id, handover_from) if role == UserRole.ORG_ADMIN else []
 
         user = User(
             email=email,
@@ -187,7 +193,7 @@ class UserAdminService:
                 "organization_id": org.id,
                 "send_invite": bool(send_invite),
             },
-            metadata={"field": "user_created", "plane": "TENANT"},
+            metadata={"field": "user_created", "plane": "TENANT", **({HANDOVER: takes_over} if takes_over else {})},
         )
         # P14: plain (non-mapped) attribute — survives the router's later
         # db.commit()/db.refresh() since refresh only reloads mapped columns.
@@ -363,6 +369,9 @@ class UserAdminService:
             from app.modules.super_admin.platform_role_service import guard_last_holder
 
             guard_last_holder(self.db, target)          # R2-8: never strand a pending proposal or sign-off
+            from app.modules.super_admin.org_admins import refuse_last_org_admin
+
+            refuse_last_org_admin(self.db, target)
         was_fa = target.role == UserRole.FINANCE_APPROVER and target.is_active and not is_active
         target.is_active = is_active
         self._audit.log_no_commit(

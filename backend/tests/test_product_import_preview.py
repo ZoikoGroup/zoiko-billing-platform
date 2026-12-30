@@ -149,3 +149,16 @@ def test_bug47_typed_zero_price_is_an_error_and_overwrite_keeps_the_price(db_ses
     out = service.confirm_import(res["session_id"], org.id, 1, duplicate_strategy="overwrite")
     assert out["failed"] == 0, out
     assert float(db_session.query(Product).filter_by(code="SVC-1").one().default_price) == 80
+
+
+def test_item334_preview_says_where_price_includes_tax_comes_from(db_session, service, org):
+    """Rows that say nothing follow the organization's setting; a refused row isn't counted."""
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+
+    no_column = _preview(service, org, b"Name *,SKU / Code *,Type *\nA,A1,service\nB,B1,service\n,C1,service\n", "p.csv")
+    assert no_column["tax_inclusive"] == {"setting": False, "from_settings": 2, "file_yes": 0, "file_no": 0}
+    assert no_column["invalid"] == 1 and [r["errors"] for r in no_column["rows"] if r["status"] == "invalid"][0]
+
+    BillingConfigurationService(db_session).update_configuration(org.id, None, is_tax_inclusive_default=True)
+    mixed = _preview(service, org, b"Name *,SKU / Code *,Type *,Tax inclusive\nA,A1,service,Yes\nB,B1,service,0\nC,C1,service,\n", "p.csv")
+    assert mixed["tax_inclusive"] == {"setting": True, "from_settings": 1, "file_yes": 1, "file_no": 1}

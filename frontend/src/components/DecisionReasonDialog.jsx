@@ -28,7 +28,7 @@ export default function DecisionReasonDialog({ title, message, confirmLabel, ton
         {message ? <p id={`${id}-m`} className="mt-2 text-sm text-slate-700">{message}</p> : null}
         <label htmlFor={`${id}-r`} className="mt-4 block text-sm font-medium text-slate-800">Reason (required, at least {min} characters)</label>
         <textarea id={`${id}-r`} ref={fieldRef} rows={3} value={reason} onChange={(e) => setReason(e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900" />
         <SmartReason ask={help} value={reason} onPick={(t) => { setReason(t); fieldRef.current?.focus(); }} />
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
           <button type="button" onClick={onClose} className="min-h-11 rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200 sm:min-h-0">Cancel</button>
