@@ -4,8 +4,8 @@ The whole flow, on a local copy with the real rule pack (`AU-GST-DOMESTIC-SERVIC
 production on 30 December 2026. Made-up data only; ABN 80 000 000 001. Nothing in the rule pack, `retention.json`, approvals, roles,
 MFA or reason rules was changed.
 
-- Backend: `backend/tests/privacy/test_au_tenant_end_to_end.py` (PostgreSQL, every call through the API): 40 tests, **36 pass, 4 are
-  expected failures, none fail**. Rerun after items 236 to 279 (pull request 253) were merged.
+- Backend: `backend/tests/privacy/test_au_tenant_end_to_end.py` (PostgreSQL, every call through the API): 40 tests, **39 pass, 1 is
+  an expected failure, none fail**. Rerun with items 288 to 292.
 - Screen: `frontend/src/modules/billing/invoicing/au-preview-heading.test.jsx`: 2 pass.
 - Browser: `frontend/e2e/au_tenant_flow.spec.js`, run by hand at 1440 before pull request 253 was merged: 10 of 10 passed. The pictures show the
   screens as they were then, so the held messages and the heading of the preview read differently now.
@@ -45,9 +45,9 @@ An expected failure is **strict**: when the finding is fixed the test turns red 
 | 8 | Seller's address as typed in production ("1 George Street, Sydney," and town "sydney"), 3 documents | Melbourne Ltd | Town once, no double comma | As expected, on documents made from 31 December 2026; see note B | Pass since 275 |
 | 8 | Heading of the preview (server and screen) | Melbourne Ltd | "Tax Invoice" | As expected | Pass since 256 |
 | 8 | Credit note email | Melbourne Ltd | "Adjustment Note" | As expected | Pass since 258 |
-| 8 | Billing address on the credit note page | Melbourne Ltd | Shown | "—" | Expected failure (finding 2) |
-| 8 | "Joined this month" on the Customers page | All | 7 | 0 | Expected failure (finding 4) |
-| 8 | Status names in the invoice timeline | Melbourne Ltd | "Status changed to sent" | "Status changed to InvoiceStatus.SENT" | Expected failure (finding 5) |
+| 8 | Billing address on the credit note page | Melbourne Ltd | Shown | As expected | Pass since 289 |
+| 8 | "Joined this month" on the Customers page | All | 7 | As expected | Pass since 291 |
+| 8 | Status names in the invoice timeline | Melbourne Ltd | "Status changed to Sent" | As expected | Pass since 292 |
 
 **Note A.** The reason is checked at approval, so the person who asks for the credit note is not stopped at once.
 
@@ -56,21 +56,18 @@ not change after they were sent. The test moves that day to yesterday.
 
 ## Findings outside items 252 to 276
 
-1. **AU2's own number series is not used while it is on manual tax.** The setup page lets an admin save a series for the company, but only
-   automatic-tax companies use it; AU2's invoices are numbered in the organization's series, `INV-2026-00001`. The code does this on
-   purpose (`view_numbering` says `applies: false`), so it needs a decision. Either use the series for manual companies too, or say on
-   the page that it starts with automatic tax. Test: `test_6_au2_invoices_are_numbered_in_the_au2_series`.
-2. **The credit note page never shows the customer's billing address.** The page reads `customer_billing_address` and the model has it, but
-   `CreditNoteResponse` does not send it. Suggested fix: one line in `schemas.py`, as `InvoiceResponse` has. Not fixed here: this
-   pull request has tests only. Test: `test_8_the_credit_note_page_shows_the_customers_address`.
+1. **AU2's own number series is not used while it is on manual tax.** Decided: after the pilot. Until then the setup page says so (item 288):
+   "This series is used once automatic GST/VAT is on. Until then, invoices use the organization's series."
+   Test: `test_6_au2_invoices_are_numbered_in_the_au2_series`, still an expected failure.
+2. **Fixed by item 289: the credit note page never showed the customer's billing address.**
+   Test: `test_8_the_credit_note_page_shows_the_customers_address`.
 3. **Fixed by item 270: a missing country and an unconfirmed address gave the same reason.** Each now has its own. Left over: both messages
    still end with "The customer's tax address is not confirmed. Confirm it in Tax governance > Set up a country > Customers.", which does not
    help when there is no country; and the New Zealand message ends with "NZ is not in the tax reference registry."
    Test: `test_4_a_missing_country_has_its_own_reason`.
-4. **The Customers page always says "0 joined this month".** `new_this_month` is in the answer but nothing fills it. Suggested fix: count it
-   where `new_customers_30d` is counted, or remove the line. Test: `test_8_customers_added_today_joined_this_month`.
-5. **The invoice timeline shows code** ("Status changed to InvoiceStatus.DRAFT"). Suggested fix: one line in `get_timeline` in
-   `invoice_service.py`, using the status value in plain words. Not fixed here: this pull request has tests only.
+4. **Fixed by item 291: the Customers page always said "0 joined this month".** It counts this calendar month in the organization's time zone.
+   Test: `test_8_customers_added_today_joined_this_month`.
+5. **Fixed by item 292: the invoice timeline showed code** ("Status changed to InvoiceStatus.DRAFT").
    Test: `test_8_the_timeline_names_each_status_in_plain_words`.
 
 Also seen, with no test: a held draft already takes the next `AU1` number, so a deleted draft leaves a gap; and a draft's page says
@@ -99,4 +96,4 @@ SAAS (A$200), save, then **Finalize**.
 | Test customer Christmas Island | Finalize | Held: external territory. No offer of Western Australia for 6798 (264) |
 | Test customer No country | Finalize | Held. Add the country on the customer, then try again |
 | Test customer Unconfirmed | Finalize; use the button in the message to confirm the address; Finalize again | Held first. Then the new total A$220 to check, and it is issued (270) |
-| Any customer, issuing company AU2 | Finalize with 10% typed | Issued at the typed rate, with AU2's name and ABN. The number is `INV-…` until finding 1 is decided |
+| Any customer, issuing company AU2 | Finalize with 10% typed | Issued at the typed rate, with AU2's name and ABN. The number is `INV-…` (finding 1, after the pilot) |

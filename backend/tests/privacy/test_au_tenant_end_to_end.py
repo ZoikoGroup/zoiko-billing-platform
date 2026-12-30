@@ -503,7 +503,7 @@ def test_6_au2_stays_on_manual_tax_with_its_own_numbers_and_au1_is_not_touched(w
     assert invoice(w, issued(w))["invoice_number"].endswith("2")                        # AU1's own count goes on: 1, then 2
 
 
-@finding(1, "a company on manual tax ignores its own series and takes the organization's (INV-2026-00001)")
+@finding(1, "after the pilot: series for manual companies")
 def test_6_au2_invoices_are_numbered_in_the_au2_series(w):
     number = invoice(w, issued(w, company="AU2", rate="10"))["invoice_number"]
     assert number.startswith("AU2/"), number
@@ -604,22 +604,19 @@ def test_8_the_credit_note_email_says_adjustment_note(w):
     assert "credit note" not in mail.subject.lower(), mail.subject
 
 
-@finding(2, "the credit note page asks for the customer's billing address and the server does not send it")
 def test_8_the_credit_note_page_shows_the_customers_address(w):
     note = ok(w.as_("admin").get(f"{CN}/{credited(w, issued(w))['credit_note_id']}"))
     assert note["customer_name"] == "Test customer Melbourne Ltd"
     assert "1 Collins Street" in (note.get("customer_billing_address") or ""), sorted(note)
 
 
-@finding(4, "nothing fills new_this_month, so the Customers page always says '0 joined this month'")
 def test_8_customers_added_today_joined_this_month(w):
     kpi = ok(w.as_("admin").get(f"{CUS}/kpi"))
     assert kpi["new_customers_30d"] == len(CUSTOMERS)
     assert kpi["new_this_month"] == len(CUSTOMERS), kpi
 
 
-@finding(5, "the invoice timeline shows InvoiceStatus.SENT instead of plain words")
 def test_8_the_timeline_names_each_status_in_plain_words(w):
     rows = ok(w.as_("admin").get(f"{INV}/{issued(w)}/timeline"))
     titles = [r["title"] for r in rows["entries"] if r["event_type"] == "status_change"]
-    assert "Status changed to sent" in titles and not any("InvoiceStatus" in t for t in titles), titles
+    assert "Status changed to Sent" in titles and not any("InvoiceStatus" in t for t in titles), titles

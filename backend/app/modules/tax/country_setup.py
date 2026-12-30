@@ -659,6 +659,7 @@ def _numbering(db, organization_id: int, entity) -> dict:
     clash = tenant_migration.numbering_clash(db, organization_id, entity)
     return {"invoice_series": dn.series_for(entity, "invoice"), "credit_note_series": dn.series_for(entity, "credit_note"),
             "example": dn.render_number(dn.series_for(entity, "invoice"), dn.period_for(entity, today), 1),
+            "applies": getattr(entity.tax_regime, "name", entity.tax_regime) == "GOVERNED",   # item 288: until then the organization's series is used
             "can_change": not started, "clash_with": [c["name"] for c in clash],
             "message": tenant_migration.clash_message(clash) if clash else None}
 

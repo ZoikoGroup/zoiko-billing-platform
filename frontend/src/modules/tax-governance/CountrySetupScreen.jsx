@@ -941,6 +941,9 @@ function Numbering({ numbering, entityId, editable, onDone }) {
   return (
     <div className="space-y-2" data-testid="setup-numbering">
       <p className={MUTED}>Invoice numbers will look like <span className={STRONG}>{numbering.example}</span>.</p>
+      {numbering.applies === false && (
+        <p className={MUTED}>This series is used once automatic GST/VAT is on. Until then, invoices use the organization&apos;s series.</p>
+      )}
       {numbering.message && (
         <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
           <p>{numbering.message}</p>
