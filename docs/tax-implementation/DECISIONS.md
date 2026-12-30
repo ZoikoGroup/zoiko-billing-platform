@@ -246,6 +246,8 @@ The total is the same in these examples; which tax is charged is not. The choice
 
 **Question 4. Redistribution permission.** NOT FOUND: no copyright terms in the Indian documents. The app refuses a rate whose source is "Unknown" and a rule pack whose source is "Denied", so India can't go live until a permission is decided.
 
-**Question 5. Setup screen.** India is "Not available yet" in "Set up a country" and absent from Pilot readiness. Should it be added before the pilot? The separate tax pages work without it.
+**Question 5. Setup screen.** India is "Not available yet" in "Set up a country" and absent from Pilot readiness. Should it be added before the pilot? The separate tax pages work without it for one Indian company; a second one can't get its own number series there (IN-GAP-20). Engineering recommends adding it.
 
 **Question 6. Rate start date.** The proposal is 1 July 2017 (IN-04, IN-09 and IN-10, p.14). The amendments of 2017 to 2024 are not held, so an unbroken rate since then is not shown.
+
+**Question 7. Invoice and credit note layout.** The rehearsal of 30 December 2026 shows that the Indian PDFs leave out items of rules 46 and 53(1A), and that nothing blocks an invoice without the seller's GSTIN (IN-GAP-19, IN-GAP-21). Engineering recommends a separate pull request for both before any real Indian company, the way Australia got its Tax Invoice. Is "Invoice" an acceptable title, or must it say "Tax Invoice"?

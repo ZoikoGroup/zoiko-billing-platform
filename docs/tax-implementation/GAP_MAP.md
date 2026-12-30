@@ -180,6 +180,9 @@ Owner of every row: Rugvedh. SOURCE FOUND means the document is in `SOURCE_REGIS
 | IN-GAP-16 | Rates outside Headings 9983 and 9984, and the 2017-2024 amendments to 11/2017-CTR, 8/2017-ITR and 11/2017-UTR | NOT FOUND for the amendments. The pack takes the general rate for any service code on a general-rate product |
 | IN-GAP-17 | Redistribution permission for the Indian originals | NOT FOUND, P0: the app refuses the rate without a permission. Tax Lead decision (DEC-2026-12-29-IN-B5, question 4) |
 | IN-GAP-18 | The regression set has no Indian cases, so the regression report for the India pack has 0 cases | OPEN, P2. Adding cases changes the fixture hash and makes every UK or Australian report that is waiting for approval out of date, so it waits for a quiet moment |
+| IN-GAP-19 | The Indian invoice and credit note PDFs don't print everything rules 46 and 53(1A) ask for (IN-21 p.43 and p.48). Invoice: place of supply with the State, 46(n); reverse charge statement, 46(p); State of an unregistered buyer, 46(e) and (f). Credit note: rate and split of the tax, 53(1A)(h); buyer's GSTIN, 53(1A)(e) | OPEN, **P0 before a real Indian company**. Found in the rehearsal of 30 Dec 2026; `test_in_full_journey.py` has it as an expected failure |
+| IN-GAP-20 | A company's number series can be changed only in "Set up a country", which doesn't offer India. A second Indian company in one organization shares `IV` and `CN` with the first, so it can't move to automatic tax | OPEN, P1. Not needed for one pilot company. Closed by question 5 of DEC-2026-12-29-IN-B5 |
+| IN-GAP-21 | The PDF prints the seller's GSTIN from "Primary tax ID" and the SAC from the product's GST/VAT group. The registration and the classification are separate fields. Nothing compares them or blocks an invoice without them, as the UK and Australia do for their numbers | OPEN, **P0 before a real Indian company** |
 
 **Rule 46(s): what it requires and from when (IN-GAP-10)**
 

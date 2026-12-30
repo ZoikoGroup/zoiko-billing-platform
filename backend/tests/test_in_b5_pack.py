@@ -197,11 +197,13 @@ def test_the_seed_adds_india_without_any_rate(db_session):
 
 
 def test_the_manifest_lists_every_source_of_the_pack():
-    rows = list(csv.DictReader((ROOT / "docs/tax/in_pilot_evidence/MANIFEST_IN.csv").open(encoding="utf-8", newline="")))
-    assert set(IndiaGstDomesticServicesV2.source_refs) <= {r["reference"] for r in rows}
+    rows = list(csv.DictReader((ROOT / "docs/tax-implementation/sources/MANIFEST_IN.csv").open(encoding="utf-8", newline="")))
+    rows = [r for r in rows if r["used_for"]]                                   # the originals of the pack and its rates
+    assert set(IndiaGstDomesticServicesV2.source_refs) <= {r["id"] for r in rows}
     inventory = (ROOT / "docs/tax-implementation/sources/ORIGINALS_INVENTORY.md").read_text(encoding="utf-8")
     originals = ROOT / "docs/tax-implementation/specs/originals"                # git-ignored: present on some machines only
     for r in rows:
-        assert len(r["sha256"]) == 64 and r["sha256"] in inventory and r["file"] in inventory, r["reference"]
+        assert len(r["sha256"]) == 64 and r["sha256"] in inventory and r["file"] in inventory, r["id"]
+        assert r["title"] and r["issuing_authority"] and r["tier_proposed"] and r["status"] == "DRAFT", r["id"]
         if (originals / r["file"]).exists():
             assert hashlib.sha256((originals / r["file"]).read_bytes()).hexdigest() == r["sha256"], r["file"]

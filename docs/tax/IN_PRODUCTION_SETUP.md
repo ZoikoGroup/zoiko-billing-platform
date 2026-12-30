@@ -1,6 +1,6 @@
 # India: setting up GST in the live app
 
-**Status: DRAFT for the Tax Lead. Every step below is DRAFT until signed.** Follow the steps in order and tick each box only after doing it. This page approves nothing: approvals are made in the app by the people named. Steps 1 to 5 were rehearsed on a test database with the approval checks switched on (`backend/tests/test_in_production_setup.py`). Step 6 has not been rehearsed for India, and nobody has run any step in production.
+**Status: DRAFT for the Tax Lead. Every step below is DRAFT until signed.** Follow the steps in order and tick each box only after doing it. This page approves nothing: approvals are made in the app by the people named. Steps 1 to 5 were rehearsed on a test database with the approval checks switched on (`backend/tests/test_in_production_setup.py`). Step 6 was rehearsed the same way (`backend/tests/privacy/test_in_full_journey.py`), up to a draft credit note. Nobody has run any step in production.
 
 ## Stop: what must be settled first
 
@@ -13,7 +13,8 @@ Don't start step 1 until every row is done.
 | 3 | The SGST rate notification of the pilot company's State (question 3) | Tax Lead names the State; Rugvedh captures it | Without it, every sale within a State is held |
 | 4 | Redistribution permission for the Indian documents (question 4) | Tax Lead | The app refuses a rate whose source is "Unknown", and a rule pack whose source is "Denied" |
 | 5 | Version 2 added to `retention.json` with its code hash, in a reviewed pull request | Rugvedh, Tax Lead | **Publish** is refused without it |
-| 6 | The India B5 pull request is merged and deployed | Tax Lead | The deploy loads India's authority `IN-CBIC` and the four tax components |
+| 6 | The India B5 pull request is merged and deployed | Tax Lead | The deploy loads India's authority `IN-CBIC` and the four tax components. It also lets a digital product carry a SAC: before it, every software invoice would be held |
+| 7 | The invoice and credit note PDFs print everything rules 46 and 53(1A) ask for (IN-GAP-19) | Tax Lead decides, Rugvedh builds | They leave out the place of supply with its State, the reverse charge statement, and the rate and split of the tax on a credit note. Steps 1 to 6 can be tested without this; **a real company can't go live** |
 
 E-invoicing stays **off** for the pilot. Don't switch on `india_einvoice_inv01_v12` or live e-invoicing.
 
@@ -28,6 +29,7 @@ E-invoicing stays **off** for the pilot. Don't switch on `india_einvoice_inv01_v
 
 - Steps 1 to 5 need two people. Step 6 needs a third Zoiko person: whoever drafted, submitted, approved or published an Indian market can't decide a company's request for it.
 - Approve, reject and publish ask for an MFA code when MFA step-up is on, and need a reason of at least 10 characters.
+- **My actions** (the bell list at the top of every page) shows what waits for you and who has to decide the rest.
 
 All pages in steps 1 to 5 are under **Super Admin → Tax & Compliance → Tax Control Center**.
 
@@ -55,7 +57,7 @@ The categories exempt from e-invoicing, for the first check (DRAFT, not yet revi
 
 The exemption covers the whole company, whatever it supplies (Circular 186/18/2022-GST, IN-37 p.3). Quotes are in [SOURCE_REGISTER.md](../tax-implementation/sources/SOURCE_REGISTER.md).
 
-- [ ] The Maker has the original PDFs. They are not in git. File names and SHA-256 values are in [MANIFEST_IN.csv](in_pilot_evidence/MANIFEST_IN.csv). Don't rename or re-save a PDF: its hash would change.
+- [ ] The Maker has the original PDFs. They are not in git. File names and SHA-256 values are in [MANIFEST_IN.csv](../tax-implementation/sources/MANIFEST_IN.csv). The rows this setup needs have "used_for" filled in. Don't rename or re-save a PDF: a re-saved file has another hash.
 
 ## 1. Sources (DRAFT)
 
@@ -147,8 +149,12 @@ Page: **Tax codes**. `DIG-STD` (digital services) and `SVC-STD` (services) are s
 Page: **Market availability**. Four times: services to businesses, services to consumers, digital services to businesses, digital services to consumers.
 
 1. **Maker:** **Draft availability**. Jurisdiction **IN — India**, tax type **GST**, the class, mode **Native rulepack approved**. Leave "Tenants may configure their own approved rate here" unticked.
-2. **Maker:** fill in the gates below, **Save draft**, **Validate**, **Submit for approval**.
-3. **Checker:** open each reference, then **Approve**, then **Publish** → **Publish now**.
+2. **Maker:** fill in gates 01 to 06 with the table below, with the real numbers from the app instead of `<…>`. Leave gate 07 as it is, then **Save draft**.
+3. **Maker:** the market now has its own number, in the title of the panel, for example "#9 · IN GST". Fill in gate 07 with it: **Mark gate 07 passed with it**, or **Amend**. Validation refuses gate 07 without this market's own number.
+4. **Maker:** **Validate**, then **Submit for approval** with a reason.
+5. **Checker:** open each reference and check that gate 07 has this market's own number. Then **Approve**, then **Publish** → **Publish now**. The four markets can be decided together with one reason.
+
+**A rejected market is final.** The Maker opens it and clicks **Draft a corrected copy**. The copy has a new number, so gate 07 must be filled in again.
 
 The gate text is the same for all four, except gate 07. **Insert reference** offers ready-made references from the register; you can use those instead. **Validate** and **Submit for approval** refuse a required gate marked Passed that cites a source without captured evidence, a retired source or a replaced revision, so finish step 1 first.
 
@@ -160,36 +166,127 @@ The gate text is the same for all four, except gate 07. **Insert reference** off
 | 04 Golden tests signed off (required) | Passed | `IN-GST-DOMESTIC-SERVICES v2: <number> fixtures signed` |
 | 05 Provider contract, SLA, failure and recovery | Not applicable | Leave empty. **Notes**: "No tax provider is used: Zoiko's own rule pack works out the tax." |
 | 06 UI explains states; audit evidence exportable | Passed | `Evidence export of rule pack #<number>, <date>` |
-| 07 Availability registry updated and visible | Passed | Services to businesses: `Market availability #<number>, IN GST B2B services`; to consumers: `… B2C services`; digital to businesses: `… B2B digital`; digital to consumers: `… B2C digital` |
+| 07 Availability registry updated and visible | Passed, **only after Save draft** | `Market availability #9, IN GST`, with the real number from the panel title instead of 9 |
 
 Mark a gate Passed only if it is true.
 
-## 6. Test in the test organization (DRAFT, not rehearsed)
+## 6. Test in the test organization (DRAFT)
 
-Use the **test organization only**. "Set up a country" shows India as **"Not available yet"**, so use the separate pages under **Tax overview**. Adding India to that page, and to Pilot readiness, is question 5.
+Use the **test organization only**. Send nothing to a real customer. "Set up a country" shows India as **"Not available yet"**, so use the separate pages of **Tax governance**. Adding India to that page is question 5.
 
-- [ ] **Zoiko:** the switch "Tenant move from legacy to governed tax" is on for the test organization.
-- [ ] **Org Admin**, **Legal entities → Add entity**: legal name, address with its **State**, PIN code, country India, and the turnover band.
-- [ ] **Org Admin**, **Registrations → Add registration**: a test GSTIN whose first two digits match the State. **Finance Approver** approves it.
-- [ ] **Org Admin**, **Activations → Propose activation**: once for each of the four sale types. **Finance Approver** approves, then the **Tenant approver**.
-- [ ] **Billing Admin**, **Product classification**: tax code `DIG-STD` and a 6-digit SAC. **Finance Approver** approves.
-- [ ] **Billing Admin**, **Customer tax evidence**: three customers, one in another State, one in the same State, one outside India. Record the State of each address.
-- [ ] **Org Admin**, **Regime**: ask for the switch to governed tax. **Finance Approver**, then the **Tenant approver**.
+**Which company to test with.** What a customer pays depends on both States:
 
-| Invoice (INR 1,000.00, SAC of 6 digits) | Expected |
+| Customer | Seller in Chandigarh (IN1) | Seller in Maharashtra (IN2) |
+|---|---|---|
+| Karnataka | IGST 180.00 | IGST 180.00 |
+| Chandigarh, a Union territory without a legislature | **CGST 90.00 + UTGST 90.00** | IGST 180.00 |
+| Maharashtra | IGST 180.00 | **CGST 90.00 + SGST at the State's own rate.** Held until that rate is published |
+
+So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** IN2 waits for two things: the SGST rate (question 3), and a screen to give it its own number series (IN-GAP-20).
+
+**Test GSTINs.** They are made up and pass the check character. They haven't been looked up: never use them outside the test organization.
+
+| For | GSTIN |
 |---|---|
-| Customer in another State | IGST 18%: 180.00, total 1,180.00 |
-| Customer in the same State | **Held** until the SGST rate is published. Then CGST 90.00 + SGST at the State's own rate |
-| Customer outside India | Held. Never 0% |
-| Product without a SAC | Held |
-| Invoice in USD | Held |
+| Seller IN1, and the buyer in Chandigarh | `04AAAAA0000A1ZA` |
+| Buyer in Karnataka | `29AAAAA0000A1ZY` |
 
-- [ ] On the PDF, check against rule 46 (IN-21 p.43): supplier's name, address and GSTIN; serial number of up to 16 characters; date; recipient's name, address and GSTIN if registered; SAC; description; total and taxable value; rate and amount of each tax; place of supply with the name of the State for an inter-State sale.
+### 6a. Set the company up
+
+| # | Action | Role | Screen | Waits for next |
+|---|---|---|---|---|
+| 1 | Open the move for the test organization | Platform administrator | Super Admin → Rollout controls | A **different** platform administrator |
+| 2 | Confirm it | The second platform administrator | Rollout controls, "Waiting for a decision" | Org Admin |
+| 3 | Add the company | Org Admin | Legal entities | Nobody |
+| 4 | Record the GSTIN | Org Admin | Registrations | Finance Approver |
+| 5 | Approve the GSTIN | Finance Approver | Approvals | Nobody |
+| 6 | Propose the four sale types | Org Admin | Activations | **Zoiko's Tenant Tax Approver** (not the Finance Approver) |
+| 7 | Add the product, then its tax code and SAC | Billing Admin | Products & Pricing, then Product classification | Finance Approver |
+| 8 | Approve the tax code | Finance Approver | Approvals | Nobody |
+| 9 | Add the customers and their tax addresses | Billing Admin | Customers, then Customer tax evidence | Nobody |
+| 10 | Request the move | Org Admin | Regime | Finance Approver, then the Tenant Tax Approver |
+
+- [ ] **Two platform administrators:** Rollout controls → **Moving a company to automatic tax** → **Turn on for…**, the test organization only, with a reason. A different administrator clicks **Confirm**.
+- [ ] **Org Admin**, **Settings**, Tax: set the tax label to **GST**. The default is VAT, and an Indian invoice then says "VAT". The label is for the whole organization.
+- [ ] **Org Admin**, **Legal entities → Add entity**:
+
+| Field | Type |
+|---|---|
+| Code, legal name | `IN1`, Test India IN1 Pvt Ltd |
+| Country, State | India, Chandigarh |
+| Address, city, PIN code | 1 Sample Road, Chandigarh, 160017 |
+| Primary tax ID | `04AAAAA0000A1ZA`. **Fill it in here as well:** the PDF prints this field, not the registration. Nothing blocks an invoice without it (IN-GAP-21) |
+| Aggregate turnover | Up to Rs 5 crore |
+
+- [ ] **Org Admin**, **Registrations → Add registration**: country India, tax type GST, the same GSTIN, valid from 1 April 2026.
+- [ ] **Finance Approver:** approve it in **Approvals**. Until then the GSTIN isn't active. This applies on every screen when the organization has a Finance Approver, so assign that role first.
+- [ ] **Org Admin**, **Activations → Propose activation**: once for each of the four sale types, mode **Native rulepack approved**, with the GSTIN's registration, from today or earlier.
+- [ ] **Tenant approver:** decide them in Super Admin → **Tenant Approvals**. This person must not have drafted, submitted, approved or published an Indian market.
+- [ ] **Billing Admin**, **Products & Pricing**: "SaaS plan", INR 1,000.00, GST/VAT group `998314`. The PDF prints the SAC from this box.
+- [ ] **Billing Admin**, **Product classification → Propose classification**: tax code `DIG-STD`, HSN / SAC code `998314`. The rule pack reads the SAC from here, so enter the same code in both. **Finance Approver:** approve it.
+- [ ] **Billing Admin**, **Customers**: a buyer in Karnataka and a buyer in Chandigarh, currency INR, each with its GST number. In **Customer tax evidence**, record the billing address of each with its **State** and PIN code. A customer without one is held.
+- [ ] **Org Admin**, **Regime**: **Run a dry run**, then ask for the move with today's date. **Finance Approver** approves, then the **Tenant approver** confirms.
+- [ ] **Number series:** the first Indian company needs nothing. Invoices are `IV/2026-27/00001` and credit notes `CN/2026-27/00001`, exactly the 16 characters rule 46(b) allows. A second one needs its own series of **at most 2 characters**, for example `I2` and `C2`.
+
+### 6b. Invoices
+
+One "SaaS plan", INR 1,000.00. Don't type any tax.
+
+| Customer | Invoice must show |
+|---|---|
+| Karnataka | IGST 18%: 180.00. Total 1,180.00 |
+| Chandigarh | CGST 9%: 90.00 and UTGST 9%: 90.00. Total 1,180.00 |
+
+- [ ] Finalize each, download the PDF, and check it against rule 46 (IN-21 p.43):
+
+| Rule 46 | Item | Today |
+|---|---|---|
+| (a) | Seller's name, address, GSTIN | Printed, if Primary tax ID is filled in |
+| (b), (c) | Number of up to 16 characters; date | Printed |
+| (d) | Buyer's name, address, GSTIN if registered | Printed, if the customer has a GST number |
+| (e), (f) | Unregistered buyer: State and its code | **Missing** |
+| (g), (h) | SAC; description | Printed, if the product has its GST/VAT group |
+| (j), (k) | Total value; taxable value | Printed |
+| (l), (m) | Rate and amount of each tax | Printed |
+| (n) | Place of supply with the name of the State, between States | **Missing** |
+| (p) | Whether the tax is payable on reverse charge | **Missing** |
+| (q) | Signature | "Authorized Signatory" only. The rule waives it for an electronic invoice under the IT Act 2000 (p.44). For the tax adviser |
+
+- [ ] The title is "Invoice", not "Tax Invoice". Tax Lead: is that acceptable?
+
+### 6c. Credit note
+
+- [ ] **Billing Admin:** credit the Karnataka invoice in full, reason "Order cancelled". **Finance Approver:** approve it. **Billing Admin:** **Issue and apply**.
+- [ ] Check the PDF against rule 53(1A) (IN-21 p.48):
+
+| Rule 53(1A) | Item | Today |
+|---|---|---|
+| (a) to (d) | Seller with GSTIN; "Credit Note"; number; date | Printed |
+| (e) | Buyer's name, address, GSTIN if registered | Name and address only. **GSTIN missing** |
+| (f) | Unregistered buyer: State and its code | **Missing** |
+| (g) | Number and date of the original invoice | Printed |
+| (h) | Taxable value, **rate** and amount of the tax | Value 1,000.00 and tax 180.00. **The rate and the IGST or CGST + UTGST split are missing** |
+| (i) | Signature | **Missing.** For the tax adviser |
+
+### 6d. Held cases
+
+Each one must be refused with its reason, and must never show 0%.
+
+| Case | Reason shown |
+|---|---|
+| Product without a SAC | "the line needs a valid SAC" |
+| Customer outside India (export) | "… is not in the tax reference registry", or outside the pack's coverage for a country Zoiko knows |
+| Buyer marked "Buyer is an SEZ unit: Yes" (set by an Org Admin or Finance Approver) | "SEZ supply rules are not approved" |
+| Customer without a confirmed address | "The customer's tax address is not confirmed" |
+| Invoice in USD | "priced in USD, not INR" |
+| Seller and customer in the same State | "no single positive published IN-SGST standard rate", until that rate is published |
 
 ## 7. Before a real company goes live (DRAFT)
 
 - [ ] Everything in step 6 passed, and the Tax Lead has seen the PDFs.
+- [ ] The missing items in 6b and 6c are fixed or accepted by the Tax Lead (IN-GAP-19).
 - [ ] Both pre-checks above are answered for the real company.
+- [ ] The real company's GSTIN is the same in Legal entities and in Registrations, and a person has checked it on the official GST portal. The app checks only its form.
 - [ ] Its State has a published SGST rate, or it is in a Union territory without a legislature (UTGST).
 - [ ] What it sells is in Heading 9983 or 9984 and isn't one of the special cases of IGST Act s 12(3) to (14), such as training, events, property or telecommunication (IN-GAP-15).
 - [ ] A different person approves: the account that published the Indian markets can't approve a company's Indian requests.
