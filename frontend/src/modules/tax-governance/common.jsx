@@ -194,7 +194,7 @@ export function useConfirm() {
  * step-up is handled the same way as the platform console if the backend
  * ever asks for it.
  */
-export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone, withdrawRoles = ["org_admin", "billing_admin"], noun = "proposal", zoikoApproval = false }) {
+export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone, withdrawRoles = ["org_admin", "billing_admin"], noun = "proposal", helpType = null, zoikoApproval = false }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [rejecting, setRejecting] = useState(false);
@@ -243,7 +243,7 @@ export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone
             () => act(`withdraw-${record.id}`, () => withdraw(record.id))) },
       ]} />
       {confirm.dialog}
-      <ReasonModal open={approving} title={`Approve this ${noun}`} submitLabel="Approve" busy={false} error={null} minLength={DECISION_REASON_MIN}
+      <ReasonModal open={approving} title={`Approve this ${noun}`} submitLabel="Approve" busy={false} error={null} minLength={DECISION_REASON_MIN} help={helpType ? { action: "approve", type: helpType, ids: [record.id] } : null}
                    description="Approving is a legal tax decision recorded under your name. It takes effect straight away and cannot be undone here; to reverse it you would have to propose a change."
                    onCancel={() => setApproving(false)}
                    onSubmit={(reason) => { setApproving(false);

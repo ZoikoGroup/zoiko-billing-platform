@@ -63,7 +63,7 @@ function Enrolments({ user, entityId, onChanged, reloadKey }) {
                 <TaxStatusBadge status={e.exit_signal.ready ? "EXIT_READY" : "EXIT_NOT_YET"} /> {e.exit_signal.message}
               </p>
             )}
-            <DecisionBar user={user} record={{ ...e, status: e.status }} proposerId={e.proposed_by} noun="shadow"
+            <DecisionBar user={user} record={{ ...e, status: e.status }} proposerId={e.proposed_by} noun="shadow" helpType="shadow_run"
                          decide={decideShadow} withdraw={withdrawShadow} withdrawRoles={["org_admin"]} onDone={onChanged} />
             <ActionBar busyKey={busy} actions={[
               { key: `end-${e.id}`, label: "End shadowing", hidden: !admin || e.state !== "ACTIVE",

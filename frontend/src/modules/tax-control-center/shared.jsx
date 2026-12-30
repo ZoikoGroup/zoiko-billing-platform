@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -626,7 +627,7 @@ export function DialogItem({ item }) {
 }
 
 export function ReasonModal({ open, item, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1,
-                              optional = false, initial = "", mustAdd = false, hint, children }) {
+                              optional = false, initial = "", mustAdd = false, hint, help = null, children }) {
   const [reason, setReason] = useState(initial);
   const [short, setShort] = useState(null);
   const id = useId();
@@ -650,6 +651,7 @@ export function ReasonModal({ open, item, title, description, submitLabel, busy,
              hint={`${hint ? `${hint} ` : ""}Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>
         <textarea autoComplete="off" id={id} className={FORM_CONTROL_CLASS} rows={3} value={reason} minLength={minLength}
                   onChange={(e) => setReason(e.target.value)} required={!optional} />
+        <SmartReason ask={open ? help : null} value={reason} onPick={setReason} />
       </Field>
     </FormModal>
   );

@@ -444,7 +444,7 @@ export default function RefundDetailPage() {
       )}
 
       {approving && (
-        <DecisionReasonDialog title={`Approve this refund of ${formatDisplayCurrency(refund.amount, "—", currency)}?`} confirmLabel="Approve refund"
+        <DecisionReasonDialog title={`Approve this refund of ${formatDisplayCurrency(refund.amount, "—", currency)}?`} confirmLabel="Approve refund" help={{ action: "approve", type: "refund", ids: [refund.id] }}
           message="This authorizes the money movement and cannot be undone from here."
           onClose={() => setApproving(false)}
           onConfirm={(reason) => { setApproving(false); handleAction("approve", () => refundApi.approve(refund.id, reason)); }} />

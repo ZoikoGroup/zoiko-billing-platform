@@ -127,7 +127,7 @@ export function ClassificationScreen({ user }) {
             </p>
             {c.warning && <p role="note" className="mt-2 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">{c.warning}</p>}
             {c.status === "PROPOSED" && <ImpactPreview productId={c.product_id} />}
-            <DecisionBar user={user} record={c} proposerId={c.proposed_by} noun="classification"
+            <DecisionBar user={user} record={c} proposerId={c.proposed_by} noun="classification" helpType="product_classification"
                          decide={decideClassification} withdraw={withdrawClassification} onDone={() => setReload((n) => n + 1)} />
             <TenantEvidenceExport user={user} kind="classification" id={c.id} />
           </li>
@@ -202,7 +202,7 @@ function ManualResolutions({ user, address, customerId, onChanged }) {
           {m.status === "PROPOSED" && !m.evidence_attached && canPropose(user?.role) && (
             <EvidenceUpload kind="manual-resolutions" id={m.id} label="Lookup evidence" onDone={() => setReload((n) => n + 1)} />
           )}
-          <DecisionBar user={user} record={m} proposerId={m.proposed_by} noun="manual resolution"
+          <DecisionBar user={user} record={m} proposerId={m.proposed_by} noun="manual resolution" helpType="manual_resolution"
                        decide={decideManualResolution} withdraw={withdrawManualResolution}
                        onDone={() => { setReload((n) => n + 1); onChanged(); }} />
         </div>

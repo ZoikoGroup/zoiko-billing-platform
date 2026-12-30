@@ -1,3 +1,4 @@
+import SmartReason from "../../../components/SmartReason";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -465,6 +466,7 @@ export default function WriteOffsPage() {
             value={createForm.reason}
             onChange={(e) => setCreateForm((p) => ({ ...p, reason: e.target.value }))}
             className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+          <SmartReason ask={{ action: "request", type: "write_off" }} value={createForm.reason} onPick={(reason) => setCreateForm((p) => ({ ...p, reason }))} />
         </Field>
         <Field label="Notes" htmlFor="wo-notes">
           <textarea id="wo-notes" rows={2} placeholder="Additional internal notes"

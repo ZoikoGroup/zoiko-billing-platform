@@ -153,8 +153,6 @@ const itemName = (item) => (item.summary ? item.summary.split(" · ")[0] : item.
 const nameOnly = (label) => String(label || "").replace(/ \([^()]*@[^()]*\)$/, "");
 const shorten = (text, max = 90) => (text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/, "")}…` : text);
 const itemText = (item) => item.sentence || item.summary || item.title;
-/** What the approve dialog opens with. The checker edits it; the two emergency kinds need no reason, so they get none. */
-export const suggestedReason = (item) => (REVIEWED_KINDS.includes(item.kind) ? `Checked: ${itemText(item)}.` : "");
 
 /** Item 182: what is wrong with a market's gates and what gate 07 says, so a wrong reference shows without opening the gates.
  *  `line` cuts gate 07 to one line, for the list. */
@@ -201,11 +199,11 @@ function ReviewAndApprove({ item, user, again, onCancel, onApprove, onReject }) 
     );
   }
   return (
-    <ReasonModal open item={inboxItem(item)} busy={false} error={again?.error || null} initial={again ? again.text : suggestedReason(item)} minLength={DECISION_REASON_MIN} optional={optional} title={`Approve: ${itemName(item)}`}
+    <ReasonModal open item={inboxItem(item)} busy={false} error={again?.error || null} initial={again ? again.text : ""} help={optional ? null : { staff: true, action: "approve", type: item.kind, ids: [item.id] }} minLength={DECISION_REASON_MIN} optional={optional} title={`Approve: ${itemName(item)}`}
                  submitLabel="Approve"
                  description={item.kind === "rollback" ? "Approving applies the rollback at once. It needs MFA."
                    : "Approving needs MFA. A second step on its own page publishes it."}
-                 hint={optional ? undefined : "Suggested text: change it to say what you checked."}
+                 hint={optional ? undefined : "Say what you checked."}
                  onCancel={onCancel} onSubmit={onApprove}>
       <p className={`text-sm font-semibold ${STRONG}`}>{what}</p>
       <RemovedWarning codes={item.changes?.removed} />

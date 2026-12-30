@@ -30,6 +30,7 @@ from typing import Any, Optional
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.smart_reason import stamp
 from app.modules.super_admin.models import (
     PlatformAuditAction,
     PlatformAuditLog,
@@ -98,7 +99,7 @@ class PlatformAuditService:
             organization_id=organization_id,
             old_values=_json_safe(old_values),
             new_values=_json_safe(new_values),
-            metadata_=_json_safe(metadata),
+            metadata_=_json_safe(metadata if str(getattr(action, "value", action)).startswith("mfa_") else stamp(metadata, reason)),
             actor_role=actor_role,
             reason=reason,
             correlation_id=correlation_id,

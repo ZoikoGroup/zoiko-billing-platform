@@ -1,3 +1,4 @@
+import SmartReason from "../../components/SmartReason";
 import DateInput from "../../components/DateInput";
 import FullLabelSelect from "../../components/FullLabelSelect";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -924,7 +925,7 @@ function OpenRequest({ review, config, company, editable, onDone }) {
       </div>
     );
   }
-  const start = () => { setReason(`${company?.name || "Our company"} is ready to start automatic ${config.tax_label} in ${config.in_name || `the ${config.name}`}.`); setAsking(true); };
+  const start = () => { setReason(""); setAsking(true); };
   const send = async () => {
     setBusy(true); setError(null);
     try { await askToOpenSetup(reason.trim()); setAsking(false); onDone(); }
@@ -937,8 +938,9 @@ function OpenRequest({ review, config, company, editable, onDone }) {
       {state === "declined" && <p className="text-red-800">Zoiko declined the last request: {review.opening.reason}</p>}
       {!editable ? <p>An organization admin can ask.</p> : asking ? (
         <form className="space-y-2" aria-label="Ask Zoiko to open it" onSubmit={(e) => { e.preventDefault(); send(); }}>
-          <Field label="Why (you can change this)" htmlFor={rid}>
+          <Field label="Why" htmlFor={rid}>
             <textarea id={rid} rows={2} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <SmartReason ask={{ action: "request", type: "open_setup", ids: [company?.id] }} value={reason} onPick={setReason} />
           </Field>
           <div className="flex flex-wrap gap-2">
             <ReasonButton type="submit" variant="primary" loading={busy} reason={reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Send the request</ReasonButton>

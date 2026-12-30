@@ -1,3 +1,4 @@
+import { reasonHeader } from "./reasonNote";
 import {
   getAccessToken,
   getRefreshToken,
@@ -152,7 +153,7 @@ async function executeRequest(path, { method = "GET", body, headers = {}, auth =
 
   const url = buildUrl(path, params);
 
-  const finalHeaders = { ...headers };
+  const finalHeaders = { ...reasonHeader(method, body), ...headers };
   if (body !== undefined && !(body instanceof FormData)) {
     finalHeaders["Content-Type"] = "application/json";
   }

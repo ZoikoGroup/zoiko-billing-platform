@@ -590,7 +590,7 @@ export function PackDetail({ pack, user, onChanged, startAt }) {
                         .catch((err) => { setPublishing({ form, error: plainError(err) }); return null; })); }} />
       <StartDateModal open={dating} pack={pack} onClose={() => setDating(false)}
                       onDone={(updated) => { setDating(false); onChanged(updated); toast.show(DONE_TEXT.start()); }} />
-      <ReasonModal {...actions.dialog} item={packItem(pack)} busy={false}
+      <ReasonModal {...actions.dialog} help={["submit", "approve", "publish"].includes(reasonFor) ? { staff: true, action: reasonFor, type: "rule_pack", ids: [pack.id] } : null} item={packItem(pack)} busy={false}
                    minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
                    title={{ reject: "Reject this rule pack", approve: "Approve this rule pack" }[reasonFor] || "Submit for approval"}
                    description={reasonFor === "approve" ? `Check the details, the regression run and the retroactive preview on this page first. Approving needs MFA. ${ACTION_HELP.pack.approve}` : ACTION_HELP.pack[reasonFor]}
