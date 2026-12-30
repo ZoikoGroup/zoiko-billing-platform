@@ -235,6 +235,8 @@ export const productApi = {
   restore: (id) => api.post(ENDPOINTS.PRODUCT_RESTORE(id)),
   duplicate: (id) => api.post(ENDPOINTS.PRODUCT_DUPLICATE(id)),
   bulkStatus: (ids, status) => api.post(ENDPOINTS.PRODUCT_BULK_STATUS, { ids, status }),
+  bulkTaxInclusive: (ids, tax_inclusive) => api.post(ENDPOINTS.PRODUCT_BULK_TAX_INCLUSIVE, { ids, tax_inclusive }),
+  taxInfo: (id) => api.get(ENDPOINTS.PRODUCT_TAX_INFO(id)),
   bulkDelete: (ids) => api.post(ENDPOINTS.PRODUCT_BULK_DELETE, { ids }),
   listSubscribable: () => api.get(ENDPOINTS.PRODUCT_SUBSCRIBABLE),
   // The next auto-generated code (preview only) and whether SKU is required.

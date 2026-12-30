@@ -101,6 +101,13 @@ FIELD_ALIASES: Dict[str, str] = {
     "tax code": "tax_code",
     "tax_code": "tax_code",
     "product tax code": "tax_code",
+    # price includes tax (item 321)
+    "price includes tax": "tax_inclusive",
+    "prices include tax": "tax_inclusive",
+    "tax inclusive": "tax_inclusive",
+    "tax included": "tax_inclusive",
+    "includes tax": "tax_inclusive",
+    "tax_inclusive": "tax_inclusive",
     # tax category
     "tax category": "tax_category",
     "tax rate": "tax_percentage",
@@ -319,6 +326,9 @@ def _auto_map_columns(headers: List[str]) -> Dict[str, str]:
 # ---------------------------------------------------------------------------
 # Value normalisation helpers
 # ---------------------------------------------------------------------------
+
+_YES, _NO = {"yes", "y", "true", "1"}, {"no", "n", "false", "0"}
+
 
 def _normalize_status(val: str) -> Optional[bool]:
     """Convert status string → is_active bool."""
@@ -694,7 +704,7 @@ class ProductImportService:
             "Description", "Unit", "Currency", "Unit Price",
             "Default Discount %", "Country", "GST/VAT Group",
             "Invoice Description", "Status",
-            "Billing Frequency", "Brand", "Tax Code",
+            "Billing Frequency", "Brand", "Tax Code", "Price Includes Tax",
         ]
         example_rows = [
             [
@@ -714,6 +724,7 @@ class ProductImportService:
                 "one_time",
                 "Zoiko",
                 "",
+                "no",
             ],
             [
                 "Monthly SaaS License",
@@ -730,6 +741,7 @@ class ProductImportService:
                 "Monthly SaaS license fee",
                 "active",
                 "monthly",
+                "",
                 "",
                 "",
             ],
@@ -752,6 +764,7 @@ class ProductImportService:
                 "Optional. one_time | monthly | quarterly | yearly | usage_based | recurring",
                 "Optional.",
                 "Optional. A published tax code, e.g. DIG-STD. Your Finance Approver approves it before it is used.",
+                "Optional. yes | no. Left empty, the product follows your setting \"New items include tax\".",
             ]
         ]
 
@@ -850,7 +863,7 @@ class ProductImportService:
             "Name", "SKU / Code", "Type", "Category", "Description",
             "Unit", "Currency", "Unit Price", "Default Discount %",
             "Country", "GST/VAT Group", "Invoice Description", "Status",
-            "Billing Frequency", "Brand", "Created At",
+            "Billing Frequency", "Brand", "Price Includes Tax", "Created At",
         ]
 
         def _get_category_name(cat_id: Optional[int]) -> str:
@@ -883,6 +896,7 @@ class ProductImportService:
                 status_val,
                 getattr(p, "billing_frequency", "") or "",
                 getattr(p, "brand", "") or "",
+                "yes" if getattr(p, "tax_inclusive", False) else "no",
                 str(p.created_at.date() if p.created_at else ""),
             ])
 
@@ -1086,6 +1100,13 @@ class ProductImportService:
         else:
             mapped["is_active"] = True
         mapped.pop("status", None)
+
+        # --- Price includes tax (item 321): yes or no; empty = the organization's "New items include tax" ---
+        includes = str(mapped.pop("tax_inclusive", "") or "").strip().lower()
+        if includes in _YES or includes in _NO:
+            mapped["tax_inclusive"] = includes in _YES
+        elif includes:
+            errors.append(f"Price includes tax: type yes or no, not '{includes}'")
 
         # --- Billing frequency ---
         bf = (mapped.get("billing_frequency") or "").lower().strip()

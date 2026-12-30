@@ -1,4 +1,5 @@
 import TaxCodeDialog from "./tax-code-dialog";
+import PriceIncludesTaxDialog from "./price-includes-tax-dialog";
 import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
@@ -29,7 +30,7 @@ import { productNameError, PRODUCT_NAME_MAX } from "./product-name";
 import { productPriceError } from "./product-price";
 import { taxRateProblem } from "../tax/tax-helpers";
 import { useSellerEntities } from "../tax/seller-entity-picker";
-import { CompanyField, ManualTaxHeading, TaxCodeField, TaxCodeNotice, requestTaxCode, taxNameFor, useProductTaxSetup, withSeller } from "./ProductTaxFields";
+import { CompanyField, ManualTaxHeading, TaxCodeField, TaxCodeNotice, manualTaxHidden, requestTaxCode, taxNameFor, useProductTaxSetup, withSeller } from "./ProductTaxFields";
 
 const PRODUCT_STATUS_BADGE_OPTIONS = [
   { value: "active", label: "active", color: "bg-green-100 text-green-700" },
@@ -146,6 +147,7 @@ export default function ProductListPage() {
   const [summaryLoading, setSummaryLoading] = useState(true);
 
   const [taxCodesFor, setTaxCodesFor] = useState(null);         // item 247: the product ids under review
+  const [settingIncludesTax, setSettingIncludesTax] = useState(false);       // item 321
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
   const { entities: companies } = useSellerEntities();
@@ -318,6 +320,25 @@ export default function ProductListPage() {
       if (failed.length > 0) setError(`${failed.length} selected product(s) could not be updated.`);
     } catch (err) {
       setError(err.message || "Bulk action failed");
+    } finally {
+      setBulkActionLoading(false);
+    }
+  };
+
+  const handleBulkIncludesTax = async (value) => {
+    setBulkActionLoading(true);
+    try {
+      const result = await productApi.bulkTaxInclusive(Array.from(selectedIds), value);
+      const done = result?.updated?.length || 0, failed = result?.failed?.length || 0;
+      setSettingIncludesTax(false);
+      setSelectedIds(new Set());
+      setSelectAll(false);
+      fetchProducts();
+      if (done) { setSuccessMessage(`Price includes tax is now ${value ? "Yes" : "No"} for ${done} product(s)`); setTimeout(() => setSuccessMessage(null), 4000); }
+      if (failed) setError(`${failed} selected product(s) could not be updated.`);
+    } catch (err) {
+      setSettingIncludesTax(false);
+      setError(err.message || "The products could not be updated");
     } finally {
       setBulkActionLoading(false);
     }
@@ -705,6 +726,16 @@ export default function ProductListPage() {
                 </>
               );
             })()}
+            {/* Item 322: a new product starts with the organization's setting; untouched, the server applies it */}
+            <label className="mt-2 flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <input type="checkbox" checked={data.tax_inclusive ?? (data.id ? false : codeInfo?.price_includes_tax_default) ?? false} aria-describedby="product-f-tax-inclusive-hint"
+                onChange={(e) => setData((p) => ({ ...p, tax_inclusive: e.target.checked }))}
+                className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
+              Tax inclusive
+            </label>
+            <p id="product-f-tax-inclusive-hint" className="mt-1 text-xs text-slate-500">
+              Tick it when the price above already includes tax.{!data.id && data.tax_inclusive === undefined ? ' Starts from your setting "New items include tax".' : ""}
+            </p>
           </div>
           <div>
             <label htmlFor="product-f-preferred-currency" className="block text-sm font-medium text-slate-700 mb-1">Preferred Currency</label>
@@ -785,7 +816,7 @@ export default function ProductListPage() {
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>
-            {!taxSetup.allGoverned && (
+            {!manualTaxHidden(companies, data.sold_by_entity_id) && (
               <div className={taxSetup.anyGoverned ? "space-y-4 rounded-xl border border-slate-200 p-3" : "space-y-4"}>
                 {taxSetup.anyGoverned && <ManualTaxHeading taxName={taxNameFor(companies, data.sold_by_entity_id)} />}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -810,14 +841,6 @@ export default function ProductListPage() {
                       onChange={(e) => setData((p) => ({ ...p, gst_vat_group: e.target.value }))}
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
-                </div>
-                <div className="flex items-end pb-2">
-                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                    <input type="checkbox" checked={data.tax_inclusive || false}
-                      onChange={(e) => setData((p) => ({ ...p, tax_inclusive: e.target.checked }))}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
-                    Tax Inclusive
-                  </label>
                 </div>
               </div>
             )}
@@ -1232,6 +1255,7 @@ export default function ProductListPage() {
         </div>
 
         {taxCodesFor && <TaxCodeDialog productIds={taxCodesFor} onClose={() => setTaxCodesFor(null)} />}
+        {settingIncludesTax && <PriceIncludesTaxDialog count={selectedIds.size} busy={bulkActionLoading} onApply={handleBulkIncludesTax} onClose={() => setSettingIncludesTax(false)} />}
         {selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center gap-3 px-6 py-3 bg-gradient-to-r from-brand-50 to-sky-50 border-b border-brand-100">
             <span className="text-sm font-medium text-brand-700">{selectedIds.size} selected</span>
@@ -1257,6 +1281,10 @@ export default function ProductListPage() {
             <button onClick={() => setTaxCodesFor(Array.from(selectedIds))}
               className="flex items-center gap-1 px-3 py-1.5 bg-brand-700 text-white rounded-lg text-xs font-medium hover:bg-brand-800">
               <Percent size={14} /> Suggest tax codes
+            </button>
+            <button onClick={() => setSettingIncludesTax(true)} disabled={bulkActionLoading}
+              className="flex items-center gap-1 px-3 py-1.5 bg-brand-700 text-white rounded-lg text-xs font-medium hover:bg-brand-800 disabled:opacity-50">
+              <Tag size={14} /> Set price includes tax
             </button>
             <button onClick={handleBulkDelete} disabled={bulkActionLoading}
               className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 disabled:opacity-50">

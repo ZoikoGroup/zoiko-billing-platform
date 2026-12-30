@@ -65,6 +65,8 @@ export const ENDPOINTS = {
   PRODUCT_REVENUE_BY_PRODUCT: `${BILLING}/products/revenue-by-product`,
   PRODUCT_USAGE_BILLABLE: `${BILLING}/products/usage-billable`,
   PRODUCT_BULK_STATUS: `${BILLING}/products/bulk-status`,
+  PRODUCT_BULK_TAX_INCLUSIVE: `${BILLING}/products/bulk-tax-inclusive`,
+  PRODUCT_TAX_INFO: (id) => `${BILLING}/products/${id}/tax-info`,
   PRODUCT_BULK_DELETE: `${BILLING}/products/bulk-delete`,
   PRODUCT: (id) => `${BILLING}/products/${id}`,
   PRODUCT_RESTORE: (id) => `${BILLING}/products/${id}/restore`,
