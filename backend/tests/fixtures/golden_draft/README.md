@@ -19,7 +19,7 @@ kept, unchanged apart from its label, as the record of what was reviewed.
 
 ## Waiting for the Tax Lead
 
-`in_b5_draft_v2.json`: 20 cases for India, `IN-GST-DOMESTIC-SERVICES` version 2. Nineteen can be signed. Case 005 has no expected
+`in_b5_draft_v2.json`: 23 cases for India, `IN-GST-DOMESTIC-SERVICES` version 2. Twenty-two can be signed. Case 005 has no expected
 value, because the SGST rate is NOT FOUND in the sources. Cases 015 to 018 follow the Tax Lead's decisions of 30 Dec 2026 on
-place of supply and start date (`DEC-2026-12-29-IN-B5`). Cases 019 and 020
-hold the services whose current rate is not confirmed: Heading 9984, and advertising space in print media.
+place of supply and start date (`DEC-2026-12-29-IN-B5`). Cases 019, 020 and 023
+hold what can be an e-book, advertising space in print media, and telecommunication. Cases 021 and 022 tax Heading 9984.

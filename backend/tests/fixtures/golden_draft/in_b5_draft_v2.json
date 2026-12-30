@@ -1067,16 +1067,15 @@
     },
     {
       "id": "DRAFT-INB5-019",
-      "title": "Heading 9984 (online content, 998431): held, no current rate is confirmed",
+      "title": "On-line text that can be an e-book (998431): held, e-books have another rate",
       "kind": "pack",
       "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
       "sources": [
-        "IN-04",
-        "IN-09",
-        "IN-10"
+        "IN-29",
+        "IN-45"
       ],
       "source_lines": [
-        "IN-04 p.9, IN-09 p.9 and IN-10 p.9 (serial 22) give the rate of 28 June 2017 only. The current text of all three is not held, so the pack refuses (Tax Lead, 30 Dec 2026)."
+        "IN-29 p.11: 998431 is \"On-line text based information such as online books, newspapers, periodicals, directories and the like\". IN-45g p.3 (14/2018-Integrated Tax (Rate), serial 22(i)): \"Supply consisting only of e-book\", 5. The code can be an e-book, and that rate is not approved, so the pack refuses."
       ],
       "signed": {
         "status": "UNSIGNED",
@@ -1162,6 +1161,212 @@
             "net": "1000.00",
             "scope": "GENERAL",
             "sac": "998363"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-INB5-021",
+      "title": "Heading 9984, on-line video content (998433), different States: IGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-29",
+        "IN-45"
+      ],
+      "source_lines": [
+        "IN-01g p.8 (IGST Act s 7(3)): \"supply of services, where the location of the supplier and the place of supply are in- (a) two different States; (b) two different Union territories; or (c) a State and a Union territory, shall be treated as a supply of services in the course of inter-State trade or commerce.\"",
+        "IN-01g p.10 (IGST Act s 12(2)(b)): \"made to any person other than a registered person shall be,- (i) the location of the recipient where the address on record exists; and (ii) the location of the supplier of services in other cases.\"",
+        "IN-29 p.11: 998433 \"On-line video content\"",
+        "IN-45g p.3 (14/2018-Integrated Tax (Rate), serial 22(ii), Heading 9984): \"Telecommunications, broadcasting and information supply services other than (i) above. 18\"",
+        "No current consolidated text exists; the rate is established by the complete amendment chain to 06/2026 (Tax Lead, decisions 12, 14 and 15)."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2025-09-22",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serial 21(ii). Start: 15/2025-ITR (IN-09-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-021",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998433"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-IGST",
+                "rate": "18",
+                "tax": "180.00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-022",
+      "title": "Heading 9984, software downloads (998434), same Union territory: CGST and UTGST",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-29",
+        "IN-44",
+        "IN-46"
+      ],
+      "source_lines": [
+        "IN-01g p.8 (IGST Act s 8(2)): \"supply of services where the location of the supplier and the place of supply of services are in the same State or same Union territory shall be treated as intra-State supply\"",
+        "IN-01a p.14 (CGST Act s 2(114)): \"'Union territory' means the territory of- (a) the Andaman and Nicobar Islands; (b) Lakshadweep; (c) Dadra and Nagar Haveli and Daman and Diu; (d) Ladakh; (e) Chandigarh; and (f) Other territory.\"",
+        "IN-29 p.11: 998434 \"Software downloads\"",
+        "IN-44a p.3 (13/2018-Central Tax (Rate), serial 22(ii), Heading 9984): \"Telecommunications, broadcasting and information supply services other than (i) above. 9\"",
+        "IN-46f p.3 (13/2018-Union Territory Tax (Rate), serial 22(ii), Heading 9984): \"Telecommunications, broadcasting and information supply services other than (i) above. 9\"",
+        "No current consolidated text exists; the rate is established by the complete amendment chain to 06/2026 (Tax Lead, decisions 12, 14 and 15)."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-CGST",
+          "rate_percent": "9",
+          "valid_from": "2025-09-22",
+          "valid_to": null,
+          "origin": "IN-04 p.9, serial 21(ii). Start: 15/2025-CTR (IN-04-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
+        },
+        {
+          "component": "IN-UTGST",
+          "rate_percent": "9",
+          "valid_from": "2025-09-22",
+          "valid_to": null,
+          "origin": "IN-10 p.9, serial 21(ii). Start: 15/2025-UTR (IN-10-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-022",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "CH",
+        "buyer_country": "IN",
+        "buyer_state": "CH",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998434"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "180.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "18",
+            "tax": "180.00",
+            "components": [
+              {
+                "code": "IN-CGST",
+                "rate": "9",
+                "tax": "90.00"
+              },
+              {
+                "code": "IN-UTGST",
+                "rate": "9",
+                "tax": "90.00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-INB5-023",
+      "title": "Telecommunication (998413): held, its place of supply has its own rule",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "IN-01",
+        "IN-29"
+      ],
+      "source_lines": [
+        "IN-01g p.11 (IGST Act s 12(11)): \"The place of supply of telecommunication services including data transfer, broadcasting, cable and direct to home television services to any person shall,-\" with its own rules for each kind. IN-29 p.11: 998413 \"Mobile telecommunications services\". That rule is not approved, so the pack refuses."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "component": "IN-IGST",
+          "rate_percent": "18",
+          "valid_from": "2025-09-22",
+          "valid_to": null,
+          "origin": "IN-09 p.9, serial 21(ii). Start: 15/2025-ITR (IN-09-amend-2), p.1 \"with effect from the 22nd day of September, 2025\", which restates the wording of serial 21(ii) (p.5) but not its rate"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-INB5-023",
+        "pack": "IN-GST-DOMESTIC-SERVICES",
+        "pack_version": "2",
+        "seller_country": "IN",
+        "seller_state": "MH",
+        "buyer_country": "IN",
+        "buyer_state": "KA",
+        "business": false,
+        "currency": "INR",
+        "tax_date": "2026-12-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL",
+            "sac": "998413"
           }
         ]
       },
