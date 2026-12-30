@@ -82,7 +82,7 @@ def pack(db, maker, lead):
     svc.submit(actor_id=maker.id, version_id=row.id, reason="India pilot rules")
     fixtures = signable_fixtures(row, db)
     ids = [f["fixture_id"] for f in fixtures]
-    assert len(ids) == 17 and all(f["matches"] for f in fixtures), [f for f in fixtures if not f["matches"]]
+    assert len(ids) == 19 and all(f["matches"] for f in fixtures), [f for f in fixtures if not f["matches"]]
     assert "DRAFT-INB5-005" not in ids                                   # no SGST rate
     with pytest.raises(RegistryStateError, match="needs all fixtures signed"):
         svc.approve(actor_id=lead.id, version_id=row.id, reason=WHY)
