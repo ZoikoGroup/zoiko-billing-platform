@@ -91,10 +91,17 @@ def pack(db, maker, lead):
     return svc, row
 
 
+#: The two gates that cite sources, as the page words them.
+GATE_TEXT = {
+    "LEGAL_AUTHORITY_AND_USAGE_RIGHTS": "IN-CBIC: CGST Act s 9(1) (IN-01a), IGST Act s 5(1) (IN-01g)",
+    "SOURCE_PROVENANCE_AND_FRESHNESS": "IN-01a, IN-01g, IN-04, IN-09, IN-10, IN-11, IN-15, IN-21: captured 29 Dec 2026",
+}
+
+
 def markets(db, maker, lead):
     svc, rows = MarketAvailabilityService(db), []
     gates = {g.name: {"status": "NOT_APPLICABLE", "notes": "No tax provider is used."} if g.name.startswith("PROVIDER")
-             else {"status": "PASSED", "evidence_ref": f"India {g.name}"} for g in MarketGate}
+             else {"status": "PASSED", "evidence_ref": GATE_TEXT.get(g.name, f"India {g.name}")} for g in MarketGate}
     for name in ("B2B_SERVICES", "B2C_SERVICES", "B2B_DIGITAL", "B2C_DIGITAL"):
         row = svc.draft(actor_id=maker.id, jurisdiction_id=db.query(TaxJurisdiction).filter_by(code="IN").one().id,
                         tax_type_id=db.query(TaxTypeDefinition).filter_by(code="GST").one().id,
@@ -138,3 +145,20 @@ def test_the_fixtures_do_not_match_before_the_rates_are_published(staff):
     sources(db, maker)
     with pytest.raises(AssertionError):
         pack(db, maker, lead)
+
+def test_a_market_gate_cannot_cite_a_source_without_evidence(staff):
+    """The page: finish step 1 first. A registered source with no captured file stops the market's validation."""
+    db, maker, _ = staff
+    authority = db.query(TaxAuthority).filter_by(code="IN-CBIC").one()
+    TaxRegistryPipeline(db).register_source_revision(
+        actor_id=maker.id, authority_id=authority.id, source_tier=SourceTier.PRIMARY_LEGAL_INSTRUMENT,
+        acquisition_method=AcquisitionMethod.MANUAL_VERIFIED_EXTRACTION, permanent_url="https://example.gov.in/IN-99",
+        title="IN-99", citation="IN-99", language="en", handoff_ref="IN-99")
+    gates = {g.name: {"status": "PASSED", "evidence_ref": f"India {g.name}"} for g in MarketGate}
+    gates["LEGAL_AUTHORITY_AND_USAGE_RIGHTS"]["evidence_ref"] = "IN-CBIC: IN-99"
+    svc = MarketAvailabilityService(db)
+    row = svc.draft(actor_id=maker.id, jurisdiction_id=db.query(TaxJurisdiction).filter_by(code="IN").one().id,
+                    tax_type_id=db.query(TaxTypeDefinition).filter_by(code="GST").one().id,
+                    transaction_class=TransactionClass.B2B_SERVICES, mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED, gates=gates)
+    svc.validate(actor_id=maker.id, version_id=row.id)
+    assert "cites IN-99, which has no captured evidence" in str(row.validation_errors)

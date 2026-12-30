@@ -59,7 +59,7 @@ The exemption covers the whole company, whatever it supplies (Circular 186/18/20
 
 ## 1. Sources (DRAFT)
 
-Page: **Source register**. No Indian source is registered yet. **There is no "Approve" button for a source**: uploading the evidence records the uploader as its reviewer. The second person's check is the table below.
+Page: **Source register**. No Indian source is registered yet. **There is no "Approve" button for a source**: uploading the evidence records the uploader as its reviewer. The second person's check is **Compare with expected SHA-256**, which the app records but doesn't require, and the table below.
 
 The rule pack can't be validated until all eight are captured. For each: authority `IN-CBIC`, acquisition method "Manual verified extraction", language `en`. The tier proposed is "Primary legal instrument".
 
@@ -76,7 +76,8 @@ The rule pack can't be validated until all eight are captured. For each: authori
 
 - [ ] **Maker:** click **Register source** for each row, with the citation (document, section, page) from step 2 or from the pack's own source list.
 - [ ] **Maker:** open each source and use **Capture evidence**. Set the **Redistribution permission** the Tax Lead decided (question 4).
-- [ ] **Checker:** open each source, compare "SHA-256 (computed by the server)" with the manifest, and fill in the table. **Don't start step 2 until all eight rows are signed.**
+- [ ] **Checker:** open each source. Under **Compare with expected SHA-256**, paste the value from the manifest and click **Compare**. It must say "Matches". Then fill in the table.
+- [ ] If a source was registered by mistake and has no evidence yet, retire it with a reason and register it again. A source with evidence can't be retired. **Don't start step 2 until all eight rows are signed.**
 
 | Source | SHA-256 matches the manifest (yes / no) | Checker's name | Date |
 |---|---|---|---|
@@ -149,7 +150,7 @@ Page: **Market availability**. Four times: services to businesses, services to c
 2. **Maker:** fill in the gates below, **Save draft**, **Validate**, **Submit for approval**.
 3. **Checker:** open each reference, then **Approve**, then **Publish** → **Publish now**.
 
-The gate text is the same for all four, except gate 07.
+The gate text is the same for all four, except gate 07. **Insert reference** offers ready-made references from the register; you can use those instead. **Validate** and **Submit for approval** refuse a required gate marked Passed that cites a source without captured evidence, a retired source or a replaced revision, so finish step 1 first.
 
 | Gate | Status | Evidence ref |
 |---|---|---|
