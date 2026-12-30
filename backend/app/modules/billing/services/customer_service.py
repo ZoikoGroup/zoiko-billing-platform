@@ -32,6 +32,7 @@ from app.modules.billing.services.settings_service import BillingConfigurationSe
 from app.modules.billing.services.issuing_company import check_own_company
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
 from app.modules.billing.utils.currency_utils import money_json
+from app.modules.billing.utils.org_time import org_now
 from app.modules.billing.utils.validators import contains_emoji, validate_gst_format, validate_pan_format, validate_uk_vat_number
 
 logger = logging.getLogger("zoiko_billing")
@@ -898,6 +899,14 @@ class CustomerService:
             self.repo.model.deleted_at.is_(None),
             self.repo.model.created_at >= thirty_days_ago,
         ).scalar() or 0
+
+        # This calendar month where the organization is; created_at is stored in UTC.
+        month_start = org_now(self.db, organization_id).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        new_this_month = self.db.query(func.count(self.repo.model.id)).filter(
+            self.repo.model.organization_id == organization_id,
+            self.repo.model.deleted_at.is_(None),
+            self.repo.model.created_at >= month_start.astimezone(timezone.utc),
+        ).scalar() or 0
         
         customers_with_outstanding = self.db.query(func.count(func.distinct(Invoice.customer_id))).filter(
             Invoice.organization_id == organization_id,
@@ -1030,6 +1039,7 @@ class CustomerService:
             "total_customers": total,
             "active_customers": active,
             "inactive_customers": inactive,
+            "new_this_month": new_this_month,
             "new_customers_30d": new_customers_30d,
             "customers_with_outstanding_balance": customers_with_outstanding,
             "customers_over_credit_limit": customers_over_credit_limit,

@@ -8,6 +8,7 @@ import ZoikoMark from "./ZoikoMark";
 import { getMyOrganization, getOrganizationDetails } from "../service/orgAdminService";
 import NotificationBell from "./notifications/NotificationBell";
 import DisplayNameDialog from "./DisplayNameDialog";
+import MyProfileDialog from "./MyProfileDialog";
 import useMyActions from "../hooks/useMyActions";
 import { hasMyActions, myActionsPath } from "../service/myActionsService";
 import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
@@ -273,7 +274,16 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
                 >
                   <User size={16} /> Change display name
                 </button>
-              ) : role === "billing_admin" ? (
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { closeDropdown(); setNameOpen(true); }}
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-gray-700 rounded-lg hover:bg-gray-100 transition-colors"
+                >
+                  <User size={16} /> My profile
+                </button>
+              )}
+              {role === "super_admin" ? null : role === "billing_admin" ? (
                 <>
                   <Link
                     to="/billing/workspace/organization"
@@ -291,10 +301,6 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
                   </Link>
                 </>
               ) : (
-                // org_admin (and other org-scoped roles without a surface of
-                // their own): there is no standalone user-profile page in
-                // this app — never route a non-super_admin user to "/settings"
-                // (a Super Admin legacy redirect).
                 <Link
                   to="/organization-admin/organization"
                   onClick={closeDropdown}
@@ -317,7 +323,8 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
           )}
         </div>
       </div>
-      {role === "super_admin" && <DisplayNameDialog open={nameOpen} onClose={() => setNameOpen(false)} />}
+      {role === "super_admin" ? <DisplayNameDialog open={nameOpen} onClose={() => setNameOpen(false)} />
+        : <MyProfileDialog open={nameOpen} onClose={() => setNameOpen(false)} />}
     </header>
   );
 }
