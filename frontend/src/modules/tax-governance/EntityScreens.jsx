@@ -8,7 +8,7 @@ import {
 } from "../tax-control-center/shared";
 import AddressAssist, { Suggest } from "./AddressAssist";
 import { countryName } from "../../utils/geo";
-import { emailProblem, nextShortCode, possibleDuplicate, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
+import { emailProblem, nextShortCode, possibleDuplicate, stateName, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
 import { phoneProblem } from "../../utils/phone-rules";
 import { LocationFields } from "./GeoFields";
 import India2027Notice from "./IndiaNotice";
@@ -132,9 +132,10 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [checking, setChecking] = useState(false);              // item 211: a new company is read once more before it is added
   useEffect(() => {
     if (open) {
-      setError(null); setFieldErrors({});
+      setError(null); setFieldErrors({}); setChecking(false);
       setForm({ ...Object.fromEntries(ENTITY_FIELDS.map((f) => [f, f === "primary_tax_id" ? "" : (existing?.[f] ?? "")])), aggregate_turnover_band: existing?.aggregate_turnover_band || "unknown" });
     }
   }, [open, existing]);
@@ -144,6 +145,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
     const problems = Object.fromEntries(Object.entries(locationProblems(form)).filter(([k]) => !existing || form[k] !== existing[k]));
     setFieldErrors(problems);
     if (Object.keys(problems).length) { setError("Check the highlighted fields."); return; }
+    if (!existing && !checking) { setChecking(true); return; }
     setBusy(true);
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
     CONTACT_FIELDS.forEach((f) => { if (existing?.[f] && !String(form[f] ?? "").trim()) body[f] = null; });
@@ -153,6 +155,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
         : await createLegalEntity(body));
     } catch (err) {
       const { _form, ...perField } = plainFieldErrors(err);
+      setChecking(false);                                       // back to the fields: the message names what to change
       setFieldErrors(perField);
       setError(_form || (Object.keys(perField).length ? "Check the highlighted fields." : "Couldn't save the entity."));
     } finally {
@@ -195,10 +198,29 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
       {notes[f]}
     </Field>
   );
+  if (open && checking) {
+    const rows = [["Legal name", form.legal_name], ["Entity code", form.entity_code], ["Street address", form.address_line1], ["Town or city", form.city],
+      ["State / province", stateName(country, form.subdivision_code)], ["Postcode", form.postal_code],
+      ["Country", countryName(country)], ["Timezone", form.timezone], ["Primary tax ID", form.primary_tax_id], ["Contact email", form.contact_email],
+      ["Contact phone", form.contact_phone]].filter(([, v]) => String(v || "").trim());
+    return (
+      <FormModal key="check" open onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus} title="Check the new company" submitLabel="Add entity"
+                 description="The name, address and contact details are printed on every invoice of this company.">
+        <dl data-testid="entity-summary" className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[10rem_1fr]">
+          {rows.map(([k, v]) => (
+            <div key={k} className="contents"><dt className="text-slate-600 dark:text-slate-300">{k}</dt>
+              <dd className="mb-1 break-words font-medium text-slate-900 dark:text-slate-50 sm:mb-0">{v}</dd></div>
+          ))}
+        </dl>
+        {twin ? <p className="mt-3 text-sm font-medium text-amber-900 dark:text-amber-200">You already have {twin.legal_name}. Add a second one only if it is another company.</p> : null}
+        <Button className="mt-4" disabled={busy} onClick={() => { setError(null); setChecking(false); }}>Change something</Button>
+      </FormModal>
+    );
+  }
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus}
                title={existing ? `Edit ${existing.entity_code}` : "Add a seller entity"}
-               submitLabel={existing ? "Save changes" : "Add entity"}
+               submitLabel={existing ? "Save changes" : "Check and add"}
                description="The tax regime is changed on the Regime screen, never here.">
       <FormGrid>
         {["entity_code", "legal_name"].map((f) => textField(f))}

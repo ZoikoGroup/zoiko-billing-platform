@@ -65,12 +65,10 @@ def _keys(rows, group=None):
 
 # ── 212: the VAT number step ─────────────────────────────────────────────────────────────────────────────────────
 
-def test_212_a_number_saved_in_the_setup_waits_for_the_finance_approver_whatever_the_switch(w, client_for):
-    from app.core.role_alignment import must_hold
+def test_212_a_number_saved_in_the_setup_waits_for_the_finance_approver(w, client_for):
     from app.modules.tax import tenant_approvals as ta
 
     client = client_for(w["admin"])
-    assert must_hold(w["db"], "tax_registration.checker", w["org"].id) is False            # the switch is off, as in AMAZONS
     eid = _registered_company(w, client)
     reg = w["db"].query(EntityTaxRegistration).filter_by(seller_entity_id=eid).one()
     assert reg.status.name == "PENDING"
@@ -81,23 +79,61 @@ def test_212_a_number_saved_in_the_setup_waits_for_the_finance_approver_whatever
     assert reg.status.name == "ACTIVE" and "No tenant check" not in str(ta.registration_approved_by(reg))
 
 
-def test_212_without_a_finance_approver_the_label_says_so_and_with_one_it_does_not(w):
+def _save_on_the_registrations_screen(w, client, number):
+    r = client.post("/api/v1/tax/registrations", json={
+        "seller_entity_id": _new_entity(w, number), "country_code": "GB", "tax_type_id": w["gb"]["tax_type"].id,
+        "registration_number": number, "valid_from": "2026-01-01"})
+    assert r.status_code == 201, r.text
+    return r.json(), w["db"].get(EntityTaxRegistration, r.json()["id"])
+
+
+def test_212_the_registrations_screen_waits_too_and_only_another_person_decides(w, client_for, monkeypatch):
+    """Decided 30 Dec 2026: the same rule on every screen, and no switch that could turn it off."""
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_registration.checker": "off"})         # a leftover setting: ignored
+    assert "tax_registration.checker" not in rollout.REGISTRY
+    client = client_for(w["admin"])
+    shown, reg = _save_on_the_registrations_screen(w, client, "GB111111111")
+    assert (shown["status"], shown["check_state"]) == ("PENDING", "pending")
+    row = next(i for i in inbox.collect(w["db"], w["org"].id) if i["key"] == f"registration:{reg.id}")
+    assert row["created_by_id"] == w["admin"].id
+    assert client.post(f"/api/v1/approvals/registration/{reg.id}/approve", json={"reason": WHY}).status_code == 403       # its maker
+    assert client_for(w["checker"]).post(f"/api/v1/approvals/registration/{reg.id}/approve", json={"reason": WHY}).status_code == 200
+    w["db"].refresh(reg)
+    assert (reg.status.name, reg.checked_by) == ("ACTIVE", w["checker"].id)
+    # A change waits the same way; the registration keeps its effect until the change is approved.
+    r = client_for(w["admin"]).patch(f"/api/v1/tax/registrations/{reg.id}", json={"valid_to": "2027-01-01"})
+    assert r.status_code == 200 and (r.json()["status"], r.json()["check_state"], r.json()["valid_to"]) == ("ACTIVE", "pending", None)
+
+
+def test_212_without_a_finance_approver_it_takes_effect_and_says_nobody_checked_it(w, client_for):
     from app.modules.tax import tenant_approvals as ta
+
+    w["checker"].is_active = False
+    w["db"].commit()
+    shown, reg = _save_on_the_registrations_screen(w, client_for(w["admin"]), "GB222222222")
+    assert (shown["status"], shown["check_state"]) == ("ACTIVE", None)
+    label = ta.registration_approved_by(reg)["label"]
+    assert "No tenant check" in label and "no Finance Approver" in label
+    assert not [i for i in inbox.collect(w["db"], w["org"].id) if i["type"] == "registration"]
+
+
+def test_212_an_earlier_registration_keeps_its_record(w):
+    """Saved on another screen while the switch existed and was off: it stays effective and still says why nobody checked it."""
+    from app.modules.tax import tenant_approvals as ta
+    from tests.conftest import approve_registration
+
+    reg = approve_registration(_plain_registration(w, "GB333333333"))
+    reg.check_state = reg.checked_by = reg.checked_at = None
+    w["db"].commit()
+    assert "was not switched on" in ta.registration_approved_by(reg)["label"]
+
+
+def _plain_registration(w, number):
     from app.modules.tax.tenant_tax_service import TenantTaxService
 
-    db, svc = w["db"], TenantTaxService(w["db"])
-
-    def record(number):
-        e = _new_entity(w, number)
-        return svc.create_registration(w["org"].id, w["admin"].id, seller_entity_id=e, jurisdiction_id=w["gb"]["jurisdiction"].id,
-                                       tax_type_id=w["gb"]["tax_type"].id, registration_number=number, valid_from=date(2026, 1, 1))
-
-    with_fa = record("GB111111111")                                                # another screen, the switch off
-    assert "was not switched on" in str(ta.registration_approved_by(with_fa))
-    w["checker"].is_active = False
-    db.commit()
-    without = record("GB222222222")
-    assert "no Finance Approver" in str(ta.registration_approved_by(without))
+    return TenantTaxService(w["db"]).create_registration(
+        w["org"].id, w["admin"].id, seller_entity_id=_new_entity(w, number), jurisdiction_id=w["gb"]["jurisdiction"].id,
+        tax_type_id=w["gb"]["tax_type"].id, registration_number=number, valid_from=date(2026, 1, 1))
 
 
 def _new_entity(w, tag):
@@ -446,17 +482,15 @@ def test_232_the_other_country_is_not_switched_and_the_move_keeps_its_steps(w, c
 # ── 234: every "waiting for the Finance Approver" state is in the inbox ──────────────────────────────────────────
 
 def test_234_everything_that_waits_for_the_finance_approver_is_in_the_inbox():
-    """A new kind of request that waits for the Finance Approver has to be added here and to the inbox. The four listed as
-    elsewhere are decided on their own tax screens; the inbox counts them and links there."""
+    """A new kind of request that waits for the Finance Approver has to be added here and to the inbox. The last four kinds
+    (provider connections in three steps, test runs, corrections, tax locations) are in test_inbox_tax_requests_234.py."""
     waits = {"registration", "activation", "product_classification", "credit_note", "refund", "write_off", "regime_migration",
-             "pseudonym_key", "period_close", "approval_threshold"} | set(inbox.HELD_KINDS)
+             "pseudonym_key", "period_close", "approval_threshold", "provider_connection", "provider_mode_change", "provider_resume",
+             "shadow_run", "remediation_batch", "manual_resolution"} | set(inbox.HELD_KINDS)
     assert waits == set(inbox.TYPE_TAB)
     assert {"debit_note", "tax_adjustment"} <= set(inbox.HELD_KINDS)
     for kind in waits:
         assert inbox._model_of(kind) is not None
-    src = open(inbox.__file__, encoding="utf-8").read()
-    for elsewhere in ("TaxProviderConnection", "TaxShadowEnrolment", "TaxRemediationBatch", "TaxManualResolutionRequest"):
-        assert elsewhere in src
 
 
 # ── 230 (229 is in test_pilot_uk_au.py) ─────────────────────────────────────────────────────────────────────────────────────────────────────

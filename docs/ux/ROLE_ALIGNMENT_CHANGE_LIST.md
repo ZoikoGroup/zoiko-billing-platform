@@ -56,7 +56,7 @@ DRAFT for your approval. Part 1 is built (behind `ROLE_ALIGNMENT_MODE`, default 
 ## Decisions of 15 Dec 2026 and what was built
 
 1. **Legal bases:** Org Admin only (maker), like registrations, under the flag `legal_basis.propose`.
-2. **Registrations (C2):** propose-then-approve for tenants with a Finance Approver (`tax_registration.checker`). Existing registrations stay effective; the rule applies to new registrations and changes. No Finance Approver: today's flow.
+2. **Registrations (C2):** propose-then-approve for tenants with a Finance Approver (always on since 30 Dec 2026; the `tax_registration.checker` switch was removed). Existing registrations stay effective; the rule applies to new registrations and changes. No Finance Approver: today's flow.
 3. **Debit notes and tax adjustments (C3/C4):** need the tenant Finance Approver, not the creator, when the tenant has one (`debit_note.approval`, `tax_adjustment.approval`). Credit-note maker-checker is unchanged. Activations: Finance Approver first, then the platform approver (`tax_activation.checker`).
 4. **Period close (C5):** separate task. Register row `ROLE-C5-PERIODCLOSE`; not built.
 5. **Export (C6):** no per-batch approval. Approval applies to export setup (binding) and manual correction or redrive (`export_setup.approval`); downloads stay audited; automated exports run without a person once the setup is approved. Export mapping and schedule do not exist as entities yet, so there is nothing to gate for them.

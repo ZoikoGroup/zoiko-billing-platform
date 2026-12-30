@@ -71,7 +71,7 @@ None takes a lock on a large existing table beyond adding nullable columns (2 an
 | Flag (Rollout controls key) | Environment setting | Default | What it does when moved |
 | --- | --- | --- | --- |
 | Role alignment actions: `stripe_connect.manage`, `stripe_webhook.replay`, `provider_credentials.manage`, `accounting_export.use`, `payout_reconciliation.manage`, `tax_registration.write`, `tax_activation.propose`, `legal_basis.propose`, `customer.hard_delete`, `product.bulk_delete`, `invoice.bulk_delete_drafts` | `ROLE_ALIGNMENT_MODE`, `ROLE_ALIGNMENT_MODES` (per action) | off | audit counts what would be refused; enforce applies the aligned role rule |
-| `tax_registration.checker`, `tax_activation.checker`, `debit_note.approval`, `tax_adjustment.approval`, `export_setup.approval` | per action in `ROLE_ALIGNMENT_MODES` | off | item waits for the tenant's Finance Approver |
+| `tax_activation.checker`, `debit_note.approval`, `tax_adjustment.approval`, `export_setup.approval` | per action in `ROLE_ALIGNMENT_MODES` | off | item waits for the tenant's Finance Approver |
 | `org_users.last_admin_guard` | per action in `ROLE_ALIGNMENT_MODES` | off | last active Org Admin cannot be changed or deactivated |
 | `tenant_period_close` | `TENANT_PERIOD_CLOSE` | off | a document dated in a closed tenant period moves to the next open period |
 | `approval_threshold.apply` | `APPROVAL_THRESHOLD_MODE` | off | a document below the approved limit skips approval |
@@ -212,7 +212,7 @@ The method is in FA_FLAGS_SUPER_ADMIN.md: off, then audit (nothing blocked, read
 2. **Role alignment to audit, all tenants, all actions.** Read the per-tenant counts and the "tenants without a Finance Approver" report for one full cycle. No behaviour changes.
 3. **`zoikosuite.outbox_recording` on for one pilot tenant.** Nothing is sent. Watch the Exceptions ZoikoSuite section and the outbox counts for a cycle.
 4. **Invite a Finance Approver in the pilot tenant** (Org Admin does this); check the Approvals inbox journeys.
-5. **Approval flags for the pilot tenant, audit then enforce:** `org_users.last_admin_guard`, `debit_note.approval`, `tax_adjustment.approval`, `export_setup.approval`, `tax_registration.checker`, `tax_activation.checker`.
+5. **Approval flags for the pilot tenant, audit then enforce:** `org_users.last_admin_guard`, `debit_note.approval`, `tax_adjustment.approval`, `export_setup.approval`, `tax_activation.checker`. (Registrations need no flag since 30 Dec 2026: they always wait for the Finance Approver when the tenant has one.)
 6. **Role alignment enforce per action for the pilot tenant,** in this order: permanent deletes (`customer.hard_delete`, `product.bulk_delete`, `invoice.bulk_delete_drafts`), then `stripe_connect.manage`, `stripe_webhook.replay`, `provider_credentials.manage`, then `accounting_export.use`, `payout_reconciliation.manage`, then `tax_registration.write`, `tax_activation.propose`, `legal_basis.propose`.
 7. **`tenant_period_close` audit then enforce** for the pilot tenant; **`approval_threshold.apply` audit then enforce** only after the tenant's Finance Approver has approved a limit.
 8. **`tenant_regime_migration` for the pilot tenant,** following the pilot steps in LEGACY_TAX_PHASE_OUT.md (readiness, dry run, request, approval, Zoiko confirmation, effective date). One seller at a time.

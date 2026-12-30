@@ -20,7 +20,6 @@ export const SIMPLE_GROUPS = [
     ["tax_policy_approval.GB", "Approve standard sale types by policy: United Kingdom", "A standard request that passes every check is approved without a person. The move to automatic tax always needs people."],
     ["tax_policy_approval.AU", "Approve standard sale types by policy: Australia", "A standard request that passes every check is approved without a person. The move to automatic tax always needs people."]] },
   { name: "What waits for the Finance Approver", items: [
-    ["tax_registration.checker", "New or changed tax numbers", "They wait until the organization's Finance Approver agrees."],
     ["tax_activation.checker", "Sale type requests", "They wait for the organization's Finance Approver before Zoiko sees them."],
     ["debit_note.approval", "Debit notes", "They wait until the organization's Finance Approver agrees."],
     ["tax_adjustment.approval", "Tax adjustments", "They wait until the organization's Finance Approver agrees."],

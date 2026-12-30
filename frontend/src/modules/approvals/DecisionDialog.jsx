@@ -17,6 +17,7 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
   live.current = { busy, onCancel };
   const rejecting = mode === "reject";
   const needsMfa = !rejecting && item.needs_mfa;
+  const needsOverride = needsMfa && item.type === "period_close";     // only a close over discrepancies is an override
   useEffect(() => {
     const before = document.activeElement;
     firstRef.current?.focus();
@@ -35,7 +36,7 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
   const min = Math.max(DECISION_REASON_MIN, item.reason_min || 0);
   const typed = reason.trim().length;
   const missing = typed < min ? (typed === 0 ? `Type a reason first (at least ${min} characters).` : `${min - typed} more character${min - typed === 1 ? "" : "s"} needed.`)
-    : needsMfa && override.trim().length < 20 ? "Record why you close over the discrepancies (at least 20 characters)."
+    : needsOverride && override.trim().length < 20 ? "Record why you close over the discrepancies (at least 20 characters)."
       : needsMfa && code.trim().length < 6 ? "Enter your authenticator code." : null;
   return (
     <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
@@ -61,14 +62,14 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
         {needsMfa && (
           <div className="mt-4 space-y-3">
             <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              Unresolved financial discrepancies block this close. To close over them, record why (at least 20 characters)
-              and confirm with your authenticator code.
+              {needsOverride ? "Unresolved financial discrepancies block this close. To close over them, record why (at least 20 characters) and confirm with your authenticator code."
+                : "This one needs a code from your authenticator app. To use a recovery code, open the full record."}
             </p>
-            <div>
+            {needsOverride && <div>
               <label htmlFor={`${titleId}-override`} className="block text-sm font-medium text-slate-800">Documented override reason</label>
               <textarea id={`${titleId}-override`} rows={3} value={override} onChange={(e) => setOverride(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
+            </div>}
             <div>
               <label htmlFor={`${titleId}-code`} className="block text-sm font-medium text-slate-800">Authenticator code</label>
               <input id={`${titleId}-code`} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)}
@@ -95,6 +96,6 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
 /** What the inbox's approve call sends for this item. */
 export const approveBody = (item, { reason, override_reason, code }) => ({
   version: item.version, reason,
-  ...(item.needs_mfa ? { override_reason, code } : {}),
+  ...(item.needs_mfa ? { code, ...(item.type === "period_close" ? { override_reason } : {}) } : {}),
   ...(item.needs_confirmation ? { confirm_self_approval: true } : {}),
 });

@@ -299,7 +299,8 @@ def test_the_console_lists_every_flag_with_counts_and_overrides(world):
     pend = rollout.request_change(db, world["p1"], "approval_threshold.apply", None, "enforce", "Limits for everyone")
     out = rollout.console(db)
     flags = {f["key"]: f for f in out["flags"]}
-    assert {"tax_registration.checker", "tenant_period_close", "approval_threshold.apply", "zoikosuite.outbox_recording",
+    assert "tax_registration.checker" not in flags                     # always on where there is a Finance Approver (item 212)
+    assert {"tenant_period_close", "approval_threshold.apply", "zoikosuite.outbox_recording",
             "tenant_regime_migration", "org_users.last_admin_guard"} <= set(flags)
     f = flags[FLAG]
     assert f["mode"] == "audit" and f["source"] == "global" and f["would_count"] == 4

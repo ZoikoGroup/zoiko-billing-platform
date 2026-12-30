@@ -209,16 +209,15 @@ function Card({ item, onReview, now }) {
  * including the ones that went straight to Zoiko because there was no Finance Approver. */
 function WaitingForZoiko({ data, now }) {
   const zoiko = data.waiting_for_zoiko;
-  const other = data.other_tax_approvals;
   const items = zoiko?.items || [];
-  const link = zoiko?.link || other?.link;
+  const link = zoiko?.link;
   if (!link) return null;
   return (
     <section id="waiting-for-zoiko" aria-labelledby="waiting-for-zoiko-title" data-testid="other-tax-approvals"
       className="scroll-mt-24 space-y-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h2 id="waiting-for-zoiko-title" className="font-semibold text-slate-900">
-          {zoiko ? `Waiting for Zoiko: ${zoiko.count} tax setup request${zoiko.count === 1 ? "" : "s"}` : "Tax setup requests"}
+          Waiting for Zoiko: {zoiko.count} tax setup request{zoiko.count === 1 ? "" : "s"}
         </h2>
         <span>Tax setup requests (activations, regime changes) are decided by Zoiko.</span>
         <Link to={link} className="inline-flex min-h-11 items-center gap-1 font-semibold text-blue-800 underline md:min-h-0">
@@ -242,12 +241,6 @@ function WaitingForZoiko({ data, now }) {
           ))}
         </ul>
       ) : null}
-      {other?.count > 0 && other.link ? (
-        <p className="border-t border-slate-100 pt-2">
-          {other.count} other tax approval{other.count === 1 ? "" : "s"} for your organization to decide.{" "}
-          <Link to={other.link} className="font-semibold text-blue-800 underline">Open {other.destination || "Tax governance"}</Link>
-        </p>
-      ) : null}
     </section>
   );
 }
@@ -257,6 +250,9 @@ const NEXT_STEP = {
   credit_note: "The billing team can now issue it to the customer.", refund: "The billing team can now process it.",
   write_off: "The billing team can now carry it out.", debit_note: "It was issued with its number and tax.",
   activation: "Zoiko decides it next.", approval_threshold: "The new limit is in use from now on.",
+  provider_connection: "The company can use the provider for tax now.", provider_mode_change: "The new mode is in use from now on.",
+  provider_resume: "Tax quotes go to the provider again.", shadow_run: "New invoices are compared from now on.",
+  remediation_batch: "The correction was carried out.", manual_resolution: "These districts are used for this address from now on.",
 };
 
 const dayOf = (iso) => (iso ? String(iso).slice(0, 10) : "");

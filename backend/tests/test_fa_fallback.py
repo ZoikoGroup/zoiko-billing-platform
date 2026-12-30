@@ -70,7 +70,7 @@ def test_another_org_admin_decides_held_actions(nofa, kind):
 def test_another_org_admin_decides_a_held_registration(nofa):
     nofa["approver"].is_active = True                      # made while a Finance Approver existed
     nofa["db"].commit()
-    reg = registration(nofa)
+    reg = registration(nofa, held=True)
     nofa["approver"].is_active = False
     nofa["db"].commit()
     out = inbox.decide(nofa["db"], nofa["org"].id, nofa["admin"], "registration", reg.id, approve=True, reason="Checked and agreed")
@@ -234,7 +234,7 @@ def test_the_notice_names_another_org_admin_when_there_is_one(world, monkeypatch
 def _held_registration(world):
     world["approver"].is_active = True
     world["db"].commit()
-    reg = registration(world)
+    reg = registration(world, held=True)
     assert reg.check_state == "pending"
     return reg
 

@@ -16,7 +16,7 @@ from app.modules.tax.rule_packs import EuB2bReverseCharge, EuOssB2cDigitalServic
 from app.modules.tax.tenant_tax_service import TenantTaxService
 from app.modules.tax.verification_runner import verify_tax_id
 from tests.market_gates import draft_market
-from tests.conftest import make_customer
+from tests.conftest import approve_registration, make_customer
 from tests.test_tax_phase3b_packs import GATES, NATIVE, _market, build_world, draft, govern, publish_pack, quote
 
 FX = Path(__file__).parent / "fixtures" / "verification"
@@ -106,9 +106,9 @@ def w(db_session):
         svc.approve(actor_id=w["publisher"].id, version_id=row.id)
         svc.publish(actor_id=w["publisher"].id, version_id=row.id)
     tenant = TenantTaxService(db)
-    reg = tenant.create_registration(w["org"].id, w["maker"].id, seller_entity_id=w["de"].id,
+    reg = approve_registration(tenant.create_registration(w["org"].id, w["maker"].id, seller_entity_id=w["de"].id,
                                      jurisdiction_id=w["fr"]["jurisdiction"].id, tax_type_id=w["fr"]["tax_type"].id,
-                                     registration_number="EU-OSS-REG", valid_from=date(2020, 1, 1))
+                                     registration_number="EU-OSS-REG", valid_from=date(2020, 1, 1)))
     for cls in CLASSES:
         act = tenant.propose_activation(w["org"].id, w["maker"].id, seller_entity_id=w["de"].id,
                                         jurisdiction_id=w["fr"]["jurisdiction"].id, tax_type_id=w["fr"]["tax_type"].id,

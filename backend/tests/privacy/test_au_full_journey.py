@@ -33,8 +33,7 @@ def j(au_world, db_session, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(settings, "TENANT_REGIME_MIGRATION", True)
     monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)
-    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce",
-                                                           "tax_registration.checker": "enforce"})
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_activation.checker": "enforce"})
     au_world["tta"] = make_super_admin(db_session, "tta@au.example", PlatformRole.TENANT_TAX_APPROVER)
     au_world["governed"] = True                    # the fixture's own AU company stays manual: one governed company
     return au_world

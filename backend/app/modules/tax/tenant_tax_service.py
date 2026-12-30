@@ -202,10 +202,9 @@ class TenantTaxService:
                             jurisdiction_id: Optional[int] = None, tax_type_id: int, registration_number: str, valid_from: date,
                             country_code: Optional[str] = None, subdivision_code: Optional[str] = None,
                             valid_to: Optional[date] = None, status: RegistrationStatus = RegistrationStatus.ACTIVE,
-                            evidence_ref: Optional[str] = None, notes: Optional[str] = None,
-                            always_check: bool = False) -> EntityTaxRegistration:
-        """``always_check`` (item 212, Set up a country): an organization with a Finance Approver always gets their check,
-        whatever the "tax_registration.checker" rollout switch says. Without one, today's flow applies."""
+                            evidence_ref: Optional[str] = None, notes: Optional[str] = None) -> EntityTaxRegistration:
+        """An organization with a Finance Approver always gets their check, from every screen (item 212, decided 30 Dec 2026;
+        there is no switch). Without one the registration takes effect at once and is shown as "No tenant check"."""
         self._entity(seller_entity_id, organization_id)
         jurisdiction_id = self.resolve_jurisdiction(jurisdiction_id, country_code, subdivision_code)
         self._scope_refs(jurisdiction_id, tax_type_id)
@@ -213,8 +212,7 @@ class TenantTaxService:
             raise BadRequestException("A registration number is required.")
         if valid_to is not None and valid_to <= valid_from:
             raise BadRequestException("valid_to must be after valid_from (the interval is end-exclusive).")
-        has_approver = tenant_has_finance_approver(self.db, organization_id)
-        held = (always_check and has_approver) or must_hold(self.db, "tax_registration.checker", organization_id)
+        has_approver = held = tenant_has_finance_approver(self.db, organization_id)
         country, subdivision = geo_of(self.db.get(TaxJurisdiction, jurisdiction_id))
         row = EntityTaxRegistration(
             country_code=country, subdivision_code=subdivision, geo_review=None if country else REVIEW,
@@ -261,7 +259,7 @@ class TenantTaxService:
         if row.check_state == "pending":
             raise BadRequestException("This registration is waiting for the Finance Approver; it cannot be changed until "
                                       "they approve or reject it.")
-        if must_hold(self.db, "tax_registration.checker", organization_id):
+        if tenant_has_finance_approver(self.db, organization_id):
             # The registration stays as it is (and stays effective) until the Finance Approver approves the change.
             row.pending_changes = {k: _plain(v) for k, v in changes.items()}
             row.check_state, row.check_proposed_by = "pending", actor_id

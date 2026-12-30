@@ -62,7 +62,7 @@ from app.modules.tax.registry_service import MakerCheckerError, RegistryImmutabi
 from app.modules.tax.review_service import TaxReviewService
 from app.modules.tax.tenant_tax_service import TENANT_CONFIG_LABEL, TenantTaxService, view_activation
 from tests.market_gates import draft_market
-from tests.conftest import make_customer, make_invoice, make_invoice_item, make_organization, make_quotation, make_quotation_item
+from tests.conftest import approve_registration, make_customer, make_invoice, make_invoice_item, make_organization, make_quotation, make_quotation_item
 
 GATES_PASSED = {g.name: {"status": "PASSED", "evidence_ref": f"EV-{g.name}"} for g in MarketGate}
 B2B = TransactionClass.B2B_SERVICES
@@ -117,10 +117,12 @@ def publish_availability(w, mode=NATIVE, cls=B2B, permitted=False, gates=GATES_P
     return row
 
 
-def registration(w, valid_from=date(2020, 1, 1), valid_to=None, org="org", entity="entity"):
-    return TenantTaxService(w["db"]).create_registration(
+def registration(w, valid_from=date(2020, 1, 1), valid_to=None, org="org", entity="entity", held=False):
+    """A registration in force. ``held=True`` leaves it as it was recorded: waiting, when the organization has a Finance Approver."""
+    reg = TenantTaxService(w["db"]).create_registration(
         w[org].id, w["proposer"].id, seller_entity_id=w[entity].id, jurisdiction_id=w["gb"].id,
         tax_type_id=w["vat"].id, registration_number="GB123456789", valid_from=valid_from, valid_to=valid_to)
+    return reg if held else approve_registration(reg)
 
 
 def propose(w, mode=NATIVE, cls=B2B, reg=None, effective_from=date(2026, 1, 1), **kw):
@@ -368,7 +370,7 @@ def test_expired_registration_takes_effect_without_the_arch_t14_job(w):
     publish_availability(w)
     reg = registration(w)
     act = approve(w, propose(w, reg=reg))
-    TenantTaxService(w["db"]).update_registration(w["org"].id, w["proposer"].id, reg.id, valid_to=date(2026, 3, 1))
+    approve_registration(TenantTaxService(w["db"]).update_registration(w["org"].id, w["proposer"].id, reg.id, valid_to=date(2026, 3, 1)))
     state = TenantTaxService(w["db"]).effective_state(act, TAX_DATE)
     assert state["effective"] is False and any("not valid on 2026-06-01" in r for r in state["reasons"])
     assert w["db"].query(TaxReviewItem).count() == 0
@@ -636,8 +638,8 @@ def test_fingerprint_is_deterministic_and_changes_with_every_input(w):
     changed("tax date", lambda: setattr(invoice, "tax_date", date(2026, 6, 2)))
     changed("currency", lambda: setattr(invoice, "currency", "EUR"))
     changed("seller entity", lambda: setattr(w["entity"], "subdivision_code", "ENG"))
-    changed("registration validity", lambda: TenantTaxService(db).update_registration(
-        org.id, w["proposer"].id, reg.id, valid_to=date(2030, 1, 1)))
+    changed("registration validity", lambda: approve_registration(TenantTaxService(db).update_registration(
+        org.id, w["proposer"].id, reg.id, valid_to=date(2030, 1, 1))))
     changed("platform availability", lambda: publish_availability(w, mode=NATIVE))
     changed("buyer address", lambda: ev.record_address(org.id, w["proposer"].id, customer.id,
                                                        role=AddressRole.BILLING, country_code="GB",

@@ -690,7 +690,7 @@ def record_registration(db: Session, organization_id: int, actor_id: int, countr
     refused = _refused_registration(db, organization_id, e.id, j, t)
     row = TenantTaxService(db).create_registration(organization_id, actor_id, seller_entity_id=e.id,
                                                    jurisdiction_id=j.id, tax_type_id=t.id,
-                                                   registration_number=number, valid_from=valid_from, always_check=True)
+                                                   registration_number=number, valid_from=valid_from)
     _fill_printed_number(db, organization_id, actor_id, e, country, number,
                          instead_of=refused.registration_number if refused is not None else None)
     return {"result": "created", "registration_id": row.id, "waiting": row.status == RegistrationStatus.PENDING}

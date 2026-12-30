@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { CheckCircle2, Clock, X } from "lucide-react";
 import { StatusPill } from "../../components/saas-ui";
 import DocumentLine from "./DocumentLine";
+import EvidenceButton from "./EvidenceButton";
 import { ageText, fullDate, money } from "./approvalsUi";
 
 /** A date reads as a date, not as 2026-01-01. */
@@ -106,6 +107,7 @@ export default function ReviewDrawer({ item, suspended, onClose, onDecide }) {
           </section>
 
           <Diff rows={item.diff} />
+          {item.evidence_url ? <EvidenceButton url={item.evidence_url} name={item.key.replace(":", "-")} /> : null}
           {item.link ? <Link to={item.link} className="inline-block text-sm font-medium text-blue-800 underline">Open the full record</Link> : null}
           {!item.can_decide && item.cannot_decide_reason ? <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{item.cannot_decide_reason}</p> : null}
         </div>

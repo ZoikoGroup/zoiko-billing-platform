@@ -31,7 +31,7 @@ ACTION_LABELS = {
     "product.bulk_delete": "Bulk-archive products",
     "invoice.bulk_delete_drafts": "Bulk-delete draft invoices",
     "legal_basis.propose": "Propose or withdraw a tax legal basis",
-    "tax_registration.checker": "New or changed registration waits for the Finance Approver",
+    "tax_registration.checker": "New or changed registration waits for the Finance Approver",   # always on since 30 Dec 2026: old counts only
     "tax_activation.checker": "Activation request waits for the Finance Approver",
     "debit_note.approval": "Debit note waits for the Finance Approver",
     "tax_adjustment.approval": "Tax adjustment waits for the Finance Approver",
