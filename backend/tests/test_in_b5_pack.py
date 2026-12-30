@@ -139,13 +139,24 @@ def test_which_service_codes_are_taxed(sac, why):
         assert [(c.component_code, str(c.rate_percent)) for c in r.components] == [("IN-IGST", "18")]
 
 
-@pytest.mark.parametrize("sac,kind", [("998413", "Telecom"), ("998422", "Internet access and other internet telecom"),
-                                      ("998465", "Broadcasting")])
-def test_a_held_telecom_code_says_why_in_plain_words(sac, kind):
+OWN_PLACE = "{} services in India use special place-of-supply rules that aren't set up yet (service code {}, IGST Act s 12(11))"
+#: Every code the Annexure lists in Groups 99841, 99842 and 99846 (IN-29 p.11 and p.12), then the codes held for their rate.
+HELD_SENTENCES = {
+    **{c: OWN_PLACE.format("Telecom", c) for c in ("998411", "998412", "998413", "998414", "998415", "998419")},
+    **{c: OWN_PLACE.format("Internet access and other internet telecom", c)
+       for c in ("998421", "998422", "998423", "998424", "998429")},
+    **{c: OWN_PLACE.format("Broadcasting", c) for c in ("998461", "998462", "998463", "998464", "998465", "998466")},
+    "998431": "service code 998431 can be an e-book", "9984": "service code 9984 can be an e-book",
+    "998363": "service code 998363, advertising space in print media, has another rate",
+    "998599": "no current rate is confirmed for service code 998599"}
+
+
+@pytest.mark.parametrize("sac", HELD_SENTENCES)
+def test_each_held_code_shows_its_own_sentence(sac):
     req = _request("MH", "KA")
     req.facts["lines"][0]["hsn_sac"] = sac
     r = IndiaGstDomesticServicesV2().determine(req)
-    assert f"{kind} services in India use special place-of-supply rules that aren't set up yet" in r.legal_reason
+    assert not r.components and HELD_SENTENCES[sac] in r.legal_reason
 
 
 def test_goods_stay_held():

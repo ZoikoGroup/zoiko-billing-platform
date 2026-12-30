@@ -145,7 +145,7 @@ Page: **Rule packs**.
 |---|---|
 | Suite | `tests/test_in_b5_pack.py` |
 | Commit | The commit on `main` that was deployed |
-| Passed | `68` (check it against that CI run) |
+| Passed | `86` (check it against that CI run) |
 | Failed | `0` |
 | CI run URL | The green CI run for that code |
 | Notes | "Draft cases DRAFT-INB5-001 to 023, also run on PostgreSQL" |
