@@ -40,6 +40,7 @@ from app.modules.auth.schemas import (
     MFASetupVerifyRequest,
     MFASetupVerifyResponse,
     MFAStatusResponse,
+    MyProfileRequest,
     RefreshRequest,
     RegisterRequest,
     ResendInviteResponse,
@@ -343,6 +344,33 @@ def set_my_display_name(request: Request, data: DisplayNameRequest, db: Session 
     return current_user
 
 
+@router.patch("/me/profile", response_model=UserResponse, summary="Your own name and phone (audited)")
+@limiter.limit("10/minute")
+def set_my_profile(request: Request, data: MyProfileRequest, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """A person in an organization edits their own name and phone (item 282). Nothing else can be sent: a role, an email or
+    an organization in the request is refused. Zoiko staff use /me/display-name."""
+    from app.core.exceptions import ForbiddenException
+    from app.modules.super_admin.audit_service import PlatformAuditService
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    if current_user.role == UserRole.SUPER_ADMIN:
+        raise ForbiddenException("Zoiko staff change their display name instead.")
+    user = db.query(User).filter(User.id == current_user.id).with_for_update().one()
+    changed = {k: v for k, v in data.model_dump(exclude_unset=True).items() if (v or "") != (getattr(user, k) or "")}
+    if changed:
+        old = {k: getattr(user, k) for k in changed}
+        for k, v in changed.items():
+            setattr(user, k, v)
+        PlatformAuditService(db).log_no_commit(
+            actor_id=user.id, actor_role=user.role.value, action=PlatformAuditAction.UPDATE, entity_type="User", entity_id=user.id,
+            organization_id=user.organization_id, old_values=old, new_values=changed,
+            metadata={"field": "own_profile", "plane": "TENANT", "self_service": True},
+        )
+        db.commit()
+        db.refresh(user)
+    return user
+
+
 @router.post("/logout", response_model=SuccessResponse, summary="Logout")
 def logout(current_user=Depends(get_current_user_for_enrolment), request: Request = None, db: Session = Depends(get_db)):
     logger.info("User %s logged out", current_user.email)
@@ -542,6 +570,17 @@ ROLE_DESCRIPTIONS = {
 }
 
 
+def own_email_domains(db, user) -> list:
+    """The domains this organization itself uses: the Org Admin's and the organization's own email. Public mail providers say
+    nothing about the organization, so they are left out."""
+    from app.core.credential_rules import _PROVIDERS
+    from app.modules.organizations.models import Organization
+
+    org_email = db.query(Organization.email).filter(Organization.id == user.organization_id).scalar()
+    found = [(e or "").rpartition("@")[2].strip().lower() for e in (user.email, org_email)]
+    return [d for d in dict.fromkeys(found) if "." in d and d not in _PROVIDERS]
+
+
 @user_router.get("/users/approver-status", summary="Roles you can assign, and whether approvals will go to Zoiko")
 def approver_status(current_user=Depends(get_current_org_admin), db: Session = Depends(get_db)):
     """Role descriptions for the picker, and the warning shown when the organization has only one admin and no Finance
@@ -567,6 +606,7 @@ def approver_status(current_user=Depends(get_current_org_admin), db: Session = D
         "assignable_roles": list(ROLE_CREATION_RULES[current_user.role.value]),   # what this user may give to someone
         "active_org_admins": admins, "active_finance_approvers": approvers, "warn_no_finance_approver": warn,
         "approval_situation": situation, "message": message,
+        "email_domains": own_email_domains(db, current_user),                     # item 284: a look-alike of one of these gets a warning
     }
 
 
@@ -582,6 +622,13 @@ def create_user(
 
     EntitlementEnforcementService(db).assert_seat_available(organization_id=current_user.organization_id)
     return service.invite_user(db, current_user, data)
+
+
+def _refuse_released(user) -> None:
+    from app.modules.super_admin.user_admin_service import RELEASED_ACCOUNT, is_released
+
+    if is_released(user):
+        raise BadRequestException(RELEASED_ACCOUNT)
 
 
 def _guard_last_org_admin(db, user, org_id, leaving: bool) -> None:
@@ -619,6 +666,8 @@ def update_user(
         from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
 
         EntitlementEnforcementService(db).assert_seat_available(organization_id=org_id)
+
+        _refuse_released(user)
 
     if data.role is not None and data.role != user.role:
         if not can_create_role(current_user.role.value, data.role.value):
@@ -747,6 +796,33 @@ def deactivate_user(
     return {"message": "User deactivated successfully."}
 
 
+@user_router.post("/users/{user_id}/revoke-invite", response_model=UserResponse, summary="Take back an invitation nobody accepted yet")
+@limit_route("20/minute")
+def revoke_invite(
+    user_id: int,
+    request: Request = None,
+    current_user=Depends(get_current_org_admin),
+    db: Session = Depends(get_db),
+):
+    from app.core.dependencies import get_organization_id
+    from app.core.exceptions import NotFoundException
+
+    org_id = get_organization_id(current_user)
+    user = db.query(User).filter(User.id == user_id, User.organization_id == org_id).with_for_update().first()
+    if user is None:
+        raise NotFoundException("User", "id")
+    _guard_last_org_admin(db, user, org_id, leaving=True)
+    was_fa = user.role == UserRole.FINANCE_APPROVER and user.is_active
+    service.revoke_invite(db, current_user, user)
+
+    from app.modules.tax.approval_fallback import after_user_change
+
+    after_user_change(db, org_id, current_user.id, was_fa)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 @user_router.post("/users/{user_id}/resend-invite", response_model=ResendInviteResponse, summary="Resend invite email")
 @limit_route("5/minute")
 def resend_invite(
@@ -764,6 +840,8 @@ def resend_invite(
         raise NotFoundException("User", "id")
     if user.is_verified:
         raise BadRequestException("This user has already set up their account.")
+    if not user.is_active:
+        raise BadRequestException("This invitation was revoked. Invite the person again.")
 
     # P15: supersede every still-unused prior invitation for this email
     # before issuing the new one, so an old link found in an inbox after a

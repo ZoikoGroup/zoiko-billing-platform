@@ -817,6 +817,52 @@ def change_password(
     return {"message": "Password changed successfully."}
 
 
+ALREADY_IN_YOUR_ORG = "This person is already in your organization."
+CANNOT_INVITE = "We can't invite this email. Contact Zoiko support."
+
+
+def invite_revoked(user) -> bool:
+    """An invitation that was taken back before the person ever set a password (item 285). The row stays as history."""
+    return not user.is_active and not user.is_verified and user.last_login_at is None
+
+
+def _revoked_invite_to_reuse(db: Session, email: str, organization_id: int):
+    """None = the email is free. Otherwise the caller's own revoked invitation, or a refusal.
+
+    An Org Admin must not learn from the answer who else uses the platform (item 286): an email of another organization and
+    an email of Zoiko staff get one reply, after the same single query as an email of the admin's own organization."""
+    accounts = db.query(User).filter(func.lower(User.email) == (email or "").strip().lower()).all()
+    if not accounts:
+        return None
+    own = [u for u in accounts if u.organization_id == organization_id and u.role != UserRole.SUPER_ADMIN]
+    if not own:
+        raise BadRequestException(CANNOT_INVITE)
+    if not invite_revoked(own[0]):
+        raise BadRequestException(ALREADY_IN_YOUR_ORG)
+    return own[0]
+
+
+def revoke_invite(db: Session, actor, user: User) -> User:
+    """Take back an invitation nobody accepted yet: the link stops working in this transaction, the row stays as history."""
+    if user.is_verified:
+        raise BadRequestException("This person has already set up their account. Deactivate them instead.")
+    if not user.is_active:
+        raise BadRequestException("This invitation was already revoked.")
+    invalidated = _invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE, user_id=user.id)
+    user.is_active = False
+
+    from app.modules.super_admin.audit_service import PlatformAuditService
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    PlatformAuditService(db).log_no_commit(
+        actor_id=actor.id, actor_role=actor.role.value, action=PlatformAuditAction.DEACTIVATE, entity_type="User", entity_id=user.id,
+        organization_id=user.organization_id, old_values={"email": user.email, "is_active": True},
+        new_values={"email": user.email, "is_active": False, "links_ended": invalidated},
+        metadata={"field": "invitation_revoked", "plane": "TENANT", "source": "org_admin"},
+    )
+    return user
+
+
 def invite_user(db: Session, actor, data) -> User:
     """Org admin invites a billing_admin into their own org."""
     from app.modules.auth.schemas import UserCreateRequest
@@ -829,23 +875,19 @@ def invite_user(db: Session, actor, data) -> User:
     if actor.organization_id is None:
         raise ForbiddenException("Super Admin must create users via the super-admin API.")
 
-    existing = _account_by_email(db, data.email, "tenant")
-    if existing:
-        raise AlreadyExistsException("User", "email")
-
-    user = User(
-        email=data.email,
-        hashed_password=hash_password(secrets.token_urlsafe(24)),
-        role=data.role,
-        organization_id=actor.organization_id,
-        first_name=data.first_name,
-        last_name=data.last_name,
-        phone=data.phone or "",
-        is_active=True,
-        is_verified=False,
-    )
-    db.add(user)
-    db.flush()
+    user = _revoked_invite_to_reuse(db, data.email, actor.organization_id)
+    invited_again = user is not None
+    if user is None:
+        user = User(email=data.email, organization_id=actor.organization_id, is_verified=False)
+        db.add(user)
+    user.hashed_password = hash_password(secrets.token_urlsafe(24))
+    user.role, user.first_name, user.last_name, user.phone = data.role, data.first_name, data.last_name, data.phone or ""
+    user.is_active = True
+    try:
+        db.flush()
+    except sa_exc.IntegrityError:                       # somebody else took the email between the check and here
+        db.rollback()
+        raise BadRequestException(CANNOT_INVITE) from None
 
     # P14: invite_email_sent is None when no email was even attempted
     # (send_invite=False), True/False when one was. Attached as a plain
@@ -881,7 +923,7 @@ def invite_user(db: Session, actor, data) -> User:
             "send_invite": bool(data.send_invite),
             "invite_email_sent": invite_email_sent,
         },
-        metadata={"field": "user_created", "plane": "TENANT", "source": "org_admin"},
+        metadata={"field": "invited_again" if invited_again else "user_created", "plane": "TENANT", "source": "org_admin"},
     )
 
     db.commit()

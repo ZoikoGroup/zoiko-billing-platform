@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { ArrowRightLeft, KeyRound, Power, RefreshCw, UserPlus, Building2, Mail, Users as UsersIcon, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, KeyRound, Power, RefreshCw, UserPlus, Building2, Mail, MailX, Users as UsersIcon, Trash2, X } from "lucide-react";
 
 import { apiFetch } from "../api/client";
 import { PageHeader, DataTable, SearchInput, Modal, Field, Button } from "../components/billing-ui";
@@ -11,6 +11,7 @@ import { phoneInput, phoneProblem, PHONE_HINT } from "../utils/phone-rules";
 import { personNameError } from "../utils/text-validation";
 import { checkEmail } from "../utils/credential-rules";
 import EmailFieldError from "../components/EmailFieldError";
+import { ROLE_LABELS } from "../config/roles";
 
 // This page is scoped to Organization Admins only — one tenant-facing
 // administrator role per organization. Billing/finance/auditor roles are
@@ -68,10 +69,11 @@ function formatDateTimeSafe(value) {
 }
 
 /** Shared shell for reason-mandated user mutations (Phase 3B). */
-function ReasonModal({ open, onClose, title, icon, description, busy, error, submitLabel, submitDisabled, onSubmit, children }) {
+function ReasonModal({ open, onClose, title, icon, description, busy, error, submitLabel, submitDisabled, onSubmit, children, confirmText }) {
   const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   useEffect(() => {
-    if (open) setReason("");
+    if (open) { setReason(""); setConfirmed(false); }
   }, [open]);
 
   return (
@@ -79,7 +81,7 @@ function ReasonModal({ open, onClose, title, icon, description, busy, error, sub
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" form="user-action-reason-form" variant="primary" loading={busy} disabled={submitDisabled || reason.trim().length < 3}>
+          <Button type="submit" form="user-action-reason-form" variant="primary" loading={busy} disabled={submitDisabled || reason.trim().length < 3 || (Boolean(confirmText) && !confirmed)}>
             {submitLabel}
           </Button>
         </>
@@ -105,6 +107,12 @@ function ReasonModal({ open, onClose, title, icon, description, busy, error, sub
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
         </Field>
+        {confirmText && (
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" className="mt-1" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            {confirmText}
+          </label>
+        )}
         {error && (
           <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {error}
@@ -246,6 +254,10 @@ export default function UsersPage() {
   const [organizations, setOrganizations] = useState([]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [statusTarget, setStatusTarget] = useState(null);
+  const [releaseTarget, setReleaseTarget] = useState(null);
+  // The page lists Org Admins; an old account that still holds an email can have any role, so the Deactivated list can show all.
+  const [allRoles, setAllRoles] = useState(false);
+  const everyRole = allRoles && status === "suspended";
   const [membershipTarget, setMembershipTarget] = useState(null);
   const [purgeTarget, setPurgeTarget] = useState(null);
   const [modalError, setModalError] = useState("");
@@ -256,7 +268,8 @@ export default function UsersPage() {
     apiFetch("/api/super-admin/users", {
       params: {
         search,
-        role: FIXED_ROLE,
+        role: everyRole ? undefined : FIXED_ROLE,
+        tenant_only: everyRole ? true : undefined,
         derived_status: status || undefined,
         skip: (page - 1) * PAGE_SIZE,
         limit: PAGE_SIZE,
@@ -265,11 +278,11 @@ export default function UsersPage() {
       .then((data) => {
         setUsers(data.users);
         setTotal(data.total ?? 0);
-        if (data.status_counts) setStatusCounts(data.status_counts);
+        if (data.status_counts && !everyRole) setStatusCounts(data.status_counts);
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [search, status, page]);
+  }, [search, status, page, everyRole]);
 
   useEffect(() => {
     load();
@@ -336,6 +349,22 @@ export default function UsersPage() {
       });
       setNotice(`User ${u.email} ${u.is_active ? "deactivated" : "reactivated"}.`);
       setStatusTarget(null);
+      load();
+    } catch (err) {
+      setModalError(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleReleaseSubmit(reason) {
+    const u = releaseTarget;
+    if (!u) return;
+    setBusyId(u.id);
+    try {
+      const res = await apiFetch(`/api/super-admin/users/${u.id}/release-email`, { method: "POST", body: { reason, confirm: true } });
+      setNotice(res.message);
+      setReleaseTarget(null);
       load();
     } catch (err) {
       setModalError(err.message);
@@ -423,7 +452,8 @@ export default function UsersPage() {
                 <span className="line-clamp-2 break-words text-sm font-semibold leading-snug text-slate-900" title={name || u.email}>
                   {name || u.email}
                 </span>
-                <span className="block truncate text-xs text-slate-500" title={u.email}>{u.email}</span>
+                <span className="block truncate text-xs text-slate-500" title={u.email}>{u.email_released ? "Email released" : u.email}</span>
+                {u.role && u.role !== FIXED_ROLE && <span className="block text-[11px] text-slate-500">{ROLE_LABELS[u.role] || u.role}</span>}
               </span>
             </span>
           );
@@ -503,14 +533,17 @@ export default function UsersPage() {
               <ActionIconButton
                 label={u.is_active ? "Deactivate account" : "Activate account"}
                 icon={Power}
-                disabled={busy || (me && me.id === u.id)}
+                disabled={busy || u.email_released || (me && me.id === u.id)}
                 onClick={() => openStatus(u)}
               />
+              {!u.is_active && !u.email_released && (
+                <ActionIconButton label="Release email" icon={MailX} disabled={busy} onClick={() => { setModalError(""); setReleaseTarget(u); }} />
+              )}
               {u.derived_status === "invited" && (
                 <ActionIconButton label="Resend invitation email" icon={Mail} disabled={busy} onClick={() => resendInvite(u)} />
               )}
               <ActionIconButton label="Move to another organization" icon={ArrowRightLeft} disabled={busy} onClick={() => openMembership(u)} />
-              <ActionIconButton label="Send password reset link" icon={KeyRound} disabled={busy} onClick={() => resetPassword(u)} />
+              <ActionIconButton label="Send password reset link" icon={KeyRound} disabled={busy || u.email_released} onClick={() => resetPassword(u)} />
               {u.organization_id && (
                 <>
                   <span className="mx-0.5 h-5 w-px bg-slate-200" aria-hidden="true" />
@@ -572,6 +605,12 @@ export default function UsersPage() {
             {loading ? "Loading…" : `${total} result${total === 1 ? "" : "s"}`}
             {status && ` · ${ACCOUNT_STATUS[status]?.label || status}`}
           </span>
+          {status === "suspended" && (
+            <label className="flex items-center gap-2 text-xs text-slate-600">
+              <input type="checkbox" checked={allRoles} onChange={(e) => { setAllRoles(e.target.checked); setPage(1); }} />
+              Show every role, not only Org Admins
+            </label>
+          )}
           <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
@@ -643,6 +682,21 @@ export default function UsersPage() {
           error={modalError}
           submitLabel={statusTarget.is_active ? "Deactivate" : "Activate"}
           onSubmit={handleStatusSubmit}
+        />
+      )}
+
+      {releaseTarget && (
+        <ReasonModal
+          open
+          onClose={() => setReleaseTarget(null)}
+          title="Release email"
+          icon={MailX}
+          description={`${releaseTarget.email} becomes free, so this person can be invited to any organization. The old account stays closed as history and its links stop working. It can't be reactivated afterwards.`}
+          confirmText="I understand that this account can't be opened again."
+          busy={busyId === releaseTarget.id}
+          error={modalError}
+          submitLabel="Release email"
+          onSubmit={handleReleaseSubmit}
         />
       )}
 
