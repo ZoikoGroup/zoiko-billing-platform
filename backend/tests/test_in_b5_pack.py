@@ -67,7 +67,7 @@ def test_every_case_is_a_draft_unsigned_and_cites_register_rows():
     from tests.test_source_register_draft import _rows
 
     ids = {r["id"] for r in _rows()}
-    assert len(FX) == len(DOC["fixtures"]) == 20 and DOC["label"].startswith("DRAFT")
+    assert len(FX) == len(DOC["fixtures"]) == 23 and DOC["label"].startswith("DRAFT")
     for f in DOC["fixtures"]:
         assert f["status"].startswith("DRAFT") and f["signed"]["status"] == "UNSIGNED" and f["case"]["pack_version"] == "2"
         assert f["source_lines"] and set(f["sources"]) <= ids, f["id"]
@@ -84,11 +84,12 @@ def test_the_same_state_case_has_no_expected_value_and_is_held_without_an_sgst_r
 def test_the_held_cases_give_their_own_reason(db_session):
     publish_india_rates(db_session)
     why = {n: runner.run_case(db_session, FX[f"DRAFT-INB5-{n}"]["case"], IndiaGstDomesticServicesV2)["lines"][0]["explanation"]
-           for n in ("006", "007", "009", "010", "011", "012", "017", "018", "019", "020")}
+           for n in ("006", "007", "009", "010", "011", "012", "017", "018", "019", "020", "023")}
     assert why == {"006": "HSN_SAC_MISSING", "007": "SAC_INVALID", "009": "INDIA_EXPORT_RULES_NOT_APPROVED",
                    "010": "INDIA_SEZ_RULES_NOT_APPROVED", "011": "INDIA_OIDAR_RULES_NOT_APPROVED",
                    "012": "OUTSIDE_PACK_COVERAGE", "017": "BUYER_GSTIN_UNRESOLVED", "018": "NO_APPROVED_RATE",
-                   "019": "SERVICE_RATE_NOT_CONFIRMED", "020": "SERVICE_RATE_NOT_CONFIRMED"}
+                   "019": "SERVICE_RATE_NOT_CONFIRMED", "020": "SERVICE_RATE_NOT_CONFIRMED",
+                   "023": "PLACE_OF_SUPPLY_NOT_COVERED"}
 
 
 # ── the pack ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -118,15 +119,44 @@ def test_version_two_decides_a_buyer_without_a_gstin_as_version_one(seller, pos)
     assert (one.outcome, one.explanation_code, one.components) == (two.outcome, two.explanation_code, two.components)
 
 
-@pytest.mark.parametrize("sac,held", [
-    ("998314", False), ("998311", False), ("998365", False),                      # Heading 9983
-    ("998363", True), ("998413", True), ("998431", True), ("998599", True), ("996511", True)])
-def test_only_heading_9983_has_a_confirmed_rate(sac, held):
-    """Tax Lead, 30 Dec 2026: 9984 stays held until its current text is captured; the same for any other heading."""
+RATE, PLACE = "SERVICE_RATE_NOT_CONFIRMED", "PLACE_OF_SUPPLY_NOT_COVERED"
+
+
+@pytest.mark.parametrize("sac,why", [
+    ("998314", None), ("998311", None), ("998365", None), ("998363", RATE),       # Heading 9983, print media advertising
+    ("998432", None), ("998433", None), ("998434", None), ("998439", None),       # Heading 9984, on-line content
+    ("998441", None), ("998453", None),                                           # news agency, archives
+    ("998431", RATE), ("9984", RATE),                                             # can be an e-book
+    ("998413", PLACE), ("998422", PLACE), ("998465", PLACE), ("998499", RATE),    # telecom, internet, broadcasting, unknown
+    ("998599", RATE), ("996511", RATE)])
+def test_which_service_codes_are_taxed(sac, why):
+    """Tax Lead, 30 Dec 2026: 9983 and 9984 are released, e-books stay held. Engineering holds IGST Act s 12(11) services too."""
     req = _request("MH", "KA")
     req.facts["lines"][0]["hsn_sac"] = sac
     r = IndiaGstDomesticServicesV2().determine(req)
-    assert (r.explanation_code == "SERVICE_RATE_NOT_CONFIRMED") == held and bool(r.components) != held
+    assert bool(r.components) == (why is None) and (why is None or r.explanation_code == why)
+    if why is None:
+        assert [(c.component_code, str(c.rate_percent)) for c in r.components] == [("IN-IGST", "18")]
+
+
+OWN_PLACE = "{} services in India use special place-of-supply rules that aren't set up yet (service code {}, IGST Act s 12(11))"
+#: Every code the Annexure lists in Groups 99841, 99842 and 99846 (IN-29 p.11 and p.12), then the codes held for their rate.
+HELD_SENTENCES = {
+    **{c: OWN_PLACE.format("Telecom", c) for c in ("998411", "998412", "998413", "998414", "998415", "998419")},
+    **{c: OWN_PLACE.format("Internet access and other internet telecom", c)
+       for c in ("998421", "998422", "998423", "998424", "998429")},
+    **{c: OWN_PLACE.format("Broadcasting", c) for c in ("998461", "998462", "998463", "998464", "998465", "998466")},
+    "998431": "service code 998431 can be an e-book", "9984": "service code 9984 can be an e-book",
+    "998363": "service code 998363, advertising space in print media, has another rate",
+    "998599": "no current rate is confirmed for service code 998599"}
+
+
+@pytest.mark.parametrize("sac", HELD_SENTENCES)
+def test_each_held_code_shows_its_own_sentence(sac):
+    req = _request("MH", "KA")
+    req.facts["lines"][0]["hsn_sac"] = sac
+    r = IndiaGstDomesticServicesV2().determine(req)
+    assert not r.components and HELD_SENTENCES[sac] in r.legal_reason
 
 
 def test_goods_stay_held():

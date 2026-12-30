@@ -63,7 +63,7 @@ The exemption covers the whole company, whatever it supplies (Circular 186/18/20
 
 Page: **Source register**. No Indian source is registered yet. **There is no "Approve" button for a source**: uploading the evidence records the uploader as its reviewer. The second person's check is **Compare with expected SHA-256**, which the app records but doesn't require, and the table below.
 
-The rule pack can't be validated until the first eight are captured. The last three show the start date of the rates; the pack doesn't name them, but register them too. The app's reference holds 10 characters, so they are shortened here. For each: authority `IN-CBIC`, acquisition method "Manual verified extraction", language `en`. The tier proposed is "Primary legal instrument".
+The rule pack can't be validated until the first twelve are captured. The last three show the start date of the rates; the pack doesn't name them, but register them too. The app's reference holds 10 characters, so they are shortened here. For each: authority `IN-CBIC`, acquisition method "Manual verified extraction", language `en`. The tier proposed is "Primary legal instrument".
 
 | Handoff ref | Title | Permanent URL | File to upload |
 |---|---|---|---|
@@ -75,6 +75,10 @@ The rule pack can't be validated until the first eight are captured. The last th
 | IN-11 | Notification No. 78/2020-Central Tax | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000553/ENG` | `IN-11_Notification-78-2020-CT-HSN-digits_2026-12-22.pdf` |
 | IN-15 | Notification No. 60/2020-Central Tax | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000574/ENG` | `IN-15_Notification-60-2020-CT-INV-01-schema_2026-12-22.pdf` |
 | IN-21 | CGST Rules 2017 (CBIC text to 26 December 2022) | `https://taxinformation.cbic.gov.in/api/cbic-rule-msts/download/1000006` | `IN-21_CGST-Rules-2017-CBIC-as-amended-26Dec2022_2026-12-29.pdf` |
+| IN-29 | Annexure to Notification No. 11/2017-Central Tax (Rate) | `https://cbic-gst.gov.in/hindi/pdf/central-tax-rate/Notification11-CGST-Annexure.pdf` | `IN-29_Notification-11-2017-CTR-Annexure_2026-12-29.pdf` |
+| IN-44a | Notification No. 13/2018-Central Tax (Rate) | `https://www.gstcouncil.gov.in/sites/default/files/2024-05/download_2024-05-17t160210.063.pdf` | `IN-44a_Notification-13-2018-CTR_2026-12-30.pdf` |
+| IN-45g | Notification No. 14/2018-Integrated Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1001134/ENG` | `IN-45g_Notification-14-2018-ITR_2026-12-30.pdf` |
+| IN-46f | Notification No. 13/2018-Union Territory Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1001316/ENG` | `IN-46f_Notification-13-2018-UTR_2026-12-30.pdf` |
 | IN-04-A2 | Notification No. 15/2025-Central Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010453/ENG` | `IN-04-amend-2_Notification-15-2025-CTR-wef-22Sep2025_2026-12-22.pdf` |
 | IN-09-A2 | Notification No. 15/2025-Integrated Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010456/ENG` | `IN-09-amend-2_Notification-15-2025-ITR-wef-22Sep2025_2026-12-22.pdf` |
 | IN-10-A2 | Notification No. 15/2025-Union Territory Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010459/ENG` | `IN-10-amend-2_Notification-15-2025-UTR-wef-22Sep2025_2026-12-22.pdf` |
@@ -82,7 +86,7 @@ The rule pack can't be validated until the first eight are captured. The last th
 - [ ] **Maker:** click **Register source** for each row, with the citation (document, section, page) from step 2 or from the pack's own source list.
 - [ ] **Maker:** open each source and use **Capture evidence**. Under **Redistribution permission** choose **"Restricted: internal evidence copy, not redistributed"** for every Indian source. Not "Permitted": the documents carry no such licence.
 - [ ] **Checker:** open each source. Under **Compare with expected SHA-256**, paste the value from the manifest and click **Compare**. It must say "Matches". Then fill in the table.
-- [ ] If a source was registered by mistake and has no evidence yet, retire it with a reason and register it again. A source with evidence can't be retired. **Don't start step 2 until all eleven rows are signed.**
+- [ ] If a source was registered by mistake and has no evidence yet, retire it with a reason and register it again. A source with evidence can't be retired. **Don't start step 2 until all fifteen rows are signed.**
 
 | Source | SHA-256 matches the manifest (yes / no) | Checker's name | Date |
 |---|---|---|---|
@@ -94,6 +98,10 @@ The rule pack can't be validated until the first eight are captured. The last th
 | IN-11 | | | |
 | IN-15 | | | |
 | IN-21 | | | |
+| IN-29 | | | |
+| IN-44a | | | |
+| IN-45g | | | |
+| IN-46f | | | |
 | IN-04-A2 | | | |
 | IN-09-A2 | | | |
 | IN-10-A2 | | | |
@@ -111,12 +119,13 @@ Page: **Rates & change review**. There is no Indian row to fill in: click **Stag
 
 What the originals do and don't show:
 
-- **Only Heading 9983.** The pack holds every other service code, because no current rate is confirmed for it. That includes Heading 9984 (telecommunication, broadcasting, online content). Details: IN-GAP-16.
+- **Only Headings 9983 and 9984.** The pack holds every other service code, because no current rate is confirmed for it (IN-GAP-16). The same rate rows serve both headings. For 9984 the rate is printed in the notifications of 26 July 2018, p.3, serial 22(ii): 9% (IN-44a), 18% (IN-45g), 9% (IN-46f).
+- **9984 has exceptions, which the pack holds.** E-books have another rate, so `998431` (on-line text, such as online books) and the 4-digit code `9984` are held. Telecommunication, internet access and broadcasting (codes starting 99841, 99842 and 99846) have their own place of supply rule.
 - **9983 has two exceptions.** Advertising space in print media (998363) has another rate; the pack holds it. Work for renewable energy plants belongs to serial 38, and the service code doesn't show it: keep such a company out of the pilot.
 - **The amendments held** (05/2025, 15/2025 from 22 September 2025, 06/2026 from 1 November 2026) don't change these rates. 15/2025 changes only the description of 21(ii) (IN-04-amend-2 p.5).
 - **Why 22 September 2025** (decision 6): it is the date of the newest notification held that touches serial 21(ii). It replaces the description and doesn't print the 9% or 18% again. The rates themselves are printed only in the 2017 notifications.
 - **An invoice with an earlier tax date is held**, because no rate is published for it.
-- **NOT FOUND:** some IGST and UTGST amendments between 2018 and January 2025 (IN-GAP-16). The CGST ones are complete (IN-44).
+- **No current consolidated text exists.** The rate of Heading 9984 is established by the complete chain of amendments from July 2018 to 06/2026 (IN-44, IN-45, IN-46). The accountant must confirm that method (DECISIONS.md, decisions 12, 14 and 15).
 
 For each row:
 
@@ -129,20 +138,20 @@ For each row:
 
 Page: **Rule packs**.
 
-- [ ] **Maker:** register **version 2** as a draft. Today its code hash is `20aead4b89929eb52f13327e1c34b80a2fb51d71b8cbc8edf011d138a83b1efa`. Any change to the pack changes it, so compare it with `retention.json`.
+- [ ] **Maker:** register **version 2** as a draft. Today its code hash is `e9148474084c9c4c667a8b4ed8eeae4021951d8e63c389d29c1230b6090e8b03`. Any change to the pack changes it, so compare it with `retention.json`.
 - [ ] **Maker:** attach the golden report:
 
 | Field | Value |
 |---|---|
 | Suite | `tests/test_in_b5_pack.py` |
 | Commit | The commit on `main` that was deployed |
-| Passed | `52` (check it against that CI run) |
+| Passed | `86` (check it against that CI run) |
 | Failed | `0` |
 | CI run URL | The green CI run for that code |
-| Notes | "Draft cases DRAFT-INB5-001 to 020, also run on PostgreSQL" |
+| Notes | "Draft cases DRAFT-INB5-001 to 023, also run on PostgreSQL" |
 
 - [ ] **Maker:** leave the start date empty, as for Australia. **Validate**, **Run regression**, then **Submit for approval**. The regression report has **0 cases** for India: the regression set holds only UK and Australian ones. It satisfies the app but proves nothing, so rely on the golden report.
-- [ ] **Checker:** open **Fixtures**. Nineteen can be signed. Compare each with its source line, then **Sign all pending**. 005 is not offered: it needs the SGST rate.
+- [ ] **Checker:** open **Fixtures**. Twenty-two can be signed. Compare each with its source line, then **Sign all pending**. 005 is not offered: it needs the SGST rate.
 - [ ] **Checker:** **Approve**, then **Publish** → **Publish now**. If the app says the version is not in `retention.json`, stop: row 5 above isn't done.
 - [ ] **Maker:** export the evidence from the rule pack's Evidence section.
 
@@ -169,7 +178,7 @@ The gate text is the same for all four, except gate 07. **Insert reference** off
 | Gate | Status | Evidence ref |
 |---|---|---|
 | 01 Legal authority and usage rights (required) | Passed | `IN-CBIC: CGST Act s 9(1) (IN-01a), IGST Act s 5(1) (IN-01g)` |
-| 02 Source provenance and freshness (required) | Passed | `IN-01a, IN-01g, IN-04, IN-09, IN-10, IN-11, IN-15, IN-21: captured <date>` |
+| 02 Source provenance and freshness (required) | Passed | `IN-01a, IN-01g, IN-04, IN-09, IN-10, IN-11, IN-15, IN-21, IN-29, IN-44a, IN-45g, IN-46f: captured <date>` |
 | 03 Resolution and determination tested | Passed | `Golden report tests/test_in_b5_pack.py, commit <commit>: <passed> passed, 0 failed` |
 | 04 Golden tests signed off (required) | Passed | `IN-GST-DOMESTIC-SERVICES v2: <number> fixtures signed` |
 | 05 Provider contract, SLA, failure and recovery | Not applicable | Leave empty. **Notes**: "No tax provider is used: Zoiko's own rule pack works out the tax." |
@@ -287,7 +296,8 @@ Each one must be refused with its reason, and must never show 0%.
 | Case | Reason shown |
 |---|---|
 | Product without a SAC | "the line needs a valid SAC" |
-| Product with a service code of Heading 9984, for example `998431` | "no current rate is confirmed for service code 998431" |
+| Product with service code `998431`, which can be an e-book | "service code 998431 can be an e-book" |
+| Product with a telecommunication code, for example `998413` | "Telecom services in India use special place-of-supply rules that aren't set up yet" |
 | Company whose GSTIN is of another State than the company | "The company's GSTIN is registered in …", on **Finalize** |
 | Customer outside India (export) | "… is not in the tax reference registry", or outside the pack's coverage for a country Zoiko knows |
 | Buyer marked "Buyer is an SEZ unit: Yes" (set by an Org Admin or Finance Approver) | "SEZ supply rules are not approved" |

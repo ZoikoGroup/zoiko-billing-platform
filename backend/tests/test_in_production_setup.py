@@ -82,7 +82,7 @@ def pack(db, maker, lead):
     svc.submit(actor_id=maker.id, version_id=row.id, reason="India pilot rules")
     fixtures = signable_fixtures(row, db)
     ids = [f["fixture_id"] for f in fixtures]
-    assert len(ids) == 19 and all(f["matches"] for f in fixtures), [f for f in fixtures if not f["matches"]]
+    assert len(ids) == 22 and all(f["matches"] for f in fixtures), [f for f in fixtures if not f["matches"]]
     assert "DRAFT-INB5-005" not in ids                                   # no SGST rate
     with pytest.raises(RegistryStateError, match="needs all fixtures signed"):
         svc.approve(actor_id=lead.id, version_id=row.id, reason=WHY)
@@ -94,7 +94,8 @@ def pack(db, maker, lead):
 #: The two gates that cite sources, as the page words them.
 GATE_TEXT = {
     "LEGAL_AUTHORITY_AND_USAGE_RIGHTS": "IN-CBIC: CGST Act s 9(1) (IN-01a), IGST Act s 5(1) (IN-01g)",
-    "SOURCE_PROVENANCE_AND_FRESHNESS": "IN-01a, IN-01g, IN-04, IN-09, IN-10, IN-11, IN-15, IN-21: captured 29 Dec 2026",
+    "SOURCE_PROVENANCE_AND_FRESHNESS": "IN-01a, IN-01g, IN-04, IN-09, IN-10, IN-11, IN-15, IN-21, IN-29, IN-44a, IN-45g, IN-46f: "
+                                       "captured 30 Dec 2026",
 }
 
 
