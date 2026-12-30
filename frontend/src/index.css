@@ -638,6 +638,41 @@ body {
   background: var(--ab-accent-hover);
 }
 
+/* Item 329a: chips and cards of a country, with an accent in the flag's colours (utils/countryTheme.js sets the variables).
+   Decoration only: the words and icons carry the status. */
+.flag-accent {
+  position: relative;
+  transition: transform 150ms ease, filter 150ms ease;
+}
+.flag-accent::after {
+  content: "";
+  position: absolute;
+  inset: auto 14px 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--flag-band);
+  opacity: 0;
+  pointer-events: none;
+}
+.flag-accent[data-selected="true"] {
+  background-image: linear-gradient(color-mix(in srgb, var(--flag-main) var(--flag-tint), transparent), color-mix(in srgb, var(--flag-main) var(--flag-tint), transparent));
+}
+.flag-accent[data-selected="true"]::after,
+.flag-accent:not([data-off="true"]):hover::after {
+  opacity: 1;
+}
+.flag-accent:not([data-off="true"]):hover {
+  transform: translateY(-2px);
+  filter: drop-shadow(0 5px 6px rgb(15 23 42 / 0.16));      /* not box-shadow: that would replace the focus ring */
+}
+@media (prefers-reduced-motion: reduce) {
+  .flag-accent,
+  .flag-accent:not([data-off="true"]):hover {
+    transform: none;
+    transition: none;
+  }
+}
+
 /* ── Accessibility: reduced motion (ZB-SA-CMD-003 §26) ──────────────────── */
 /* Global, not per-component: any animation/transition (attention-strip P0
    pulse, spinner spin, palette fade, hover transitions) collapses to its

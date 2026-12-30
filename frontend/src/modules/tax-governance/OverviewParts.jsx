@@ -5,7 +5,10 @@ import { AlertTriangle, ArrowRight, CheckCircle2, HelpCircle, Info, ShieldCheck 
 import { Button, EmptyState, Modal, StatCard, StatusPill } from "../../components/billing-ui";
 import { mayEditBilling } from "../../components/EditorOnly";
 import { getApproverStatus } from "../../service/userManagementService";
+import CountryFlag, { hasFlag } from "../../components/CountryFlag";
 import { placeName } from "../../utils/addressHelp";
+import { flagVars } from "../../utils/countryTheme";
+import { countryName } from "../../utils/geo";
 import { regimeIs } from "./regime";
 import CompanySetup from "./CompanySetup";
 import { pendingChange } from "./setupProgress";
@@ -160,10 +163,12 @@ export function CompanyCard({ entity, name, incomplete, setup, open, eligibility
   // The country is on the tile; the name and this line do not repeat it.
   const sub = incomplete ? "Company details needed" : regimeIs(entity.tax_regime, "GOVERNED") ? "Invoices use governed tax" : "Invoices use your manual tax rates";
   return (
-    <li className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900" data-testid={`company-${entity.id}`}>
+    <li className={`${hasFlag(country) ? "flag-accent " : ""}rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900`} style={flagVars(country)} data-testid={`company-${entity.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-sm font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{country && country !== "NA" ? country : "?"}</span>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-sm font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+            {hasFlag(country) ? <CountryFlag code={country} name={countryName(country)} width={30} /> : <span aria-hidden="true">{country && country !== "NA" ? country : "?"}</span>}
+          </span>
           <div className="min-w-0">
             <h3 className="flex flex-wrap items-center gap-2 break-words text-[17px] font-semibold text-slate-900 dark:text-slate-50">
               <span>{name}</span>

@@ -129,6 +129,19 @@ def test_323_automatic_tax_shows_the_code_and_the_published_rate(w):
     assert "no approved tax code yet" in w["client"].get(f"{P}/{new}/tax-info").json()["automatic_tax"]["text"]
 
 
+def code_of(w, code):
+    from app.modules.tax.policy_service import active_code_set
+
+    return next(c for c in active_code_set(w["db"]).codes if c.code == code)
+
+
+def test_323_a_country_with_several_time_zones_still_shows_its_rate(w, monkeypatch):
+    from app.modules.tax import product_tax_info, registry_service
+
+    monkeypatch.setattr(registry_service, "jurisdiction_local_today", lambda _where: None)       # as for Australia
+    assert product_tax_info.published_rate(w["db"], "GB", code_of(w, "DIG"))["rate"] == "20%"
+
+
 def test_323_a_company_that_asked_to_move_counts_and_a_manual_one_does_not(w):
     uk = seller(w)
     for e in w["db"].query(SellerLegalEntity).filter_by(organization_id=w["org"].id):

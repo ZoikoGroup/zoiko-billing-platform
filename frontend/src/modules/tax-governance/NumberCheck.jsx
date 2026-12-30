@@ -14,7 +14,7 @@ const PLACE = { GB: "HMRC's VAT number checker", AU: "ABN Lookup" };
 const RESULTS = [{ value: "valid", label: "The number is valid" }, { value: "not_valid", label: "The number is not valid" }, { value: "review", label: "Unclear: needs another look" }];
 export const placeOf = (r) => PLACE[String(r.country_code || r.jurisdiction_code || "").split("-")[0]] || null;
 
-function CheckForm({ registration, onClose, onDone }) {
+export function CheckForm({ registration, onClose, onDone }) {
   const id = useId();
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ checked_on: today, result: "", name: "", address: "", file: null });

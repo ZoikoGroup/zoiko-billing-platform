@@ -2516,11 +2516,11 @@ class CountrySetupBulk(_CSModel):
 
 @router.get("/country-setup/countries", summary="Countries this setup offers, with their status")
 def country_setup_countries(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
-    from app.modules.tax import country_setup
+    from app.modules.tax import country_setup, country_summary
 
-    seen = country_setup.progress(db, organization_id)
-    return {"items": [{**c, "progress": seen["countries"].get(c["country"])} for c in country_setup.list_countries(db)],
-            "resume": seen["resume"]}
+    seen, rows = country_setup.progress(db, organization_id), country_setup.list_countries(db)
+    return {"items": [{**c, "progress": seen["countries"].get(c["country"])} for c in rows], "resume": seen["resume"],
+            "others": country_summary.other_countries(db, organization_id, rows, seen["countries"])}
 
 
 @router.get("/country-setup/companies", summary="Setup progress of every company, the same seven steps as Set up a country")
@@ -2572,9 +2572,10 @@ def country_setup_ask_to_open(data: CountrySetupAsk, db: Session = Depends(get_d
 @router.get("/country-setup/{country}", summary="Setup progress for one country and company")
 def country_setup_detail(country: str, seller_entity_id: Optional[int] = Query(None), db: Session = Depends(get_db),
                          organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    from app.modules.tax import country_setup
+    from app.modules.tax import country_setup, country_summary
 
-    return country_setup.detail(db, organization_id, country, seller_entity_id, current_user)
+    found = country_setup.detail(db, organization_id, country, seller_entity_id, current_user)
+    return {**found, "summary": country_summary.build(db, organization_id, found)}
 
 
 @router.post("/country-setup/{country}/registration", summary="Record the company's tax number (step 3)",

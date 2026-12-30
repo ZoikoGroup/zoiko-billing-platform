@@ -3,6 +3,7 @@ organization's setting, and, where the company that sells it is on automatic tax
 rate that code gives. Read only: nothing here is used to work out an invoice's tax."""
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Optional
 
@@ -49,9 +50,9 @@ def published_rate(db: Session, country: Optional[str], tax_code) -> Optional[di
     if country not in COUNTRIES:
         return None
     where, _tax_type = _refs(db, country)
-    today = jurisdiction_local_today(where) if where is not None else None
-    if today is None:
+    if where is None:
         return None
+    today = jurisdiction_local_today(where) or date.today()        # Australia spans several time zones, so it has no single "today"
     rows = db.query(TaxRulePackVersion).filter(TaxRulePackVersion.code == COUNTRIES[country]["rule_pack"],
                                                TaxRulePackVersion.status == PlatformVersionStatus.ACTIVE).all()
     active = next((r for r in rows if engines.pack_in_range(r, today)), None)

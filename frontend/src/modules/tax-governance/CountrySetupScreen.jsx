@@ -3,24 +3,28 @@ import DateInput from "../../components/DateInput";
 import FullLabelSelect from "../../components/FullLabelSelect";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { Check, ChevronDown, Clock, Lock, Plus } from "lucide-react";
+import { Ban, Check, CheckCircle2, ChevronDown, CircleDashed, Clock, Lock, Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, ReasonButton, Select } from "../../components/billing-ui";
 import { formatDisplayDate } from "../../utils/billing-helpers";
-import { InlineError, MUTED, STRONG } from "../tax-control-center/shared";
+import { InlineError } from "../tax-control-center/shared";
 import {
   AU_TERRITORIES, UK_NATIONS, callingCode, companyStatesFor, emailProblem, nextShortCode, possibleDuplicate, postcodeField, postcodeWarning, suggestedLegalName,
   withCallingCode,
 } from "../../utils/addressHelp";
 import { phoneInput, phoneProblem } from "../../utils/phone-rules";
 import { countryName, suggestedTimezone, timezoneOptions } from "../../utils/geo";
+import CountryFlag from "../../components/CountryFlag";
 import { actionsChanged } from "../../service/myActionsService";
+import { onNewNotifications } from "../../service/notificationsLive";
+import { flagVars } from "../../utils/countryTheme";
 import AddressAssist, { Suggest } from "./AddressAssist";
 import { canPropose, describeError, isOrgAdmin, SectionTitle } from "./common";
 import {
   askToOpenSetup, confirmSetupCustomers, createLegalEntity, getCountrySetup, listSetupCountries, listSetupTaxCodes, proposeSetupProducts,
   recordSetupRegistration, requestSetupSaleTypes, setEntityNumbering, updateLegalEntity,
 } from "./governanceService";
+import CountrySummary, { OtherCountries, doneText, waitingText } from "./CountrySummary";
 import MigrationPanel from "./MigrationPanel";
 import { CHECK_DAY_WARNING, EFFECTIVE_DATE_HINT, effectiveDateLabel, looksLikeCheckDay } from "./registrationDate";
 import { applyOldCountry } from "./smartHelpService";
@@ -29,10 +33,18 @@ import { applyOldCountry } from "./smartHelpService";
  * product tax codes, customer tax addresses, then the request to switch governed tax on. Every step calls the existing
  * services, so each request still waits for the people who must approve it. Nothing here approves or switches on. */
 
+/** While somebody else has a step, the page looks again this often (item 329). */
+const LIVE_MS = 20000;
+// The inside of a step is always a white panel, so its text does not turn light in dark mode.
+const STRONG = "text-slate-900";
+const MUTED = "text-slate-600";
+const CARD = "rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900";
+const HEAD = "text-slate-900 dark:text-slate-100";
+
 const STATUS = {
-  ready: { word: "Ready", tone: "bg-emerald-100 text-emerald-900" },
-  preparing: { word: "Preparing", tone: "bg-amber-100 text-amber-900" },
-  not_available: { word: "Not available yet", tone: "bg-slate-100 text-slate-800" },
+  ready: { word: "Ready", tone: "bg-emerald-100 text-emerald-900", Icon: Plus },
+  preparing: { word: "Preparing", tone: "bg-amber-100 text-amber-900", Icon: Clock },
+  not_available: { word: "Not available yet", tone: "bg-slate-100 text-slate-800", Icon: Ban },
 };
 const SALE_STATE = {
   not_requested: "Not requested", waiting: "Waiting for approval", approved: "Approved", rejected: "Rejected",
@@ -47,11 +59,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 function Chip({ status }) {
   const s = STATUS[status] || STATUS.not_available;
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${s.tone}`}>{s.word}</span>;
+  return <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${s.tone}`}><s.Icon size={12} aria-hidden="true" />{s.word}</span>;
 }
 
 // Which step is open. The step to work on next opens by itself; any step can be opened or closed by its header.
-const StepsContext = createContext({ active: 1, isOpen: () => true, toggle: () => {} });
+const StepsContext = createContext({ active: 1, isOpen: () => true, toggle: () => {}, timeline: null, compact: false, canEdit: false });
 
 const MARKER = {
   done: "bg-emerald-600 text-white",
@@ -69,29 +81,33 @@ const BADGE = {
 };
 
 function Step({ n, title, done, waiting, locked = false, summary, children, id }) {
-  const { active, isOpen, toggle } = useContext(StepsContext);
-  const state = done ? "done" : waiting ? "waiting" : locked ? "locked" : n === active ? "active" : "todo";
+  const { active, isOpen, toggle, timeline, compact, canEdit } = useContext(StepsContext);
+  const now = timeline?.find((t) => t.n === n);               // item 329: what it needs, who has it and since when, from the server
+  const state = done ? "done" : waiting || now?.state === "waiting" ? "waiting" : locked ? "locked" : n === active ? "active" : "todo";
   const open = isOpen(n);
   const bodyId = `${id}-s${n}-body`;
   const [word, badge] = BADGE[state];
+  const line = state === "waiting" && now?.waits_for ? waitingText(now) : state === "done" ? (compact && now ? doneText(now) : summary) : now?.need || summary;
+  const button = !open && !done && !compact && canEdit && now?.state === "todo" ? now.button : null;
   return (
     <section aria-labelledby={`${id}-s${n}`} data-testid={`setup-step-${n}`}
-      className={`scroll-mt-20 rounded-xl border bg-white shadow-sm transition-shadow ${state === "active" ? "border-blue-300 shadow-md" : "border-slate-200"}`}>
+      className={compact ? "scroll-mt-20" : `scroll-mt-20 rounded-xl border bg-white shadow-sm transition-shadow dark:bg-slate-900 ${state === "active" ? "border-blue-300 shadow-md dark:border-blue-500" : "border-slate-200 dark:border-slate-700"}`}>
       <h3 id={`${id}-s${n}`} className="m-0">
         <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => toggle(n)}
-          className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
-          <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${MARKER[state]}`}>
+          className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-4 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 dark:hover:bg-slate-800 dark:focus-visible:ring-blue-300 ${compact ? "py-2" : "py-3"}`}>
+          <span aria-hidden="true" className={`flex ${compact ? "h-6 w-6" : "h-8 w-8"} shrink-0 items-center justify-center rounded-full text-sm font-semibold ${MARKER[state]}`}>
             {state === "done" ? <Check size={16} /> : state === "waiting" ? <Clock size={16} /> : state === "locked" ? <Lock size={14} /> : n}
           </span>
           <span className="min-w-0 flex-1">
-            <span className={`block text-sm font-semibold ${STRONG}`}><span className="sr-only">Step {n}: </span>{title}</span>
-            {summary && <span className="block truncate text-xs font-normal text-slate-500">{summary}</span>}
+            <span className={`block text-sm font-semibold ${HEAD}`}><span className="sr-only">Step {n}: </span>{title}</span>
+            {line && <span data-testid={`step-line-${n}`} className={`block text-xs ${state === "waiting" ? "break-words font-medium text-amber-900 dark:text-amber-200" : `${state === "done" ? "truncate" : "break-words"} font-normal text-slate-600 dark:text-slate-300`}`}>{line}</span>}
           </span>
           <span className={`hidden shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset sm:inline-flex ${badge}`}>{word}</span>
           <ChevronDown size={18} aria-hidden="true" className={`shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
       </h3>
-      <div id={bodyId} className={open ? "space-y-3 border-t border-slate-100 px-4 pb-4 pt-3 text-sm sm:pl-[3.75rem]" : "hidden"}>
+      {button && <div className="px-4 pb-3 sm:pl-[3.75rem]"><Button size="sm" className="min-h-11 w-full sm:min-h-0 sm:w-auto" onClick={() => toggle(n)}>{button}</Button></div>}
+      <div id={bodyId} className={open ? "space-y-3 rounded-b-xl border-t border-slate-100 bg-white px-4 pb-4 pt-3 text-sm text-slate-900 sm:pl-[3.75rem]" : "hidden"}>
         {children}
       </div>
     </section>
@@ -101,10 +117,10 @@ function Step({ n, title, done, waiting, locked = false, summary, children, id }
 function Progress({ done, total }) {
   const pct = Math.round((done / total) * 100);
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" data-testid="setup-progress">
+    <div className={`p-4 ${CARD}`} data-testid="setup-progress">
       <div className="flex items-center justify-between text-sm">
-        <span className={`font-medium ${STRONG}`}>{done === total ? "Setup complete" : `${done} of ${total} steps complete`}</span>
-        <span className="text-slate-500">{pct}%</span>
+        <span className={`font-medium ${HEAD}`}>{done === total ? "Setup complete" : `${done} of ${total} steps complete`}</span>
+        <span className="text-slate-600 dark:text-slate-300">{pct}%</span>
       </div>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Setup progress"
         aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
@@ -149,12 +165,15 @@ function CountrySwitcher({ countries, country, open, onChoose, onAnother }) {
       {shown.map((c) => {
         const on = c.country === country;
         const done = Boolean(at(c)?.finished);
+        const Icon = done ? CheckCircle2 : at(c) ? CircleDashed : c.status === "ready" ? Plus : Clock;
         return (
-          <button key={c.country} type="button" aria-current={on ? "true" : undefined} onClick={() => onChoose(c)}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:min-h-9 ${
-              on ? "border-blue-700 bg-blue-50 font-semibold text-blue-950" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}>
-            {done ? <Check size={14} aria-hidden="true" className="text-emerald-700" /> : null}
-            <span>{c.name}</span><span className="text-xs font-normal text-slate-600">· {word(c)}</span>
+          <button key={c.country} type="button" aria-current={on ? "true" : undefined} data-selected={on || undefined} onClick={() => onChoose(c)} style={flagVars(c.country)}
+            className={`flag-accent inline-flex min-h-11 items-center gap-2 rounded-full border bg-white px-3 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:bg-slate-900 dark:text-slate-100 dark:focus-visible:ring-blue-300 sm:min-h-9 ${
+              on ? "border-slate-500 font-semibold dark:border-slate-400" : "border-slate-300 dark:border-slate-600"}`}>
+            <CountryFlag code={c.country} name={c.name} />
+            <span>{c.name}</span>
+            <span className="inline-flex items-center gap-1 text-xs font-normal text-slate-700 dark:text-slate-200">·<Icon size={13} aria-hidden="true" className={done ? "text-emerald-700 dark:text-emerald-400" : undefined} /> {word(c)}</span>
+            {on ? <Check size={14} aria-hidden="true" data-testid="chosen" /> : null}
           </button>
         );
       })}
@@ -169,19 +188,19 @@ function CountrySwitcher({ countries, country, open, onChoose, onAnother }) {
 function WhatsLeft({ left, onGo }) {
   if (!left) return null;
   return (
-    <section aria-labelledby="whats-left" data-testid="whats-left" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h3 id="whats-left" className={`text-sm font-semibold ${STRONG}`}>{left.length ? `What's left (${left.length})` : "Nothing left to do"}</h3>
+    <section aria-labelledby="whats-left" data-testid="whats-left" className={`p-4 ${CARD}`}>
+      <h3 id="whats-left" className={`text-sm font-semibold ${HEAD}`}>{left.length ? `What's left (${left.length})` : "Nothing left to do"}</h3>
       {left.length === 0 ? <p className={`mt-1 text-sm ${MUTED}`}>This company is set up. Open any step to look at it.</p> : (
-        <ul className="mt-2 divide-y divide-slate-100">
+        <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-700">
           {left.map((x) => (
             <li key={x.key} data-testid={`left-${x.key}`} className="flex flex-col gap-2 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
               <span className="min-w-0">
-                <span className={`block break-words ${STRONG}`}>{x.label}</span>
-                {x.waits_for ? <span className="block text-xs font-medium text-amber-900">Waiting for: {x.waits_for}</span>
-                  : <span className="block text-xs text-slate-600">You can do this now · step {x.step}</span>}
-                {x.advice ? <span className="block text-xs text-slate-700">{x.advice}</span> : null}
+                <span className={`block break-words ${HEAD}`}>{x.label}</span>
+                {x.waits_for ? <span className="block text-xs font-medium text-amber-900 dark:text-amber-200">Waiting for: {x.waits_for}</span>
+                  : <span className="block text-xs text-slate-600 dark:text-slate-300">You can do this now · step {x.step}</span>}
+                {x.advice ? <span className="block text-xs text-slate-700 dark:text-slate-200">{x.advice}</span> : null}
               </span>
-              <Button size="sm" variant={x.waits_for ? "secondary" : "primary"} className="shrink-0" onClick={() => onGo(x.step)}>{x.button}</Button>
+              {x.waits_for ? null : <Button size="sm" variant="primary" className="min-h-11 shrink-0 sm:min-h-0" onClick={() => onGo(x.step)}>{x.button}</Button>}
             </li>
           ))}
         </ul>
@@ -209,22 +228,50 @@ export function CountrySetupScreen({ user }) {
   useEffect(() => {
     listSetupCountries().then((r) => {
       setCountries(r.items || []);
+      setOthers(r.others || null);
       // Item 73: open where the person left off: the company in the link, or else the one last worked on.
       const at = startAt(r, params);
       if (at) { setCountry(at.country); setEntityId(String(at.seller_entity_id || "")); }
       const step = Number(params.get("step"));
       if (at && step >= 1 && step <= 7) { setOpened({ [step]: true }); setLinkedStep(step); }
       // Item 203: nothing left in this country, so the list to pick the next one is open.
-      else if (at && (r.items || []).find((c) => c.country === at.country)?.progress?.finished) setOpened({ 1: true });
+      else if (at && (r.items || []).find((c) => c.country === at.country)?.progress?.finished && !r.others) setOpened({ 1: true });
     }).catch((e) => setError(describeError(e, "Countries could not be loaded.")));
   }, [visit]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const shownFor = useRef("");                                // an answer for a country or company that was left is dropped
+  shownFor.current = `${country}:${entityId}`;
   const load = useCallback(() => {
     if (!country) { setData(null); return; }
-    getCountrySetup(country, entityId || undefined).then(setData).catch((e) => setError(describeError(e, "The setup could not be loaded.")));
+    const mine = `${country}:${entityId}`;
+    getCountrySetup(country, entityId || undefined).then((d) => { if (shownFor.current === mine) setData(d); })
+      .catch((e) => { if (shownFor.current === mine) setError(describeError(e, "The setup could not be loaded.")); });
   }, [country, entityId]);
   useEffect(() => { load(); }, [load, reload]);
   const refresh = () => { setReload((n) => n + 1); actionsChanged(); };
-  const choose = (c) => { setCountry(c.country); setEntityId(String(c.progress?.seller_entity_id || "")); setOpened({}); setError(null); };
+  // Item 329: while a step waits for somebody else the page looks again by itself, and at once when a notification arrives.
+  const [news, setNews] = useState("");
+  const latest = useRef(null);
+  latest.current = data;
+  const waiting = Boolean(data?.left?.some((x) => x.waits_for));
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const mine = `${country}:${entityId}`;
+    const look = async () => {
+      if (document.hidden) return;
+      let next;
+      try { next = await getCountrySetup(country, entityId || undefined); } catch { return; }      // the next look tries again
+      const before = latest.current;
+      if (shownFor.current !== mine || JSON.stringify(next) === JSON.stringify(before)) return;
+      const doneNow = (next.summary?.timeline || []).filter((t) => t.state === "done" && before?.summary?.timeline?.find((b) => b.n === t.n)?.state !== "done");
+      setData(next);
+      if (doneNow.length) { setNews(`${doneNow.map((t) => t.label).join(", ")}: done.`); actionsChanged(); }
+    };
+    const timer = setInterval(look, LIVE_MS);
+    const off = onNewNotifications(look);
+    document.addEventListener("visibilitychange", look);
+    return () => { clearInterval(timer); off(); document.removeEventListener("visibilitychange", look); };
+  }, [waiting, country, entityId]);
+  const choose = (c) => { setCountry(c.country); setEntityId(String(c.progress?.seller_entity_id || "")); setOpened({}); setError(null); setPicking(false); };
   const root = useRef(null);
   const goTo = (n) => {
     setOpened((o) => ({ ...o, [n]: true }));
@@ -262,19 +309,38 @@ export function CountrySetupScreen({ user }) {
   ].filter(Boolean).length;
   const active = settled.findIndex((x) => !x) + 1 || 7;
   const [opened, setOpened] = useState({});
-  const isOpen = (n) => opened[n] ?? n === active;
-  const toggle = (n) => setOpened((o) => ({ ...o, [n]: !(o[n] ?? n === active) }));
+  // Item 329: once automatic tax is on, the summary is the page and the steps fold into a timeline.
+  const summary = data?.summary?.automatic || data?.summary?.complete ? data.summary : null;
+  const isOpen = (n) => opened[n] ?? (!summary && n === active);
+  const toggle = (n) => setOpened((o) => ({ ...o, [n]: !isOpen(n) }));
+  const [others, setOthers] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const another = () => {
+    if (!others) { goTo(1); return; }
+    setPicking(true);
+    requestAnimationFrame(() => {
+      const el = root.current?.querySelector('[data-testid="other-countries"]');
+      el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      el?.focus?.({ preventScroll: true });
+    });
+  };
 
   return (
-    <StepsContext.Provider value={{ active, isOpen, toggle }}>
+    <StepsContext.Provider value={{ active, isOpen, toggle, timeline: data?.summary?.timeline, compact: Boolean(summary), canEdit: editable }}>
     <div ref={root} className="mx-auto max-w-4xl space-y-4" data-testid="country-setup">
       <SectionTitle id={`${id}-title`} title="Set up a country">
         Set up a company once, and every invoice gets the right tax automatically. Nothing changes for your invoices until
         the final step is approved.
       </SectionTitle>
-      {countries?.length > 0 && <CountrySwitcher countries={countries} country={country} open={data?.company ? { done: doneCount, total: 7, finished: doneCount === 7 } : null} onChoose={choose} onAnother={() => goTo(1)} />}
-      {country && <Progress done={doneCount} total={7} />}
-      {steps && <WhatsLeft left={data.left} onGo={goTo} />}
+      {countries?.length > 0 && <CountrySwitcher countries={countries} country={country} open={data?.company ? { done: doneCount, total: 7, finished: doneCount === 7 } : null} onChoose={choose} onAnother={another} />}
+      <p role="status" data-testid="setup-news" className="sr-only">{news}</p>
+      {picking && !summary && others && <OtherCountries items={others} onChoose={choose} />}
+      {summary ? <CountrySummary data={data} canEdit={editable} isAdmin={admin} onGo={goTo} onDone={refresh} /> : (
+        <>
+          {country && <Progress done={doneCount} total={7} />}
+          {steps && <WhatsLeft left={data.left} onGo={goTo} />}
+        </>
+      )}
       {!editable && (
         <p role="note" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
           You can see this setup. Only an organization admin or a billing admin can change it.
@@ -282,6 +348,8 @@ export function CountrySetupScreen({ user }) {
       )}
       <InlineError message={error} />
 
+      <div className={summary ? `divide-y divide-slate-100 dark:divide-slate-700 ${CARD}` : "space-y-4"} data-testid="setup-steps">
+      {summary && <h3 className={`px-4 py-3 text-sm font-semibold ${HEAD}`}>The 7 setup steps</h3>}
       <Step n={1} id={id} title="Choose the country" done={!!chosen && chosen.status !== "not_available"}
         summary={chosen ? `${chosen.name} · ${(STATUS[chosen.status] || STATUS.not_available).word}` : "Where the company is registered for tax"}>
         {!countries ? <p role="status">Loading countries…</p> : (
@@ -292,12 +360,13 @@ export function CountrySetupScreen({ user }) {
                 const off = c.status === "not_available";
                 return (
                   <li key={c.country}>
-                    <label className={`flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-lg border p-3 transition-colors ${
-                      country === c.country ? "border-blue-600 bg-blue-50/60 ring-2 ring-blue-200" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"} ${off ? "cursor-not-allowed opacity-60 hover:bg-transparent" : ""}`}>
+                    <label style={flagVars(c.country)} data-off={off || undefined} data-selected={country === c.country || undefined}
+                      className={`flag-accent flex min-h-12 items-center justify-between gap-2 rounded-lg border bg-white p-3 focus-within:ring-2 focus-within:ring-blue-600 ${country === c.country ? "border-slate-500" : "border-slate-200"} ${off ? "cursor-not-allowed" : "cursor-pointer"}`}>
                       <span className="flex items-center gap-2">
                         <input type="radio" name={`${id}-country`} value={c.country} checked={country === c.country} disabled={off}
                           onChange={() => choose(c)} />
-                        <span className={`font-medium ${STRONG}`}>{c.name}
+                        <CountryFlag code={c.country} name={c.name} />
+                        <span className={`font-medium ${off ? "text-slate-600" : STRONG}`}>{c.name}
                           {c.progress && <span className="block text-xs font-normal text-slate-600">{progressText(c.progress)} · {c.progress.company}</span>}
                         </span>
                       </span>
@@ -333,6 +402,8 @@ export function CountrySetupScreen({ user }) {
           )}
         </>
       )}
+      </div>
+      {summary && others && <OtherCountries items={others} onChoose={choose} />}
     </div>
     </StepsContext.Provider>
   );

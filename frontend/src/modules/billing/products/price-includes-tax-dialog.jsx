@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Button, Modal } from "../../../components/billing-ui";
 
 /** Item 321: "Set price includes tax" for the products selected on the Product List. */
-export default function PriceIncludesTaxDialog({ count, busy, onApply, onClose }) {
-  const [value, setValue] = useState(null);
+export default function PriceIncludesTaxDialog({ count, busy, error = null, initial = null, onApply, onClose }) {
+  const [value, setValue] = useState(initial);
   const option = (v, label, help) => (
     <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm">
       <input type="radio" name="price-includes-tax" checked={value === v} onChange={() => setValue(v)} className="mt-0.5" />
@@ -19,6 +19,7 @@ export default function PriceIncludesTaxDialog({ count, busy, onApply, onClose }
         {option(true, "Yes", "Tax is already inside the price.")}
         {option(false, "No", "Tax is added on top of the price.")}
       </div>
+      {error ? <p role="alert" className="mt-3 text-sm text-red-800">{error}</p> : null}
     </Modal>
   );
 }

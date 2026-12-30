@@ -86,7 +86,7 @@ function renderWizard(props = {}) {
   const onClose = props.onClose || vi.fn();
   const onCreated = props.onCreated || vi.fn();
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[props.url || "/billing/invoices/create"]}>
       <CreateInvoiceWizard {...props} onClose={onClose} onCreated={onCreated} />
     </MemoryRouter>
   );
@@ -204,6 +204,13 @@ describe("CreateInvoiceWizard: issuing company (R2-10)", () => {
     expect(screen.queryByLabelText(/issuing company/i)).not.toBeInTheDocument();
     const payload = await finishAndSave();
     expect(payload).not.toHaveProperty("seller_entity_id");
+  });
+
+  it.each([["3", "3"], ["99", "2"]])("a link that names company %s starts on company %s; one that is not here is ignored (item 329)", async (named, starts) => {
+    mockListLegalEntities.mockResolvedValue({ items: [E(1), E(2, { is_default: true }), E(3)] });
+    renderWizard({ url: `/billing/invoices/create?company=${named}` });
+    await goToDetailsStep();
+    await waitFor(() => expect(screen.getByLabelText(/issuing company/i)).toHaveValue(starts));
   });
 
   it("is shown with several entities, defaults to the default one and sends the chosen id", async () => {
