@@ -4,17 +4,17 @@
 
 ## Stop: what must be settled first
 
-Don't start step 1 until every row is done.
+Don't start step 1 until every row marked OPEN is done. The Tax Lead's decisions of 30 December 2026 are in `DEC-2026-12-29-IN-B5`. They are DRAFT: an Indian chartered accountant must confirm them before any real Indian invoice.
 
 | # | What | Who | Why it stops the setup |
 |---|---|---|---|
-| 1 | Place of supply for a registered buyer (question 1 in `DEC-2026-12-29-IN-B5`) | Tax Lead | It decides IGST or CGST + SGST/UTGST. Another choice than today's changes the pack's code and its hash |
-| 2 | Rounding to paise or to the rupee (question 2) | Tax Lead | The same: it is part of the pack |
-| 3 | The SGST rate notification of the pilot company's State (question 3) | Tax Lead names the State; Rugvedh captures it | Without it, every sale within a State is held |
-| 4 | Redistribution permission for the Indian documents (question 4) | Tax Lead | The app refuses a rate whose source is "Unknown", and a rule pack whose source is "Denied" |
-| 5 | Version 2 added to `retention.json` with its code hash, in a reviewed pull request | Rugvedh, Tax Lead | **Publish** is refused without it |
-| 6 | The India B5 pull request is merged and deployed | Tax Lead | The deploy loads India's authority `IN-CBIC` and the four tax components. It also lets a digital product carry a SAC: before it, every software invoice would be held |
-| 7 | The invoice and credit note PDFs print everything rules 46 and 53(1A) ask for (IN-GAP-19) | Tax Lead decides, Rugvedh builds | They leave out the place of supply with its State, the reverse charge statement, and the rate and split of the tax on a credit note. Steps 1 to 6 can be tested without this; **a real company can't go live** |
+| 1 | DECIDED: a buyer with a GSTIN is taxed by the State of that GSTIN, only when it is verified | Done | It decides IGST or CGST + SGST/UTGST |
+| 2 | DECIDED: rounding stays at 2 decimals per line | Done | It is part of the pack |
+| 3 | OPEN, but doesn't stop step 1: the SGST rate notification of the pilot company's State. There is no Indian pilot company yet | Tax Lead names the State; Rugvedh captures it | Without it, every sale within a State is held |
+| 4 | **OPEN, before step 2 only:** legal confirms the wording "Internal evidence copy, not redistributed". The sources can be captured now | Tax Lead | No Indian rate may be **approved in production** before this (IN-GAP-17) |
+| 5 | OPEN: version 2 added to `retention.json` with its code hash, in a reviewed pull request | Rugvedh, Tax Lead | **Publish** is refused without it |
+| 6 | OPEN: the pull request with these decisions is merged and deployed (#254 is merged) | Tax Lead | The deploy loads India's authority `IN-CBIC` and the four tax components, and the pack with the decisions |
+| 7 | The Indian invoice and credit note layout (IN-GAP-19), in the same pull request as the decisions | Built; the Tax Lead reviews it | **A real company can't go live** without it |
 
 E-invoicing stays **off** for the pilot. Don't switch on `india_einvoice_inv01_v12` or live e-invoicing.
 
@@ -63,7 +63,7 @@ The exemption covers the whole company, whatever it supplies (Circular 186/18/20
 
 Page: **Source register**. No Indian source is registered yet. **There is no "Approve" button for a source**: uploading the evidence records the uploader as its reviewer. The second person's check is **Compare with expected SHA-256**, which the app records but doesn't require, and the table below.
 
-The rule pack can't be validated until all eight are captured. For each: authority `IN-CBIC`, acquisition method "Manual verified extraction", language `en`. The tier proposed is "Primary legal instrument".
+The rule pack can't be validated until the first eight are captured. The last three show the start date of the rates; the pack doesn't name them, but register them too. The app's reference holds 10 characters, so they are shortened here. For each: authority `IN-CBIC`, acquisition method "Manual verified extraction", language `en`. The tier proposed is "Primary legal instrument".
 
 | Handoff ref | Title | Permanent URL | File to upload |
 |---|---|---|---|
@@ -75,11 +75,14 @@ The rule pack can't be validated until all eight are captured. For each: authori
 | IN-11 | Notification No. 78/2020-Central Tax | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000553/ENG` | `IN-11_Notification-78-2020-CT-HSN-digits_2026-12-22.pdf` |
 | IN-15 | Notification No. 60/2020-Central Tax | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000574/ENG` | `IN-15_Notification-60-2020-CT-INV-01-schema_2026-12-22.pdf` |
 | IN-21 | CGST Rules 2017 (CBIC text to 26 December 2022) | `https://taxinformation.cbic.gov.in/api/cbic-rule-msts/download/1000006` | `IN-21_CGST-Rules-2017-CBIC-as-amended-26Dec2022_2026-12-29.pdf` |
+| IN-04-A2 | Notification No. 15/2025-Central Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010453/ENG` | `IN-04-amend-2_Notification-15-2025-CTR-wef-22Sep2025_2026-12-22.pdf` |
+| IN-09-A2 | Notification No. 15/2025-Integrated Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010456/ENG` | `IN-09-amend-2_Notification-15-2025-ITR-wef-22Sep2025_2026-12-22.pdf` |
+| IN-10-A2 | Notification No. 15/2025-Union Territory Tax (Rate) | `https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010459/ENG` | `IN-10-amend-2_Notification-15-2025-UTR-wef-22Sep2025_2026-12-22.pdf` |
 
 - [ ] **Maker:** click **Register source** for each row, with the citation (document, section, page) from step 2 or from the pack's own source list.
-- [ ] **Maker:** open each source and use **Capture evidence**. Set the **Redistribution permission** the Tax Lead decided (question 4).
+- [ ] **Maker:** open each source and use **Capture evidence**. Under **Redistribution permission** choose **"Restricted: internal evidence copy, not redistributed"** for every Indian source. Not "Permitted": the documents carry no such licence.
 - [ ] **Checker:** open each source. Under **Compare with expected SHA-256**, paste the value from the manifest and click **Compare**. It must say "Matches". Then fill in the table.
-- [ ] If a source was registered by mistake and has no evidence yet, retire it with a reason and register it again. A source with evidence can't be retired. **Don't start step 2 until all eight rows are signed.**
+- [ ] If a source was registered by mistake and has no evidence yet, retire it with a reason and register it again. A source with evidence can't be retired. **Don't start step 2 until all eleven rows are signed.**
 
 | Source | SHA-256 matches the manifest (yes / no) | Checker's name | Date |
 |---|---|---|---|
@@ -91,6 +94,9 @@ The rule pack can't be validated until all eight are captured. For each: authori
 | IN-11 | | | |
 | IN-15 | | | |
 | IN-21 | | | |
+| IN-04-A2 | | | |
+| IN-09-A2 | | | |
+| IN-10-A2 | | | |
 
 ## 2. Rates (DRAFT)
 
@@ -98,17 +104,19 @@ Page: **Rates & change review**. There is no Indian row to fill in: click **Stag
 
 | Component | Rate % | Valid from | Legal source | Quote and page |
 |---|---|---|---|---|
-| `IN-IGST` | `18` | 1 July 2017 | IN-09 | p.9, serial 21(ii), Heading 9983: "Other professional, technical and business services other than (i) above. 18"; serial 22, Heading 9984: "18". Start, p.14: "1st day of July, 2017" |
-| `IN-CGST` | `9` | 1 July 2017 | IN-04 | p.9, serials 21(ii) and 22: "9". Start, p.14 |
-| `IN-UTGST` | `9` | 1 July 2017 | IN-10 | p.9, serials 21(ii) and 22: "9". Start, p.14 |
-| `IN-SGST` | **NOT FOUND** | **NOT FOUND** | The State's own notification | **Don't enter it.** The central notifications don't set it. Waits for question 3 |
+| `IN-IGST` | `18` | 22 September 2025 | IN-09 | p.9, serial 21(ii), Heading 9983: "Other professional, technical and business services other than (i) above. 18" Start, IN-09-A2 p.1: "with effect from the 22nd day of September, 2025" |
+| `IN-CGST` | `9` | 22 September 2025 | IN-04 | p.9, serial 21(ii): "9". Start, IN-04-A2 p.1 |
+| `IN-UTGST` | `9` | 22 September 2025 | IN-10 | p.9, serial 21(ii): "9". Start, IN-10-A2 p.1 |
+| `IN-SGST` | **NOT FOUND** | **NOT FOUND** | The State's own notification | **Don't enter it.** The central notifications don't set it. Waits for a pilot company (decision 3) |
 
 What the originals do and don't show:
 
-- **Only Headings 9983 and 9984.** Other service headings have other rates in the same table. A product outside 9983 and 9984 needs its own check before it gets the general rate.
-- **9983 has an exception.** Serial 21(i), advertising space in print media, is 2.5% CGST and 5% IGST. Don't sell it under the general code.
+- **Only Heading 9983.** The pack holds every other service code, because no current rate is confirmed for it. That includes Heading 9984 (telecommunication, broadcasting, online content). Details: IN-GAP-16.
+- **9983 has two exceptions.** Advertising space in print media (998363) has another rate; the pack holds it. Work for renewable energy plants belongs to serial 38, and the service code doesn't show it: keep such a company out of the pilot.
 - **The amendments held** (05/2025, 15/2025 from 22 September 2025, 06/2026 from 1 November 2026) don't change these rates. 15/2025 changes only the description of 21(ii) (IN-04-amend-2 p.5).
-- **NOT FOUND:** the amendments between 2017 and 2024. That the rates have been the same without a break since 1 July 2017 isn't shown.
+- **Why 22 September 2025** (decision 6): it is the date of the newest notification held that touches serial 21(ii). It replaces the description and doesn't print the 9% or 18% again. The rates themselves are printed only in the 2017 notifications.
+- **An invoice with an earlier tax date is held**, because no rate is published for it.
+- **NOT FOUND:** some IGST and UTGST amendments between 2018 and January 2025 (IN-GAP-16). The CGST ones are complete (IN-44).
 
 For each row:
 
@@ -121,20 +129,20 @@ For each row:
 
 Page: **Rule packs**.
 
-- [ ] **Maker:** register **version 2** as a draft. Today its code hash is `ea0c9119fe5e5740a523cc8f060377e1632493d40ee295877dc9b8b927bfa207`. It changes if question 1 or 2 changes the code, so compare it with `retention.json`.
+- [ ] **Maker:** register **version 2** as a draft. Today its code hash is `20aead4b89929eb52f13327e1c34b80a2fb51d71b8cbc8edf011d138a83b1efa`. Any change to the pack changes it, so compare it with `retention.json`.
 - [ ] **Maker:** attach the golden report:
 
 | Field | Value |
 |---|---|
 | Suite | `tests/test_in_b5_pack.py` |
 | Commit | The commit on `main` that was deployed |
-| Passed | `38` (check it against that CI run) |
+| Passed | `52` (check it against that CI run) |
 | Failed | `0` |
 | CI run URL | The green CI run for that code |
-| Notes | "Draft cases DRAFT-INB5-001 to 016B, also run on PostgreSQL" |
+| Notes | "Draft cases DRAFT-INB5-001 to 020, also run on PostgreSQL" |
 
 - [ ] **Maker:** leave the start date empty, as for Australia. **Validate**, **Run regression**, then **Submit for approval**. The regression report has **0 cases** for India: the regression set holds only UK and Australian ones. It satisfies the app but proves nothing, so rely on the golden report.
-- [ ] **Checker:** open **Fixtures**. Thirteen can be signed today. Compare each with its source line, then **Sign all pending**. These are not offered: 005 (needs the SGST rate), and 015A, 015B, 016A, 016B (need question 1). Add the decided ones before signing.
+- [ ] **Checker:** open **Fixtures**. Nineteen can be signed. Compare each with its source line, then **Sign all pending**. 005 is not offered: it needs the SGST rate.
 - [ ] **Checker:** **Approve**, then **Publish** → **Publish now**. If the app says the version is not in `retention.json`, stop: row 5 above isn't done.
 - [ ] **Maker:** export the evidence from the rule pack's Evidence section.
 
@@ -172,9 +180,9 @@ Mark a gate Passed only if it is true.
 
 ## 6. Test in the test organization (DRAFT)
 
-Use the **test organization only**. Send nothing to a real customer. "Set up a country" shows India as **"Not available yet"**, so use the separate pages of **Tax governance**. Adding India to that page is question 5.
+Use the **test organization only**. Send nothing to a real customer. "Set up a country" shows India as **"Not available yet"**, so use the separate pages of **Tax governance**. India comes to that page in the next pull request (decision 5).
 
-**Which company to test with.** What a customer pays depends on both States:
+**Which company to test with.** What a customer pays depends on the seller's State and the customer's. A customer with a GSTIN counts in the State of the GSTIN, any other customer in the State of the address:
 
 | Customer | Seller in Chandigarh (IN1) | Seller in Maharashtra (IN2) |
 |---|---|---|
@@ -182,7 +190,7 @@ Use the **test organization only**. Send nothing to a real customer. "Set up a c
 | Chandigarh, a Union territory without a legislature | **CGST 90.00 + UTGST 90.00** | IGST 180.00 |
 | Maharashtra | IGST 180.00 | **CGST 90.00 + SGST at the State's own rate.** Held until that rate is published |
 
-So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** IN2 waits for two things: the SGST rate (question 3), and a screen to give it its own number series (IN-GAP-20).
+So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** IN2 waits for two things: the SGST rate (decision 3), and a screen to give it its own number series (IN-GAP-20).
 
 **Test GSTINs.** They are made up and pass the check character. They haven't been looked up: never use them outside the test organization.
 
@@ -203,11 +211,11 @@ So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** 
 | 6 | Propose the four sale types | Org Admin | Activations | **Zoiko's Tenant Tax Approver** (not the Finance Approver) |
 | 7 | Add the product, then its tax code and SAC | Billing Admin | Products & Pricing, then Product classification | Finance Approver |
 | 8 | Approve the tax code | Finance Approver | Approvals | Nobody |
-| 9 | Add the customers and their tax addresses | Billing Admin | Customers, then Customer tax evidence | Nobody |
+| 9 | Add the customers, their tax addresses and GSTINs, and record the GSTIN check | Billing Admin | Customers, then Customer tax evidence | Nobody |
 | 10 | Request the move | Org Admin | Regime | Finance Approver, then the Tenant Tax Approver |
 
 - [ ] **Two platform administrators:** Rollout controls → **Moving a company to automatic tax** → **Turn on for…**, the test organization only, with a reason. A different administrator clicks **Confirm**.
-- [ ] **Org Admin**, **Settings**, Tax: set the tax label to **GST**. The default is VAT, and an Indian invoice then says "VAT". The label is for the whole organization.
+- [ ] **Org Admin**, **Settings**, Tax: set the tax label to **GST**. The default is VAT. Indian invoices of a company on automatic GST always say GST, but other pages and documents use this label.
 - [ ] **Org Admin**, **Legal entities → Add entity**:
 
 | Field | Type |
@@ -215,16 +223,17 @@ So one seller can't show both CGST + SGST and CGST + UTGST. **Start with IN1.** 
 | Code, legal name | `IN1`, Test India IN1 Pvt Ltd |
 | Country, State | India, Chandigarh |
 | Address, city, PIN code | 1 Sample Road, Chandigarh, 160017 |
-| Primary tax ID | `04AAAAA0000A1ZA`. **Fill it in here as well:** the PDF prints this field, not the registration. Nothing blocks an invoice without it (IN-GAP-21) |
+| Primary tax ID | `04AAAAA0000A1ZA`. **Fill it in here as well.** An invoice is blocked when it is empty, invalid, of another State than the one above, or not the GSTIN in the approved registration |
 | Aggregate turnover | Up to Rs 5 crore |
 
 - [ ] **Org Admin**, **Registrations → Add registration**: country India, tax type GST, the same GSTIN, valid from 1 April 2026.
 - [ ] **Finance Approver:** approve it in **Approvals**. Until then the GSTIN isn't active. This applies on every screen when the organization has a Finance Approver, so assign that role first.
 - [ ] **Org Admin**, **Activations → Propose activation**: once for each of the four sale types, mode **Native rulepack approved**, with the GSTIN's registration, from today or earlier.
 - [ ] **Tenant approver:** decide them in Super Admin → **Tenant Approvals**. This person must not have drafted, submitted, approved or published an Indian market.
-- [ ] **Billing Admin**, **Products & Pricing**: "SaaS plan", INR 1,000.00, GST/VAT group `998314`. The PDF prints the SAC from this box.
-- [ ] **Billing Admin**, **Product classification → Propose classification**: tax code `DIG-STD`, HSN / SAC code `998314`. The rule pack reads the SAC from here, so enter the same code in both. **Finance Approver:** approve it.
-- [ ] **Billing Admin**, **Customers**: a buyer in Karnataka and a buyer in Chandigarh, currency INR, each with its GST number. In **Customer tax evidence**, record the billing address of each with its **State** and PIN code. A customer without one is held.
+- [ ] **Billing Admin**, **Products & Pricing**: "SaaS plan", INR 1,000.00.
+- [ ] **Billing Admin**, **Product classification → Propose classification**: tax code `DIG-STD`, HSN / SAC code `998314`. The rule pack and the PDF take the SAC from here. **Finance Approver:** approve it.
+- [ ] **Billing Admin**, **Customers**: a buyer in Karnataka and a buyer in Chandigarh, currency INR. In **Customer tax evidence**, record the billing address of each with its **State** and PIN code. A customer without one is held.
+- [ ] **Billing Admin**, **Customer tax evidence → Add tax ID**: the GSTIN of each, type `GSTIN`, country India. Then **Record GSTIN check**: what the official GST portal shows, the date, and the name and status shown there. **A customer whose GSTIN isn't checked is held.** For the made-up GSTINs of this test, write "Test data, not looked up" as the reference. Never do that for a real customer.
 - [ ] **Org Admin**, **Regime**: **Run a dry run**, then ask for the move with today's date. **Finance Approver** approves, then the **Tenant approver** confirms.
 - [ ] **Number series:** the first Indian company needs nothing. Invoices are `IV/2026-27/00001` and credit notes `CN/2026-27/00001`, exactly the 16 characters rule 46(b) allows. A second one needs its own series of **at most 2 characters**, for example `I2` and `C2`.
 
@@ -241,18 +250,19 @@ One "SaaS plan", INR 1,000.00. Don't type any tax.
 
 | Rule 46 | Item | Today |
 |---|---|---|
-| (a) | Seller's name, address, GSTIN | Printed, if Primary tax ID is filled in |
+| (a) | Seller's name, address, GSTIN | Printed. Issue is blocked without the GSTIN |
 | (b), (c) | Number of up to 16 characters; date | Printed |
-| (d) | Buyer's name, address, GSTIN if registered | Printed, if the customer has a GST number |
-| (e), (f) | Unregistered buyer: State and its code | **Missing** |
-| (g), (h) | SAC; description | Printed, if the product has its GST/VAT group |
+| (d) | Buyer's name, address, GSTIN if registered | Printed: the verified GSTIN the tax was worked out with |
+| (e), (f) | Unregistered buyer: State and its code | Printed, for example "State: Karnataka (29)" |
+| (g), (h) | SAC; description | Printed |
 | (j), (k) | Total value; taxable value | Printed |
 | (l), (m) | Rate and amount of each tax | Printed |
-| (n) | Place of supply with the name of the State, between States | **Missing** |
-| (p) | Whether the tax is payable on reverse charge | **Missing** |
-| (q) | Signature | "Authorized Signatory" only. The rule waives it for an electronic invoice under the IT Act 2000 (p.44). For the tax adviser |
+| (n) | Place of supply with the name of the State, between States | Printed on every invoice, for example "Karnataka (29)" |
+| (p) | Whether the tax is payable on reverse charge | Printed: "No" |
+| (q) | Signature | "This is a computer-generated document issued electronically" instead of a signature. The rule waives it for an electronic invoice under the IT Act 2000 (p.44). For the accountant |
 
-- [ ] The title is "Invoice", not "Tax Invoice". Tax Lead: is that acceptable?
+- [ ] The title is "Tax Invoice".
+- [ ] **Review flag:** give the Karnataka customer a billing address in Chandigarh and make a new draft. The tax is still IGST 180.00, and the invoice page shows "Review before issuing" with both States. The flag isn't on the PDF. Then put the address back.
 
 ### 6c. Credit note
 
@@ -262,11 +272,13 @@ One "SaaS plan", INR 1,000.00. Don't type any tax.
 | Rule 53(1A) | Item | Today |
 |---|---|---|
 | (a) to (d) | Seller with GSTIN; "Credit Note"; number; date | Printed |
-| (e) | Buyer's name, address, GSTIN if registered | Name and address only. **GSTIN missing** |
-| (f) | Unregistered buyer: State and its code | **Missing** |
+| (e) | Buyer's name, address, GSTIN if registered | Printed |
+| (f) | Unregistered buyer: State and its code | Printed |
 | (g) | Number and date of the original invoice | Printed |
-| (h) | Taxable value, **rate** and amount of the tax | Value 1,000.00 and tax 180.00. **The rate and the IGST or CGST + UTGST split are missing** |
-| (i) | Signature | **Missing.** For the tax adviser |
+| (h) | Taxable value, **rate** and amount of the tax | Printed: 1,000.00, 18%, IGST 180.00 |
+| (i) | Signature | The same statement. For the accountant: does the waiver cover credit notes? |
+
+- [ ] **Debit note:** make one for the Chandigarh or Karnataka invoice. It prints the same place of supply as its invoice, and "This is a computer-generated document issued electronically".
 
 ### 6d. Held cases
 
@@ -275,20 +287,26 @@ Each one must be refused with its reason, and must never show 0%.
 | Case | Reason shown |
 |---|---|
 | Product without a SAC | "the line needs a valid SAC" |
+| Product with a service code of Heading 9984, for example `998431` | "no current rate is confirmed for service code 998431" |
+| Company whose GSTIN is of another State than the company | "The company's GSTIN is registered in …", on **Finalize** |
 | Customer outside India (export) | "… is not in the tax reference registry", or outside the pack's coverage for a country Zoiko knows |
 | Buyer marked "Buyer is an SEZ unit: Yes" (set by an Org Admin or Finance Approver) | "SEZ supply rules are not approved" |
 | Customer without a confirmed address | "The customer's tax address is not confirmed" |
+| Customer with a GSTIN that isn't checked | "the buyer's GSTIN is not verified" |
+| Tax date before 22 September 2025 | "no single positive published …" rate |
+| Company without a GSTIN in Primary tax ID | "Add a valid GSTIN for the company that issues this invoice", on **Finalize** |
 | Invoice in USD | "priced in USD, not INR" |
 | Seller and customer in the same State | "no single positive published IN-SGST standard rate", until that rate is published |
 
 ## 7. Before a real company goes live (DRAFT)
 
 - [ ] Everything in step 6 passed, and the Tax Lead has seen the PDFs.
-- [ ] The missing items in 6b and 6c are fixed or accepted by the Tax Lead (IN-GAP-19).
+- [ ] An Indian chartered accountant has confirmed the seven decisions in `DEC-2026-12-29-IN-B5`, and the signature question in 6b and 6c.
+- [ ] Every customer GSTIN has a recorded check from the official GST portal.
 - [ ] Both pre-checks above are answered for the real company.
 - [ ] The real company's GSTIN is the same in Legal entities and in Registrations, and a person has checked it on the official GST portal. The app checks only its form.
 - [ ] Its State has a published SGST rate, or it is in a Union territory without a legislature (UTGST).
-- [ ] What it sells is in Heading 9983 or 9984 and isn't one of the special cases of IGST Act s 12(3) to (14), such as training, events, property or telecommunication (IN-GAP-15).
+- [ ] What it sells is in Heading 9983, isn't advertising in print media or work for renewable energy plants, and isn't one of the special cases of IGST Act s 12(3) to (14), such as training, events, property or telecommunication (IN-GAP-15).
 - [ ] A different person approves: the account that published the Indian markets can't approve a company's Indian requests.
 
 ## If something goes wrong

@@ -130,10 +130,11 @@ def _inb5():
 def test_inb5_fixture_runs_on_india_version_two_on_postgres(pg, fx):
     """The India version 2 draft cases against version 2's code and the three sourced rates, on PostgreSQL."""
     from app.modules.tax.regression import runner
-    from tests.test_in_b5_pack import check, pack_for, publish_india_rates
+    from app.modules.tax.rule_packs.in_gst_v2 import IndiaGstDomesticServicesV2
+    from tests.test_in_b5_pack import check, publish_india_rates
 
     publish_india_rates(pg, org_code=f"INB5PG{id(pg) % 100000}")
-    check(fx, runner.run_case(pg, fx["case"], pack_for(fx)))
+    check(fx, runner.run_case(pg, fx["case"], IndiaGstDomesticServicesV2))
 
 
 def _aub5():

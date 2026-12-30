@@ -47,6 +47,7 @@ from app.modules.tax.models import (
     EntityTaxRegistration,
     SellerLegalEntity,
 )
+from app.modules.tax.buyer_evidence_service import normalize_tax_id
 from app.modules.tax.identifier_crypto import last4, mask_from_last4
 from app.modules.tax.registry_models import TaxJurisdiction
 from app.modules.tax.tenant_tax_service import TenantTaxService
@@ -206,6 +207,11 @@ class TaxContextBuilder:
             BillingCustomer.id == doc.customer_id, BillingCustomer.organization_id == organization_id).first()
         facts["buyer"] = self._buyer_facts(organization_id, customer, tax_date, now, categories, issue)
 
+        if entity is not None and entity.country_code == "IN" and customer is not None:
+            self._typed_gstin(organization_id, customer, facts["buyer"])
+        else:                           # only an Indian seller's rules read it; other sellers' results never change because of it
+            facts["buyer"].pop("gst_registrations", None)
+
         # ── Jurisdiction, registrations, activations (§08.1 steps 1, 4) ──
         facts["jurisdictions"] = self._jurisdictions(facts["buyer"], issue)
         facts["registrations"], facts["activations"] = self._obligations(
@@ -217,6 +223,19 @@ class TaxContextBuilder:
         return context
 
     # ── pieces ──
+    def _typed_gstin(self, organization_id: int, customer, buyer: dict) -> None:
+        """An Indian seller's customer whose GST number is typed on the customer but not recorded as tax evidence: a GSTIN nobody
+        verified, never an unregistered buyer. The number itself is not copied."""
+        typed = normalize_tax_id(customer.gst_number or "")
+        if not typed:
+            return
+        recorded = {t.value_normalized for t in self.db.query(CustomerTaxId).filter(
+            CustomerTaxId.organization_id == organization_id, CustomerTaxId.customer_id == customer.id,
+            CustomerTaxId.superseded_at.is_(None)) if (t.id_type or "").strip().upper() in ("GSTIN", "GST")}
+        if typed not in recorded:
+            buyer.setdefault("gst_registrations", []).append(
+                {"tax_id_id": None, "state_code": state_code(typed[:2]), "verified": False})
+
     def _document(self, organization_id: int, document_type: str, document_id: int):
         if document_type == "invoice":
             doc = self.db.query(Invoice).filter(Invoice.id == document_id,
@@ -321,11 +340,13 @@ class TaxContextBuilder:
                              "country_code": t.country_code, "verification_status": t.verification_status,
                              "verified_at": t.verified_at, "expires_at": t.expires_at, "source": t.source,
                              "verification_method": t.verification_method})
-            if (t.id_type or "").upper() == "GSTIN" and t.verification_status not in (VerificationStatus.NOT_VALID,
-                                                                                      VerificationStatus.INVALID):
-                # The State of the registration only (its first two digits), never the number.
-                gst_registrations.append({"tax_id_id": t.id, "state_code": state_code((t.value_normalized or "")[:2]),
-                                          "verified": t.verification_status == VerificationStatus.VERIFIED and not expired})
+            if (t.id_type or "").strip().upper() in ("GSTIN", "GST"):
+                # The State of the registration only (its first two digits), never the number. A number that failed the check
+                # names no State, but it still says the buyer claims a registration: the India pack holds it as not verified.
+                failed = t.verification_status in (VerificationStatus.NOT_VALID, VerificationStatus.INVALID)
+                gst_registrations.append({
+                    "tax_id_id": t.id, "state_code": None if failed else state_code((t.value_normalized or "")[:2]),
+                    "verified": t.verification_status == VerificationStatus.VERIFIED and not expired})
             if t.verification_status == VerificationStatus.VERIFIED and not expired:
                 business_evidence.append(t.id)
             elif t.verification_status == VerificationStatus.VERIFIED and expired:

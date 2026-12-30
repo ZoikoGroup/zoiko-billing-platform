@@ -8,7 +8,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const m = vi.hoisted(() => ({
   role: "billing_admin", list: vi.fn(), get: vi.fn(), voidDebit: vi.fn(), pdf: vi.fn(), flow: vi.fn(), invoices: vi.fn(),
 }));
-vi.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ role: m.role }) }));
+vi.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ role: m.role, user: { id: 7 } }) }));
 vi.mock("../tax/governed-debit-note", () => ({ default: ({ invoiceId, taxLine }) => <div role="dialog">debit form {invoiceId} {taxLine}</div> }));
 vi.mock("../../../service/billingService", () => ({
   creditNoteApi: { flow: (...a) => m.flow(...a) },
@@ -168,21 +168,30 @@ describe("debit note detail", () => {
   it("offers void to the finance approver only, and needs a reason", async () => {
     renderDetail();
     await screen.findByRole("heading", { name: /Debit note/ });
-    expect(screen.queryByRole("button", { name: "Void" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Void/ })).not.toBeInTheDocument();
     cleanup();
     m.role = "finance_approver";
     m.voidDebit.mockResolvedValue({ ...NOTE, status: "VOIDED" });
     renderDetail();
-    fireEvent.click(await screen.findByRole("button", { name: "Void" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Void, as Finance Approver" }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Void debit note" }));
-    expect(await within(dialog).findByText(/Give a reason/) ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Void debit note" })).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "too short" } });
+    expect(within(dialog).getByRole("button", { name: "Void debit note" })).toBeDisabled();
     expect(m.voidDebit).not.toHaveBeenCalled();
     m.get.mockResolvedValue({ ...NOTE, status: "VOIDED", voided_reason: "raised in error" });
-    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "raised in error" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "raised in error" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Void debit note" }));
     await waitFor(() => expect(m.voidDebit).toHaveBeenCalledWith(3, "raised in error"));
     expect(await screen.findByText(/never reused/)).toBeInTheDocument();
+  });
+
+  it("a Finance Approver cannot void the one they asked for, and is told why", async () => {
+    m.role = "finance_approver";
+    m.get.mockResolvedValue({ ...NOTE, created_by: 7 });
+    renderDetail();
+    expect(await screen.findByRole("button", { name: "Void, as Finance Approver" })).toBeDisabled();
+    expect(screen.getByText(/a different Finance Approver must void it/)).toBeInTheDocument();
   });
 
   it("shows a load error", async () => {

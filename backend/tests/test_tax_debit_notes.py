@@ -1,15 +1,18 @@
 """tests/test_tax_debit_notes.py
 P1-6: governed debit notes (tax from the original snapshot) and gap-free, race-safe numbering per seller
 entity, document type, series and period."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
 
-from app.core.exceptions import BadRequestException, NotFoundException
+from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.modules.billing.debit_note_models import DebitNote, DebitNoteStatus, DocumentNumberSeries
 from app.modules.billing.services import document_numbering as numbering
+from app.modules.tax.enums import RegistrationStatus
 from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+from app.modules.tax.models import EntityTaxRegistration
+from app.modules.tax.registry_models import TaxJurisdiction
 from tests.conftest import make_organization
 from tests.test_tax_phase3a_governed import draft, finalize, quote
 from tests.test_tax_phase3a_governed import w  # noqa: F401  (fixture)
@@ -101,8 +104,15 @@ def test_numbers_are_consecutive_per_series_and_period_and_reset_by_period(w):
 
 
 def test_indian_seller_numbers_per_financial_year_within_the_irp_limit(w):
-    w["entity"].country_code = "IN"
-    w["db"].commit()
+    db, entity, gstin = w["db"], w["entity"], "27AAPFU0939F1ZV"             # an Indian invoice is not issued without the seller's GSTIN
+    entity.country_code, entity.subdivision_code, entity.primary_tax_id = "IN", "MH", gstin
+    india = TaxJurisdiction(code="IN", name="India", level="country", country_code="IN", timezone="Asia/Kolkata")
+    db.add(india)
+    db.flush()
+    db.add(EntityTaxRegistration(organization_id=w["org"].id, seller_entity_id=entity.id, jurisdiction_id=india.id, tax_type_id=w["vat"].id,
+                                 registration_number=gstin, valid_from=date(2017, 7, 1), status=RegistrationStatus.ACTIVE,
+                                 created_at=datetime(2017, 7, 1)))
+    db.commit()
     inv = issued(w)
     a = create(w, inv, reason="March", issue_date=date(2026, 3, 31)).debit_note_number
     b = create(w, inv, reason="April", issue_date=date(2026, 4, 1)).debit_note_number
@@ -142,7 +152,44 @@ def test_a_voided_number_is_kept_and_never_reused(w):
     assert voided.status == DebitNoteStatus.VOIDED and voided.debit_note_number == "DN/2026/00001"
     assert create(w, inv).debit_note_number == "DN/2026/00002"
     with pytest.raises(BadRequestException):
-        GovernedDebitService(w["db"]).void(w["org"].id, w["checker"].id, first.id, "again")
+        GovernedDebitService(w["db"]).void(w["org"].id, w["checker"].id, first.id, "Raised in error again")
+
+
+def test_a_void_needs_a_reason_and_the_audit_row_names_both_people(w):
+    from app.modules.billing.models import BillingAuditLog
+    note = create(w, issued(w))
+    svc = GovernedDebitService(w["db"])
+    for short in (None, "   ", "too short", "short     "):
+        with pytest.raises(BadRequestException):
+            svc.void(w["org"].id, w["checker"].id, note.id, short)
+    assert note.status == DebitNoteStatus.ISSUED
+    svc.void(w["org"].id, w["checker"].id, note.id, "Raised in error")
+    rows = [r for r in w["db"].query(BillingAuditLog).filter_by(entity_type="DebitNote", entity_id=note.id)
+            if (r.new_values or {}).get("status") == "VOIDED"]
+    assert len(rows) == 1 and rows[0].actor_id == w["checker"].id
+    assert rows[0].new_values == {"status": "VOIDED", "requested_by": w["maker"].id, "voided_by": w["checker"].id, "reason": "Raised in error"}
+
+
+def test_nobody_voids_the_debit_note_they_asked_for(w):
+    """A Billing Admin who asked for it and became a Finance Approver later is refused, by the service and over HTTP."""
+    from fastapi.testclient import TestClient
+
+    from app.core.dependencies import get_current_user, get_db
+    from app.main import app
+    from app.modules.auth.models import UserRole
+    note = create(w, issued(w))
+    with pytest.raises(ForbiddenException):
+        GovernedDebitService(w["db"]).void(w["org"].id, w["maker"].id, note.id, "Raised in error")
+    w["maker"].role = UserRole.FINANCE_APPROVER
+    w["db"].commit()
+    app.dependency_overrides.update({get_current_user: lambda: w["maker"], get_db: lambda: w["db"]})
+    try:
+        answer = TestClient(app).post(f"/api/v1/tax/debit-notes/{note.id}/void", json={"reason": "Raised in error"})
+        assert TestClient(app).post(f"/api/v1/tax/debit-notes/{note.id}/void", json={"reason": "short"}).status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+    assert answer.status_code == 403 and "different Finance Approver" in answer.text
+    assert w["db"].get(DebitNote, note.id).status == DebitNoteStatus.ISSUED
 
 
 def test_the_database_refuses_a_duplicate_number_for_a_seller(w):

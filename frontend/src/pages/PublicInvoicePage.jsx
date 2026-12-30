@@ -330,7 +330,7 @@ export default function PublicInvoicePage() {
         {/* ─── invoice hero ─── */}
         <div className="pub-hero">
           <div className="pub-hero-left">
-            <p className="pub-hero-eyebrow">{auGst ? (invoice.document_title || "Invoice") : taxLabel === "Tax" ? "Tax Invoice" : `${taxLabel} Invoice`}</p>
+            <p className="pub-hero-eyebrow">{auGst ? (invoice.document_title || "Invoice") : invoice.document_title || (taxLabel === "Tax" ? "Tax Invoice" : `${taxLabel} Invoice`)}</p>
             <h1 className="pub-hero-number">{invoice.invoice_number || "Invoice"}</h1>
             <p className="pub-hero-customer">
               {customer.name || "Customer"}

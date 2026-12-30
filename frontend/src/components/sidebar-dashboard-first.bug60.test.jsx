@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 30000 });
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { id: 1, email: "a@x.test" }, logout: vi.fn() }) }));
 vi.mock("../hooks/useCockpitStatus", () => ({ default: () => ({ openIncidents: 0, killSwitchEnabled: false, loading: false, error: null }) }));
+vi.mock("../hooks/useApprovalCounts", () => ({ default: () => ({ total: null, reload: () => {} }) }));
 vi.mock("./useSubscriptionLock", () => ({ default: () => ({ checking: false, locked: false }), SUBSCRIPTION_PAGE: "/billing/subscription" }));
 vi.mock("../service/billingConfigCache", () => ({
   loadGlobalBillingConfig: () => Promise.resolve({}), subscribeBillingConfigInvalidation: () => () => {},
