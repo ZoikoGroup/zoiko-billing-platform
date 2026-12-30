@@ -225,7 +225,7 @@ Open question 2 of PR #242.
 | 2 | Rounding stays at 2 decimals per line. s 170 is about amounts payable, not invoice lines | In the pack, as before. Cases 013, 014 |
 | 3 | No Indian pilot company yet. Sales within a State stay held until there is one and its State's SGST notification is captured | IN-GAP-13. Case 005 has no expected value |
 | 4 | The app's refusal of an unknown permission is not bypassed. Originals stay private; the app stores the citation and hash only. No India rate is staged before a legal check of the permission wording | IN-GAP-17. Replaced in part by decision 9 |
-| 5 | India is added to "Set up a country", in a separate pull request | Not built yet (IN-GAP-20) |
+| 5 | India is added to "Set up a country", in a separate pull request | Built, with a number series for each company (IN-GAP-20 closed). India isn't in Pilot readiness until there is an Indian pilot company |
 | 6 | The rates start on the date of the newest notification held that confirms the rate, not on 1 July 2017. An earlier tax date is refused | 22 September 2025. Case 018. See the note under question 6 |
 | 7 | Separate pull request, merged before any real Indian company: title "Tax Invoice"; the rule 46 and rule 53(1A) items; no issue without the seller's GSTIN | Built, for Indian companies on automatic GST (IN-GAP-19, IN-GAP-21) |
 

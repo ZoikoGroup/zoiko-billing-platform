@@ -229,7 +229,7 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
                        "/billing/subscriptions"))
     clash = numbering_clash(db, organization_id, entity)
     if clash:                                   # listed only when it applies, so other sellers see the same checks as before
-        items.append(_item("numbering_series", "Has its own invoice number series", "blocker", len(clash), clash_message(clash),
+        items.append(_item("numbering_series", "Has its own invoice number series", "blocker", len(clash), clash_message(clash, entity.country_code),
                            "/billing/tax/governance/country-setup", [c["name"] for c in clash]))
     blockers = [i["key"] for i in items if i["status"] == "blocker"]
     waiting = sale_types_waiting(db, organization_id, entity.id, effective) if blockers == ["activation_approved"] else []
@@ -265,9 +265,10 @@ def _renews_with(db: Session, organization_id: int, sub, entity) -> bool:
     return LegalEntityService(db).renewal_entity(organization_id, sub).id == entity.id
 
 
-def numbering_clash(db: Session, organization_id: int, entity) -> list:
+def numbering_clash(db: Session, organization_id: int, entity, *, earlier_companies: bool = False) -> list:
     """UK Part D (D-UKD-11): other governed companies of the organization that number with the same series. Two governed
-    sellers on one series draw the same number, so every new invoice of the second one is refused."""
+    sellers on one series draw the same number, so every new invoice of the second one is refused. earlier_companies: compare
+    with the companies added before this one in the same country instead, on automatic tax or not (a prompt, never a blocker)."""
     from app.modules.billing.services import document_numbering as dn
     from app.modules.tax.models import SellerLegalEntity
 
@@ -276,7 +277,9 @@ def numbering_clash(db: Session, organization_id: int, entity) -> list:
     mine = {t: prefix(entity, t) for t in ("invoice", "credit_note")}
     others = db.query(SellerLegalEntity).filter(SellerLegalEntity.organization_id == organization_id,
                                                 SellerLegalEntity.id != entity.id, SellerLegalEntity.is_active.is_(True),
-                                                SellerLegalEntity.tax_regime == EntityTaxRegime.GOVERNED).all()
+                                                *((SellerLegalEntity.id < entity.id, SellerLegalEntity.country_code == entity.country_code)
+                                                  if earlier_companies else
+                                                  (SellerLegalEntity.tax_regime == EntityTaxRegime.GOVERNED,))).all()
     out = []
     for other in others:
         shared = [mine[t][0] for t in mine if prefix(other, t) == mine[t]]
@@ -285,10 +288,11 @@ def numbering_clash(db: Session, organization_id: int, entity) -> list:
     return out
 
 
-def clash_message(clash: list) -> str:
+def clash_message(clash: list, country=None) -> str:
     first = clash[0]
+    example = "I2" if (country or "").upper() == "IN" else "UK2"
     return (f"{first['name']} already numbers its documents with the series {', '.join(first['series'])}. Give this company "
-            "its own series (for example UK2) in Set up a country > Review before switching it on.")
+            f"its own series (for example {example}) in Set up a country > Review before switching it on.")
 
 
 # ── dry run: nothing is saved ────────────────────────────────────────────────────────────────────────────────────
