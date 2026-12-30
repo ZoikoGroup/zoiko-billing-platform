@@ -165,13 +165,13 @@ def test_other_countries_are_available_ones_with_customers_first(w, client_for):
     w["db"].commit()
     client = client_for(u)
     rows = client.get(f"{BASE}/countries").json()["others"]
-    assert {r["country"] for r in rows} == {"GB", "AU"}                                          # never one that is not available
+    assert {r["country"] for r in rows} == {"GB", "AU", "IN"}                                    # never one that is not available
     assert all(r["reason"].startswith("No customer there yet.") for r in rows)                   # and nothing of the other organization
     for i, code in enumerate(("AU", "AU", "GB")):
         make_customer(w["db"], org.id, code=f"C{i}", email=f"c{i}@example.com").billing_country = code
     w["db"].commit()
     rows = client.get(f"{BASE}/countries").json()["others"]
-    assert [(r["country"], r["customers"]) for r in rows] == [("AU", 2), ("GB", 1)]
+    assert [(r["country"], r["customers"]) for r in rows] == [("AU", 2), ("GB", 1), ("IN", 0)]
     assert rows[0]["reason"].startswith("You have 2 customers in Australia.") and rows[1]["reason"].startswith("You have 1 customer in the United Kingdom.")
     started = {r["country"] for r in client_for(w["admin"]).get(f"{BASE}/countries").json()["others"]}
     assert "GB" not in started                                                                  # already set up

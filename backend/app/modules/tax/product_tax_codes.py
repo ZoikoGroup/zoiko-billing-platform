@@ -57,6 +57,8 @@ def suggest(db: Session, organization_id: int, product_ids: List[int]) -> dict:
         elif country not in country_setup.COUNTRIES:
             row["note"] = (f"No tax codes are suggested for {country_name(country)} yet." if country else
                            "The company that sells this has no country yet, so nothing is suggested.")
+        elif country_setup.COUNTRIES[country].get("needs_sac"):
+            row["note"] = "A product sold from India also needs a service code (SAC). Choose both in Set up a country, step 5."
         else:
             found = country_setup.suggested_code(p, codes)
             if found:

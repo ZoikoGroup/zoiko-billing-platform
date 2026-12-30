@@ -1,5 +1,5 @@
 """India B5 (30 Dec 2026): step 6 of docs/tax/IN_PRODUCTION_SETUP.md through the real endpoints, as test_au_full_journey.py
-is for Australia. "Set up a country" does not offer India, so the company uses the separate Tax governance pages.
+is for Australia. It uses the separate Tax governance pages; "Set up a country" is in test_in_country_setup.py.
 Sources, rates, rule pack version 2 and the markets are published in this test database only. There is no SGST rate: no
 State notification is in the source register."""
 from datetime import timedelta

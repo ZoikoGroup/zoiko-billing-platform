@@ -66,10 +66,36 @@ COUNTRIES: Dict[str, dict] = {
             {"key": "B2C_DIGITAL", "label": "Digital services (such as software or SaaS) to Australian consumers"},
         ],
     },
+    "IN": {
+        "name": "India",
+        "in_name": "India",
+        "tax_type": "GST",
+        "currency": "INR",
+        "tax_label": "GST",
+        "rule_pack": "IN-GST-DOMESTIC-SERVICES",
+        "number_label": "GSTIN",
+        "number_hint": "15 characters. The first two digits are the GST code of the company's own State.",
+        "checker": "the GST portal",
+        "sale_types": [
+            {"key": "B2B_SERVICES", "label": "Services to Indian businesses"},
+            {"key": "B2C_SERVICES", "label": "Services to Indian consumers"},
+            {"key": "B2B_DIGITAL", "label": "Digital services (such as software or SaaS) to Indian businesses"},
+            {"key": "B2C_DIGITAL", "label": "Digital services (such as software or SaaS) to Indian consumers"},
+        ],
+        # Each of these must be in force. The SGST rate is not one of them: without it only sales within a State are held.
+        "rates": ("IN-CGST", "IN-IGST", "IN-UTGST"),
+        "needs_state": True,          # the State decides between IGST and CGST with SGST or UTGST
+        "needs_sac": True,            # rule 46(g): the service code is on every invoice line
+        # The two pre-checks of docs/tax/IN_PRODUCTION_SETUP.md (Tax Lead, 29 Dec 2026)
+        "company_note": "Not for every company yet. If its turnover was above Rs 5 crore in any financial year since 2017-18, or it "
+                        "is exempt from e-invoicing under a notified category, ask Zoiko before you go on.",
+        "customers_note": "A customer with a GSTIN is taxed in the State of that GSTIN. Check it on the GST portal and record the "
+                          "result in Customer tax evidence: until then, its invoices are held.",
+    },
 }
 
 #: Shown in the country list as "Not available yet", so admins can see they are planned. Nothing can be set up for them.
-LISTED_ONLY = {"IN": "India", "US": "United States", "CA": "Canada", "IE": "Ireland"}
+LISTED_ONLY = {"US": "United States", "CA": "Canada", "IE": "Ireland"}
 
 READY, PREPARING, NOT_AVAILABLE = "ready", "preparing", "not_available"
 BULK_LIMIT = 200
@@ -109,6 +135,11 @@ def platform_missing(db: Session, country: str, on_date: Optional[date] = None) 
             .filter((TaxRateVersion.valid_to.is_(None)) | (TaxRateVersion.valid_to > day)).first())
     if rate is None:
         missing.append(f"Zoiko has no approved {cfg['name']} {cfg['tax_label']} rates in force today.")
+    elif cfg.get("rates"):
+        absent = [c for c in cfg["rates"] if not _rate_in_force(db, c, day)]
+        if absent:
+            missing.append(f"Zoiko has not approved all {cfg['name']} {cfg['tax_label']} rates yet: "
+                           + ", ".join(c.split("-")[-1] for c in absent) + ".")
     open_classes = {r.transaction_class for r in db.query(TaxMarketAvailabilityVersion).filter(
         TaxMarketAvailabilityVersion.jurisdiction_id == j.id, TaxMarketAvailabilityVersion.tax_type_id == t.id,
         TaxMarketAvailabilityVersion.status == PlatformVersionStatus.ACTIVE,
@@ -117,6 +148,14 @@ def platform_missing(db: Session, country: str, on_date: Optional[date] = None) 
     if closed:
         missing.append("Zoiko has not opened these sale types yet: " + "; ".join(closed) + ".")
     return missing
+
+
+def _rate_in_force(db: Session, component: str, day: date) -> bool:
+    from app.modules.tax.registry_models import TaxComponent, TaxRateVersion as R
+
+    return db.query(R.id).join(TaxComponent, TaxComponent.id == R.component_id).filter(
+        TaxComponent.code == component, R.status == RateVersionStatus.ACTIVE, R.valid_from <= day,
+        (R.valid_to.is_(None)) | (R.valid_to > day)).first() is not None
 
 
 def country_status(db: Session, country: str) -> dict:
@@ -419,7 +458,9 @@ def suggested_code(product, codes: List[dict]) -> Optional[dict]:
             "why": f'"{word[0]}" in its name or description'}
 
 
-def unclassified_products(db: Session, organization_id: int, who: Dict[int, str], limit: int = BULK_LIMIT) -> dict:
+def unclassified_products(db: Session, organization_id: int, who: Dict[int, str], limit: int = BULK_LIMIT,
+                          needs_sac: bool = False) -> dict:
+    """needs_sac (India): an approved tax code without a service code is not enough, unless another company sells the product."""
     from app.modules.billing.models import Product
     from app.modules.tax.models import ProductTaxClassification as PTC
 
@@ -431,6 +472,15 @@ def unclassified_products(db: Session, organization_id: int, who: Dict[int, str]
     prods = (db.query(Product.id, Product.name, Product.code, Product.currency, Product.product_type, Product.description).filter(
         Product.organization_id == organization_id, Product.is_active.is_(True), Product.deleted_at.is_(None))
         .order_by(Product.name, Product.id).all())
+    no_sac = {p.id for p in prods if needs_sac and who.get(p.id) != OTHER and p.id in rows
+              and rows[p.id].status == TenantApprovalStatus.APPROVED and not rows[p.id].hsn_sac_code}
+    asked = {c.product_id: c for c in db.query(PTC).filter(PTC.organization_id == organization_id, PTC.product_id.in_(no_sac),
+                                                          PTC.status == TenantApprovalStatus.PROPOSED)} if no_sac else {}
+    current = {pid: rows[pid].tax_code_id for pid in no_sac}
+    for pid in no_sac:                       # the code with the SAC is a new request, which may be waiting already
+        rows.pop(pid)
+        if pid in asked:
+            rows[pid] = asked[pid]
     todo = [p for p in prods if p.id not in rows or rows[p.id].status != TenantApprovalStatus.APPROVED]
     codes = published_tax_codes(db) if todo else []
     return _split([p.id for p in prods], todo, who, lambda p: {
@@ -438,7 +488,8 @@ def unclassified_products(db: Session, organization_id: int, who: Dict[int, str]
         "currency": p.currency, "suggested_code": None if p.id in rows else suggested_code(p, codes),
         "waiting_for": (waits_for(db, organization_id, "product_classification", rows[p.id].proposed_by)["text"]
                         if p.id in rows else None),
-        "proposal_id": rows[p.id].id if p.id in rows else None}, limit)
+        "proposal_id": rows[p.id].id if p.id in rows else None,
+        **({"current_tax_code_id": current.get(p.id)} if needs_sac else {})}, limit)
 
 
 def _customers_done(step: dict) -> bool:
@@ -530,6 +581,11 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
         return out
     cfg = COUNTRIES[country]
     out["config"] = {k: cfg[k] for k in ("name", "in_name", "tax_label", "currency", "number_label", "number_hint", "checker", "sale_types")}
+    out["config"].update({k: cfg.get(k) for k in ("needs_state", "needs_sac", "company_note", "customers_note")})
+    if country == "IN" and not _rate_in_force(db, "IN-SGST", date.today()):
+        out["config"]["sales_note"] = ("Sales within the company's own State are held for now: Zoiko has no approved State GST (SGST) rate "
+                                       "yet. Sales to other States are worked out, and so are sales within a Union territory that "
+                                       "has no legislature, such as Chandigarh.")
     entities = LegalEntityService(db).list_entities(organization_id)
     out["companies"] = [{"id": e.id, "name": e.display_name or e.legal_name, "legal_name": e.legal_name, "entity_code": e.entity_code,
                          "country_code": e.country_code, "tax_regime": e.tax_regime.name,
@@ -540,7 +596,8 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
     e = _entity(db, organization_id, seller_entity_id)
     j, t = _refs(db, country)
     missing_fields = [label for label, v in (("legal name", e.legal_name), ("address", e.address_line1),
-                                              ("town or city", e.city), ("postcode", e.postal_code))
+                                              ("town or city", e.city), ("postcode", e.postal_code),
+                                              *((("State", e.subdivision_code),) if cfg.get("needs_state") else ()))
                       if not (v or "").strip()]
     in_country = (e.country_code or "").upper() == country
     company = {"id": e.id, "name": e.display_name or e.legal_name, "country_code": e.country_code,
@@ -550,7 +607,7 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
     refused = _refused_registration(db, organization_id, e.id, j, t) if (j and t) else None
     acts = _activations(db, organization_id, e.id, j, t) if (j and t) else {}
     billed = billed_by(db, organization_id, e)
-    products = unclassified_products(db, organization_id, billed["products"])
+    products = unclassified_products(db, organization_id, billed["products"], needs_sac=bool(cfg.get("needs_sac")))
     customers = customers_without_tax_address(db, organization_id, billed["customers"], country=country)
     migrations = tenant_migration.list_for(db, organization_id, e.id, viewer)
     latest = migrations[0] if migrations else None
@@ -571,7 +628,7 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
             "refused": None if reg is not None or refused is None else {
                 "number": _masked(refused.registration_number), "reason": refused.check_reason},
             "checked_with": None,   # never verified automatically
-            "checker_on": vs.is_enabled({"GB": vs.HMRC, "AU": vs.ABN}[country]),
+            "checker_on": country in (own := {"GB": vs.HMRC, "AU": vs.ABN}) and vs.is_enabled(own[country]),
         },
         "sale_types": {
             "done": any(a.status == TenantApprovalStatus.APPROVED for a in acts.values()),
@@ -657,7 +714,7 @@ def whats_left(d: dict) -> List[dict]:
         todo = [p for p in prods["items"] if p["state"] == "missing"]
         held = [p for p in prods["items"] if p["state"] == "waiting"]
         if todo or not held:
-            add("products", 5, f"Give {some(len(todo), 'product', 'products')} a tax code" if todo
+            add("products", 5, f"Give {some(len(todo), 'product', 'products')} a tax code{' and a SAC' if cfg.get('needs_sac') else ''}" if todo
                 else "Give the products this company will sell a tax code", "Choose tax codes")
         if held:
             add("products_waiting", 5, f"{some(len(held), 'product tax code is', 'product tax codes are')} approved", "See the products",
@@ -698,11 +755,29 @@ def _numbering(db, organization_id: int, entity) -> dict:
         DocumentNumberSeries.organization_id == organization_id, DocumentNumberSeries.seller_entity_id == entity.id,
         DocumentNumberSeries.document_type.in_(("invoice", "credit_note"))).first() is not None
     clash = tenant_migration.numbering_clash(db, organization_id, entity)
-    return {"invoice_series": dn.series_for(entity, "invoice"), "credit_note_series": dn.series_for(entity, "credit_note"),
+    india = (entity.country_code or "").upper() == "IN"
+    if india and not clash:             # every Indian company gets its own series, also before either is on automatic tax
+        clash = tenant_migration.numbering_clash(db, organization_id, entity, earlier_companies=True)
+    extra = {}
+    if india:
+        room = dn.MAX_STATUTORY_LENGTH - len(dn.render_number("", dn.period_for(entity, today), 99999))
+        extra = {"max_length": room, "suggested": None if started else _free_series(db, organization_id, entity)}
+    return {**extra, "invoice_series": dn.series_for(entity, "invoice"), "credit_note_series": dn.series_for(entity, "credit_note"),
             "example": dn.render_number(dn.series_for(entity, "invoice"), dn.period_for(entity, today), 1),
             "applies": getattr(entity.tax_regime, "name", entity.tax_regime) == "GOVERNED",   # item 288: until then the organization's series is used
             "can_change": not started, "clash_with": [c["name"] for c in clash],
-            "message": tenant_migration.clash_message(clash) if clash else None}
+            "message": tenant_migration.clash_message(clash, entity.country_code) if clash else None}
+
+
+def _free_series(db: Session, organization_id: int, entity) -> Optional[dict]:
+    """The first pair (I2 for invoices and C2 for credit notes, and so on) that no company of the organization uses. A suggestion."""
+    from app.modules.billing.services import document_numbering as dn
+    from app.modules.tax.models import SellerLegalEntity as E
+
+    others = db.query(E).filter(E.organization_id == organization_id, E.id != entity.id).all()
+    used = {dn.series_for(e, kind) for e in others for kind in ("invoice", "credit_note")}
+    return next(({"invoice": f"I{n}", "credit_note": f"C{n}"} for n in "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+                 if not {f"I{n}", f"C{n}"} & used), None)
 
 
 # ── actions (each calls the existing service, so its approvals still apply) ─────────────────────────────────────────
@@ -724,6 +799,17 @@ def check_number(country: str, number: str) -> str:
             raise BadRequestException("An ABN is 11 digits and this one does not pass the ABN's own check digits. "
                                       "Check the number and try again.")
         return digits
+    if country == "IN":
+        from app.modules.tax.india_gst import check_gstin
+
+        found = check_gstin(number)
+        if not found.ok:
+            raise BadRequestException({
+                "GSTIN_SYNTAX": "A GSTIN has 15 characters: a 2-digit State code, a 10-character PAN, an entity number, Z and a check character.",
+                "GSTIN_STATE_CODE": "The first two digits are not a GST State code.",
+                "GSTIN_CHECKSUM": "The check character (the last one) does not match: a digit or letter is probably mistyped.",
+            }[found.reason] + " Check the number and try again.")
+        return re.sub(r"\s", "", number).upper()
     return number.strip()
 
 
@@ -739,6 +825,16 @@ def record_registration(db: Session, organization_id: int, actor_id: int, countr
         raise BadRequestException(f"This company is not based in {COUNTRIES[country]['in_name']}. Choose or add a "
                                   "company in that country first.")
     number = check_number(country, registration_number)
+    if country == "IN":
+        from app.modules.tax.india_gst import STATES, state_code
+
+        own = state_code(e.subdivision_code)
+        if own is None:
+            raise BadRequestException("Add the company's State first (step 2): it must be the State of the GSTIN.")
+        if own != number[:2]:
+            raise BadRequestException(f"This GSTIN is registered in {STATES.get(number[:2], ('', 'another place'))[1]} ({number[:2]}), but the "
+                                      f"company's State is {STATES[own][1]} ({own}). Check the number, or correct the State in Tax "
+                                      "governance > Legal entities.")
     j, t = _refs(db, country)
     if j is None or t is None:
         raise BadRequestException(f"The {COUNTRIES[country]['name']} tax registry is not loaded. Ask Zoiko.")
@@ -855,13 +951,18 @@ def bulk_propose_products(db: Session, organization_id: int, actor_id: int, item
             continue
         live = db.query(PTC).filter(PTC.organization_id == organization_id, PTC.product_id == pid,
                                     PTC.status.in_(_LIVE_ACT)).first()
-        if live is not None:
+        sac = str(item.get("hsn_sac_code") or "").strip() or None
+        # India: an approved code without a SAC is asked for again, with the SAC. Anything else that is live is left alone.
+        adds_sac = live is not None and sac and not db.query(PTC.id).filter(
+            PTC.organization_id == organization_id, PTC.product_id == pid,
+            (PTC.status == TenantApprovalStatus.PROPOSED) | ((PTC.status == TenantApprovalStatus.APPROVED) & PTC.hsn_sac_code.isnot(None))).first()
+        if live is not None and not adds_sac:
             out.append({"product_id": pid, "result": "exists", "proposal_id": live.id,
                         "state": "approved" if live.status == TenantApprovalStatus.APPROVED else "waiting"})
             continue
         try:
             row = svc.propose(organization_id, actor_id, product_id=pid, tax_code_id=code_id,
-                              reason=reason, notify=notify)
+                              reason=reason, notify=notify, **({"hsn_sac_code": sac} if sac else {}))
             out.append({"product_id": pid, "result": "created", "proposal_id": row.id})
         except Exception as exc:
             db.rollback()
@@ -893,6 +994,8 @@ def bulk_confirm_addresses(db: Session, organization_id: int, actor_id: int, ite
             if country == "GB" and not row.subdivision_code:
                 warnings.append("No UK region (England, Scotland, Wales or Northern Ireland). VAT is still worked "
                                 "out; add it when you can.")
+            if country == "IN" and not row.subdivision_code:
+                warnings.append("No State. The State decides which GST applies, so invoices for this customer are held until you add it.")
             if country == "AU":
                 from app.modules.tax.rule_packs.au_gst_v3 import AuGstDomesticServicesV3 as Pack
 
