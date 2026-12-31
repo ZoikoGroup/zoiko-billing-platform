@@ -279,6 +279,17 @@ async def data_error_handler(request: Request, exc: Exception):
         "One of the values is too long, too large or contains characters that can't be saved. Please shorten it and try again.")
 
 
+async def pool_timeout_handler(request: Request, exc: Exception):
+    """Every database connection of this process was in use for DB_POOL_TIMEOUT seconds (typically the burst after a restart).
+    Busy, not broken: 503 and try again, never the 500 of a bug. The pool's own warning in database.py has the numbers."""
+    import logging
+
+    logging.getLogger("zoiko_billing").error(
+        f"No free database connection for {request.method} {request.url.path} [request_id={_correlation_id(request)}]")
+    return _envelope_response(request, 503, "SERVICE_UNAVAILABLE", "The service is busy. Please try again in a moment.",
+                              headers={"Retry-After": "5"})
+
+
 async def generic_exception_handler(request: Request, exc: Exception):
     """Catches any unexpected server error and returns a clean message."""
     import logging
