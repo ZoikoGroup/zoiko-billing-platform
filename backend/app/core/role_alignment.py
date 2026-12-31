@@ -68,7 +68,8 @@ def env_mode(action: str | None = None) -> str:
 def current_mode(action: str | None = None, organization_id=None) -> str:
     """The mode for one action and (optionally) one tenant. Order: the tenant's override, the global database mode
     (Super Admin > Rollout controls, no restart needed), then the environment, then off (app/core/rollout.py). With nothing
-    stored in the database this is exactly the environment value, as before."""
+    stored in the database this is exactly the environment value, as before. When the database can't be read: the last known
+    value, else the strict side, never the default (item 384)."""
     if action:
         from app.core import rollout
 

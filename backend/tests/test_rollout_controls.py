@@ -104,13 +104,14 @@ def test_a_change_is_seen_without_a_restart_after_the_short_cache(world, monkeyp
 
 def test_a_database_failure_never_changes_a_mode(world, monkeypatch):
     monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {FLAG: "audit"})
+    assert current_mode(FLAG, world["a"].id) == "audit"                      # read once: nothing stored, so the environment
 
     def boom():
         raise RuntimeError("database down")
 
     monkeypatch.setattr(rollout, "session_factory", boom)
     rollout.invalidate()
-    assert current_mode(FLAG, world["a"].id) == "audit"                      # the environment value, as before
+    assert current_mode(FLAG, world["a"].id) == "audit"                      # still the last known answer (more: test_rollout_fail_closed_384)
 
 
 # ── maker-checker on enforce ──

@@ -264,7 +264,8 @@ def _rollout_cache_is_empty_and_never_reads_the_database():
 
     from app.core import rollout
 
-    rollout._cache["at"], rollout._cache["rows"] = time.monotonic() + 10 ** 9, {}
+    now = time.monotonic()                                      # "read just now, nothing stored": also the last known values (384)
+    rollout._cache.update(at=now + 10 ** 9, loaded_at=now, rows={})
     yield
     rollout.invalidate()
 
