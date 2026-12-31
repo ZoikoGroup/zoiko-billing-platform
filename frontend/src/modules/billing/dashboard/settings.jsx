@@ -9,6 +9,9 @@ import { Save, RefreshCw, AlertCircle, CheckCircle, Check, Settings2,
 import { settingsApi } from "../../../service/billingService";
 import LogoField from "../utils/LogoField";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
+import { SHARED_SETTINGS } from "../../../service/companyDetailsService";
+import { invalidateOrganizationDetailsCache } from "../../../service/orgAdminService";
+import CompanyDetails from "../../../components/CompanyDetails";
 import { setOrgClock } from "../utils/DateRangeContext";
 import {
   formatCurrency, getCurrencySelectOptions, amountDecimalsError, amountInputProps,
@@ -411,6 +414,10 @@ const isManualOverride = (field, value, previousCountry) => {
 };
 
 const HighlightContext = React.createContext(null);
+// Item 382: true for someone who only reads the shared company details (a Billing Admin).
+const SharedLockContext = React.createContext(false);
+const useSharedLock = (id) => React.useContext(SharedLockContext) && SHARED_SETTINGS.includes(id);
+const withShared = (form, from) => ({ ...form, ...Object.fromEntries(SHARED_SETTINGS.filter((k) => from && k in from).map((k) => [k, from[k] ?? ""])) });
 
 // Offline payment methods the public invoice page can offer.
 const OFFLINE_PAYMENT_METHODS = [
@@ -584,8 +591,9 @@ function Card({ title, description, children, icon: Icon, action }) {
   );
 }
 
-function Select({ id, value, onChange, options, className = "", ariaLabel, ariaDescribedBy, disabled }) {
+function Select({ id, value, onChange, options, className = "", ariaLabel, ariaDescribedBy, disabled: off }) {
   const highlightClass = useHighlightClass(id);
+  const disabled = useSharedLock(id) || off;
   return (
     <select id={id} value={value ?? ""} onChange={onChange} aria-label={ariaLabel} aria-describedby={ariaDescribedBy} disabled={disabled}
       className={`${CONTROL_BASE} h-10 pr-8 ${highlightClass} ${className}`}>
@@ -600,10 +608,11 @@ function Select({ id, value, onChange, options, className = "", ariaLabel, ariaD
 
 function Input({ id, value, onChange, onBlur, type = "text", placeholder, min, max, step, className = "", ariaLabel, ariaDescribedBy, suffix, disabled }) {
   const highlightClass = useHighlightClass(id);
+  const locked = useSharedLock(id);
   const input = (
-    <input id={id} type={type} value={value ?? ""} onChange={onChange} onBlur={onBlur} placeholder={placeholder} disabled={disabled}
+    <input id={id} type={type} value={value ?? ""} onChange={onChange} onBlur={onBlur} placeholder={placeholder} disabled={disabled} readOnly={locked || undefined}
       min={min} max={max} step={step} aria-label={ariaLabel} aria-describedby={ariaDescribedBy}
-      className={`${CONTROL_BASE} h-10 ${suffix ? "pr-14" : ""} ${highlightClass} ${className}`} />
+      className={`${CONTROL_BASE} h-10 ${suffix ? "pr-14" : ""} ${locked ? "!bg-slate-100 text-slate-700" : ""} ${highlightClass} ${className}`} />
   );
   if (!suffix) return input;
   return (
@@ -849,7 +858,8 @@ export default function BillingSettingsPage() {
   const sameFlatFee = Number(form.late_payment_fee_flat || 0) > 0 && Number(original?.late_payment_fee_flat || 0) === Number(form.late_payment_fee_flat || 0);
   const lateFeeCurrency = (sameFlatFee && (feeSetIn || original.base_currency)) || form.base_currency;
   const [confirmReset, setConfirmReset] = useState(false);
-  const { testOrganization } = useCapabilities();
+  const { testOrganization, can, role } = useCapabilities();
+  const ownsDetails = can("org_settings.write");
   const [showUnsavedWarning, setShowUnsavedWarning] = useState(false);
   const [highlightedField, setHighlightedField] = useState(null);
   const [validationExpanded, setValidationExpanded] = useState(false);
@@ -1267,10 +1277,13 @@ export default function BillingSettingsPage() {
           delete data[field];
         }
       });
+      // Item 382: these are saved in My Organization and the company record too, so only the ones changed here are sent.
+      SHARED_SETTINGS.forEach((k) => { if ((form[k] ?? "") === (original?.[k] ?? "")) delete data[k]; });
       if (data.default_tax_rate !== undefined && data.default_tax_rate !== null) {
         data.default_tax_rate = String(data.default_tax_rate);
       }
-      await settingsApi.updateConfig(data);
+      const saved = await settingsApi.updateConfig(data);
+      invalidateOrganizationDetailsCache();
       // This page is the org-wide config editor: every other page's cached
       // config (CurrencyContext, TerminologyContext, and every read-only
       // consumer of loadGlobalBillingConfig()) must pick up this save on its
@@ -1280,7 +1293,8 @@ export default function BillingSettingsPage() {
       setSaved(true);
       setLastSavedTimestamp(new Date());
       setFeeSetIn(lateFeeCurrency);
-      setOriginal(JSON.parse(JSON.stringify(form)));
+      setForm((f) => withShared(f, saved));
+      setOriginal(JSON.parse(JSON.stringify(withShared(form, saved))));
       setShowUnsavedWarning(false);
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
       savedTimerRef.current = setTimeout(() => { setSaved(false); savedTimerRef.current = null; }, 3000);
@@ -1305,6 +1319,13 @@ export default function BillingSettingsPage() {
   };
 
   // An uploaded or removed logo is already saved (item 312): it is not an unsaved change of this page.
+  // Item 382: a choice was saved for details that differed. Show it here without losing what is typed in the other boxes.
+  const detailsChosen = async () => {
+    const saved = await settingsApi.getConfig().catch(() => null);
+    setForm((f) => withShared(f, saved));
+    setOriginal((o) => (o ? withShared(o, saved) : o));
+  };
+
   const logoSaved = (field, url) => {
     invalidateGlobalBillingConfig();
     setForm((f) => ({ ...f, [field]: url }));
@@ -1511,6 +1532,7 @@ export default function BillingSettingsPage() {
 
   return (
     <HighlightContext.Provider value={highlightedField}>
+    <SharedLockContext.Provider value={!ownsDetails}>
     <div className="mx-auto max-w-7xl text-slate-800 space-y-6">
       <style>{`
         @keyframes fieldHighlightPulse {
@@ -1759,8 +1781,9 @@ export default function BillingSettingsPage() {
 
       {activeTab === "general" && (
         <div className="space-y-6" role="tabpanel" aria-labelledby="tab-general" id="panel-general">
+          <div className="empty:hidden"><CompanyDetails admin={role === "org_admin"} reload={SHARED_SETTINGS.map((k) => original?.[k] ?? "").join("|")} onDone={detailsChosen} /></div>
           <Card title="Business details" icon={Building2}
-            description="Shown in the header of invoices, quotes and customer emails.">
+            description={`Shown in the header of invoices, quotes and customer emails. ${ownsDetails ? "Company details are shared: a change also updates My Organization and your company record." : "Only an Organization Admin can change the company's details. You can change the emails, the logo and the other billing settings."}`}>
             <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
               <Field id="company_name" empty={!String(form.company_name || "").trim()} label="Company Name" description="Your trading name as customers should see it.">
                 <Input id="company_name" ariaLabel="Company Name" value={form.company_name} onChange={(e) => update("company_name", e.target.value)} />
@@ -2385,6 +2408,7 @@ export default function BillingSettingsPage() {
         )}
       </SettingsSaveBar>
     </div>
+    </SharedLockContext.Provider>
     </HighlightContext.Provider>
   );
 }

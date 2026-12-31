@@ -17,6 +17,7 @@ from typing import Optional
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.orm import Session
 
@@ -145,8 +146,10 @@ def update_my_organization(
     before = {field: getattr(org, field, None) for field in updates}
     for field, value in updates.items():
         setattr(org, field, value)
-    db.commit()
-    db.refresh(org)
+    # Item 382: the company record and Billing Settings are saved with it, all of them or none.
+    from app.modules.organizations import company_details
+
+    also = company_details.follow(db, org_id, getattr(current_user, "id", None), company_details.ORGANIZATION, before, updates)
     # Every settings write leaves an audit row (who, what changed, from what).
     # The tax number is audited masked (last 4 only), never in plaintext.
     changed = {f: v for f, v in updates.items() if str(before.get(f)) != str(v)}
@@ -159,11 +162,17 @@ def update_my_organization(
                 return mask_or_none(value)
             return str(value) if value is not None else None
 
-        BillingAuditService(db).log(
+        BillingAuditService(db).log_no_commit(
             org_id, getattr(current_user, "id", None), BillingAuditAction.UPDATE, "Organization", org.id,
             old_values={f: _audit(f, before[f]) for f in changed},
-            new_values={f: _audit(f, v) for f, v in changed.items()},
+            new_values={**{f: _audit(f, v) for f, v in changed.items()}, **({"also_updated": also} if also else {})},
         )
+    db.commit()
+    db.refresh(org)
+    if also:
+        from app.core import cache_service
+
+        cache_service.invalidate_billing_config(org_id)
 
     if "country" in updates and updates["country"]:
         # The billing configuration keeps its own copy of the country (registration checks, tax
@@ -253,6 +262,27 @@ def update_my_organization(
             logger.warning("Could not seed starter tax rates for org %s: %s", org.organization_code, e)
 
     return org
+
+
+class CompanyDetailChoices(BaseModel):
+    version: str = Field(..., max_length=40)
+    choices: dict[str, int] = Field(..., min_length=1, max_length=10)
+
+
+@router.get("/me/company-details", summary="Company details that differ between My Organization, Billing Settings and the company record (item 382)")
+def get_company_detail_differences(current_user=Depends(get_current_billing_admin), db: Session = Depends(get_db)):
+    from app.core.dependencies import get_organization_id
+    from app.modules.organizations import company_details
+
+    return company_details.view(db, get_organization_id(current_user))
+
+
+@router.post("/me/company-details", summary="Choose one value for the details that differ; it is saved in every place at once (item 382)")
+def choose_company_details(data: CompanyDetailChoices, current_user=Depends(get_current_org_admin), db: Session = Depends(get_db)):
+    from app.core.dependencies import get_organization_id
+    from app.modules.organizations import company_details
+
+    return company_details.choose(db, get_organization_id(current_user), current_user.id, version=data.version, choices=data.choices)
 
 
 @router.get("/me/dashboard-insights")

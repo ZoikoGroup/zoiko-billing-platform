@@ -324,14 +324,22 @@ class LegalEntityService:
         old = {k: getattr(entity, k) for k in changed}
         for k, v in changed.items():
             setattr(entity, k, v)
+        from app.core import cache_service
+        from app.modules.organizations import company_details
+
+        # Item 382: the organization's own company shares its details; any other company keeps its own.
+        also = company_details.follow(self.db, organization_id, updated_by, company_details.COMPANY, old, changed, entity_id=entity.id) if entity.is_default else {}
         entity.updated_by = updated_by
         entity.version = (entity.version or 1) + 1
         self.audit.log_no_commit(
             organization_id, updated_by, BillingAuditAction.UPDATE, "SellerLegalEntity", entity_id,
             old_values={k: _audit_value(k, v) for k, v in old.items()},
-            new_values={**{k: _audit_value(k, v) for k, v in changed.items()}, **({"note": audit_note} if audit_note else {})},
+            new_values={**{k: _audit_value(k, v) for k, v in changed.items()}, **({"note": audit_note} if audit_note else {}),
+                        **({"also_updated": also} if also else {})},
         )
         self.db.commit()
+        if also:
+            cache_service.invalidate_billing_config(organization_id)
         self.db.refresh(entity)
         return entity
 

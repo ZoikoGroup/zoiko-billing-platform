@@ -209,6 +209,7 @@ LISTS = [
     ("stripe readiness", "GET", B + "/stripe/connect/payment-readiness", None),
     ("review items", "GET", T + "/review-items", None),
     ("address copies", "GET", T + "/address-copies", None),
+    ("company details", "GET", "/api/organizations/me/company-details", None),
 ]
 
 

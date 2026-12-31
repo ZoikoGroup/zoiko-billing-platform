@@ -589,8 +589,9 @@ class BillingConfigurationService:
         return errors, checked
 
     def update_configuration(
-        self, organization_id: int, updated_by: int, **data: Any,
+        self, organization_id: int, updated_by: int, may_edit_company: bool = True, **data: Any,
     ) -> BillingConfiguration:
+        """`may_edit_company`: only an Org Admin changes the details shared with My Organization and the company record (item 382)."""
         logger.info("Updating billing configuration for organization_id=%s by user_id=%s, fields=%s", organization_id, updated_by, list(data.keys()))
         # These are required (non-null) in BillingConfigurationResponse: an
         # explicit null (a cleared field) stored NULL, failed the response with
@@ -609,6 +610,10 @@ class BillingConfigurationService:
                 data[_field] = data[_field].strip() or None
         if isinstance(data.get("invoice_watermark"), str):
             data["invoice_watermark"] = data["invoice_watermark"].strip() or None     # empty = automatic, by status
+        from app.modules.organizations import company_details
+
+        company_details.for_settings(self.db, self.repo.get_by_organization(organization_id) or self.get_configuration(organization_id) if not may_edit_company else None,
+                                     data, may_edit=may_edit_company)
         errors, checked = self._check_numbers(organization_id, data)
         errors += self._validate_config_data({k: v for k, v in data.items() if k not in checked})
         if errors:
@@ -728,11 +733,18 @@ class BillingConfigurationService:
             from app.modules.billing.services import logo_service
             if current is not None:
                 logo_service.store_short(current)
+            # Item 382: My Organization and the company record are saved with it, in the same commit.
+            shared = {k: data[k] for k in company_details.SETTINGS_FIELDS if k in data}
+            untouched = {k: getattr(current, k, None) or None for k in shared}
+            also = company_details.follow(self.db, organization_id, updated_by, company_details.SETTINGS, untouched, shared) if current is not None else {}
+            for k, v in shared.items():                      # the form sends every box back: an untouched one keeps what was just written
+                if (v or None) == untouched[k] and getattr(current, k, None) != untouched[k]:
+                    data[k] = getattr(current, k)
             config = self.repo.upsert(organization_id, updated_by=updated_by, **data)
             self.audit.log(
                 organization_id, updated_by, BillingAuditAction.UPDATE,
                 "BillingConfiguration", config.id,
-                new_values={k: (mask_or_none(v) if k in ENCRYPTED_NUMBER_FIELDS else v) for k, v in data.items()},
+                new_values={**{k: (mask_or_none(v) if k in ENCRYPTED_NUMBER_FIELDS else v) for k, v in data.items()}, **({"also_updated": also} if also else {})},
             )
             if data.get("timezone"):
                 self._mirror_timezone(organization_id, updated_by, data["timezone"])
@@ -785,8 +797,13 @@ class BillingConfigurationService:
     def reset_configuration(self, organization_id: int, updated_by: int) -> BillingConfiguration:
         logger.info("Resetting billing configuration for organization_id=%s by user_id=%s", organization_id, updated_by)
         try:
+            # The company's details are not a setting (item 382): a reset keeps them.
+            from app.modules.organizations.company_details import SETTINGS_FIELDS
+
+            current = self.repo.get_by_organization(organization_id)
+            kept = {k: getattr(current, k) for k in SETTINGS_FIELDS if getattr(current, k, None)} if current is not None else {}
             config = self.repo.reset_to_defaults(
-                organization_id, updated_by=updated_by, **CONFIGURATION_DEFAULTS,
+                organization_id, updated_by=updated_by, **{**CONFIGURATION_DEFAULTS, **kept},
             )
             self.audit.log(
                 organization_id, updated_by, BillingAuditAction.UPDATE,
