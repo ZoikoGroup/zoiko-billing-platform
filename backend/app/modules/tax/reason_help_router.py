@@ -19,6 +19,7 @@ _WRITERS = ("org_admin", "billing_admin", "finance_approver")
 @router.get("/api/v1/reason-help", summary="A suggested reason from the item's facts, and my last reasons for the same action")
 def tenant_help(action: Literal["approve", "request", "void", "cancel", "roll_back"], type: str = _TYPE, id: List[int] = _IDS, dry_run: bool = False,
                 mode: Optional[str] = Query(None, max_length=20), flag: Optional[str] = Query(None, max_length=80),
+                line: List[int] = Query(default=[], max_length=200, description="Only these products of a tax code request"),
                 db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id), user=Depends(get_current_user)):
     role = _role_value(user)
     key = f"{action}:{type}"
@@ -26,7 +27,7 @@ def tenant_help(action: Literal["approve", "request", "void", "cancel", "roll_ba
                _WRITERS if f"{action}:{type}" in reason_help.ONLY_RECENT else ("org_admin",))
     if role not in allowed:
         raise ForbiddenException("You can't send or decide this, so there is no suggestion for it.")
-    return reason_help.for_tenant(db, organization_id, user, action, type, id, dry_run=dry_run, mode=mode, flag=flag)
+    return reason_help.for_tenant(db, organization_id, user, action, type, id, dry_run=dry_run, mode=mode, flag=flag, lines=line)
 
 
 @router.get("/api/v1/super-admin/reason-help", summary="The same for Zoiko's staff screens")

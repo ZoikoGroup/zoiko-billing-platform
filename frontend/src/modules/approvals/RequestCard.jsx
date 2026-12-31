@@ -35,7 +35,7 @@ export default function RequestCard({ item, now, onReview, onDecide, tick }) {
         </div>
       </div>
       {item.summary ? <p className="wrap-anywhere text-sm text-slate-800">{item.document || item.amount != null ? <><span className="font-medium">Reason:</span> {item.summary}</> : item.summary}</p> : null}
-      {!item.document ? <Diff rows={item.diff?.slice(0, 4)} /> : null}
+      {!item.document && !(item.lines?.length > 1) ? <Diff rows={item.diff?.slice(0, 4)} /> : null}
       {item.tax_impact && item.document?.tax == null ? <p className="wrap-anywhere text-xs text-slate-700">{item.tax_impact}</p> : null}
       <div className="space-y-0.5">
         <p className="text-xs text-slate-700">
@@ -45,8 +45,8 @@ export default function RequestCard({ item, now, onReview, onDecide, tick }) {
       </div>
       <Advice item={item} />
       <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-        <button type="button" data-review-key={item.key} onClick={() => onReview(item)} aria-label={`Review ${item.title}`}
-          className={`${BUTTON} order-3 text-blue-800 underline hover:bg-slate-50 sm:order-1`}>Details</button>
+        <button type="button" data-review-key={item.key} onClick={() => onReview(item)} aria-label={`${item.lines?.length > 1 ? "Choose products:" : "Review"} ${item.title}`}
+          className={`${BUTTON} order-3 text-blue-800 underline hover:bg-slate-50 sm:order-1`}>{item.lines?.length > 1 ? "Choose products" : "Details"}</button>
         <button type="button" onClick={() => onDecide(item, "reject")} aria-label={`Reject ${item.title}`}
           className={`${BUTTON} order-2 border border-slate-300 bg-white text-slate-900 hover:bg-slate-50`}>Reject</button>
         <button type="button" onClick={() => onDecide(item, "approve")} aria-label={`Approve ${item.title}`}

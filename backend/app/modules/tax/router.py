@@ -2568,6 +2568,10 @@ class CountrySetupBulk(_CSModel):
     items: List[dict] = _CSField(..., min_length=1)
 
 
+class CountrySetupProducts(CountrySetupBulk):
+    seller_entity_id: Optional[int] = None                    # the company being set up: the approver sees its name (item 388)
+
+
 @router.get("/country-setup/countries", summary="Countries this setup offers, with their status")
 def country_setup_countries(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
     from app.modules.tax import country_setup, country_summary
@@ -2592,13 +2596,14 @@ def country_setup_tax_codes(db: Session = Depends(get_db), organization_id: int 
     return {"items": country_setup.published_tax_codes(db)}
 
 
-@router.post("/country-setup/products", summary="Propose tax codes for many products (at most 200)",
+@router.post("/country-setup/products", summary="Send the chosen tax codes to the Finance Approver as one request (at most 200, item 388)",
              dependencies=[Depends(get_current_billing_admin)])
-def country_setup_products(data: CountrySetupBulk, db: Session = Depends(get_db),
+def country_setup_products(data: CountrySetupProducts, db: Session = Depends(get_db),
                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    from app.modules.tax import country_setup
+    from app.modules.tax import product_tax_codes
 
-    return country_setup.bulk_propose_products(db, organization_id, current_user.id, data.items)
+    return product_tax_codes.propose(db, organization_id, current_user.id, data.items, reason="Chosen in Set up a country",
+                                     seller_entity_id=data.seller_entity_id)
 
 
 @router.post("/country-setup/customers", summary="Confirm tax addresses for many customers (at most 200)",

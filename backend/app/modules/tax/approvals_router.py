@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import _role_value, get_current_approver_or_fallback, get_current_finance_approver, get_current_org_admin, get_current_user, get_organization_id
-from app.core.exceptions import ForbiddenException, NotFoundException
+from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.database import get_db
 from app.modules.tax import approval_advice, approval_fallback, approval_thresholds, finance_approvals_inbox as approvals_inbox, tenant_period_close
 from app.modules.tax.approval_thresholds import ApprovalLimit  # noqa: F401  (registers the table for create_all)
@@ -43,6 +43,7 @@ class DecisionBody(BaseModel):
     code: Optional[str] = Field(None, min_length=6, max_length=8)
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
     version: Optional[str] = Field(None, max_length=40)           # the version of the item the approver reviewed
+    lines: Optional[list[int]] = Field(None, min_length=1, max_length=200)   # only these products of a tax code request (item 389)
     confirm_self_approval: bool = False                            # single-user rule: "You are the only admin. Approve your own entry?"
 
 
@@ -121,6 +122,8 @@ def _decide(approve: bool):
                 organization_id: int = Depends(get_organization_id), approver=Depends(get_current_approver_or_fallback)):
         if item_type not in approval_fallback.FALLBACK_TYPES and _role_value(approver) != "finance_approver":
             raise ForbiddenException("This needs a Finance Approver. Add one first.")
+        if body.lines is not None and item_type != "product_tax_codes":
+            raise BadRequestException("This request can only be decided as a whole.")
         if item_type == "period_close":                       # the close needs the override and MFA details
             approvals_inbox.precheck(db, organization_id, item_type, item_id, body.version)
             tenant_period_close.decide(db, organization_id, approver, item_id, approve=approve, reason=body.reason,
@@ -128,7 +131,7 @@ def _decide(approve: bool):
             return {"key": f"period_close:{item_id}", "state": "approved" if approve else "rejected"}
         return approvals_inbox.decide(db, organization_id, approver, item_type, item_id, approve=approve, reason=body.reason,
                                       version=body.version, confirm_self=body.confirm_self_approval, code=body.code,
-                                      recovery_code=body.recovery_code)
+                                      recovery_code=body.recovery_code, lines=body.lines)
     return handler
 
 

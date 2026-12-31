@@ -17,7 +17,8 @@ export const getApprovalCounts = () => api.get(`${A}/counts`);
 export const APPROVALS_CHANGED = "zoiko:approvals-changed";
 const announce = (result) => { window.dispatchEvent(new Event(APPROVALS_CHANGED)); return result; };
 export const approveItem = (type, id, body = {}) => api.post(`${A}/${type}/${id}/approve`, body).then(announce);
-export const rejectItem = (type, id, reason, version) => api.post(`${A}/${type}/${id}/reject`, { reason, version }).then(announce);
+/** `lines`: only these products of a tax code request (item 389). */
+export const rejectItem = (type, id, reason, version, lines) => api.post(`${A}/${type}/${id}/reject`, { reason, version, ...(lines ? { lines } : {}) }).then(announce);
 
 export const listPeriodCloses = () => api.get(`${F}/period-close`);
 export const previewPeriodClose = (period) => api.get(`${F}/period-close/preview`, { params: { period } });

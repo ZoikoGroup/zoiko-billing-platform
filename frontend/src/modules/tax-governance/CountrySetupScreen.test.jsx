@@ -199,7 +199,7 @@ describe("Set up a country", () => {
     await screen.findByRole("option", { name: "DIG: Digital services" });
     fireEvent.change(pick, { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Send tax codes for approval" }));
-    await waitFor(() => expect(m.products).toHaveBeenCalledWith([{ product_id: 5, tax_code_id: 3 }]));
+    await waitFor(() => expect(m.products).toHaveBeenCalledWith([{ product_id: 5, tax_code_id: 3 }], "7"));
   });
 
   it("item 58: counts only what this company sells and bills; the rest is shown on request, with the truth about it", async () => {
@@ -498,7 +498,7 @@ describe("Set up a country: less manual work (items 203 to 225)", () => {
     expect(within(step).getByRole("button", { name: "Send tax codes for approval", hidden: true })).toBeDisabled();
     fireEvent.click(within(step).getByRole("button", { name: "Use DIG", hidden: true }));
     fireEvent.click(within(step).getByRole("button", { name: "Send tax codes for approval", hidden: true }));
-    await waitFor(() => expect(m.products).toHaveBeenCalledWith([{ product_id: 5, tax_code_id: 3 }]));
+    await waitFor(() => expect(m.products).toHaveBeenCalledWith([{ product_id: 5, tax_code_id: 3 }], "7"));
   });
 
   it("225: asks Zoiko with a suggested reason, one click (item 328), then shows that it is requested", async () => {
