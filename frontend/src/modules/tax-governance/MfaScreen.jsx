@@ -158,7 +158,7 @@ function OrgEnrolment({ user }) {
           })}
         </ul>
       )}
-      <ReasonModal open={Boolean(resetFor)} title={resetFor ? `Reset MFA for ${resetFor.name}` : ""} submitLabel="Request reset"
+      <ReasonModal open={Boolean(resetFor)} help={resetFor ? { action: "request", type: "mfa_reset", ids: [resetFor.user_id] } : null} title={resetFor ? `Reset MFA for ${resetFor.name}` : ""} submitLabel="Request reset"
                    busy={false} error={null} minLength={3}
                    description="For a lost phone with no recovery codes. A different organization admin must approve; then they set MFA up again."
                    onCancel={() => setResetFor(null)}

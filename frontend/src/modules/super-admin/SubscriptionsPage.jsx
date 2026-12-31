@@ -32,6 +32,7 @@ import {
   formatTrialRemaining,
   displayValue,
 } from "./constants";
+import SmartReason from "../../components/SmartReason";
 
 // The backend state machine (CommercialSubscriptionService._TRANSITIONS) also
 // has TRIAL_RECOVERY and CONVERTED, which the shared constants lack — rows in
@@ -802,6 +803,7 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
                 placeholder="Why is this subscription changing plan?"
                 className={FORM_CONTROL_CLASS}
               />
+              <SmartReason ask={planChangeForm.new_plan_id ? { staff: true, action: "request", type: "plan_assignment", ids: [planChangeSub.organization_id, Number(planChangeForm.new_plan_id)] } : null} value={planChangeForm.reason} onPick={(reason) => setPlanChangeForm((prev) => ({ ...prev, reason }))} />
             </Field>
             {planChangeError && (
               <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">

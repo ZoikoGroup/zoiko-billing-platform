@@ -11,6 +11,7 @@ import { UnmatchedScopesPanel } from "./UnmatchedScopesPanel";
 import { getEnforcementModes, setEnforcementMode } from "./taxComplianceService";
 
 import { platformRolesOf } from "../../config/roles";
+import SmartReason from "../../components/SmartReason";
 /* Certification modes (R2-14, D-R2-c): the platform administrator's panel for the six capability flags. Each flag is off,
  * audit (records what would have been blocked, never blocks) or enforce (blocks). A change needs a reason and an MFA code
  * and is audited. Moving to enforce is refused (409 CERT_SCOPES_UNMATCHED) while any certification scope has no seller
@@ -67,6 +68,7 @@ function FlagRow({ item, modes, onChanged }) {
           <Field label="Reason (recorded in the audit log)" htmlFor={`${id}-reason`}>
             <input autoComplete="off" id={`${id}-reason`} className={FORM_CONTROL_CLASS} value={reason} maxLength={2000}
                    onChange={(e) => setReason(e.target.value)} />
+            <SmartReason ask={unchanged ? null : { staff: true, action: "request", type: "certification_mode", flag: item.flag, mode }} value={reason} onPick={setReason} />
           </Field>
           <button type="submit" disabled={busy || unchanged || reason.trim().length < 5}
                   className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900">

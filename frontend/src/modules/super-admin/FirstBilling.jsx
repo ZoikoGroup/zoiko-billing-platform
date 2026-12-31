@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import SmartReason from "../../components/SmartReason";
 import { Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { getFirstPlatformInvoice } from "../../service/commercialService";
 import { formatCurrency } from "../../utils/currency";
@@ -58,6 +59,8 @@ export default function FirstBilling({ name, value, onChange, first, organizatio
         <Field label="Reason" htmlFor={`${name}-reason`} required hint="Saved to the audit trail.">
           <textarea id={`${name}-reason`} rows={2} maxLength={1000} value={value.reason} onChange={(e) => set({ reason: e.target.value })}
             placeholder="Why is this organization not being invoiced?" className={FORM_CONTROL_CLASS} />
+          <SmartReason ask={organizationId && planId ? { staff: true, action: "request", type: "complimentary", ids: [organizationId, planId] } : null}
+            value={value.reason} onPick={(reason) => set({ reason })} />
         </Field>
       )}
     </fieldset>

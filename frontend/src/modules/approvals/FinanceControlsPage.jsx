@@ -9,6 +9,7 @@ import {
 } from "../../service/approvalsService";
 import { listLegalEntities } from "../tax-governance/governanceService";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import SmartReason from "../../components/SmartReason";
 
 /* Finance controls (16 Dec 2026): tenant period close and approval limits, inside the finance area.
  * The Org Admin asks; the Finance Approver decides in Approvals. Nothing here changes a document by itself. */
@@ -148,6 +149,7 @@ function PeriodClose({ canRequest }) {
             <p className="mt-1 text-sm text-slate-700">The month stays closed until your Finance Approver approves.</p>
             <label htmlFor={`${id}-why`} className="mt-3 block text-sm font-medium text-slate-800">Why (required)</label>
             <textarea id={`${id}-why`} rows={3} value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <SmartReason ask={{ action: "request", type: "period_reopen", ids: [reopening.id] }} value={reopenReason} onPick={setReopenReason} />
             {formError && <p role="alert" className="mt-2 text-sm text-red-700">{formError}</p>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setReopening(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button>
@@ -203,7 +205,8 @@ function ApprovalLimits({ canPropose }) {
             <div><label htmlFor={`${id}-amt`} className="block text-sm font-medium text-slate-800">Amount (0 removes the limit)</label>
               <input id={`${id}-amt`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required className="mt-1 w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm" /></div>
             <div className="min-w-[14rem] flex-1"><label htmlFor={`${id}-why`} className="block text-sm font-medium text-slate-800">Why (optional)</label>
-              <input id={`${id}-why`} value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></div>
+              <input id={`${id}-why`} value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <SmartReason ask={/^[a-z]{3}$/i.test(currency.trim()) && /^\d+(\.\d+)?$/.test(amount.trim()) ? { action: "request", type: "approval_limit", flag: currency.trim().toUpperCase(), mode: amount.trim() } : null} value={reason} onPick={setReason} /></div>
           </div>
           {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
           <button type="submit" disabled={busy} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50">Propose limit</button>

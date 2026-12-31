@@ -21,6 +21,7 @@ import {
   proposeClassification, proposeManualResolution, recordTaxAddress, recordTaxIdCheck, resolveReviewItem, resolveTaxAddress,
   getCustomerSez, retireTaxId, revokeCertificate, searchCustomers, setCustomerSez, searchProducts, withdrawClassification, withdrawManualResolution,
 } from "./governanceService";
+import SmartReason from "../../components/SmartReason";
 
 /* T6 Product classification, T7 Customer tax evidence, T8 Review items (Phase 5b). */
 
@@ -154,6 +155,7 @@ export function ClassificationScreen({ user }) {
         </Field>
         <Field label="Reason" htmlFor={reasonId}>
           <input id={reasonId} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <SmartReason ask={proposing && product && codeId ? { action: "request", type: "product_classification", ids: [product.id, Number(codeId)] } : null} value={reason} onPick={setReason} />
         </Field>
       </FormModal>
     </section>
@@ -217,6 +219,7 @@ function ManualResolutions({ user, address, customerId, onChanged }) {
             </Field>
             <Field label="Reason" htmlFor={reasonId} required>
               <input id={reasonId} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} required />
+              <SmartReason ask={{ action: "request", type: "manual_resolution", ids: [address.id] }} value={reason} onPick={setReason} />
             </Field>
           </FormGrid>
           <Button type="submit" size="sm">Request manual resolution</Button>

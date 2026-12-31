@@ -18,6 +18,8 @@ const commercial = vi.hoisted(() => ({
   listOrganizations: vi.fn(),
 }));
 vi.mock("../../service/commercialService", () => commercial);
+const help = vi.hoisted(() => vi.fn());
+vi.mock("../../service/reasonHelpService", () => ({ getReasonHelp: help }));
 
 import SubscriptionsPage from "./SubscriptionsPage";
 
@@ -31,6 +33,7 @@ const sub = (o) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  help.mockResolvedValue({});
   commercial.getFirstPlatformInvoice.mockResolvedValue({ allowed: true, message: null, amount: "149.00", currency: "USD", interval: "monthly" });
   commercial.listCommercialPlans.mockResolvedValue({ plans: [{ id: 10, plan_code: "professional", plan_name: "Professional", status: "active" }], total: 1 });
   commercial.listCommercialAccounts.mockResolvedValue({ accounts: [], total: 0 });
@@ -122,17 +125,19 @@ describe("Subscriptions: create (item 378)", () => {
     await waitFor(() => expect(commercial.createCommercialSubscription).toHaveBeenCalledWith({ organization_id: 3, plan_id: 10, status: "active" }));
   });
 
-  it("allows only complimentary for a test organization, with a reason", async () => {
+  it("allows only complimentary for a test organization, with a reason suggested from its facts", async () => {
     commercial.getFirstPlatformInvoice.mockResolvedValue({ allowed: false, message: "This organization is classified as Sandbox, not Commercial Standalone.", amount: "149.00", currency: "USD", interval: "monthly" });
+    help.mockResolvedValue({ token: "t", suggestion: "ZO3 gets Professional without a platform invoice: test organisation, no platform charge." });
     const dialog = await open({ billing_classification: "sandbox" });
     await within(dialog).findByText(/classified as Sandbox/);
     expect(within(dialog).getByLabelText(/raise the first platform invoice/i)).toBeDisabled();
     fireEvent.click(within(dialog).getByLabelText(/complimentary \/ manual/i));
-    fireEvent.change(within(dialog).getByRole("textbox", { name: /reason/i }), { target: { value: "Test organisation" } });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Use this reason" }));
+    expect(help).toHaveBeenCalledWith({ staff: true, action: "request", type: "complimentary", ids: [3, 10] });
     expect(commercial.createCommercialSubscription).not.toHaveBeenCalled();
     send(dialog);
     await waitFor(() => expect(commercial.createCommercialSubscription).toHaveBeenCalledWith({ organization_id: 3, plan_id: 10, status: "active", complimentary: true,
-      complimentary_reason: "Test organisation" }));
+      complimentary_reason: "ZO3 gets Professional without a platform invoice: test organisation, no platform charge." }));
   });
 
   it("asks the same before a pending subscription is activated", async () => {

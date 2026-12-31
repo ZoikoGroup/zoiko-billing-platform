@@ -20,6 +20,8 @@ HEADER = "X-Reason-Suggestion"
 UNCHANGED, EDITED, NOT_USED, NONE_OFFERED = "used unchanged", "edited", "not used", "none offered"
 KEY = "reason_suggestion"
 _MAX_BODY = 256 * 1024
+#: where a request carries the typed reason; frontend/src/service/reasonNote.js has the same list
+FIELDS = ("reason", "complimentary_reason", "failure_reason", "note")
 
 _current: ContextVar[Optional[dict]] = ContextVar("reason_suggestion", default=None)
 
@@ -61,6 +63,14 @@ def stamp(values: Optional[dict], row_reason: Optional[str] = None) -> Optional[
     return {**(values or {}), KEY: said}
 
 
+def in_a_form(header: Optional[str], reason: Optional[str]) -> None:
+    """For a request that sends the reason beside a file, which the middleware does not read. Called by its endpoint."""
+    try:
+        _current.set(read(header, reason))
+    except (ValueError, TypeError, KeyError):
+        _current.set(None)
+
+
 class SmartReasonMiddleware:
     """Pure ASGI. Does nothing for a request without the header."""
 
@@ -84,7 +94,8 @@ class SmartReasonMiddleware:
 
         try:
             data = json.loads(body) if len(body) <= _MAX_BODY else None
-            said = read(header, data.get("reason")) if isinstance(data, dict) else None
+            typed = next((data[f] for f in FIELDS if data.get(f)), None) if isinstance(data, dict) else None
+            said = read(header, typed)
         except (ValueError, TypeError, AttributeError, KeyError):
             said = None                                              # not JSON, or not our token: the endpoint answers as always
         mark = _current.set(said)

@@ -13,6 +13,7 @@ import InfoRow from "../utils/InfoRow";
 
 import { currencyStep, currencyMin, roundToCurrency } from "../../../utils/currency";
 import EditorOnly from "../../../components/EditorOnly";
+import SmartReason from "../../../components/SmartReason";
 function StatusBadge({ status }) {
   const icons = { cleared: CheckCircle, pending: Clock, processing: Clock, failed: XCircle, refunded: RefreshCw, cancelled: Ban };
   return <SharedStatusBadge status={status} icon={icons[status] || Clock} />;
@@ -874,6 +875,7 @@ export default function PaymentDetailPage() {
               <textarea value={refundReason} onChange={(e) => setRefundReason(e.target.value)} rows={2}
                 placeholder="Optional reason for refund..."
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+              <SmartReason ask={{ action: "request", type: "refund" }} value={refundReason} onPick={setRefundReason} />
             </div>
           </div>
       </Modal>

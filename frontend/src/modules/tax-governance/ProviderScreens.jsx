@@ -180,7 +180,7 @@ function ModeChange({ c, user, nameOf, onChanged }) {
         { key: `mode-withdraw-${c.id}`, label: "Withdraw mode change", hidden: !billing || !pending,
           onClick: () => act(`mode-withdraw-${c.id}`, () => withdrawModeChange(c.id)) },
       ]} />
-      <ReasonModal open={asking} minLength={3} busy={false} error={null}
+      <ReasonModal open={asking} help={{ action: "request", type: "provider_mode", ids: [c.id] }} minLength={3} busy={false} error={null}
                    title={target === "COMMIT" ? "Propose going live (commit mode)" : "Propose safe mode (estimate only)"}
                    description={target === "COMMIT"
                      ? "After approval, invoices for this entity are issued through the provider. Same connection and credential."
@@ -267,7 +267,7 @@ function ConnectionCard({ c, user, nameOf, onChanged, onCredential }) {
                    decide={decideProviderConnection} withdraw={withdrawProviderConnection} onDone={onChanged} />
       <ModeChange c={c} user={user} nameOf={nameOf} onChanged={onChanged} />
       <TenantEvidenceExport user={user} kind="provider_connection" id={c.id} />
-      <ReasonModal open={revoking} title="Revoke the credential" submitLabel="Revoke" busy={false} error={null}
+      <ReasonModal open={revoking} help={{ action: "request", type: "credential_revoke", ids: [c.id] }} title="Revoke the credential" submitLabel="Revoke" busy={false} error={null}
                    description="The stored credential is destroyed and the connection is suspended at once. Resuming needs a new credential and two people."
                    onCancel={() => setRevoking(false)}
                    onSubmit={(reason) => { setRevoking(false); act(`revoke-${c.id}`, () => revokeProviderCredentials(c.id, reason)); }} />

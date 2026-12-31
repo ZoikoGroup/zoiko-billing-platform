@@ -656,6 +656,7 @@ export default function CreditNotesPage() {
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">{editPrints ? "Reason" : "Reason (internal)"}</label>
               <textarea value={editForm.reason} onChange={(e) => setEditForm((p) => ({ ...p, reason: e.target.value }))} rows={2} className={inputClass} />
+              <SmartReason ask={{ action: "request", type: "credit_note" }} value={editForm.reason} onPick={(reason) => setEditForm((p) => ({ ...p, reason }))} />
               <p className="mt-1 text-xs text-slate-600">{reasonHint(editPrints, editForm.customer_note)}</p>
             </div>
             <div>

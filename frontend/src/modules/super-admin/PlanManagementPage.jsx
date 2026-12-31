@@ -21,6 +21,7 @@ import { formatDisplayDate } from "../../utils/billing-helpers";
 import { useConfirmationDialog } from "../../components/billing-shared";
 import { confirmFirstInvoice, useFirstInvoice } from "./FirstBilling";
 import { catalogKeyFor, PLAN_ACCENTS } from "../billing-admin/zoikoPlanCatalog";
+import SmartReason from "../../components/SmartReason";
 
 // ── Presentation helpers ────────────────────────────────────────────────────
 
@@ -285,6 +286,7 @@ function ChangePlanDialog({ org, plans, onClose, onDone }) {
             placeholder="e.g. Customer upgraded on the sales call of 2 Dec; contract #1234"
             className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
           />
+          <SmartReason ask={target && (sub || activation) ? { staff: true, action: "request", type: "plan_assignment", ids: [org.organization_id, target.id], mode: activation || undefined } : null} value={reason} onPick={setReason} />
           <p className="mt-1 text-xs text-slate-500">Required — stored in the platform and organization audit trails.</p>
         </div>
       </div>

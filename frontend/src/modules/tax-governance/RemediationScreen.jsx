@@ -71,7 +71,7 @@ function Picker({ title, kind, data, rows, user, onProposed }) {
           Propose batch ({selected.length} of at most {data.max_batch})
         </Button>
       )}
-      <ReasonModal open={asking} title={`Propose: ${KIND_LABEL[kind]}`} submitLabel="Propose" busy={false} error={null}
+      <ReasonModal open={asking} help={{ action: "request", type: "remediation", ids: selected, mode: kind }} title={`Propose: ${KIND_LABEL[kind]}`} submitLabel="Propose" busy={false} error={null}
                    minLength={3} description="A different finance approver must approve before anything changes."
                    onCancel={() => setAsking(false)} onSubmit={propose} />
     </div>
@@ -130,7 +130,7 @@ function Batches({ user, reloadKey, onChanged }) {
       </ul>
       {!list.loading && !list.items.length && <p className={`text-sm ${MUTED}`}>No batches yet.</p>}
       <LoadMore list={list} noun="batches" />
-      <ReasonModal open={Boolean(reversing)} title="Reverse this batch" submitLabel="Reverse" busy={false} error={null}
+      <ReasonModal open={Boolean(reversing)} help={reversing ? { action: "request", type: "remediation_reversal", ids: [reversing.id] } : null} title="Reverse this batch" submitLabel="Reverse" busy={false} error={null}
                    description="Every removed row is restored from the archive with its original id." minLength={3}
                    onCancel={() => setReversing(null)} onSubmit={reverse} />
     </div>

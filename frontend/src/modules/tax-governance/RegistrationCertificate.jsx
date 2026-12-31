@@ -6,6 +6,7 @@ import { shortDate } from "../../utils/dateText";
 import { MUTED } from "../tax-control-center/shared";
 import { evidenceProblem } from "./common";
 import { getCertificateFile, replaceCertificate } from "./governanceService";
+import SmartReason from "../../components/SmartReason";
 
 /* Item 325: the certificate of a registration, with Replace. A replaced file is never deleted: it stays in the list below. */
 
@@ -34,6 +35,7 @@ function ReplaceForm({ registration, onClose, onDone }) {
       </Field>
       <Field label="Reason" htmlFor={`${id}-r`} required hint={`At least ${REASON_MIN} characters, for example "The first scan was cut off".`}>
         <textarea id={`${id}-r`} rows={2} maxLength={500} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
+        <SmartReason ask={{ action: "request", type: "certificate_replace", ids: [registration.id] }} value={reason} onPick={setReason} />
       </Field>
     </FormModal>
   );

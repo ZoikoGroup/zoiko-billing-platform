@@ -1385,7 +1385,7 @@ export function Modal({
         // Phones: a bottom sheet (sm/md sizes) or a full-screen sheet (lg/xl),
         // with the header and footer fixed and only the body scrolling, so the
         // footer's primary action is always visible. Unchanged from sm up.
-        className={`relative flex w-full flex-col overflow-hidden bg-white shadow-2xl outline-none ${size === "drawer" ? DRAWER_PANEL : `${DIALOG_PANEL} ${
+        className={`relative flex w-full flex-col overflow-hidden bg-white text-slate-900 shadow-2xl outline-none ${size === "drawer" ? DRAWER_PANEL : `${DIALOG_PANEL} ${
           FULLSCREEN_ON_PHONE.has(size) ? "max-sm:h-dvh max-sm:max-h-dvh max-sm:rounded-none" : ""
         } ${MODAL_SIZES[size] || MODAL_SIZES.md}`}`}
       >

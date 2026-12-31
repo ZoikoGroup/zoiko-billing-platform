@@ -16,6 +16,7 @@ import { useTerminology } from "../utils/TerminologyContext";
 import InfoRow from "../utils/InfoRow";
 import { summarizeDocumentTotals } from "../utils/calculation-engine";
 import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
+import SmartReason from "../../../components/SmartReason";
 
 function StatusBadge({ status }) {
   const icons = { active: Play, pending: Clock, draft: FileTextIcon, expired: Clock, terminated: XCircle, cancelled: Ban };
@@ -920,6 +921,7 @@ export default function ContractDetailPage() {
           <textarea value={terminateReason} onChange={(e) => setTerminateReason(e.target.value)}
             rows={3} placeholder="Reason for termination..."
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 mb-4" />
+          <SmartReason ask={{ action: "request", type: "contract_end", ids: [contract.id] }} value={terminateReason} onPick={setTerminateReason} />
         </Modal>
       )}
 
@@ -958,6 +960,7 @@ export default function ContractDetailPage() {
               <textarea value={amendmentForm.reason} onChange={(e) => setAmendmentForm((f) => ({ ...f, reason: e.target.value }))}
                 rows={3} placeholder="Reason for amendment..."
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+              <SmartReason ask={{ action: "request", type: "contract_amendment", ids: [contract.id] }} value={amendmentForm.reason} onPick={(reason) => setAmendmentForm((f) => ({ ...f, reason }))} />
             </div>
           </div>
         </Modal>

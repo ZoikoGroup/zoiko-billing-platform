@@ -6,6 +6,7 @@ import { ErrorState, Spinner, SuccessMessage } from "../../components/billing-sh
 import useIsDesktopViewport from "../../hooks/useIsDesktopViewport";
 import MobileWriteBlock from "./MobileWriteBlock";
 import { formatDateTime } from "./constants";
+import SmartReason from "../../components/SmartReason";
 
 // Disabling commercial charging is the high-impact direction (it blocks new
 // revenue-generating subscription activity platform-wide) — Section 23 of
@@ -98,6 +99,7 @@ function ToggleModal({ open, onClose, targetEnabled, onSaved }) {
             onChange={(e) => setReason(e.target.value)}
             className={FORM_CONTROL_CLASS}
           />
+          <SmartReason ask={open ? { staff: true, action: "request", type: "charging_switch", mode: targetEnabled ? "on" : "off" } : null} value={reason} onPick={setReason} />
         </Field>
         {requiresTypedConfirmation && (
           <Field

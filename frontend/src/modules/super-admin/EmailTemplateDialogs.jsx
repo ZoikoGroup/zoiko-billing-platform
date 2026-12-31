@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 
 import { Button, Modal } from "../../components/billing-ui";
+import SmartReason from "../../components/SmartReason";
 
 export const REASON_MIN = 10;
 
@@ -54,6 +55,7 @@ export function ToggleTemplateDialog({ template, onClose, onConfirm }) {
                   aria-invalid={Boolean(error) || undefined} aria-describedby="toggle-template-error"
                   onChange={(e) => { setReason(e.target.value); if (error) setError(""); }}
                   className="mt-1 block w-full rounded-lg border border-slate-300 p-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600" />
+        <SmartReason ask={{ staff: true, action: "request", type: "email_template", flag: template.template_id }} value={reason} onPick={setReason} />
         <p id="toggle-template-error" role="alert" className="mt-2 min-h-[1.25rem] text-sm text-red-700">{error}</p>
       </form>
     </Modal>

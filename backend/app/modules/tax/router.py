@@ -690,12 +690,14 @@ def _evidence_routes(kind: str, path: str, view):
 
 @router.post("/registrations/{registration_id}/certificate/replace", dependencies=[Depends(get_current_billing_admin)],
              summary="Replace the certificate with a reason (item 325). The old file is kept; the audit log names both")
-async def replace_certificate(registration_id: int, file: UploadFile = File(...), reason: str = Form(..., max_length=500),
+async def replace_certificate(registration_id: int, request: Request, file: UploadFile = File(...), reason: str = Form(..., max_length=500),
                               sha256: Optional[str] = Form(None, max_length=64), db: Session = Depends(get_db),
                               organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     from app.config import settings
+    from app.core import smart_reason
     from app.modules.tax import registration_certificate
 
+    smart_reason.in_a_form(request.headers.get(smart_reason.HEADER), reason)
     content = await file.read(settings.TAX_EVIDENCE_MAX_BYTES + 1)
     return view_registration(registration_certificate.replace(
         db, organization_id, current_user.id, registration_id, content=content, media_type=file.content_type or "", filename=file.filename,

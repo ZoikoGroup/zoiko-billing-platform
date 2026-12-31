@@ -43,7 +43,7 @@ export function previewUtc(local, timeZone) {
 }
 
 /** `initial`: what was typed before the server refused it; onSubmit(body, form) gives it back (item 155). */
-export function PublishModal({ item, open, version, noun, busy, error, initial, onCancel, onSubmit, children }) {
+export function PublishModal({ kind, item, open, version, noun, busy, error, initial, onCancel, onSubmit, children }) {
   const base = useId();
   const [mode, setMode] = useState("now");
   const [local, setLocal] = useState("");
@@ -106,6 +106,7 @@ export function PublishModal({ item, open, version, noun, busy, error, initial, 
              hint={`Recorded in the approval record and the audit log (at least ${DECISION_REASON_MIN} characters).`}>
         <textarea autoComplete="off" id={`${base}-reason`} className={FORM_CONTROL_CLASS} rows={3} value={reason} required
                   onChange={(e) => setReason(e.target.value)} />
+        <SmartReason ask={open && kind ? { staff: true, action: "publish", type: kind, ids: [version.id] } : null} value={reason} onPick={setReason} />
       </GuidedField>
     </FormModal>
   );

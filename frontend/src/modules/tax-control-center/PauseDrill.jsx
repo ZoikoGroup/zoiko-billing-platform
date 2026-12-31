@@ -63,7 +63,7 @@ export default function PauseDrill({ country, roles, onFinished }) {
           </li>
         ))}
       </ul>
-      <ReasonModal open={Boolean(asking)} busy={busy} error={error} minLength={10} onCancel={() => { setAsking(null); setError(null); }} onSubmit={submit}
+      <ReasonModal open={Boolean(asking)} help={asking ? { staff: true, action: "request", type: "pause_drill", ids: [asking.kind === "start" ? Number(org) : asking.drill.id], mode: asking.kind } : null} busy={busy} error={error} minLength={10} onCancel={() => { setAsking(null); setError(null); }} onSubmit={submit}
         title={asking?.kind === "start" ? "Start a pause rehearsal" : asking?.kind === "stop" ? "Stop the rehearsal" : ACT[asking?.drill?.next] || ""} submitLabel={asking?.kind === "stop" ? "Stop" : asking?.kind === "start" ? "Ask for the pause" : "Continue"}
         description="Only the test organization is affected. Your name, the time and this reason are recorded." />
       {stepUp.modal}

@@ -452,7 +452,7 @@ export function PackDetail({ pack, user, onChanged, startAt }) {
 
   const regression = () => act("regression", async () => (await runRegression("rule_pack", pack.id)) || {});
 
-  const withdraw = useWithdraw({ version: pack, item: packItem(pack), editable: EDITABLE, canWrite, user, noun: "rule pack version", actions,
+  const withdraw = useWithdraw({ version: pack, kind: "rule_pack", item: packItem(pack), editable: EDITABLE, canWrite, user, noun: "rule pack version", actions,
     onWithdraw: (reason) => act("withdraw", () => rulePackAction(pack.id, "withdraw", { reason }), reason) });
   const closed = CLOSED.includes(s);
   // The decisions on screen count at once; the checklist's own counts arrive a moment later.
@@ -581,9 +581,9 @@ export function PackDetail({ pack, user, onChanged, startAt }) {
         {OPEN.includes(s) && <RetroPreviewPanel kind="rule_pack" id={pack.id} user={user} regression={regressionReport} />}
       </div>
 
-      <SignAllModal item={packItem(pack)} open={signingAll} fixtures={pending} onCancel={() => setSigningAll(false)}
+      <SignAllModal packId={pack.id} item={packItem(pack)} open={signingAll} fixtures={pending} onCancel={() => setSigningAll(false)}
                     onSubmit={(reason, ids) => { setSigningAll(false); review.signAll(ids, reason); }} />
-      <PublishModal item={packItem(pack)} open={Boolean(publishing)} initial={publishing?.form} version={pack} noun="rule pack" busy={false} error={publishing?.error}
+      <PublishModal kind="rule_pack" item={packItem(pack)} open={Boolean(publishing)} initial={publishing?.form} version={pack} noun="rule pack" busy={false} error={publishing?.error}
                     onCancel={() => setPublishing(null)}
                     onSubmit={(when, form) => { setPublishing(null);
                       act("publish", () => stepUp.run((body) => rulePackAction(pack.id, "publish", { ...when, ...body }))

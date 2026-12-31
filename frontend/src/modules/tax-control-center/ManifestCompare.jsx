@@ -72,7 +72,7 @@ export default function ManifestCompare({ onClose }) {
           )}
         </section>
       </div>
-      <ReasonModal open={aside} title="Set this comparison aside" description="It then counts for nothing. The record stays." submitLabel="Set aside" busy={busy} error={error} minLength={5}
+      <ReasonModal open={aside} help={open ? { staff: true, action: "request", type: "manifest_aside", ids: [open.id] } : null} title="Set this comparison aside" description="It then counts for nothing. The record stays." submitLabel="Set aside" busy={busy} error={error} minLength={5}
         onCancel={() => setAside(false)} onSubmit={(reason) => run(() => decideManifest(open.id, false, reason), "The comparison could not be set aside.")} />
     </DetailModal>
   );

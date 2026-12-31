@@ -103,6 +103,7 @@ export default function ContractFeatures({ organizationId, orgName }) {
             ? `What the contract says applies to ${orgName} again straight away.`
             : `${orgName} can no longer use this once a different Super Admin approves it. What they already have stays.`}
           confirmLabel={ask.undo ? "Undo" : "Send for approval"} tone={ask.undo ? "primary" : "danger"}
+          help={ask.undo ? { staff: true, action: "revoke", type: "override", ids: [ask.feature.change.id] } : { staff: true, action: "request", type: "contract_feature", ids: [Number(organizationId), ask.feature.entitlement_definition_id] }}
           onConfirm={save} onClose={() => setAsk(null)}
         />
       ) : null}

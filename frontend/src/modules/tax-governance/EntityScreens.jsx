@@ -30,6 +30,7 @@ import {
   setDefaultLegalEntity, updateLegalEntity, applyCheckedName, withdrawRegimeChange,
 } from "./governanceService";
 import { getIssuingCompany, getKnownTowns } from "./smartHelpService";
+import SmartReason from "../../components/SmartReason";
 
 /* T1 Overview, T2 Legal entities and T5 Regime (ZB-TAX-ARCH-001 Phase 5b). */
 
@@ -413,6 +414,7 @@ function RegimeProposeModal({ open, entity, eligibility, onClose, onDone }) {
       {blocked && <NotQualified entity={entity} eligibility={eligibility} />}
       <Field label="Reason" htmlFor={id} hint="Recorded with the proposal.">
         <textarea id={id} rows={2} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
+        <SmartReason ask={open && entity ? { action: "request", type: "regime_change", ids: [entity.id], mode: target } : null} value={reason} onPick={setReason} />
       </Field>
     </FormModal>
   );

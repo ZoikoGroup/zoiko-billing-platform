@@ -33,6 +33,7 @@ import { ErrorState, Spinner, SuccessMessage, EmptyState } from "../../component
 import { ATTENTION_ACTIONS, formatDateTime } from "./constants";
 import { useAuth } from "../../context/AuthContext";
 import { useCommandCenter } from "../../context/CommandCenterContext";
+import SmartReason from "../../components/SmartReason";
 
 /**
  * Data Governance: the place a Super Admin handles problems the platform has
@@ -270,6 +271,7 @@ function SuppressModal({ open, item, onClose, onSubmit }) {
             placeholder="e.g. Fix deploying, expected to clear within the hour"
             className={FORM_CONTROL_CLASS}
           />
+          <SmartReason ask={open && item ? { staff: true, action: "request", type: "alert_snooze", ids: [item.id] } : null} value={reason} onPick={setReason} />
         </Field>
         <Field label="Snooze for" htmlFor="suppress-minutes">
           <select
@@ -438,6 +440,7 @@ function BreakerToggleModal({ open, onClose, targetEnabled, onSubmit }) {
         <Field label="Reason" htmlFor="breaker-reason" required hint="Saved to the audit trail.">
           <textarea id="breaker-reason" required rows={2} value={reason} onChange={(e) => setReason(e.target.value)}
             className={FORM_CONTROL_CLASS} />
+          <SmartReason ask={open ? { staff: true, action: "request", type: "invoice_stop", mode: engaging ? "pause" : "resume" } : null} value={reason} onPick={setReason} />
         </Field>
         {engaging && (
           <Field

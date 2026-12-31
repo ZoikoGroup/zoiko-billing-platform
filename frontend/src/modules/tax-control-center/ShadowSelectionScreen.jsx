@@ -9,6 +9,7 @@ import {
 } from "./taxRegistryService";
 
 import { platformRolesOf } from "../../config/roles";
+import SmartReason from "../../components/SmartReason";
 /* Shadow compare, platform side (Phase 7 PR 1): which rule pack (active or
  * draft) shadows use, the tax lead's advisory exit threshold, and the
  * cross-tenant aggregate (counts only, ARCH-T13). */
@@ -57,6 +58,7 @@ function ChooseModal({ open, onClose, onDone }) {
           </Field>
           <Field label="Reason" htmlFor={`${base}-r`} required>
             <input autoComplete="off" id={`${base}-r`} className={FORM_CONTROL_CLASS} value={form.reason ?? ""} onChange={set("reason")} required />
+            <SmartReason ask={open && form.rule_pack_version_id ? { staff: true, action: "request", type: "shadow_pack", ids: [Number(form.rule_pack_version_id)] } : null} value={form.reason ?? ""} onPick={(reason) => setForm((f) => ({ ...f, reason }))} />
           </Field>
         </FormGrid>
       </FormModal>

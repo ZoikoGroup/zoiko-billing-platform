@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from "react"
 import { ArrowRightLeft, KeyRound, Power, RefreshCw, UserPlus, Building2, Mail, MailX, Users as UsersIcon, Trash2, X } from "lucide-react";
 
 import { apiFetch } from "../api/client";
+import SmartReason from "../components/SmartReason";
 import { PageHeader, DataTable, SearchInput, Modal, Field, Button } from "../components/billing-ui";
 import { ErrorState, SuccessMessage, Pagination } from "../components/billing-shared";
 import { formatTrialRemaining, TrialProgressBar } from "../modules/super-admin/constants";
@@ -70,7 +71,7 @@ function formatDateTimeSafe(value) {
 }
 
 /** Shared shell for reason-mandated user mutations (Phase 3B). */
-function ReasonModal({ open, onClose, title, icon, description, busy, error, submitLabel, submitDisabled, onSubmit, children, confirmText }) {
+function ReasonModal({ open, onClose, title, icon, description, busy, error, submitLabel, submitDisabled, onSubmit, children, confirmText, help = null }) {
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   useEffect(() => {
@@ -107,6 +108,7 @@ function ReasonModal({ open, onClose, title, icon, description, busy, error, sub
             onChange={(e) => setReason(e.target.value)}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
+          <SmartReason ask={help} value={reason} onPick={setReason} />
         </Field>
         {confirmText && (
           <label className="flex items-start gap-2 text-sm text-slate-700">
@@ -682,6 +684,7 @@ export default function UsersPage() {
           busy={busyId === statusTarget.id}
           error={modalError}
           submitLabel={statusTarget.is_active ? "Deactivate" : "Activate"}
+          help={{ staff: true, action: "request", type: "user_status", ids: [statusTarget.id] }}
           onSubmit={handleStatusSubmit}
         />
       )}
@@ -697,6 +700,7 @@ export default function UsersPage() {
           busy={busyId === releaseTarget.id}
           error={modalError}
           submitLabel="Release email"
+          help={{ staff: true, action: "request", type: "email_release", ids: [releaseTarget.id] }}
           onSubmit={handleReleaseSubmit}
         />
       )}
@@ -757,6 +761,7 @@ function MembershipMoveModal({ user, organizations, busy, error, onClose, onSubm
       busy={busy}
       error={error}
       submitLabel="Apply move"
+      help={orgValue === String(user.organization_id ?? "__none__") ? null : { staff: true, action: "request", type: "membership", ids: [user.id, ...(/^\d+$/.test(orgValue) ? [Number(orgValue)] : [])] }}
       submitDisabled={orgValue === String(user.organization_id)}
       onSubmit={(reason) => onSubmit(orgValue, reason)}
     >
