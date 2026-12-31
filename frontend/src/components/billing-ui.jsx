@@ -491,6 +491,7 @@ export function HubTabs({ tabs, active, onChange, label, accent = "brand", class
             type="button"
             role="tab"
             aria-selected={selected}
+            title={tab.hint}
             onClick={() => onChange(tab.key)}
             className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 md:min-h-0 md:whitespace-normal ${
               selected

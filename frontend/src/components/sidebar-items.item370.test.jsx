@@ -34,9 +34,18 @@ function readSidebar(Sidebar, role) {
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
-describe("item 370: the sidebar is the one from before #268", () => {
+// Item 372 changed one group, Payments, and nothing else (payments-menu.item372.test.jsx has that one).
+const withoutPayments = (rows) => {
+  const from = rows.findIndex((r) => r.startsWith("Payments |"));
+  if (from < 0) return rows;
+  const next = rows.findIndex((r, i) => i > from && !r.startsWith("  "));
+  return [...rows.slice(0, from + 1), ...(next < 0 ? [] : rows.slice(next))];
+};
+
+describe("item 370: the sidebar is the one from before #268, but for the Payments group", () => {
   it.each(Object.keys(START))("%s has the same items, in the same order", (role) => {
-    expect(readSidebar(SidebarContent, role)).toEqual(BEFORE[role]);
+    expect(withoutPayments(readSidebar(SidebarContent, role))).toEqual(withoutPayments(BEFORE[role]));
+    expect(withoutPayments(BEFORE[role]).length).toBeGreaterThan(20);
   });
   it("there is no Admin | Billing switch", () => {
     for (const role of ["org_admin", "billing_admin"]) {

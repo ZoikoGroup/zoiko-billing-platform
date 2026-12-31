@@ -24,9 +24,6 @@ describe("sidebar order (BUG-60)", () => {
 
   it.each([
     ["Payments", "Payment Dashboard", "Payment List"],
-    ["Payments", "Collections Dashboard", "Receivables & Collections"],
-    ["Payments", "Refund Dashboard", "Refunds"],
-    ["Payments", "Write-off Dashboard", "Write-offs"],
     ["Invoicing", "Credit Note Dashboard", "Credit Notes"],
   ])("%s: %s comes just before %s", (section, dashboard, list) => {
     const labels = order(section);

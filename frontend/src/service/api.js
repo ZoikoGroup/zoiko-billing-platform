@@ -8,6 +8,7 @@ import {
 } from "./sessionStorage";
 import { API_BASE_URL, apiUrl } from "../config/apiBase";
 import { rememberErrorReference } from "./errorReference";
+import { countsMoment, noteAnswer, noteChange } from "./paymentCounts";
 
 const AUTH_INVALID_EVENT = "zoiko-billing-auth-session-invalid";
 
@@ -335,13 +336,15 @@ function storeIfCurrent(key, entry, data, family) {
   responseCache.set(key, { value: cloneData(data), fetchedAt: Date.now(), family });
 }
 
-function startGet(key, family, path, core, ttl) {
+function startGet(key, family, path, core, ttl, url) {
   const existing = inflight.get(key);
   if (existing) return existing;
   const entry = { family, shared: false, promise: null };
+  const moment = countsMoment();
   entry.promise = executeRequest(path, core).then(
     (data) => {
       if (ttl) storeIfCurrent(key, entry, data, family);
+      noteAnswer(url, data, moment);
       if (inflight.get(key) === entry) inflight.delete(key);
       return data;
     },
@@ -372,6 +375,7 @@ export async function apiRequest(path, options = {}) {
     } finally {
       // Again: a GET started mid-mutation may hold pre-mutation data.
       invalidateFamily(family);
+      noteChange(buildUrl(path, params));
     }
   }
 
@@ -391,7 +395,7 @@ export async function apiRequest(path, options = {}) {
       if (age < ttl) return cloneData(hit.value);
       if (staleWhileRevalidate && age < SWR_MAX_STALE_MS) {
         // Background refresh; failure is swallowed (stale value already served).
-        startGet(key, family, path, { ...core, signal: undefined }, ttl).promise.catch(() => {});
+        startGet(key, family, path, { ...core, signal: undefined }, ttl, url).promise.catch(() => {});
         return cloneData(hit.value);
       }
       responseCache.delete(key);
@@ -411,7 +415,7 @@ export async function apiRequest(path, options = {}) {
     existing.shared = true;
     return existing.promise.then(cloneData);
   }
-  const entry = startGet(key, family, path, core, ttl);
+  const entry = startGet(key, family, path, core, ttl, url);
   // Only clone when more than one caller consumes the same result.
   return entry.promise.then((data) => (entry.shared ? cloneData(data) : data));
 }
