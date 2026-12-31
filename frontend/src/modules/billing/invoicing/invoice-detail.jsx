@@ -14,6 +14,7 @@ import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
 import HeldBox from "../tax/held-box";
 import TaxBeforeIssue from "../tax/tax-before-issue";
+import IssueWarnings from "./issue-warnings";
 import { taxIsUndetermined } from "../tax/governed-tax-status";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
@@ -1074,6 +1075,7 @@ export default function InvoiceDetailPage() {
             </span>
           </div>
         )}
+        <IssueWarnings items={invoice.issue_warnings} className="mb-4" />
         {showSendModal && <OnlinePaymentBanner className="mb-4" />}
         <p className="text-sm text-slate-600 mb-4">
           This will email invoice <strong>{invoice.invoice_number || `#${id}`}</strong> to the {getLabel("singularLower")}'s registered email address.
@@ -1157,7 +1159,7 @@ export default function InvoiceDetailPage() {
           confirmLabel="Issue invoice"
           tone="primary"
           busy={actionLoading === "finalize"}
-          extra={<TaxBeforeIssue summary={govSummary} currency={currency} />}
+          extra={<div className="space-y-3"><IssueWarnings items={invoice.issue_warnings} /><TaxBeforeIssue summary={govSummary} currency={currency} /></div>}
           onClose={() => setConfirmFinalize(false)}
           onConfirm={async () => { setConfirmFinalize(false); await handleAction("finalize", () => finalizeWithRevision(id)); }}
         />

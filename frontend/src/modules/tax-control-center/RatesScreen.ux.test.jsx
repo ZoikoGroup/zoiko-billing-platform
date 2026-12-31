@@ -213,6 +213,7 @@ describe("amend form", () => {
   it("shows the server's 4xx message for a version that does not exist (item 8)", async () => {
     svc.amendStagedRate.mockRejectedValue(new Error("Version 1 does not exist for this key."));
     const form = await openAmend(row());
+    await within(form).findByRole("option", { name: /^UK-01 · VAT rates/ });      // required: until the sources are there, the form is not sent
     fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await within(form).findByText("Version 1 does not exist for this key.")).toBeInTheDocument();
   });

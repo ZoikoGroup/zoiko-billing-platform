@@ -39,6 +39,9 @@
       .dark-card { background-color: #1E293B !important; }
       .dark-text { color: #F1F5F9 !important; }
       .dark-muted { color: #94A3B8 !important; }
+      .dark-box { background-color: #0F172A !important; }
+      .dark-warm { color: #FDBA74 !important; }
+      .dark-link { color: #93C5FD !important; }
       .dark-border { border-color: #334155 !important; }
     }
   </style>
@@ -109,16 +112,16 @@
             <!-- HIGHLIGHT BOX: AMOUNT DUE -->
             <tr>
               <td style="padding:0 32px 12px 32px;" class="fluid-padding">
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F8FAFC; border-radius:10px; border-left:4px solid #2563EB;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dark-box" style="background-color:#F8FAFC; border-radius:10px; border-left:4px solid #2563EB;">
                   <tr>
                     <td style="padding:20px 20px;">
-                      <div style="font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:#64748B; margin-bottom:6px;">
+                      <div class="dark-muted" style="font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:#64748B; margin-bottom:6px;">
                         Amount Due
                       </div>
                       <div style="font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:26px; font-weight:800; color:#1E293B; line-height:1.2;" class="dark-text">
                         {{currency}} {{balance_due}}
                       </div>
-                      <div style="font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:13px; font-weight:500; color:#EA580C; margin-top:6px;">
+                      <div class="dark-warm" style="font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:13px; font-weight:500; color:#C2410C; margin-top:6px;">
                         Payment is due by {{due_date}}
                       </div>
                     </td>
@@ -132,10 +135,10 @@
               <td style="padding:16px 32px 8px 32px;" class="fluid-padding">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:13px;">
                   <tr>
-                    <td style="padding-bottom:6px; color:#64748B; width:25%;">INVOICE NO.</td>
-                    <td style="padding-bottom:6px; color:#64748B; width:25%;">CUSTOMER</td>
-                    <td style="padding-bottom:6px; color:#64748B; width:25%;">ISSUE DATE</td>
-                    <td style="padding-bottom:6px; color:#64748B; width:25%;">DUE DATE</td>
+                    <td class="dark-muted" style="padding-bottom:6px; color:#64748B; width:25%;">INVOICE NO.</td>
+                    <td class="dark-muted" style="padding-bottom:6px; color:#64748B; width:25%;">CUSTOMER</td>
+                    <td class="dark-muted" style="padding-bottom:6px; color:#64748B; width:25%;">ISSUE DATE</td>
+                    <td class="dark-muted" style="padding-bottom:6px; color:#64748B; width:25%;">DUE DATE</td>
                   </tr>
                   <tr>
                     <td style="font-weight:600; color:#1E293B;" class="dark-text">{{invoice_number}}</td>
@@ -147,7 +150,7 @@
                 {{#if reference}}
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:13px; margin-top:10px;">
                   <tr>
-                    <td style="color:#64748B;">REFERENCE</td>
+                    <td class="dark-muted" style="color:#64748B;">REFERENCE</td>
                   </tr>
                   <tr>
                     <td style="font-weight:600; color:#1E293B;" class="dark-text">{{reference}}</td>
@@ -182,7 +185,7 @@
             {{#if notes}}
             <tr>
               <td style="padding:0 32px 8px 32px;" class="fluid-padding">
-                <p style="font-size:13px; color:#57606a; line-height:1.6; margin:0; border-top:1px solid #eaeef2; padding-top:12px;"><strong style="color:#1E293B;">Notes:</strong> {{notes}}</p>
+                <p class="dark-muted" style="font-size:13px; color:#57606a; line-height:1.6; margin:0; border-top:1px solid #eaeef2; padding-top:12px;"><strong class="dark-text" style="color:#1E293B;">Notes:</strong> {{notes}}</p>
               </td>
             </tr>
             {{/if}}
@@ -210,13 +213,11 @@
               </td>
             </tr>
 
-            <!-- IMMUTABILITY NOTE -->
+            <!-- FINAL INVOICE NOTE -->
             <tr>
               <td style="padding:20px 32px 8px 32px;" class="fluid-padding">
-                <p style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12px; line-height:18px; color:#94A3B8; text-align:center;">
-                  This is the immutable, issued version of this invoice. If a correction,
-                  credit, debit note, void, or replacement is issued later, it will preserve
-                  this document's history and be sent as a separate notification.
+                <p class="dark-muted" style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12px; line-height:18px; color:#64748B; text-align:center;">
+                  This is your final invoice. Any change will come as a separate credit note or new invoice.
                 </p>
               </td>
             </tr>
@@ -233,30 +234,27 @@
             <!-- SUPPORT / FOOTER -->
             <tr>
               <td style="padding:24px 32px 32px 32px;" class="fluid-padding" align="center">
-                <p style="margin:0 0 6px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12.5px; color:#57606a; text-align:center;">
-                  {{company_name}}
-                  {{#if support_email}}
-                  <span style="color:#d0d7de;">&nbsp;&middot;&nbsp;</span>
-                  <a href="mailto:{{support_email}}" style="color:#2563EB; text-decoration:none; font-weight:600;">Support</a>
-                  {{/if}}
-                  {{#if website}}
-                  <span style="color:#d0d7de;">&nbsp;&middot;&nbsp;</span>
-                  <a href="{{website}}" style="color:#2563EB; text-decoration:none; font-weight:600;">Website</a>
-                  {{/if}}
+                <p class="dark-muted" style="margin:0 0 6px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12.5px; color:#57606a; text-align:center;">
+                  {{#if support_email}}<a href="mailto:{{support_email}}" class="dark-link" style="color:#2563EB; text-decoration:none; font-weight:600;">Support</a>{{/if}}
+                  {{#if footer_dot}}<span style="color:#64748B;">&nbsp;&middot;&nbsp;</span>{{/if}}
+                  {{#if website}}<a href="{{website}}" class="dark-link" style="color:#2563EB; text-decoration:none; font-weight:600;">Website</a>{{/if}}
                 </p>
+                {{#if footer_company}}
+                <p class="dark-muted" style="font-size:12.5px; color:#57606a; line-height:1.5; margin:0; text-align:center;">{{footer_company}}</p>
+                {{/if}}
                 {{#if legal_entity}}
-                <p style="font-size:11.5px; color:#94A3B8; line-height:1.5; margin:0; text-align:center;">{{legal_entity}}</p>
+                <p class="dark-muted" style="font-size:11.5px; color:#64748B; line-height:1.5; margin:0; text-align:center;">{{legal_entity}}</p>
                 {{/if}}
                 {{#if billing_address}}
-                <p style="font-size:11.5px; color:#94A3B8; line-height:1.5; margin:2px 0 0; text-align:center;">{{billing_address}}</p>
+                <p class="dark-muted" style="font-size:11.5px; color:#64748B; line-height:1.5; margin:2px 0 0; text-align:center;">{{billing_address}}</p>
                 {{/if}}
                 {{#if billing_phone}}
-                <p style="font-size:11.5px; color:#94A3B8; line-height:1.5; margin:2px 0 0; text-align:center;">{{billing_phone}}</p>
+                <p class="dark-muted" style="font-size:11.5px; color:#64748B; line-height:1.5; margin:2px 0 0; text-align:center;">{{billing_phone}}</p>
                 {{/if}}
-                <p style="margin:12px 0 4px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:16px; color:#CBD5E1; text-align:center;">
+                <p class="dark-muted" style="margin:12px 0 4px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:16px; color:#64748B; text-align:center;">
                   Mandatory transactional message &mdash; not affected by marketing preferences.
                 </p>
-                <p style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:18px; color:#CBD5E1; text-align:center;">
+                <p class="dark-muted" style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:18px; color:#64748B; text-align:center;">
                   Sent via Zoiko Billing
                 </p>
               </td>

@@ -825,7 +825,7 @@ def test_13_the_emails_and_the_public_page_use_the_companys_tax_name(uk):
 
     inv_id = sent(uk, customer(uk), [("SaaS", "100.00", "1")])
     text = uk.mails[-1].text
-    assert re.search(r"RATE DISC VAT AMOUNT", text) and re.search(r"VAT £?20\.00", text), text
+    assert re.search(r"RATE DISC VAT AMOUNT", text) and re.search(r"VAT: £?20\.00", text), text
     assert not re.search(r"\bTax\b|\bTAX\b|\bGST\b", text), text
     link = ok(uk.as_("maker").get(f"{INV}/{inv_id}/public-link"))
     token = re.search(r"/invoice/([^/?\s\"']+)", str(link)).group(1)
@@ -836,10 +836,10 @@ def test_13b_the_tax_name_follows_the_companys_country_and_manual_organizations_
     from app.services.email_service import _render_invoice_totals_html, _render_quote_items_html, _render_quote_totals_html
 
     for word in ("VAT", "GST"):
-        assert f">{word}<" in _render_invoice_totals_html("1", "2", "", "3", "GBP", tax_label=word)
-        assert f">{word}<" in _render_quote_totals_html("1", "", "2", "3", "GBP", tax_label=word)
+        assert f">{word}:<" in _render_invoice_totals_html("1", "2", "", "3", "GBP", tax_label=word)
+        assert f">{word}:<" in _render_quote_totals_html("1", "", "2", "3", "GBP", tax_label=word)
         assert f">{word}<" in _render_quote_items_html([], "GBP", word)
-    assert ">Tax<" in _render_invoice_totals_html("1", "2", "", "3", "INR") and ">TAX<" in _render_quote_items_html([], "INR")
+    assert ">Tax:<" in _render_invoice_totals_html("1", "2", "", "3", "INR") and ">TAX<" in _render_quote_items_html([], "INR")
 
 
 def test_14_the_contact_columns_are_optional_and_the_migration_is_the_only_head(uk):

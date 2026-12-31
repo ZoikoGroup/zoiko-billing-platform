@@ -166,7 +166,6 @@ export default function PublicEstimatePage() {
               )}
               <div>
                 <p className="text-sm font-bold text-white">{quote.company.name}</p>
-                <p className="text-[11px] text-white/80">via Zoiko Billing</p>
               </div>
             </div>
             {badge && (

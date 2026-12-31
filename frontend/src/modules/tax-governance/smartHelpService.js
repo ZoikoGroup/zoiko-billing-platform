@@ -10,6 +10,13 @@ export const getIssuingCompany = () => Promise.resolve().then(() => api.get(`${T
 /** Item 249: the invoice series, and a warning when the customer's country has no active market. */
 export const getInvoiceHelp = (customer_id, seller_entity_id) => Promise.resolve().then(() =>
   api.get(`${T}/invoices/help`, { params: { customer_id, ...(seller_entity_id ? { seller_entity_id } : {}) } }));
+/** Items 365 to 367: a placeholder name, a missing HSN/SAC code or no billing email, before an invoice is issued or emailed. */
+export const getIssueWarnings = (seller_entity_id, product_ids = []) => Promise.resolve().then(() => {
+  const q = new URLSearchParams();
+  if (seller_entity_id) q.set("seller_entity_id", seller_entity_id);
+  product_ids.slice(0, 200).forEach((id) => q.append("product_id", id));
+  return api.get(`/billing/invoices/issue-warnings?${q}`);
+}).then((r) => r?.items || []);
 /** Item 251: the first invoice of each company that moved to automatic tax. */
 export const getFirstInvoice = () => Promise.resolve().then(() => api.get(`${T}/first-invoice`));
 export const confirmFirstPdf = (invoiceId) => api.post(`${T}/first-invoice/${invoiceId}/pdf-checked`, {});

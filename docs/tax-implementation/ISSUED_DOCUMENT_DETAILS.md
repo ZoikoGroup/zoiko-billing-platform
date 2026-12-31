@@ -33,3 +33,8 @@ Details are saved for Indian companies too, but their documents still read today
 1. `in_gst_document.py` gets the company from `uk_vat_document._entity`, so it would receive the saved company: legal name, address, State and GSTIN of the day of issue.
 2. The buyer's GSTIN already comes from the tax result; the buyer's name and address would come from the saved customer.
 3. `test_india_documents.py` takes the VAT number off its borrowed UK company after issuing. That has to happen before issuing instead; until then `tests/privacy/conftest.py` lets that file read today's details.
+4. The HSN/SAC and product codes in the item table are read from the product each time, also for an issued invoice (item 365). Agree whether they should be saved with the invoice as well.
+
+## Names that are not names (item 366)
+
+"NA", "N/A", "Test", "Company", "Your company" or fewer than 3 characters count as missing: the organization's name is used, and saved with the document. A document issued before this keeps the name it was saved with.

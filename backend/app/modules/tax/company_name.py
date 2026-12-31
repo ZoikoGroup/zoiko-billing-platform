@@ -5,13 +5,18 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-PLACEHOLDERS = {"", "na", "n/a", "n.a.", "none", "null", "-", "--", "tbd"}
+PLACEHOLDERS = {"", "na", "n/a", "n.a.", "none", "null", "-", "--", "tbd", "test", "company", "your company"}
+SHORTEST = 3                                                                    # item 366: a name with fewer characters counts as missing
 _TEST = re.compile(r"(?<![a-z0-9])(test|testing|sandbox|demo|dummy)(?![a-z0-9])", re.I)
 
 
-def _real(value) -> str:
-    text = (value or "").strip()
-    return "" if text.lower() in PLACEHOLDERS else text
+def real(value) -> str:
+    """The name, or "" when it is empty or was only typed to get past a form (item 366)."""
+    text = str(value or "").strip()
+    return "" if len(text) < SHORTEST or text.lower() in PLACEHOLDERS else text
+
+
+_real = real
 
 
 def shown(entity, organization_name: Optional[str] = None) -> str:

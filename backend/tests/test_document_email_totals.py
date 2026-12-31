@@ -19,7 +19,8 @@ from tests.conftest import make_customer, make_organization
 def _amounts(html):
     """[(label, value), ...] from the rendered totals rows."""
     cells = re.findall(r"<td[^>]*>([^<]*)</td>", html)
-    return list(zip(cells[0::2], cells[1::2]))
+    assert all(label.endswith(":") for label in cells[0::2])
+    return list(zip([label[:-1] for label in cells[0::2]], cells[1::2]))
 
 
 def _num(text):
@@ -63,7 +64,7 @@ def test_invoice_totals_include_discount_and_reconcile(db_session):
     )
     rows = _amounts(html)
     labels = [label for label, _ in rows]
-    assert labels == ["Subtotal", "Discount (20%)", "Tax", "Invoice total", "Amount paid", "Balance due (INR)"]
+    assert labels == ["Subtotal", "Discount (20%)", "Tax", "Invoice total", "Amount paid", "Balance due (INR)"]      # each ends with a colon (item 364)
 
     v = {label: _num(value) for label, value in rows}
     assert v["Subtotal"] - v["Discount (20%)"] + v["Tax"] == v["Invoice total"]

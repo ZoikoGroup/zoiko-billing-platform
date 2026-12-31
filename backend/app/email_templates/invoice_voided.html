@@ -39,6 +39,7 @@
       .dark-card { background-color: #1E293B !important; }
       .dark-text { color: #F1F5F9 !important; }
       .dark-muted { color: #94A3B8 !important; }
+      .dark-link { color: #93C5FD !important; }
       .dark-border { border-color: #334155 !important; }
     }
   </style>
@@ -213,27 +214,24 @@
             <!-- SUPPORT / FOOTER -->
             <tr>
               <td style="padding:24px 32px 32px 32px;" class="fluid-padding" align="center">
-                <p style="margin:0 0 6px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12.5px; color:#57606a; text-align:center;">
-                  {{company_name}}
-                  {{#if support_email}}
-                  <span style="color:#d0d7de;">&nbsp;&middot;&nbsp;</span>
-                  <a href="mailto:{{support_email}}" style="color:#2563EB; text-decoration:none; font-weight:600;">Support</a>
-                  {{/if}}
-                  {{#if website}}
-                  <span style="color:#d0d7de;">&nbsp;&middot;&nbsp;</span>
-                  <a href="{{website}}" style="color:#2563EB; text-decoration:none; font-weight:600;">Website</a>
-                  {{/if}}
+                <p class="dark-muted" style="margin:0 0 6px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12.5px; color:#57606a; text-align:center;">
+                  {{#if support_email}}<a href="mailto:{{support_email}}" class="dark-link" style="color:#2563EB; text-decoration:none; font-weight:600;">Support</a>{{/if}}
+                  {{#if footer_dot}}<span style="color:#64748B;">&nbsp;&middot;&nbsp;</span>{{/if}}
+                  {{#if website}}<a href="{{website}}" class="dark-link" style="color:#2563EB; text-decoration:none; font-weight:600;">Website</a>{{/if}}
                 </p>
+                {{#if footer_company}}
+                <p class="dark-muted" style="font-size:12.5px; color:#57606a; line-height:1.5; margin:0; text-align:center;">{{footer_company}}</p>
+                {{/if}}
                 {{#if legal_entity}}
-                <p style="font-size:11.5px; color:#94A3B8; line-height:1.5; margin:0; text-align:center;">{{legal_entity}}</p>
+                <p class="dark-muted" style="font-size:11.5px; color:#64748B; line-height:1.5; margin:0; text-align:center;">{{legal_entity}}</p>
                 {{/if}}
                 {{#if billing_address}}
-                <p style="font-size:11.5px; color:#94A3B8; line-height:1.5; margin:2px 0 0; text-align:center;">{{billing_address}}</p>
+                <p class="dark-muted" style="font-size:11.5px; color:#64748B; line-height:1.5; margin:2px 0 0; text-align:center;">{{billing_address}}</p>
                 {{/if}}
-                <p style="margin:12px 0 4px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:16px; color:#CBD5E1; text-align:center;">
+                <p class="dark-muted" style="margin:12px 0 4px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:16px; color:#64748B; text-align:center;">
                   Mandatory transactional message &mdash; not affected by marketing preferences.
                 </p>
-                <p style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:18px; color:#CBD5E1; text-align:center;">
+                <p class="dark-muted" style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:18px; color:#64748B; text-align:center;">
                   Sent via Zoiko Billing
                 </p>
               </td>

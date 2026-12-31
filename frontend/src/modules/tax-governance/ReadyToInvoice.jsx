@@ -42,7 +42,8 @@ export function readyWords(item) {
   if (item.ready || !left.length) return { tone: "green", text: "Ready", icon: Check };
   if (left.length > 1) return { tone: "amber", text: `${left.length} things left` };
   const [r] = left;
-  const missing = r.key === "details" ? (r.detail || "").match(/^Missing: (.+)\.$/)?.[1] : null;
+  const missing = r.key !== "details" ? null : /looks like a placeholder/.test(r.detail || "") ? "the company name looks like a placeholder"
+    : (r.detail || "").match(/^Missing: (.+)\.$/)?.[1];
   return { tone: "amber", text: `1 thing left: ${missing || small(r.label)}` };
 }
 
