@@ -11,18 +11,20 @@ Modes: "off" | "audit" | "enforce" (role, approval, period and threshold flags) 
 enforcing mode ("enforce" / "on") is a request that a SECOND platform administrator confirms; any move that loosens
 (back to audit or off) takes effect at once, so an emergency never waits for a second person. Every change is audited.
 
-Reads are cached in the process for a short time (CACHE_TTL_SECONDS), so a change reaches every worker within that time
-without a restart. A failure to read the database never loosens a rule (item 384): the last known values stay in use for
-LAST_KNOWN_SECONDS, then each switch takes its strict side (WHEN_UNKNOWN). It never falls back to steps 3 and 4.
+The switches are kept in memory and read again every CACHE_TTL_SECONDS by one background thread (start_refresher), so a change
+reaches every worker within that time without a restart and a request never needs a second connection for them. A failure to
+read the database never loosens a rule (item 384): the last known values stay in use for LAST_KNOWN_SECONDS, then each switch
+takes its strict side (WHEN_UNKNOWN). It never falls back to steps 3 and 4.
 """
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, event as sa_event
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
@@ -222,15 +224,15 @@ def session_factory():
 
 
 def invalidate() -> None:
-    """The next read goes to the database. The last known switches are kept, in case that read fails."""
-    _cache["at"] = float("-inf")
+    """Read the switches again now. The last known ones are kept, in case that read fails."""
+    if _refresher is not None:
+        _refresher.wake.set()
+    else:
+        _cache["at"] = float("-inf")
 
 
-def _rows() -> Optional[dict]:
-    """The stored switches, or None when they are unknown: the read failed and nothing was read in the last LAST_KNOWN_SECONDS."""
-    now = time.monotonic()
-    if now - _cache["at"] < CACHE_TTL_SECONDS:
-        return _cache["rows"]
+def _load() -> bool:
+    """One read of the stored switches into memory. False when it failed: the last known ones stay, until they are too old."""
     try:
         db = session_factory()
         try:
@@ -239,18 +241,76 @@ def _rows() -> Optional[dict]:
             db.close()
     except Exception:                 # a missing table or a database error must never loosen a rule: never the defaults
         now = time.monotonic()        # the failed read may itself have waited for a connection
-        age = now - _cache["loaded_at"]
-        if _cache["rows"] is not None and age > LAST_KNOWN_SECONDS:
-            _cache["rows"] = None
-        if _cache["rows"] is None:
+        _cache["at"] = now - CACHE_TTL_SECONDS + RETRY_SECONDS
+        if _known(now) is None:
             logger.error("[ROLLOUT] could not read rollout_settings and no recent values are known; the strict side applies", exc_info=True)
         else:
-            logger.error("[ROLLOUT] could not read rollout_settings; the last known values stay in use (%.0f s old)", age, exc_info=True)
-        _cache["at"] = now - CACHE_TTL_SECONDS + RETRY_SECONDS
-        return _cache["rows"]
+            logger.error("[ROLLOUT] could not read rollout_settings; the last known values stay in use (%.0f s old)",
+                         now - _cache["loaded_at"], exc_info=True)
+        return False
     now = time.monotonic()
-    _cache["at"], _cache["loaded_at"], _cache["rows"] = now, now, rows
-    return rows
+    _cache["rows"], _cache["loaded_at"], _cache["at"] = rows, now, now
+    return True
+
+
+def _known(now: float) -> Optional[dict]:
+    if _cache["rows"] is not None and now - _cache["loaded_at"] > LAST_KNOWN_SECONDS:
+        return None
+    return _cache["rows"]
+
+
+class _Refresher(threading.Thread):
+    """Item 384 (b): the one place that reads the switches while the server runs. A request holds a connection already; reading
+    them there needed a second one, and enough requests at once each waited for the other's."""
+
+    def __init__(self):
+        super().__init__(name="rollout-refresher", daemon=True)
+        self.wake, self.stopped = threading.Event(), False
+
+    def run(self):
+        ok = _cache["loaded_at"] > 0
+        while True:
+            self.wake.wait(CACHE_TTL_SECONDS if ok else RETRY_SECONDS)
+            self.wake.clear()
+            if self.stopped:
+                return
+            ok = _load()
+
+
+_refresher: Optional[_Refresher] = None
+
+
+def start_refresher(dialect: Optional[str] = None) -> None:
+    """Called once before the server takes requests: reads the switches, then keeps them fresh from one thread. SQLite (tests,
+    a laptop) has no connection pool to protect and keeps reading on demand."""
+    global _refresher
+    if dialect is None:
+        from app.database import engine
+
+        dialect = engine.dialect.name
+    if _refresher is not None or dialect != "postgresql":
+        return
+    _load()
+    _refresher = _Refresher()
+    _refresher.start()
+
+
+def stop_refresher() -> None:
+    global _refresher
+    thread, _refresher = _refresher, None
+    if thread is not None:
+        thread.stopped = True
+        thread.wake.set()
+
+
+def _rows() -> Optional[dict]:
+    """The stored switches, or None when they are unknown: nothing was read in the last LAST_KNOWN_SECONDS. Never touches the
+    database while the refresher runs; without it (a script, the tax worker, a test) the read happens here."""
+    now = time.monotonic()
+    if _refresher is None and now - _cache["at"] >= CACHE_TTL_SECONDS:
+        _load()
+        now = time.monotonic()
+    return _known(now)
 
 
 def stored_mode(key: str, organization_id: Optional[int] = None) -> Optional[str]:
@@ -363,6 +423,7 @@ def _apply(db: Session, actor, key: str, organization_id: Optional[int], to_mode
     after, _ = effective(db, key, organization_id)
     _audit(db, actor, event, key, organization_id, before, after, reason, {"to": to_mode, "confirmed_by": confirmed_by})
     invalidate()
+    sa_event.listen(db, "after_commit", lambda _session: invalidate(), once=True)     # and again when the others can see it
     return after
 
 

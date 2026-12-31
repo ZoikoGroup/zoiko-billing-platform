@@ -379,6 +379,12 @@ class Settings(BaseSettings):
     DB_POOL_RECYCLE: int = 1800
     DB_POOL_PRE_PING: bool = True
     DB_POOL_WAIT_WARN_SECONDS: float = 1.0
+    # Requests one process handles at once (item 384); the rest wait without a thread or a connection, then get a 503.
+    # 0 = from the pool: all its connections but at least 4 (10 -> 6, 15 -> 10).
+    DB_REQUEST_SLOTS: int = 0
+    DB_REQUEST_QUEUE_SECONDS: float = 15.0
+    # The recurring jobs start this long after the app, spread out, so waiting users get the connections first.
+    SCHEDULER_START_DELAY_SECONDS: int = 120
     # Multi-worker safety: only one worker process may run the APScheduler.
     # True = elect a leader with a Postgres advisory lock (no-op on SQLite).
     # Set False behind pgbouncer transaction pooling (session locks don't

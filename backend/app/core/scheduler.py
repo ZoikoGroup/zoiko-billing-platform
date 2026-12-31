@@ -11,7 +11,7 @@ settings.ENABLE_RECURRING_BILLING_SCHEDULER is true — see app/main.py.
 
 from app.core.time_utils import utc_now_naive
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.jobstores.memory import MemoryJobStore
@@ -414,19 +414,30 @@ def run_job_now(job_name: str) -> bool:
     return True
 
 
+def first_run(index: int, interval_minutes: int, delay_seconds: int, now: datetime) -> datetime:
+    """When a job runs first after a start: one interval later as before, but not before the delay, and 5 seconds after the job
+    listed before it, so that jobs with the same interval never all start in the same second (item 384)."""
+    interval = interval_minutes * 60
+    return now + timedelta(seconds=max(interval, delay_seconds) + (index * 5) % min(interval, 300))
+
+
 def _register_billing_jobs(scheduler: BackgroundScheduler) -> None:
     """Register every recurring billing job.
 
     Each entry is registered in its own try/except: a bad string reference in
     one job must not prevent the other jobs from being registered.
     """
-    for func_ref, interval_minutes, job_id, name in get_job_definitions():
+    from app.config import settings
+
+    now, delay = datetime.now(timezone.utc), int(settings.SCHEDULER_START_DELAY_SECONDS)
+    for index, (func_ref, interval_minutes, job_id, name) in enumerate(get_job_definitions()):
         try:
             scheduler.add_job(
                 func=_tracked_job_runner,
                 args=[func_ref, job_id, name],
                 trigger="interval",
                 minutes=interval_minutes,
+                start_date=first_run(index, interval_minutes, delay, now),
                 id=job_id,
                 name=name,
                 replace_existing=True,
