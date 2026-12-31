@@ -155,9 +155,16 @@ class SellerVat:
         return self.is_gb and bool(self.vat_number)
 
 
-def _entity(db: Optional[Session], organization_id: Optional[int], document) -> Any:
+def _entity(db: Optional[Session], organization_id: Optional[int], document, live: bool = False) -> Any:
+    """The issuing company: as it was at issue for an issued document (item 358), unless `live`."""
     if db is None or not organization_id:
         return None
+    if not live:
+        from app.modules.billing.services import issued_details
+
+        saved = issued_details.of(db, document)
+        if saved is not None:
+            return saved.entity
     from app.modules.billing.services.document_identifiers import _invoice_seller_entity_id
     from app.modules.tax.models import SellerLegalEntity
 
@@ -198,9 +205,14 @@ def _config_address_lines(org_config) -> List[str]:
     return [l for l in lines if l]
 
 
-def seller(db: Optional[Session], organization_id: Optional[int], document, org_config) -> SellerVat:
-    """The seller's country, VAT number, legal name and address for this document (see the module docstring)."""
-    entity = _entity(db, organization_id, document)
+def seller(db: Optional[Session], organization_id: Optional[int], document, org_config, live: bool = False) -> SellerVat:
+    """The seller's country, VAT number, legal name and address for this document (see the module docstring). `live` = today's,
+    also for an issued document: what a NEW credit or debit note for it would say."""
+    entity = _entity(db, organization_id, document, live)
+    if not live:
+        from app.modules.billing.services import issued_details
+
+        org_config = issued_details.config(db, document, org_config)
     country = _clean(getattr(entity, "country_code", None)).upper() if entity is not None else ""
     country = country or _config_country(org_config)
 
@@ -322,14 +334,9 @@ def buyer_lines(db: Optional[Session], organization_id: Optional[int], customer,
         return au.buyer_lines(db, organization_id, customer)
     out: List[str] = []
     seen = set()
-    row = None
-    if db is not None and organization_id and getattr(customer, "id", None) is not None:
-        from app.modules.tax.models import CustomerTaxId
+    from app.modules.billing.services.issued_details import registered_tax_id
 
-        row = (db.query(CustomerTaxId)
-               .filter(CustomerTaxId.organization_id == organization_id, CustomerTaxId.customer_id == customer.id,
-                       CustomerTaxId.superseded_at.is_(None))
-               .order_by(CustomerTaxId.id.desc()).first())
+    row = registered_tax_id(db, organization_id, customer)
     registry_key = normalise_vat(row.value_raw) if row is not None else None
     registry_label = _label_for(row.id_type, row.country_code) if row is not None else None
 

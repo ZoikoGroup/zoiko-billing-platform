@@ -188,12 +188,22 @@ def drop_unused(db: Session, organization_id: int, actor_id: int, config) -> Non
         db.commit()
 
 
-def by_token(db: Session, token: str) -> Optional[OrganizationLogo]:
-    return db.query(OrganizationLogo).filter(OrganizationLogo.token == token).first()
+def by_token(db: Session, token: str):
+    """The picture behind an address: a logo in use, or one kept with an issued document (item 358)."""
+    from app.modules.billing.document_snapshot_models import DocumentLogoFile
+
+    return (db.query(OrganizationLogo).filter(OrganizationLogo.token == token).first()
+            or db.query(DocumentLogoFile).filter(DocumentLogoFile.token == token).first())
 
 
 def for_document(config, db: Optional[Session] = None) -> Union[bytes, str, None]:
-    """The logo a PDF prints: the uploaded picture itself, read from this organization's own row, or the link that was typed."""
+    """The logo a PDF prints: the uploaded picture itself, read from this organization's own row, or the link that was typed. An
+    issued document prints the picture it was issued with, and none when it had none (item 358)."""
+    from app.modules.billing.services.issued_details import Issued
+
+    saved = getattr(config, "issued_details", None)
+    if isinstance(saved, Issued):
+        return saved.logo_bytes()
     url = getattr(config, "invoice_logo_url", None) or getattr(config, "logo_url", None)
     token = token_of(url)
     organization_id = getattr(config, "organization_id", None)

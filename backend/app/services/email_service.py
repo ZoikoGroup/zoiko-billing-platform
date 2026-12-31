@@ -152,6 +152,39 @@ def _branding_defaults() -> dict:
 _BRANDING_DEFAULTS = _branding_defaults()
 
 
+def branding_of(config, company_name: str) -> dict:
+    """What the emails of a customer document say about its seller, from Billing Settings (today's, or those saved with an issued document)."""
+    company_name = (company_name or "").strip() or _BRANDING_DEFAULTS["company_name"]
+    reg_parts = []
+    for label, value in (
+        ("business registration", config.business_registration_number),
+        ("GST", config.gst_number),
+        ("VAT", config.vat_number),
+        ("PAN", config.pan_number),
+        ("TIN", config.tin_number),
+    ):
+        if value:
+            reg_parts.append(f"{label} no. {value}")
+    legal_entity = company_name
+    if reg_parts:
+        legal_entity = f"{company_name} — {', '.join(reg_parts)}"
+
+    from app.modules.billing.services.printed_address import one_line
+
+    logo = config.logo_url
+    return {
+        "company_name": company_name,
+        "support_email": getattr(config, "support_email", None) or config.billing_email or "",
+        "website": config.website or "",
+        "logo_url": logo or _default_logo_url(),
+        "own_logo_url": logo or "",
+        "invoice_footer": config.invoice_footer or "",
+        "legal_entity": legal_entity,
+        "billing_address": one_line(config.address_line1, config.address_line2, config.city, config.state, config.postal_code, config.country),
+        "billing_phone": config.billing_phone or "",
+    }
+
+
 def _get_org_branding(organization_id=None, db=None) -> dict:
     """Prefer the org's own BillingConfiguration (logo, invoice footer, tax
     registration numbers); fall back to the plain Organization record."""
@@ -181,39 +214,7 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
                     from app.modules.organizations.models import Organization
                     org = db.query(Organization).filter(Organization.id == organization_id).first()
                     company_name = (org.organization_name or org.display_name or "") if org else ""
-                if not company_name:
-                    company_name = _BRANDING_DEFAULTS["company_name"]
-
-                reg_parts = []
-                for label, value in (
-                    ("business registration", config.business_registration_number),
-                    ("GST", config.gst_number),
-                    ("VAT", config.vat_number),
-                    ("PAN", config.pan_number),
-                    ("TIN", config.tin_number),
-                ):
-                    if value:
-                        reg_parts.append(f"{label} no. {value}")
-                legal_entity = company_name
-                if reg_parts:
-                    legal_entity = f"{company_name} — {', '.join(reg_parts)}"
-
-                from app.modules.billing.services.printed_address import one_line
-
-                billing_address = one_line(config.address_line1, config.address_line2, config.city, config.state,
-                                           config.postal_code, config.country)
-
-                return {
-                    "company_name": company_name,
-                    "support_email": getattr(config, "support_email", None) or config.billing_email or "",
-                    "website": config.website or "",
-                    "logo_url": config.logo_url or _default_logo_url(),
-                    "own_logo_url": config.logo_url or "",
-                    "invoice_footer": config.invoice_footer or "",
-                    "legal_entity": legal_entity,
-                    "billing_address": billing_address,
-                    "billing_phone": config.billing_phone or "",
-                }
+                return branding_of(config, company_name)
         finally:
             if own_session:
                 db.close()
@@ -864,7 +865,8 @@ def _deliver_smtp_standalone(
         else:
             sender_name = from_display_name_override or full_context.get("company_name") or PLATFORM_SENDER_NAME
             # an issuing company without an address of its own prints none; replies still reach the organization
-            reply_to = full_context.get("support_email") or branding.get("support_email")
+            # (reply_to_email: a document that prints the address it was issued with is answered at today's, item 358)
+            reply_to = full_context.get("reply_to_email") or full_context.get("support_email") or branding.get("support_email")
 
         msg = _build_email_message(subject, header_from, sender_name, email, reply_to, body, attachments)
 

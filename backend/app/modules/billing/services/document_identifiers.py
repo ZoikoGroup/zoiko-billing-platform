@@ -73,20 +73,19 @@ def seller_tax_lines(db: Optional[Session], organization_id: Optional[int], docu
         return []
     printed = {_clean(v).upper() for v in already_printed if _clean(v)}
     lines: List[str] = []
+    from app.modules.billing.services import issued_details
+    from app.modules.billing.services.uk_vat_document import _entity
     from app.modules.organizations.models import Organization
-    from app.modules.tax.models import SellerLegalEntity
 
-    entity_id = _invoice_seller_entity_id(db, organization_id, document)
-    if entity_id:
-        entity = (db.query(SellerLegalEntity)
-                  .filter(SellerLegalEntity.id == entity_id, SellerLegalEntity.organization_id == organization_id)
-                  .first())
+    saved = issued_details.of(db, document)
+    entity = _entity(db, organization_id, document)
+    if entity is not None:
         value = _clean(getattr(entity, "primary_tax_id", None))
         if value and value.upper() not in printed:
             lines.append(f"Tax ID: {value}")
             printed.add(value.upper())
     if not lines:
-        org = db.query(Organization).filter(Organization.id == organization_id).first()
+        org = saved.organization if saved is not None else db.query(Organization).filter(Organization.id == organization_id).first()
         value = _clean(getattr(org, "tax_no", None))
         if value and value.upper() not in printed:
             lines.append(f"Tax no.: {value}")
@@ -103,13 +102,8 @@ def buyer_tax_lines(db: Optional[Session], organization_id: Optional[int], custo
             return [f"Tax ID: {value}"]
         if value:
             return []                                   # already on the document
-    if db is None or not organization_id or getattr(customer, "id", None) is None:
-        return []
-    from app.modules.tax.models import CustomerTaxId
+    from app.modules.billing.services.issued_details import registered_tax_id
 
-    row = (db.query(CustomerTaxId)
-           .filter(CustomerTaxId.organization_id == organization_id, CustomerTaxId.customer_id == customer.id,
-                   CustomerTaxId.superseded_at.is_(None))
-           .order_by(CustomerTaxId.id.desc()).first())
+    row = registered_tax_id(db, organization_id, customer)
     value = _clean(getattr(row, "value_raw", None))
     return [f"Tax ID: {value}"] if value and value.upper() not in printed else []

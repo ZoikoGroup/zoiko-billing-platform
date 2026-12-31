@@ -7,6 +7,7 @@ payslip-generation precedent).
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
 from typing import Any, List, Optional, Union
+from app.modules.billing.services import issued_details
 from app.modules.billing.services.issuing_company import issuing_config
 from app.modules.billing.services.logo_service import for_document as logo_for_document
 from app.modules.billing.utils.document_dates import styled
@@ -1613,7 +1614,11 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
     document will have when its reader gets it: the email that issues a draft
     attaches the PDF before the invoice is stored as SENT, and must not print DRAFT."""
     org_config = issuing_config(db, invoice, org_config)        # item 77: the company that issues it
+    customer = issued_details.customer(db, invoice, customer)     # item 358: as they were when it was issued
+    saved = issued_details.of(db, invoice)
     org_name = getattr(org_config, "company_name", None) or ""
+    if not org_name and saved is not None:
+        org_name = saved.organization.organization_name or saved.organization.display_name or ""
     if not org_name and db is not None:
         from app.modules.organizations.models import Organization
         org_id = getattr(org_config, "organization_id", None)
@@ -1866,6 +1871,7 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) ->
     items (a single lump-sum amount, unlike invoices/quotes) so the "items"
     table gets one synthetic row summarizing the credit."""
     org_config = issuing_config(db, credit_note, org_config)        # item 77: the company that issues it
+    customer = issued_details.customer(db, credit_note, customer)     # item 358: as they were when it was issued
     org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
     org_address_lines = _org_address_lines(org_config)
     org_logo_url = logo_for_document(org_config, db)
@@ -2084,6 +2090,7 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
     """Render a governed debit note PDF (P1-6): one row per debited line, the India GST split when the snapshot
     has it, and the IRN/signed QR when the note has an IRP record. All amounts come from the stored note."""
     org_config = issuing_config(db, debit_note, org_config)        # item 77: the company that issues it
+    customer = issued_details.customer(db, debit_note, customer)     # item 358: as they were when it was issued
     org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
     currency = _document_currency(debit_note.currency, org_config)
     status = debit_note.status

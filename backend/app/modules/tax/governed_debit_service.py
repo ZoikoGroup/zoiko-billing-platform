@@ -126,10 +126,11 @@ class GovernedDebitService:
         if len((reason or "").strip()) < 3:
             raise BadRequestException("A debit note needs a reason.")
         # Item 103: the same request twice at once is handled one after the other, and charged once.
-        from app.modules.billing.services import credit_limit
+        from app.modules.billing.services import credit_limit, issued_details
         from app.modules.billing.services.settings_service import BillingConfigurationService
 
         BillingConfigurationService(self.db).get_configuration(organization_id)   # the first read saves it, which would end the lock
+        pictures = issued_details.logos(self.db, organization_id)    # item 358: before the locks, a linked logo can be slow
         credit_limit.lock_invoice(self.db, organization_id, invoice_id)
         inv, quote, planned, subtotal, tax = self._plan(organization_id, invoice_id, lines)
         self.require_adjustment_reason(organization_id, inv, tax, reason)
@@ -163,6 +164,7 @@ class GovernedDebitService:
                         tax_quote_line_id=qline.id, tax_quote_component_id=comp.id, component_code=comp.component_code,
                         rate_percent=comp.rate_percent, description=description, taxable_base=net, tax_amount=t,
                         created_at=_now()))
+            issued_details.keep(self.db, note, pictures)             # item 358: in this same transaction
             self.audit.log_no_commit(organization_id, actor_id, BillingAuditAction.CREATE, "DebitNote", note.id,
                                      new_values={"invoice_id": inv.id, "number": note.debit_note_number})
             if period_close is not None:
@@ -223,6 +225,9 @@ class GovernedDebitService:
                 "Please update the customer profile before sending.")
         invoice = self.db.query(Invoice).filter(Invoice.id == note.invoice_id, Invoice.organization_id == organization_id).first()
         org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        from app.modules.billing.services import issued_details
+
+        shown = issued_details.customer(self.db, note, customer)     # the address it is sent to stays the customer's own
         pdf_bytes = None
         from app.modules.tax.document_statutory import EInvoiceQrUnreadable
 
@@ -237,7 +242,7 @@ class GovernedDebitService:
         try:
             delivered = bool(send_debit_note_email(
                 issuer=issuer_branding(self.db, organization_id, note),
-                email=email, customer_name=customer.display_name or customer.company_name,
+                email=email, customer_name=shown.display_name or shown.company_name,
                 debit_note_number=note.debit_note_number, issue_date=document_date(self.db, organization_id, note, note.issue_date),
                 total_amount=format_amount(note.total_amount or 0, note.currency), currency=note.currency or "USD",
                 reason=note.reason or "", organization_id=organization_id, db=self.db, pdf_bytes=pdf_bytes,
