@@ -14,23 +14,44 @@ const NEXT_STEP = {
   remediation_batch: "The correction was carried out.", manual_resolution: "These districts are used for this address from now on.",
 };
 
+const some = (n) => `${n} ${n === 1 ? "product" : "products"}`;
+/** Only the ticked products of a tax code request (item 389), said the same way in the dialog as it is sent. */
+const onlyChosen = (item, lines) => (!lines || lines.length === item.lines.length ? item : {
+  ...item, chosen: lines, title: `Tax codes for ${lines.length} of ${some(item.lines.length)}`,
+  consequence: `${lines.length === 1 ? "This product uses its" : "These products use their"} new tax code from now on. The other ${item.lines.length - lines.length} keep waiting. Each product is recorded.`,
+});
+
+/** What happened to each product, with the ones that failed by name. */
+function LinesResult({ out, item, rejected }) {
+  return (
+    <>
+      {out.decided} {rejected ? "rejected. The person who asked is told your reason." : "approved."}
+      {out.waiting ? ` ${some(out.waiting)} still ${out.waiting === 1 ? "waits" : "wait"}.` : ""}
+      {(out.failed || []).map((f) => <span key={f.line} className="block">Not {rejected ? "rejected" : "approved"}: {f.product ? `${f.product}. ` : ""}{f.message}</span>)}
+      {!rejected && !out.waiting && item.next_link ? <> <Link to={item.next_link} className="font-semibold underline">Go to step 6: customer addresses</Link></> : null}
+    </>
+  );
+}
+
 /** The review panel and the decision dialog of Approvals and My work, in one place. `reload` reads the list again. */
 export default function useDecisions({ reload, onDone }) {
   const [review, setReview] = useState(null);       // the item shown in the drawer
   const [dialog, setDialog] = useState(null);       // { item, mode }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const decide = (item, mode) => { setError(null); setDialog({ item, mode }); };
+  const decide = (item, mode, lines) => { setError(null); setDialog({ item: onlyChosen(item, lines), mode }); };
   const submit = async ({ reason, override_reason, code }) => {
     const { item, mode } = dialog;
     setBusy(true);
     setError(null);
     try {
-      if (mode === "reject") await rejectItem(item.type, item.id, reason, item.version);
-      else await approveItem(item.type, item.id, approveBody(item, { reason, override_reason, code }));
+      let out;
+      if (mode === "reject") out = await (item.chosen ? rejectItem(item.type, item.id, reason, item.version, item.chosen) : rejectItem(item.type, item.id, reason, item.version));
+      else out = await approveItem(item.type, item.id, approveBody(item, { reason, override_reason, code }));
       setDialog(null);
       setReview(null);
-      onDone(<>{item.title} {mode === "reject" ? "rejected. The person who asked is told your reason." : `approved.${NEXT_STEP[item.type] ? ` ${NEXT_STEP[item.type]}` : ""}`}{item.link ? <> <Link to={item.link} className="font-semibold underline">Open {item.title.charAt(0).toLowerCase() + item.title.slice(1)}</Link></> : null}</>);
+      if (out?.decided != null) onDone(<LinesResult out={out} item={item} rejected={mode === "reject"} />);
+      else onDone(<>{item.title} {mode === "reject" ? "rejected. The person who asked is told your reason." : `approved.${NEXT_STEP[item.type] ? ` ${NEXT_STEP[item.type]}` : ""}`}{item.link ? <> <Link to={item.link} className="font-semibold underline">Open {item.title.charAt(0).toLowerCase() + item.title.slice(1)}</Link></> : null}</>);
       await reload();
     } catch (err) {
       setError(err?.message || "The action failed.");

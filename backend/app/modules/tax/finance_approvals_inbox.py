@@ -11,6 +11,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from collections import Counter
 import hashlib
 import json
 
@@ -253,22 +254,33 @@ def collect(db: Session, organization_id: int) -> list[dict]:
 
     waiting_codes = _classifications(db, organization_id, [TenantApprovalStatus.PROPOSED])
     from app.modules.tax import product_tax_codes
+    from app.modules.billing.models import Product
 
     in_batch = set()
     names = {c.id: (name, code) for c, name, code in waiting_codes}
+    skus = dict(db.query(Product.id, Product.code).filter(Product.organization_id == organization_id,
+                                                          Product.id.in_({c.product_id for c, _, _ in waiting_codes}))) if waiting_codes else {}
     for entry, rows in product_tax_codes.batches(db, organization_id, {c.id: c for c, _, _ in waiting_codes}):      # item 247
         in_batch |= {c.id for c in rows}
-        shown = ", ".join(names[c.id][0] for c in rows[:3]) + (f" and {len(rows) - 3} more" if len(rows) > 3 else "")
+        company = product_tax_codes.company_of(db, organization_id, entry)
+        used = Counter(names[c.id][1].code for c in rows)
+        shown = names[rows[0].id][0] if len(rows) == 1 else ", ".join(f"{n} × {code}" for code, n in used.most_common())
+        old = {c.id: _approved_code(db, organization_id, c.product_id) for c in rows}
         items.append(_item(
-            "product_tax_codes", entry.id, f"Tax codes for {len(rows)} product{'' if len(rows) == 1 else 's'}", shown, rows[0].proposed_by, rows[0].created_at,
+            "product_tax_codes", entry.id, f"Tax codes for {len(rows)} product{'' if len(rows) == 1 else 's'}{f': {company.display_name or company.legal_name}' if company else ''}", shown, rows[0].proposed_by, rows[0].created_at,
             "/billing/tax/governance/classification",
-            diff=[{"field": names[c.id][0], "old": _approved_code(db, organization_id, c.product_id),
+            diff=[{"field": names[c.id][0], "old": old[c.id],
                    "new": f"{names[c.id][1].code}: {names[c.id][1].name}"} for c in rows]
             + [{"field": "Reason given", "old": None, "new": (entry.new_values or {}).get("reason")}],
             impact="Tax on these products is worked out from these codes once you approve them. Issued invoices never change.",
-            consequence="One decision for all of them; each product is recorded. To decide one on its own, open Product tax codes."))
+            consequence="One decision for all of them; each product is recorded. To decide only some, choose the products and tick them."))
         found = sorted({w for c in rows if (w := approval_warning(c))})
         items[-1]["warning"] = " ".join(found) or None
+        # Item 389: the products one by one, so the approver can tick the ones this decision is for
+        items[-1]["lines"] = [{"id": c.id, "product": names[c.id][0], "sku": skus.get(c.product_id), "old": old[c.id],
+                               "new": f"{names[c.id][1].code}: {names[c.id][1].name}", "hsn_sac": c.hsn_sac_code, "warning": approval_warning(c)} for c in rows]
+        if company:
+            items[-1]["next_link"] = (f"/billing/tax/governance/country-setup?country={company.country_code or ''}&entity={company.id}&step=6")
     for c, name, code in waiting_codes:
         if c.id in in_batch:
             continue
@@ -593,10 +605,13 @@ def precheck(db: Session, organization_id: int, item_type: str, item_id: int, ve
 
 def decide(db: Session, organization_id: int, approver, item_type: str, item_id: int, *, approve: bool,
            reason: Optional[str], code: Optional[str] = None, recovery_code: Optional[str] = None,
-           version: Optional[str] = None, confirm_self: bool = False) -> dict:
-    """Run the owning service's own approve or reject. A record that is not this organization's is a 404."""
+           version: Optional[str] = None, confirm_self: bool = False, lines: Optional[list] = None) -> dict:
+    """Run the owning service's own approve or reject. A record that is not this organization's is a 404. `lines`: only these
+    products of a tax code request (item 389)."""
     if item_type not in TYPE_TAB:
         raise NotFoundException("Approval item", item_id)
+    if lines is not None and item_type != "product_tax_codes":
+        raise BadRequestException("This request can only be decided as a whole.")
     if not approve and len((reason or "").strip()) < 3:
         raise BadRequestException("Say why you are rejecting it.")
     precheck(db, organization_id, item_type, item_id, version)
@@ -617,7 +632,8 @@ def decide(db: Session, organization_id: int, approver, item_type: str, item_id:
     elif item_type == "product_tax_codes":
         from app.modules.tax import product_tax_codes
 
-        product_tax_codes.decide(db, organization_id, uid, item_id, approve=approve, reason=reason)
+        out = product_tax_codes.decide(db, organization_id, uid, item_id, approve=approve, reason=reason, lines=lines)
+        return {"key": f"{item_type}:{item_id}", "state": "approved" if approve else "rejected", **out}
     elif item_type == "regime_migration":
         from app.modules.tax import tenant_migration
 

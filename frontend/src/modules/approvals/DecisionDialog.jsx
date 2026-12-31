@@ -64,7 +64,7 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
           <textarea id={`${titleId}-reason`} ref={firstRef} rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={`${titleId}-why`}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           {/* Offered, never filled in by itself (items 298 and 328); a rejection is the person's own words. */}
-          <SmartReason ask={rejecting ? null : { action: "approve", type: item.type, ids: [item.id] }} value={reason} onPick={(t) => { setReason(t); firstRef.current?.focus(); }} />
+          <SmartReason ask={rejecting ? null : { action: "approve", type: item.type, ids: [item.id], ...(item.chosen ? { lines: item.chosen } : {}) }} value={reason} onPick={(t) => { setReason(t); firstRef.current?.focus(); }} />
           {!rejecting && OFFERED.includes(item.type) && item.document?.invoice_number ? (
             <ReasonTemplates country={item.document.seller_country} number={item.document.invoice_number} debit={item.type === "debit_note"} value={reason}
               onPick={(t) => { setReason(t); firstRef.current?.focus(); }} />
@@ -107,6 +107,7 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
 /** What the inbox's approve call sends for this item. */
 export const approveBody = (item, { reason, override_reason, code }) => ({
   version: item.version, reason,
+  ...(item.chosen ? { lines: item.chosen } : {}),
   ...(item.needs_mfa ? { code, ...(item.type === "period_close" ? { override_reason } : {}) } : {}),
   ...(item.needs_confirmation ? { confirm_self_approval: true } : {}),
 });

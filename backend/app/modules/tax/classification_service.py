@@ -186,10 +186,11 @@ class ClassificationService:
         reason = require_decision_reason(reason, approve)
         now = _now()
         stale_quotes = []
+        prior = self.current(organization_id, row.product_id)
+        old_code = prior.tax_code.code if prior is not None and prior.tax_code else None
         if approve:
             if row.tax_code.code_set_version.status != PlatformVersionStatus.ACTIVE:
                 raise BadRequestException("The proposed tax code is no longer in the published tax-code set.")
-            prior = self.current(organization_id, row.product_id)
             if prior is not None:
                 prior.status = TenantApprovalStatus.SUPERSEDED
                 prior.superseded_at = now
@@ -209,8 +210,9 @@ class ClassificationService:
             stale_quotes = self._mark_quotes_stale(organization_id, row.product_id)
         self.audit.log_no_commit(
             organization_id, actor_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
-            "ProductTaxClassification", row.id,
-            new_values={"status": row.status.name, "classification_version": row.classification_version,
+            "ProductTaxClassification", row.id, old_values={"tax_code": old_code},
+            new_values={"status": row.status.name, "product_id": row.product_id, "tax_code": row.tax_code.code if row.tax_code else None,
+                        "classification_version": row.classification_version,
                         "stale_quote_ids": stale_quotes, "reason": reason},
         )
         self.db.commit()

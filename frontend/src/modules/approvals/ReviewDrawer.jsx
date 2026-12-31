@@ -1,11 +1,12 @@
 import { shortDate } from "../../utils/dateText";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Clock, X } from "lucide-react";
 import { StatusPill } from "../../components/saas-ui";
 import { Advice, LimitLine } from "./advice";
 import DocumentLine from "./DocumentLine";
 import EvidenceButton from "./EvidenceButton";
+import TaxCodeLines from "./TaxCodeLines";
 import { ageText, fullDate, money } from "./approvalsUi";
 
 /** A date reads as a date, not as 2026-01-01. */
@@ -64,11 +65,15 @@ export default function ReviewDrawer({ item, suspended, onClose, onDecide }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [suspended, onClose]);
 
+  const [chosen, setChosen] = useState([]);                    // item 389: the ticked products of a tax code request
+  const byLine = item.lines?.length > 1;
+  const lacksChoice = byLine && !chosen.length;
+  const BUTTON_WORD = byLine ? " selected" : "";
   const amount = item.amount != null ? money(item.amount, item.currency) : null;
   return (
     <div className="fixed inset-0 z-[100] flex justify-end bg-slate-900/40" onMouseDown={(e) => { if (e.target === e.currentTarget && !suspended) onClose(); }}>
       <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="review-drawer"
-        className="flex h-full w-full max-w-md flex-col overflow-y-auto border-l border-slate-200 bg-white">
+        className={`flex h-full w-full ${byLine ? "max-w-2xl" : "max-w-md"} flex-col overflow-y-auto border-l border-slate-200 bg-white`}>
         <header className="flex items-start justify-between gap-3 border-b border-slate-200 p-4">
           <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-600">Review request</p>
@@ -109,18 +114,19 @@ export default function ReviewDrawer({ item, suspended, onClose, onDecide }) {
             </ol>
           </section>
 
-          <Diff rows={item.diff} />
+          {byLine ? <TaxCodeLines lines={item.lines} chosen={chosen} onChange={setChosen} readOnly={!item.can_decide} /> : <Diff rows={item.diff} />}
           {item.evidence_url ? <EvidenceButton url={item.evidence_url} name={item.key.replace(":", "-")} /> : null}
           {item.link ? <Link to={item.link} className="inline-block text-sm font-medium text-blue-800 underline">Open the full record</Link> : null}
           {!item.can_decide && item.cannot_decide_reason ? <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{item.cannot_decide_reason}</p> : null}
         </div>
 
-        <footer className="flex flex-col-reverse gap-2 border-t border-slate-200 p-4 sm:flex-row sm:justify-end">
-          <button type="button" disabled={!item.can_decide} onClick={() => onDecide(item, "reject")} aria-label={`Reject ${item.title}`}
-            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">Reject</button>
-          <button type="button" disabled={!item.can_decide} onClick={() => onDecide(item, "approve")} aria-label={`Approve ${item.title}`}
+        <footer className="sticky bottom-0 flex flex-col-reverse gap-2 border-t border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-end">
+          {byLine && item.can_decide ? <p role="status" className="text-sm text-slate-700 sm:mr-auto">{chosen.length ? `${chosen.length} of ${item.lines.length} selected` : "Tick the products to decide."}</p> : null}
+          <button type="button" disabled={!item.can_decide || lacksChoice} onClick={() => onDecide(item, "reject", byLine ? chosen : undefined)} aria-label={byLine ? undefined : `Reject ${item.title}`}
+            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">Reject{BUTTON_WORD}</button>
+          <button type="button" disabled={!item.can_decide || lacksChoice} onClick={() => onDecide(item, "approve", byLine ? chosen : undefined)} aria-label={byLine ? undefined : `Approve ${item.title}`}
             className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2">
-            <CheckCircle2 size={16} aria-hidden="true" /> Approve
+            <CheckCircle2 size={16} aria-hidden="true" /> Approve{BUTTON_WORD}
           </button>
         </footer>
       </aside>

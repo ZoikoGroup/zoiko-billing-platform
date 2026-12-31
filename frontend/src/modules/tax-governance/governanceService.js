@@ -243,6 +243,7 @@ export const askToOpenSetup = (reason) => api.post("/api/v1/tax/country-setup/as
 export const recordSetupRegistration = (country, body) => api.post(`${CS}/${country}/registration`, body);
 export const requestSetupSaleTypes = (country, body) => api.post(`${CS}/${country}/activations`, body);
 export const listSetupTaxCodes = () => api.get(`${CS}/tax-codes`);
-export const proposeSetupProducts = (items) => api.post(`${CS}/products`, { items });
+/** One request for the Finance Approver (item 388); `entityId`: the company being set up, so the approver sees its name. */
+export const proposeSetupProducts = (items, entityId) => api.post(`${CS}/products`, { items, ...(entityId ? { seller_entity_id: Number(entityId) } : {}) });
 export const confirmSetupCustomers = (items) => api.post(`${CS}/customers`, { items });
 export const setEntityNumbering = (entityId, body) => api.put(`${T}/legal-entities/${entityId}/numbering`, body);
