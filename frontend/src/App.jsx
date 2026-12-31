@@ -199,27 +199,27 @@ const OrgAdminPayoutReconciliationPage = lazyRoute(() => import("./modules/organ
 const OrgAdminPrivilegedAccessLogPage = lazyRoute(() => import("./modules/organization-admin/PrivilegedAccessLogPage"));
 const OrgAdminNotificationsPage = lazyRoute(() => import("./modules/organization-admin/NotificationsPage"));
 
-// Item 352: a list and its dashboard are one page with tabs. `was` is the tab's old address, which redirects to it.
+// Items 352 and 370: a list and its dashboard share tabs; every tab has its own address and its own entry in the sidebar.
 const PaymentTabs = tabbedPage("Payments", [
-  { key: "list", label: "Payment list", Page: MoneyInPage },
-  { key: "dashboard", label: "Dashboard", Page: PaymentDashboardPage, was: "/billing/payments/dashboard" },
+  { key: "list", label: "Payment list", Page: MoneyInPage, path: "/billing/payments" },
+  { key: "dashboard", label: "Dashboard", Page: PaymentDashboardPage, path: "/billing/payments/dashboard" },
 ]);
 const ReceivablesTabs = tabbedPage("Receivables", [
-  { key: "list", label: "Receivables", Page: CollectionsReceivablesPage },
-  { key: "dashboard", label: "Dashboard", Page: CollectionsDashboardPage, was: "/billing/collections/dashboard" },
-  { key: "promises", label: "Promises to pay", Page: PromiseToPayPage, was: "/billing/promise-to-pay" },
+  { key: "list", label: "Receivables", Page: CollectionsReceivablesPage, path: "/billing/collections-receivables" },
+  { key: "dashboard", label: "Dashboard", Page: CollectionsDashboardPage, path: "/billing/collections/dashboard" },
+  { key: "promises", label: "Promises to pay", Page: PromiseToPayPage, path: "/billing/promise-to-pay" },
 ]);
 const RefundTabs = tabbedPage("Refunds", [
-  { key: "list", label: "Refunds", Page: RefundsPage },
-  { key: "dashboard", label: "Dashboard", Page: RefundDashboardPage, was: "/billing/refunds/dashboard" },
+  { key: "list", label: "Refunds", Page: RefundsPage, path: "/billing/refunds" },
+  { key: "dashboard", label: "Dashboard", Page: RefundDashboardPage, path: "/billing/refunds/dashboard" },
 ]);
 const WriteOffTabs = tabbedPage("Write-offs", [
-  { key: "list", label: "Write-offs", Page: WriteOffsPage },
-  { key: "dashboard", label: "Dashboard", Page: WriteOffDashboardPage, was: "/billing/write-offs/dashboard" },
+  { key: "list", label: "Write-offs", Page: WriteOffsPage, path: "/billing/write-offs" },
+  { key: "dashboard", label: "Dashboard", Page: WriteOffDashboardPage, path: "/billing/write-offs/dashboard" },
 ]);
 const DunningTabs = tabbedPage("Dunning", [
-  { key: "list", label: "Dunning cases", Page: DunningPage },
-  { key: "levels", label: "Levels", Page: DunningLevelsPage, was: "/billing/dunning/levels" },
+  { key: "list", label: "Dunning cases", Page: DunningPage, path: "/billing/dunning" },
+  { key: "levels", label: "Levels", Page: DunningLevelsPage, path: "/billing/dunning/levels" },
 ]);
 
 const BILLING_ROUTES = [
@@ -295,19 +295,19 @@ const BILLING_ROUTES = [
   { path: "/billing/finance/period-close", element: <FinanceControlsPage /> },
   { path: "/billing/finance/approval-limits", element: <FinanceControlsPage /> },
   { path: "/billing/collections-receivables", element: <ReceivablesTabs /> },
-  { path: "/billing/collections/dashboard", element: <LegacyRedirect to="/billing/collections-receivables?tab=dashboard" /> },
+  { path: "/billing/collections/dashboard", element: <ReceivablesTabs /> },
   { path: "/billing/collections/:id", element: <CollectionsCaseDetailPage /> },
-  { path: "/billing/promise-to-pay", element: <LegacyRedirect to="/billing/collections-receivables?tab=promises" /> },
+  { path: "/billing/promise-to-pay", element: <ReceivablesTabs /> },
   { path: "/billing/credit-notes", element: <CreditNotesPage /> },
   { path: "/billing/credit-notes/dashboard", element: <CreditNoteDashboardPage /> },
   { path: "/billing/credit-notes/:id", element: <CreditNoteDetailPage /> },
   { path: "/billing/debit-notes", element: <DebitNotesPage /> },
   { path: "/billing/debit-notes/:id", element: <DebitNoteDetailPage /> },
   { path: "/billing/dunning", element: <DunningTabs /> },
-  { path: "/billing/dunning/levels", element: <LegacyRedirect to="/billing/dunning?tab=levels" /> },
+  { path: "/billing/dunning/levels", element: <DunningTabs /> },
   { path: "/billing/dunning/:id", element: <DunningCaseDetailPage /> },
   { path: "/billing/payments", element: <PaymentTabs /> },
-  { path: "/billing/payments/dashboard", element: <LegacyRedirect to="/billing/payments?tab=dashboard" /> },
+  { path: "/billing/payments/dashboard", element: <PaymentTabs /> },
   { path: "/billing/payments/:id", element: <PaymentDetailPage /> },
   { path: "/billing/payments/reports", element: <PaymentReportsPage /> },
   { path: "/billing/payments/settings", element: <PaymentSettingsPage /> },
@@ -318,12 +318,12 @@ const BILLING_ROUTES = [
   { path: "/billing/payments/stripe", element: <OrgAdminStripeOnboardingPage /> },
   { path: "/billing/credits", element: <CreditsPage /> },
   { path: "/billing/refunds", element: <RefundTabs /> },
-  { path: "/billing/refunds/dashboard", element: <LegacyRedirect to="/billing/refunds?tab=dashboard" /> },
+  { path: "/billing/refunds/dashboard", element: <RefundTabs /> },
   { path: "/billing/refunds/:id", element: <RefundDetailPage /> },
   { path: "/billing/disputes", element: <DisputesListPage /> },
   { path: "/billing/disputes/:id", element: <DisputeDetailPage /> },
   { path: "/billing/write-offs", element: <WriteOffTabs /> },
-  { path: "/billing/write-offs/dashboard", element: <LegacyRedirect to="/billing/write-offs?tab=dashboard" /> },
+  { path: "/billing/write-offs/dashboard", element: <WriteOffTabs /> },
   { path: "/billing/write-offs/:id", element: <WriteOffDetailPage /> },
 ];
 

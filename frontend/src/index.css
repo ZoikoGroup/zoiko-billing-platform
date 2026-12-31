@@ -383,13 +383,6 @@ body {
 .sidebar-nav::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.4);
 }
-/* Item 352: the company menu is short enough to fit; on a very low window it scrolls without a bar (or its arrows on Windows). */
-.sidebar-nav-quiet {
-  scrollbar-width: none;
-}
-.sidebar-nav-quiet::-webkit-scrollbar {
-  display: none;
-}
 /* Item 201 (Super Admin): a scrollbar that can be seen, and a fade at the bottom edge, so a menu item is never cut in half there. */
 .sidebar-nav-fade {
   scrollbar-color: rgba(255, 255, 255, 0.45) transparent;
