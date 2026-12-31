@@ -245,7 +245,7 @@ export default function AccountingExportPage() {
           {PERIODS.map(([id, label]) => (
             <button key={id} type="button" aria-pressed={period === id} onClick={() => pickPeriod(id)}
               className={`min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:min-h-9 ${
-                period === id ? "border-blue-700 bg-blue-50 text-blue-800" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>{label}</button>
+                period === id ? "border-blue-700 bg-blue-50 text-blue-800 dark:border-blue-400 dark:bg-blue-900 dark:text-blue-50" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>{label}</button>
           ))}
         </div>
         <div className="mt-5 grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -1,10 +1,9 @@
 import { useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Bell, ChevronDown, User, Building, ListChecks, LogOut, Menu, X, HelpCircle } from "lucide-react";
+import { Bell, ChevronDown, User, Building, ListChecks, LogOut, Menu, X, HelpCircle, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCommandCenter } from "../context/CommandCenterContext";
 import { ROLE_LABELS } from "../config/roles";
-import ZoikoMark from "./ZoikoMark";
 import CompanyMark from "./CompanyMark";
 import useCompany from "../hooks/useCompany";
 import { Skeleton } from "./saas-ui";
@@ -147,9 +146,9 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
             onClick={onAssistantClick}
             aria-label="Open AI Billing Assistant"
             title="AI Billing Assistant"
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-gray-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
           >
-            <ZoikoMark size={30} rounded="rounded-md" showAccentDot />
+            <Sparkles size={20} aria-hidden="true" className="text-gray-600 dark:text-slate-300" />
           </button>
         )}
 

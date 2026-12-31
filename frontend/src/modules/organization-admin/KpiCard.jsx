@@ -60,7 +60,7 @@ export function KpiCard({ label, value, supporting, icon: Icon, tone = KPI_TONES
         {value}
       </p>
       {supporting && (
-        <p className="mt-2 text-[12px] font-medium" style={{ color: tone.ink }}>{supporting}</p>
+        <p className="mt-2 text-[12px] font-medium" style={{ color: INK_SOFT }}>{supporting}</p>
       )}
 
       {progress != null && (

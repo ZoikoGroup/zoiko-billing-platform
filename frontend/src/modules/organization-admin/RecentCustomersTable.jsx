@@ -30,7 +30,7 @@ const STATUS_STYLES = {
   suspended: { bg: "#FFF1F2", fg: "#BE123C", dot: "#F43F5E" },
   pending: { bg: "#FFFBEB", fg: "#B45309", dot: "#F59E0B" },
 };
-const AVATAR_COLORS = ["#2563EB", "#7C3AED", "#059669", "#D97706", "#DB2777", "#0891B2", "#4F46E5"];
+const AVATAR_COLORS = ["#2563EB", "#7C3AED", "#047857", "#B45309", "#BE185D", "#0E7490", "#4F46E5"];
 const avatarColor = (id) => AVATAR_COLORS[Math.abs(Number(id) || 0) % AVATAR_COLORS.length];
 const initialsOf = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 

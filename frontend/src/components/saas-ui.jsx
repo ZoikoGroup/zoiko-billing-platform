@@ -35,7 +35,7 @@ export function StatCard({ label, value, helper, loading = false, error = null, 
   return (
     <div data-testid={testId} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
       {help ? (
-        <div className="flex flex-wrap items-center gap-x-1"><p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p><HelpTip label={label} text={help} id={helpId} /></div>
+        <div className="-my-0.5 flex flex-wrap items-center gap-x-1"><p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p><HelpTip label={label} text={help} id={helpId} /></div>
       ) : <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p>}
       {loading ? (
         <div role="status" aria-label={`Loading ${label}`} className="mt-2 space-y-2"><Skeleton className="h-8 w-24" /><Skeleton className="h-3 w-32" /></div>

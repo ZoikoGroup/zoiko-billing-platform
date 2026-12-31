@@ -915,7 +915,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
       <nav aria-label="Main navigation" className="sidebar-nav sidebar-nav-quiet flex-1 min-h-0 space-y-0.5 overflow-y-auto overscroll-contain p-0.5 pb-4">
         {finance ? financeNav.map((group) => (
           <div key={group.label || "work"} role="group" aria-label={group.label || "My work and approvals"} data-testid={group.label ? undefined : "finance-nav"}>
-            {group.label ? <p aria-hidden="true" className="px-2.5 pt-2 pb-0.5 text-[11px] font-semibold text-[#94A3B8]">{group.label}</p> : null}
+            {group.label ? <p aria-hidden="true" className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-[#94A3B8]">{group.label}</p> : null}
             {group.children.map((item) => (
               <MenuItem key={item.href} item={item} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate}
                 sectionStyle={!group.label} badgeCount={approvalsWaiting} />

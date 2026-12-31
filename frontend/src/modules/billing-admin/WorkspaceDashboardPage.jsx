@@ -311,7 +311,7 @@ function WorkspaceDashboard() {
 
       <div className="flex items-baseline justify-between mb-3.5 mt-8">
         <h2 className="text-base font-bold text-slate-800">Quick Actions</h2>
-        <span className="text-xs text-slate-500">Reuses the existing Billing pages</span>
+        
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 mb-8">
         {quickActions.map((a) => (

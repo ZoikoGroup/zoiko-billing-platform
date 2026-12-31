@@ -1,4 +1,4 @@
-import { comingUp, monthChange } from "../utils/insights";
+import { comingUp, monthChange, overdueCollected } from "../utils/insights";
 import useCapabilities from "../../../hooks/useCapabilities";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
@@ -205,6 +205,18 @@ export default function ZoikoBillingModule() {
     expiring: expiringDeferred.triggered,
     audit: auditDeferred.triggered,
   };
+
+  // Item 353: an insight compares whole months, whatever period the page shows. It is extra: without it the page says nothing.
+  const [months, setMonths] = useState(null);
+  const insightsDue = expiringDeferred.triggered;
+  useEffect(() => {
+    if (!insightsDue) return undefined;
+    let on = true;
+    Promise.allSettled([Promise.resolve().then(() => dashboardApi.getMonthlyRevenue(3)), Promise.resolve().then(() => collectionApi.getDashboardStats())]).then(([revenue, collections]) => {
+      if (on) setMonths({ revenue: extractArray(revenue.value?.monthly_revenue) || [], collected: collections.value?.overdue_collected || null });
+    });
+    return () => { on = false; };
+  }, [insightsDue]);
 
   const markReady = useCallback((keys) => {
     setReady((prev) => {
@@ -577,7 +589,8 @@ export default function ZoikoBillingModule() {
   ], [canCreate, decides]);
 
   const insightItems = [
-    monthChange(d.revenue, { field: "revenue", words: "invoiced", format: (v) => formatDisplayCurrency(v, baseCurrency), href: "/billing/invoices", good: "up" }),
+    overdueCollected(months?.collected, "/billing/invoices?status=overdue"),
+    monthChange(months?.revenue, { field: "revenue", words: "invoiced", format: (v) => formatDisplayCurrency(v, baseCurrency), href: "/billing/invoices", good: "up" }),
     comingUp(d.expiringContracts.length, "contract ends", "contracts end", 30, "/billing/contracts?expiring=30&all_dates=1"),
   ].filter(Boolean);
 
@@ -853,7 +866,7 @@ export default function ZoikoBillingModule() {
 
       {!hasData ? renderEmptyState() : (
         <div className="space-y-8">
-          {insightsReady ? <BusinessInsights items={insightItems} /> : <SkeletonBlock className="h-28" />}
+          {insightsReady && months ? <BusinessInsights items={insightItems} /> : <SkeletonBlock className="h-28" />}
 
           {/* Nothing in here is not "all caught up" for somebody with requests waiting above (item 302). */}
           {decides && insightsReady && !actionItems.length ? null : insightsReady ? <ActionCenter items={actionItems} /> : <SkeletonBlock className="h-28" />}

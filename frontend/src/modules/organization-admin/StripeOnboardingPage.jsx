@@ -132,7 +132,7 @@ export default function StripeOnboardingPage() {
           <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" /><span>{error}</span>
         </div>
       ) : null}
-      <PanelSection title={meta.title} titleId="stripe-state" icon={StateIcon} description={meta.help} badge={<StatusPill tone={meta.tone}>{meta.chip}</StatusPill>}
+      <PanelSection title={meta.title} titleId="stripe-state" icon={StateIcon} description={meta.help} badge={meta.chip === meta.title ? null : <StatusPill tone={meta.tone}>{meta.chip}</StatusPill>}
         aria-labelledby="stripe-state" aria-live="polite"
         action={<Button onClick={load} icon={RefreshCw}>Refresh status from Stripe</Button>}>
         {isConnected ? (

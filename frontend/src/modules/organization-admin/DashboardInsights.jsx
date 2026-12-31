@@ -77,6 +77,11 @@ const ENTITY_TONES = {
   subscription: KPI_TONES.indigo, creditnote: KPI_TONES.rose, credit_note: KPI_TONES.rose,
 };
 const ACTIVITY_PREVIEW = 5;
+/** "BillingCustomer" is our name for it; people read "Customer". */
+const entityWords = (type) => {
+  const words = String(type || "").replace(/^Billing(?=[A-Z])/, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : "";
+};
 
 const entityTone = (t) => ENTITY_TONES[String(t || "").toLowerCase().replace(/\s+/g, "")] || KPI_TONES.cyan;
 
@@ -262,7 +267,7 @@ export default function DashboardInsights() {
                 <ResponsiveContainer width="100%" height={220}>
                   <PieChart>
                     <Pie data={statusData} dataKey="count" nameKey="name" innerRadius={62} outerRadius={92} paddingAngle={2}
-                      stroke="#fff" strokeWidth={2}>
+                      stroke="var(--saas-card, #fff)" strokeWidth={2}>
                       {statusData.map((s) => <Cell key={s.status} fill={STATUS_COLORS[s.status] || "#94A3B8"} />)}
                     </Pie>
                     <Tooltip {...TOOLTIP_PROPS} cursor={false} />
@@ -301,7 +306,7 @@ export default function DashboardInsights() {
                 <Tooltip {...TOOLTIP_PROPS} />
                 <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11.5, paddingTop: 6 }} />
                 <Line type="monotone" dataKey="new_customers" name="New" stroke="#6366F1" strokeWidth={2.25} dot={false} activeDot={{ r: 5 }} />
-                <Line type="monotone" dataKey="total_customers" name="Total" stroke="#0F172A" strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} />
+                <Line type="monotone" dataKey="total_customers" name="Total" stroke={INK} strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} />
               </LineChart>
             </ResponsiveContainer>
           )}
@@ -318,15 +323,15 @@ export default function DashboardInsights() {
               return (
                 <li key={e.id} className="flex items-start gap-3 rounded-xl px-3 py-2.5 text-sm transition hover:bg-slate-50 sm:items-center">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold uppercase" style={{ background: tone.soft, color: tone.ink }} aria-hidden="true">
-                    {String(e.entity_type || "•").slice(0, 2)}
+                    {entityWords(e.entity_type).slice(0, 2) || "•"}
                   </span>
                   {/* Phones: who and when go on their own line under the title. From sm up they sit on the right. */}
                   <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
                     <div className="min-w-0 sm:flex-1">
                       {e.href ? (
-                        <button type="button" onClick={() => navigate(e.href)} title={e.title} className="block max-w-full break-words text-left font-semibold hover:underline sm:truncate" style={{ color: "#1D4ED8" }}>{e.title}</button>
+                        <button type="button" onClick={() => navigate(e.href)} title={e.title} className="block max-w-full break-words text-left font-semibold hover:underline sm:truncate" style={{ color: "var(--saas-link, #1D4ED8)" }}>{e.title}</button>
                       ) : <span title={e.title} className="block break-words font-semibold sm:truncate" style={{ color: INK }}>{e.title}</span>}
-                      {e.entity_type && <p className="text-[11px]" style={{ color: INK_FAINT }}>{e.entity_type}</p>}
+                      {e.entity_type && <p className="text-[11px]" style={{ color: INK_FAINT }}>{entityWords(e.entity_type)}</p>}
                     </div>
                     <p className="mt-0.5 break-words text-[11px] sm:mt-0 sm:max-w-[45%] sm:shrink-0 sm:text-right" style={{ color: INK_FAINT }}>
                       {e.actor ? `${e.actor} · ` : ""}<time dateTime={e.at} className="whitespace-nowrap">{timeAgo(e.at)}</time>
