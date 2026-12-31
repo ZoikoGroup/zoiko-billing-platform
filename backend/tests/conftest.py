@@ -201,12 +201,23 @@ def _build_openapi_on_a_big_stack():
     FastAPI.openapi = openapi
 
 
-@pytest.fixture(autouse=True)
-def _organizations_may_use_test_numbers(request, monkeypatch):
+@pytest.fixture(scope="session", autouse=True)
+def _organizations_may_use_test_numbers():
     """Item 381: the made-up organizations here use the test numbers (GB123456789), so each counts as a test organization.
-    The rule itself is tested in test_company_numbers_381.py (marker `real_organization_numbers`)."""
-    if request.node.get_closest_marker("real_organization_numbers") is None:
-        monkeypatch.setattr("app.core.company_numbers.is_test_organization", lambda db, organization_id: True)
+    For the whole run, because a module fixture builds its organization before any per-test fixture. Gives the real function."""
+    from app.core import company_numbers
+
+    real = company_numbers.is_test_organization
+    company_numbers.is_test_organization = lambda db, organization_id: True
+    yield real
+    company_numbers.is_test_organization = real
+
+
+@pytest.fixture(autouse=True)
+def _the_real_number_rule(request, monkeypatch, _organizations_may_use_test_numbers):
+    """The rule itself is tested in test_company_numbers_381.py (marker `real_organization_numbers`)."""
+    if request.node.get_closest_marker("real_organization_numbers") is not None:
+        monkeypatch.setattr("app.core.company_numbers.is_test_organization", _organizations_may_use_test_numbers)
 
 
 @pytest.fixture(autouse=True)

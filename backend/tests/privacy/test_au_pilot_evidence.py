@@ -320,7 +320,8 @@ def test_t07_another_organizations_company_cannot_be_the_seller(au):
 def test_t08_an_automatic_gst_company_without_a_valid_abn_cannot_issue(au, number):
     inv_id, _ = draft(au, customer(au), SAAS)
     r = au.as_("admin").patch(f"{T}/legal-entities/{au.au1.id}", json={"primary_tax_id": number})
-    assert r.status_code == 400 and "comes from the company's registration" in r.text, r.text      # item 319: read-only there
+    # A wrong number is refused where it is typed (item 381); an empty one because the number is read-only there (item 319).
+    assert r.status_code == 400 and ("ABN" if number else "comes from the company's registration") in r.text, r.text
     au.db.expire_all()
     assert au.au1.primary_tax_id == ABN
     au.au1.primary_tax_id = number                              # and a record without it can't issue either
