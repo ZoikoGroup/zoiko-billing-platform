@@ -61,7 +61,7 @@ export function EstimateTotals({ estimate, taxWord, format, totalClass = "text-b
   return (
     <>
       <div className={`flex justify-between gap-3 ${rowClass}`} data-testid="governed-vat-note">
-        <span className="text-slate-500">{taxWord}{ready && ` (${ESTIMATE_LABEL})`}</span>
+        <span className="text-slate-600">{taxWord}{ready && ` (${ESTIMATE_LABEL})`}</span>
         <span className={`text-right ${ready ? "font-medium" : "text-slate-600"}`}>
           {ready ? format(estimate.totals.tax_amount) : estimateMessage(estimate)}
         </span>

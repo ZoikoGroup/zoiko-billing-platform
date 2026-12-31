@@ -17,12 +17,15 @@ import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 
+// A contract line takes the product's own number (item 361): say so before a product in another currency is added.
+const OTHER_CURRENCY_NOTE = "The number is not converted, so check the price on the line.";
+
 const STEPS = [
   { id: 1, label: "Customer / Quote", icon: User, description: "Select customer or accepted quotation" },
-  { id: 2, label: "Contract Details", icon: FileText, description: "Contract name, dates, terms" },
+  { id: 2, label: "Details", icon: FileText, description: "Contract name, dates, terms" },
   { id: 3, label: "Products", icon: Package, description: "Products & services" },
-  { id: 4, label: "Pricing Review", icon: Calculator, description: "Review pricing & totals" },
-  { id: 5, label: "Billing Schedule", icon: Calendar, description: "Billing period, day, auto-renew" },
+  { id: 4, label: "Pricing", icon: Calculator, description: "Review pricing & totals" },
+  { id: 5, label: "Schedule", icon: Calendar, description: "Billing period, day, auto-renew" },
   { id: 6, label: "Preview", icon: Eye, description: "Review complete contract" },
   { id: 7, label: "Actions", icon: Send, description: "Save draft or activate" },
 ];
@@ -97,9 +100,6 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerResults, setCustomerResults] = useState([]);
   const [customerSearching, setCustomerSearching] = useState(false);
-  const [productSearch, setProductSearch] = useState("");
-  const [productResults, setProductResults] = useState([]);
-  const [productSearching, setProductSearching] = useState(false);
   const [selectedProducts, setSelectedProducts] = useState([]);
   const [addingProducts, setAddingProducts] = useState(false);
   const [productAddWarning, setProductAddWarning] = useState(null);
@@ -184,103 +184,8 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
     setCustomerSearch("");
   };
 
-  const searchProducts = useCallback(async (term) => {
-    if (!term.trim()) { setProductResults([]); return; }
-    setProductSearching(true);
-    try {
-      const data = await productApi.list({ search: term, per_page: 10 });
-      setProductResults(Array.isArray(data) ? data : data?.items || data?.data || []);
-    } catch { setProductResults([]); }
-    finally { setProductSearching(false); }
-  }, []);
-
-  useEffect(() => {
-    if (step !== 3) return;
-    const timer = setTimeout(() => searchProducts(productSearch), 300);
-    return () => clearTimeout(timer);
-  }, [productSearch, step, searchProducts]);
-
-  const handleProductSelect = async (p) => {
-    let basePrice = parseFloat(p.default_price || 0);
-    let unitPrice = basePrice;
-    let pricingPlanId = null;
-    let priceSource = "catalog";
-    let resolvedPrice = basePrice;
-    let availablePlans = null;
-    let needsPlanSelection = false;
-    try {
-      const plans = await pricingApi.listByProduct(p.id);
-      const active = Array.isArray(plans) ? plans : plans?.items || [];
-      if (active.length === 1) {
-        try {
-          const resolveRes = await pricingApi.resolvePrice({ product_id: p.id, pricing_plan_id: active[0].id });
-          resolvedPrice = parseFloat(resolveRes.resolved_price ?? resolveRes.unit_price ?? active[0].unit_price ?? basePrice);
-          basePrice = parseFloat(resolveRes.base_price ?? basePrice);
-          pricingPlanId = resolveRes.pricing_plan_id ?? active[0].id;
-          priceSource = resolveRes.price_source ?? "pricing_plan";
-          unitPrice = resolvedPrice;
-        } catch {
-          const planPrice = parseFloat(active[0].unit_price ?? basePrice);
-          resolvedPrice = planPrice;
-          unitPrice = planPrice;
-          pricingPlanId = active[0].id;
-          priceSource = "pricing_plan";
-        }
-      } else if (active.length === 0) {
-        try {
-          const resolveRes = await pricingApi.resolvePrice({ product_id: p.id });
-          resolvedPrice = parseFloat(resolveRes.resolved_price ?? resolveRes.unit_price ?? basePrice);
-          basePrice = parseFloat(resolveRes.base_price ?? basePrice);
-          pricingPlanId = resolveRes.pricing_plan_id ?? null;
-          priceSource = resolveRes.price_source ?? "catalog";
-          unitPrice = resolvedPrice;
-        } catch (resolveErr) {
-          /* Price resolution failed for catalog-only product */
-        }
-      } else {
-        availablePlans = active;
-        needsPlanSelection = true;
-        unitPrice = 0;
-        resolvedPrice = null;
-        pricingPlanId = null;
-        priceSource = null;
-      }
-    } catch (prodErr) {
-      /* Product pricing lookup failed */
-    }
-    const itemFields = {
-      product_id: p.id,
-      product_name: p.name,
-      product_type: p.product_type || "service",
-      description: p.description || p.name,
-      quantity: 1,
-      unit_price: unitPrice,
-      discount_percentage: parseFloat(p.default_discount || 0),
-      tax_percentage: parseFloat(p.tax_percentage || 0),
-      is_tax_inclusive: p.tax_inclusive || false,
-      pricing_plan_id: pricingPlanId,
-      base_price: basePrice,
-      resolved_price: resolvedPrice,
-      price_source: priceSource,
-      available_plans: availablePlans,
-      needs_plan_selection: needsPlanSelection,
-      billing_period: p.billing_period || p.billing_frequency || "monthly",
-    };
-    setItems((cur) => {
-      const idx = cur.findIndex((i) => !i.product_id);
-      if (idx >= 0) {
-        return cur.map((i, i2) => i2 === idx ? { ...i, ...itemFields } : i);
-      }
-      return [...cur, { id: Date.now(), line_number: cur.length + 1, ...itemFields }];
-    });
-    setProductResults([]);
-    setProductSearch("");
-  };
-
   // Resolves pricing for one product without touching component state — used by the
-  // bulk "Add Selected" flow so each selected product becomes its own new line item
-  // (mirrors the pricing branches in handleProductSelect, kept separate so the
-  // existing single-select path above is never at risk of regressing).
+  // picker, so each picked product becomes its own new line item.
   const resolveProductPricing = async (p, quantity = 1) => {
     let basePrice = parseFloat(p.default_price || 0);
     let unitPrice = basePrice;
@@ -346,18 +251,18 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
     };
   };
 
-  const handleAddSelectedProducts = async () => {
-    if (selectedProducts.length === 0 || addingProducts) return;
+  const handleAddSelectedProducts = async (picked) => {
+    if (picked.length === 0 || addingProducts) return;
     setAddingProducts(true);
     setProductAddWarning(null);
     const idBase = Date.now();
     const newItems = [];
     const failedProducts = [];
     const failedNames = [];
-    for (let i = 0; i < selectedProducts.length; i++) {
-      const product = selectedProducts[i];
+    for (let i = 0; i < picked.length; i++) {
+      const product = picked[i];
       try {
-        const data = await resolveProductPricing(product);
+        const data = await resolveProductPricing(product, Number(product.quantity) || 1);
         newItems.push({ ...INITIAL_ITEM, ...data, id: idBase + i + 1 });
       } catch (err) {
         failedProducts.push(product);
@@ -403,6 +308,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
       setProductAddWarning(`Could not add ${failedNames.length} product${failedNames.length > 1 ? "s" : ""}: ${failedNames.join(", ")}`);
     }
     setAddingProducts(false);
+    return failedNames.length === 0;
   };
 
   const handlePlanSelect = async (itemId, plan) => {
@@ -843,17 +749,18 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
         </button>
       </div>
       <ProductSelector
-        onSelect={(product) => handleProductSelect(product)}
         onSelectionChange={setSelectedProducts}
         onAddSelected={handleAddSelectedProducts}
+        onQuickAdd={handleBulkPickerAdd}
         fetchProducts={(params) => productApi.list(params)}
         fetchProductById={(id) => productApi.get(id)}
         fetchCategories={(params) => productApi.listCategories(params)}
-        formatPrice={(p) => formatDisplayCurrency(p.default_price ?? null, form.currency)}
+        formatPrice={(p) => formatDisplayCurrency(p.default_price ?? null, p.currency || form.currency)}
+        otherCurrencyNote={OTHER_CURRENCY_NOTE}
         multiSelect={true}
         selectedProducts={selectedProducts}
         invoiceCurrency={form.currency}
-        placeholder="Search products by name, SKU, code, or category..."
+        placeholder="Search products by name, SKU or category"
       />
       <BulkProductPickerModal
         open={showBulkPicker}
@@ -861,7 +768,8 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
         fetchProducts={(params) => productApi.list(params)}
         fetchCategories={(params) => productApi.listCategories(params)}
         onAddSelected={handleBulkPickerAdd}
-        formatPrice={(p) => formatDisplayCurrency(p.default_price ?? null, form.currency)}
+        formatPrice={(p) => formatDisplayCurrency(p.default_price ?? null, p.currency || form.currency)}
+        otherCurrencyNote={OTHER_CURRENCY_NOTE}
         invoiceCurrency={form.currency}
       />
       {addingProducts && (
@@ -981,7 +889,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
                     )}
                     <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 mt-3 text-sm text-slate-600">
                       <span>Line: {formatDisplayCurrency(t.lineTotal, form.currency)}</span>
-                      <span className="text-red-500">Disc: -{formatDisplayCurrency(t.discAmt, form.currency)}</span>
+                      <span className="text-red-700">Disc: -{formatDisplayCurrency(t.discAmt, form.currency)}</span>
                       <span className="text-slate-500">Tax: {formatDisplayCurrency(t.taxAmt, form.currency)}</span>
                       <span className="font-medium text-slate-800">Total: {formatDisplayCurrency(t.total, form.currency)}</span>
                     </div>
@@ -1025,9 +933,9 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
         <div className="space-y-3">
           <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal ({items.length} items)</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.subtotal, form.currency)}</span></div>
-          {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
-          <div className="flex justify-between text-sm"><span className="text-slate-500">Contract Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
-          <div className="flex justify-between text-sm"><span className="text-slate-500">Total Discount</span><span className={`font-medium ${Number(totals.totalDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.totalDisc)}{formatDisplayCurrency(totals.totalDisc, form.currency)}</span></div>
+          {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
+          <div className="flex justify-between text-sm"><span className="text-slate-500">Contract Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
+          <div className="flex justify-between text-sm"><span className="text-slate-500">Total Discount</span><span className={`font-medium ${Number(totals.totalDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.totalDisc)}{formatDisplayCurrency(totals.totalDisc, form.currency)}</span></div>
           <div className="flex justify-between text-sm"><span className="text-slate-500">After Discount</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.afterDisc, form.currency)}</span></div>
           <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
           <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-3"><span>Grand Total</span><span>{formatDisplayCurrency(totals.total, form.currency)}</span></div>
@@ -1147,7 +1055,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
           <div className="border-t border-slate-200 pt-3 ml-auto w-full sm:w-64">
             <div className="flex justify-between text-sm text-slate-600 mb-1"><span>Subtotal</span><span>{formatDisplayCurrency(totals.subtotal, form.currency)}</span></div>
             {totals.itemDisc > 0 && <div className="flex justify-between text-sm text-red-500 mb-1"><span>Item Discounts</span><span>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
-            <div className="flex justify-between text-sm text-slate-600 mb-1"><span>Contract Discount ({form.discount_percentage}%)</span><span className={`${Number(totals.quoteDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
+            <div className="flex justify-between text-sm text-slate-600 mb-1"><span>Contract Discount ({form.discount_percentage}%)</span><span className={`${Number(totals.quoteDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
             <div className="flex justify-between text-sm text-slate-600 mb-1"><span>Tax</span><span>{formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
             <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-200 pt-2 mt-1"><span>Total</span><span>{formatDisplayCurrency(totals.total, form.currency)}</span></div>
           </div>
@@ -1211,7 +1119,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="saas-page space-y-6">
       {/* Phones: sticky back / title / step bar (the page header scrolls away). */}
       <FormPageBar
         title="Create Contract"
@@ -1233,7 +1141,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
 
       <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <Stepper
-          steps={STEPS.map((s) => ({ key: s.id, label: s.id === 1 ? `${singular} / Quote` : s.label }))}
+          steps={STEPS.map((s) => ({ key: s.id, label: s.id === 1 ? singular : s.label }))}
           current={step - 1}
           onSelect={(idx) => setStep(idx + 1)}
         />

@@ -271,7 +271,8 @@ class BaseRepository(Generic[ModelType]):
 
         if sort_by and hasattr(self.model, sort_by):
             order_fn = asc if sort_order == "asc" else desc
-            base_query = base_query.order_by(order_fn(getattr(self.model, sort_by)))
+            # The id settles equal values, so a row is never on two pages or on none.
+            base_query = base_query.order_by(order_fn(getattr(self.model, sort_by)), self.model.id)
 
         base_query = self._apply_eager_loads(base_query)
 

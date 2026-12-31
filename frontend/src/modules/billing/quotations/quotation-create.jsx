@@ -109,9 +109,6 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerResults, setCustomerResults] = useState([]);
   const [customerSearching, setCustomerSearching] = useState(false);
-  const [productSearch, setProductSearch] = useState("");
-  const [productResults, setProductResults] = useState([]);
-  const [productSearching, setProductSearching] = useState(false);
   const [selectedProducts, setSelectedProducts] = useState([]);
   const [addingProducts, setAddingProducts] = useState(false);
   const [productAddWarning, setProductAddWarning] = useState(null);
@@ -181,21 +178,6 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     setCustomerResults([]);
     setCustomerSearch("");
   };
-
-  const searchProducts = useCallback(async (term) => {
-    if (!term.trim()) { setProductResults([]); return; }
-    setProductSearching(true);
-    try {
-      const data = await productApi.list({ search: term, per_page: 10 });
-      setProductResults(Array.isArray(data) ? data : data?.items || data?.data || []);
-    } catch { setProductResults([]); }
-    finally { setProductSearching(false); }
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => searchProducts(productSearch), 300);
-    return () => clearTimeout(timer);
-  }, [productSearch, searchProducts]);
 
   const resolveCurrencyConversion = async (productCurrency, rawPrice) => {
     if (!productCurrency || !form.currency) return {};
@@ -315,58 +297,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     return parts.join(" ") || null;
   };
 
-  const handleProductSelect = async (p) => {
-    setProductAddWarning(null);
-    try {
-      const plans = await pricingApi.listByProduct(p.id);
-      const active = Array.isArray(plans) ? plans : plans?.items || [];
-      if (active.length > 1) {
-        setItems((cur) => {
-          const idx = cur.findIndex((i) => !i.product_id);
-          if (idx >= 0) return cur.map((i, i2) => i2 === idx ? {
-            ...i, product_id: p.id, sold_by_entity_id: p.sold_by_entity_id ?? null, product_name: p.name, product_type: p.product_type || "service",
-            description: p.description || p.name, unit_price: 0,
-            tax_percentage: productTax(p), is_tax_inclusive: p.tax_inclusive || false,
-            pricing_plan_id: null, base_price: parseFloat(p.default_price || 0),
-            resolved_price: null, price_source: null, pricing_currency: p.currency || null,
-            pricing_model: null, tier_info: null, available_plans: active, needs_plan_selection: true,
-            billing_period: p.billing_period || p.billing_frequency || "monthly",
-          } : i);
-          return cur;
-        });
-      } else {
-        const resolved = active.length === 1
-          ? await resolveForQuote({ product_id: p.id, pricing_plan_id: active[0].id, quantity: 1 })
-          : await resolveForQuote({ product_id: p.id, quantity: 1 });
-        const conv = await priceInQuoteCurrency(resolved, p);
-        const base = buildItemBase(p, resolved, active);
-        const itemData = { ...base, ...conv };
-        setItems((cur) => {
-          const idx = cur.findIndex((i) => !i.product_id);
-          if (idx >= 0) return cur.map((i, i2) => i2 === idx ? { ...i, ...itemData } : i);
-          return cur;
-        });
-      }
-    } catch (err) {
-      if (canAddWithoutPricing(err)) {
-        const itemData = await buildFallbackItem(p);
-        setItems((cur) => {
-          const idx = cur.findIndex((i) => !i.product_id);
-          return idx >= 0 ? cur.map((i, i2) => (i2 === idx ? { ...i, ...itemData } : i)) : cur;
-        });
-        setProductAddWarning(itemData.unit_price > 0 ? priceCheckMessage([p.name]) : missingPriceMessage([p.name]));
-      } else {
-        setError(err?.detail || err?.message || "Failed to resolve pricing");
-      }
-    }
-    setProductResults([]);
-    setProductSearch("");
-  };
-
   // Resolves pricing for one product without touching component state — used by the
-  // bulk "Add Selected" flow so each selected product becomes its own new line item
-  // (mirrors the pricing branches in handleProductSelect, kept separate so the
-  // existing single-select path above is never at risk of regressing).
+  // picker, so each picked product becomes its own new line item.
   const resolveProductPricing = async (p, quantity = 1) => {
     const plans = await pricingApi.listByProduct(p.id);
     const active = Array.isArray(plans) ? plans : plans?.items || [];
@@ -415,12 +347,12 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     };
   };
 
-  const handleAddSelectedProducts = async () => {
-    if (selectedProducts.length === 0 || addingProducts) return;
+  const handleAddSelectedProducts = async (picked) => {
+    if (picked.length === 0 || addingProducts) return;
     setAddingProducts(true);
     setProductAddWarning(null);
     const idBase = Date.now();
-    const results = await Promise.all(selectedProducts.map((product, i) => buildPickedItem(product, 1, idBase + i + 1)));
+    const results = await Promise.all(picked.map((product, i) => buildPickedItem(product, Number(product.quantity) || 1, idBase + i + 1)));
     const newItems = results.filter((r) => r.item).map((r) => r.item);
     const failed = results.filter((r) => r.failed);
     if (newItems.length > 0) {
@@ -455,6 +387,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     }
     setProductAddWarning(addWarningFor(results));
     setAddingProducts(false);
+    return results.every((r) => r.item);
   };
 
   const handlePlanSelect = async (itemId, productId, planId, quantity) => {
@@ -798,17 +731,17 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         onReadiness={(r) => { defaultTaxRef.current = r?.configured ? Number(r.default_rate) || 0 : 0; }} />}
       <CreditLimitWarning customerId={form.customer_id} amount={totals.total} currency={form.currency} documentLabel="quote" />
       <ProductSelector
-        onSelect={(product) => handleProductSelect(product)}
         onSelectionChange={setSelectedProducts}
         onAddSelected={handleAddSelectedProducts}
+        onQuickAdd={handleBulkPickerAdd}
         fetchProducts={(params) => productApi.list(params)}
         fetchProductById={(id) => productApi.get(id)}
         fetchCategories={(params) => productApi.listCategories(params)}
-        formatPrice={(p) => formatDisplayCurrency(p.default_price ?? null, form.currency)}
+        formatPrice={(p) => formatDisplayCurrency(p.default_price ?? null, p.currency || form.currency)}
         multiSelect={true}
         selectedProducts={selectedProducts}
         invoiceCurrency={form.currency}
-        placeholder="Search products by name, SKU, code, or category..."
+        placeholder="Search products by name, SKU or category"
       />
       <BulkProductPickerModal
         open={showBulkPicker}
@@ -816,7 +749,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         fetchProducts={(params) => productApi.list(params)}
         fetchCategories={(params) => productApi.listCategories(params)}
         onAddSelected={handleBulkPickerAdd}
-        formatPrice={(p) => formatDisplayCurrency(p.default_price ?? null, form.currency)}
+        formatPrice={(p) => formatDisplayCurrency(p.default_price ?? null, p.currency || form.currency)}
         invoiceCurrency={form.currency}
       />
       {addingProducts && (
@@ -972,7 +905,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
                     )}
                     <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 mt-3 text-sm text-slate-600">
                       <span>Line: {formatDisplayCurrency(t.lineTotal, form.currency)}</span>
-                      <span className="text-red-500">Disc: -{formatDisplayCurrency(t.discAmt, form.currency)}</span>
+                      <span className="text-red-700">Disc: -{formatDisplayCurrency(t.discAmt, form.currency)}</span>
                       <span className="text-slate-500">Tax: {formatDisplayCurrency(t.taxAmt, form.currency)}</span>
                       <span className="font-medium text-slate-800">Total: {formatDisplayCurrency(t.total, form.currency)}</span>
                     </div>
@@ -996,9 +929,9 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
         <div className="space-y-3">
           <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal ({items.length} items)</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.subtotal, form.currency)}</span></div>
-          {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
-          <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
-          <div className="flex justify-between text-sm"><span className="text-slate-500">Total Discount</span><span className={`font-medium ${Number(totals.totalDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.totalDisc)}{formatDisplayCurrency(totals.totalDisc, form.currency)}</span></div>
+          {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
+          <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
+          <div className="flex justify-between text-sm"><span className="text-slate-500">Total Discount</span><span className={`font-medium ${Number(totals.totalDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.totalDisc)}{formatDisplayCurrency(totals.totalDisc, form.currency)}</span></div>
           <div className="flex justify-between text-sm"><span className="text-slate-500">After Discount</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.afterDisc, form.currency)}</span></div>
           <div className="flex justify-between text-sm"><span className="text-slate-500">{quoteGoverned ? taxWord : "Tax"}</span><span className="font-medium text-slate-800">{quoteGoverned ? "Worked out when you save" : formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
           <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-3"><span>{quoteGoverned ? `Total before ${taxWord}` : "Grand Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
@@ -1066,8 +999,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
           </div>
           <div className="mt-6 bg-slate-50 rounded-lg p-4 space-y-2">
             <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal, form.currency)}</span></div>
-            {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
-            <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
+            {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
+            <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-700" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
             <div className="flex justify-between text-sm"><span className="text-slate-500">{quoteGoverned ? taxWord : "Tax"}</span><span className="font-medium" data-testid="quote-preview-tax">{quoteGoverned ? "Worked out when you save" : formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
             <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-2"><span>{quoteGoverned ? `Total before ${taxWord}` : "Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
           </div>
@@ -1131,7 +1064,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="saas-page space-y-6">
       {/* Phones: sticky back / title / step bar (the page header scrolls away). */}
       <FormPageBar
         title="Create Quotation"

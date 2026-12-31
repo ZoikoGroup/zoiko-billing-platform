@@ -158,6 +158,17 @@ class ProductRepository(BaseRepository[Product]):
     def list_usage_billable(self, organization_id: int, active_only: bool = True) -> List[Product]:
         return self.list_all(organization_id, active_only=active_only, is_usage_billable=True)
 
+    @staticmethod
+    def _search_condition(search_term: str) -> Any:
+        """Item 359: the words anywhere in the name, SKU, description or category name, in any case. What the person
+        typed is text, so % and _ are not wildcards."""
+        from app.modules.billing.models import Product as ProductModel, ProductCategory as CategoryModel
+
+        text = search_term.strip()
+        columns = (ProductModel.name, ProductModel.code, ProductModel.description)
+        in_category = ProductModel.category.has(CategoryModel.name.icontains(text, autoescape=True))
+        return or_(*(column.icontains(text, autoescape=True) for column in columns), in_category)
+
     def _paginated_products_query(
         self,
         organization_id: int,
@@ -202,15 +213,11 @@ class ProductRepository(BaseRepository[Product]):
             if value is not None:
                 query = self._apply_filter(query, field, value)
         if search_term:
-            pattern = f"%{search_term}%"
-            query = query.filter(
-                ProductModel.name.ilike(pattern) | ProductModel.code.ilike(pattern)
-                | ProductModel.description.ilike(pattern) | CategoryModel.name.ilike(pattern)
-            )
+            query = query.filter(self._search_condition(search_term))
         total = query.count()
         if sort_by and hasattr(ProductModel, sort_by):
             order_fn = asc if sort_order == "asc" else desc
-            query = query.order_by(order_fn(getattr(ProductModel, sort_by)))
+            query = query.order_by(order_fn(getattr(ProductModel, sort_by)), ProductModel.id)
         items = query.offset((page - 1) * per_page).limit(per_page).all()
         # Matches BaseRepository.list_paginated's zero-result convention
         # (pages=0, not 1) so callers get a consistent answer regardless of
@@ -267,8 +274,9 @@ class ProductRepository(BaseRepository[Product]):
             sort_by=sort_by or "name",
             sort_order=sort_order,
             active_only=active_only if not status else False,
-            search_term=search_term,
-            search_fields=search_fields or ["name", "code", "description"],
+            search_term=search_term if search_fields else None,
+            search_fields=search_fields,
+            extra_conditions=[self._search_condition(search_term)] if search_term and not search_fields else None,
             **filters,
         )
 
