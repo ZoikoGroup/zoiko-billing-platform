@@ -43,12 +43,13 @@ describe("header and footer agree", () => {
     expect(screen.getByTestId("sidebar-footer")).toHaveTextContent(/Billing Admin/i);
   });
 
-  it("the footer has a small line of text, no second logo (356)", () => {
+  it("footer shows the Zoiko Billing logo; collapsed shows the logo only", () => {
     m.auth = { user: USER, role: "billing_admin", logout: vi.fn() };
     const { rerender } = render(<MemoryRouter><SidebarFooter /></MemoryRouter>);
     expect(screen.getByTestId("sidebar-powered-by")).toHaveTextContent("Powered by Zoiko Billing");
-    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByAltText("Zoiko Billing")).toHaveAttribute("src", "/zoiko-billing-logo-sm.png");
     rerender(<MemoryRouter><SidebarFooter collapsed /></MemoryRouter>);
-    expect(screen.queryByTestId("sidebar-powered-by")).toBeNull();
+    expect(screen.getByTestId("sidebar-powered-by")).not.toHaveTextContent("Powered by");
+    expect(screen.getByAltText("Zoiko Billing")).toBeInTheDocument();
   });
 });

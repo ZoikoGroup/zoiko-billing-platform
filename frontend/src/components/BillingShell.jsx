@@ -2,7 +2,7 @@ import NoAccessNotice from "./NoAccessNotice";
 import ReadOnlyNote from "./ReadOnlyNote";
 import MfaOffBanner from "./MfaOffBanner";
 import { useMfaSettings } from "../service/mfaSettings";
-import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { useId, useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
 import useApprovalCounts from "../hooks/useApprovalCounts";
 import useWaitingTitle from "../hooks/useWaitingTitle";
@@ -42,6 +42,7 @@ import {
   Undo2,
   ScrollText,
   ClipboardList,
+  HandCoins,
   Settings,
   Building2,
   UserCog,
@@ -182,14 +183,22 @@ export const NAV_SECTIONS = [
     label: "Payments",
     icon: Receipt,
     children: [
-      // Item 352: a list and its dashboard are one page with tabs (see TABBED in App.jsx), so each has one entry here.
+      { label: "Payment Dashboard", href: "/billing/payments/dashboard", icon: LayoutDashboard },
       { label: "Payment List", href: "/billing/payments", icon: Receipt },
-      { label: "Receivables", href: "/billing/collections-receivables", icon: WalletCards, match: ["/billing/collections", "/billing/promise-to-pay"] },
+      // R3 follow-up 3: org_admin reaches the merged Stripe screen from the Payments & Integrations footer group;
+      // billing_admin has no footer group, so the same screen is listed here for that role only.
+      { label: "Stripe", href: "/billing/payments/stripe", icon: Link2, billingAdminOnly: true, match: ["/billing/payments/stripe-connect"] },
+      { label: "Collections Dashboard", href: "/billing/collections/dashboard", icon: LayoutDashboard },
+      { label: "Receivables & Collections", href: "/billing/collections-receivables", icon: WalletCards, match: ["/billing/collections"] },
       { label: "Credits", href: "/billing/credits", icon: CircleDollarSign },
+      { label: "Refund Dashboard", href: "/billing/refunds/dashboard", icon: LayoutDashboard },
       { label: "Refunds", href: "/billing/refunds", icon: Undo2 },
+      { label: "Write-off Dashboard", href: "/billing/write-offs/dashboard", icon: LayoutDashboard },
       { label: "Write-offs", href: "/billing/write-offs", icon: ScrollText },
       { label: "Disputes", href: "/billing/disputes", icon: ShieldAlert, notForAuditor: true },
       { label: "Dunning", href: "/billing/dunning", icon: ClipboardList },
+      { label: "Dunning Levels", href: "/billing/dunning/levels", icon: Layers },
+      { label: "Promise to Pay", href: "/billing/promise-to-pay", icon: HandCoins },
       { label: "Reports", href: "/billing/payments/reports", icon: FileText },
       { label: "Settings", href: "/billing/payments/settings", icon: SlidersHorizontal },
     ],
@@ -353,8 +362,8 @@ const SUPER_ADMIN_OPERATIONS_ITEMS = [
 ];
 
 const TOP_NAV_ITEMS = [
-  // Notifications has no item of its own for an Org Admin (the bell opens it): Home is the nearest.
-  { label: "Home", href: "/organization-admin/dashboard", icon: LayoutDashboard, orgAdminOnly: true, match: ["/organization-admin/notifications"] },
+  // Notifications has no item of its own for an Org Admin (the bell opens it): the Dashboard is the nearest.
+  { label: "Dashboard", href: "/organization-admin/dashboard", icon: LayoutDashboard, orgAdminOnly: true, match: ["/organization-admin/notifications"] },
   { label: "My Organization", href: "/organization-admin/organization", icon: Building2, orgAdminOnly: true },
   { label: "User Management", href: "/organization-admin/users", icon: UserCog, orgAdminOnly: true },
   { label: "Zoiko Subscription", href: "/billing/workspace/zoiko-subscription", icon: CreditCard, orgAdminOnly: true },
@@ -367,19 +376,17 @@ const WORKSPACE_NAV_ITEMS = [
   { label: "Zoiko Subscription", href: "/billing/workspace/zoiko-subscription", icon: CreditCard },
   { label: "Usage", href: "/billing/workspace/usage", icon: Gauge },
   { label: "Activity Timeline", href: "/billing/workspace/activity", icon: Activity },
-  // The one Stripe entry of a Billing Admin; an Org Admin has it under Integrations (item 352).
-  { label: "Stripe", href: "/billing/payments/stripe", icon: Link2, needs: "stripe_connect.manage", match: ["/billing/payments/stripe-connect"] },
   { label: "Notifications", href: "/billing/workspace/notifications", icon: Bell },
   { label: "Help & Documentation", href: "/billing/workspace/help", icon: HelpCircle },
 ];
 
 export const FOOTER_NAV_ITEMS = [
   {
-    label: "Integrations",
-    icon: Link2,
+    label: "Payments & Integrations",
+    icon: Landmark,
     children: [
       { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
-      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2, match: ["/billing/payments/stripe-connect", "/billing/payments/stripe"] },
+      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2, match: ["/billing/payments/stripe-connect"] },
       { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
     ],
   },
@@ -480,6 +487,10 @@ export function toggleSectionIn(choice, section, pathname, search, sections) {
 // Item 277: on a page that belongs to no section (Approvals, My actions, ...) the menu opens the section this person had open
 // last, on this device; an Org Admin who never opened one sees Customers. Still one open section at a time.
 const LAST_SECTION_KEY = "zoiko_sidebar_section";
+// Item 320: what this person chose for the NAVIGATION group. Open when nothing (or nothing readable) is stored.
+const NAVIGATION_OPEN_KEY = "zoiko.sidebar.navigation";
+const readNavigationOpen = (owner) => { try { return window.localStorage.getItem(`${NAVIGATION_OPEN_KEY}:${owner}`) !== "closed"; } catch { return true; } };
+const writeNavigationOpen = (owner, open) => { try { window.localStorage.setItem(`${NAVIGATION_OPEN_KEY}:${owner}`, open ? "open" : "closed"); } catch { /* not remembered */ } };
 const readLastSection = (role) => { try { return window.localStorage.getItem(`${LAST_SECTION_KEY}:${role}`); } catch { return null; } };
 const writeLastSection = (role, label) => { try { window.localStorage.setItem(`${LAST_SECTION_KEY}:${role}`, label || ""); } catch { /* not remembered */ } };
 
@@ -504,20 +515,22 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
           aria-expanded={expanded}
           /* The panel is unmounted while collapsed; only reference it when it exists. */
           aria-controls={expanded ? sectionPanelId(item.label) : undefined}
-          className={`group flex min-h-9 w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-1 text-left text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 max-lg:min-h-11 ${
+          className={`group flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition duration-200 ${
             active
               ? "border-white/10 bg-white/10 text-white"
               : "border-transparent text-[#CBD5E1] hover:bg-white/[0.07] hover:text-white"
           }`}
         >
           <span className="inline-flex items-center gap-3">
-            <item.icon className={`h-4 w-4 shrink-0 ${active ? "text-white" : "text-[#94A3B8] group-hover:text-white"}`} aria-hidden="true" />
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition duration-200 ${active ? "bg-linear-to-br from-brand-500 to-brand-700 text-white shadow-[0_6px_14px_-4px_rgba(37,99,235,0.8)]" : "bg-white/[0.06] text-[#94A3B8] group-hover:bg-white/10 group-hover:text-white"}`}>
+              <item.icon className="h-4 w-4" />
+            </span>
             <span>{item.label}</span>
           </span>
           <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${expanded ? "rotate-180 text-white" : "text-[#94A3B8]"}`} />
         </button>
         {expanded ? (
-          <div id={sectionPanelId(item.label)} className="my-0.5 ml-[18px] border-l border-white/10 pl-2">
+          <div id={sectionPanelId(item.label)} className="mt-1.5 space-y-1 border-l border-white/10 pl-3 ml-[22px]">
             {item.children.map((child) => (
               <MenuItem key={child.label} item={child} pathname={pathname} search={search} onNavigate={onNavigate}
                 current={child.href === currentChildHref} currentHref={currentHref} />
@@ -535,14 +548,14 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
       aria-current={selfActive ? "page" : undefined}
       onClick={onNavigate}
       {...prefetchHandlers(item.href)}
-      className={`group flex items-center gap-3 rounded-lg border px-2.5 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 max-lg:min-h-11 ${
-        sectionStyle ? "min-h-9 py-1 text-sm font-medium" : "min-h-[30px] py-0.5 text-[13px]"
+      className={`group flex items-center gap-3 text-sm transition duration-200 ${
+        sectionStyle ? "rounded-xl border px-3.5 py-2.5 font-medium" : "rounded-lg border px-3 py-2"
       } ${
         selfActive
-          ? "border-transparent bg-brand-700 font-semibold text-white"
+          ? "border-brand/40 bg-gradient-to-r from-brand-700 to-brand-500 font-semibold text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.7)]"
           : sectionStyle
             ? "border-transparent text-[#CBD5E1] hover:bg-white/[0.07] hover:text-white"
-            : "border-transparent text-[#B6C2D4] hover:bg-white/5 hover:text-white"
+            : "border-transparent text-[#94A3B8] hover:border-white/10 hover:bg-white/5 hover:text-white"
       }`}
     >
       <item.icon className="h-4 w-4 shrink-0" />
@@ -657,7 +670,7 @@ const FEATURE_NAV = {
   enable_usage_billing: { hrefs: ["/billing/usage-billing"] },
   enable_schedule_invoicing: { hrefs: ["/billing/invoice-schedules"] },
   enable_credit_notes: { hrefs: ["/billing/credit-notes", "/billing/credit-notes/dashboard"] },
-  enable_refunds: { hrefs: ["/billing/refunds"] },
+  enable_refunds: { hrefs: ["/billing/refunds", "/billing/refunds/dashboard"] },
   enable_discounts: { hrefs: ["/billing/pricing/discounts"] },
 };
 
@@ -693,8 +706,11 @@ function useBillingFeatureConfig() {
 export { displayNameOf };
 
 // Pinned footer for every role's sidebar (Organization Admin, Billing Admin,
-// Super Admin): user card (initials, full name, role) and Sign out in one row,
-// then "Powered by Zoiko Billing" as text. Collapsed: icons only.
+// Super Admin): user card (initials, full name, role), Sign out and
+// "Powered by Zoiko Billing". The navigation above it scrolls; this never
+// does. Collapsed: icons only (avatar and the sign-out icon). Below lg the user
+// and Sign out share one row and the logo is left to the top bar, so the menu
+// keeps the height of a phone screen (BUG-27).
 export function SidebarFooter({ collapsed = false, onNavigate }) {
   const { user, role, logout } = useAuth();
   const navigate = useNavigate();
@@ -720,9 +736,9 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
   };
 
   return (
-    <div data-testid="sidebar-footer" className="shrink-0 border-t border-white/10 pt-2">
-      <div className={collapsed ? undefined : "flex items-center gap-1"}>
-      <div ref={accountRef} className={`relative ${collapsed ? "" : "min-w-0 flex-1"}`}>
+    <div data-testid="sidebar-footer" className="shrink-0 border-t border-white/10 pt-4 max-lg:pt-2">
+      <div className={collapsed ? undefined : "max-lg:flex max-lg:items-center max-lg:gap-1"}>
+      <div ref={accountRef} className={`relative ${collapsed ? "" : "max-lg:min-w-0 max-lg:flex-1"}`}>
       {menuOpen ? (
         <div role="menu" aria-label="Account" className="absolute bottom-full left-0 z-50 mb-2 w-48 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg">
           <button type="button" role="menuitem" className={menuItem} onClick={() => { setMenuOpen(false); setProfileOpen(true); }}>
@@ -734,7 +750,7 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
         </div>
       ) : null}
       <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={`${name}: open your account menu`} onClick={() => setMenuOpen((v) => !v)}
-        className={`flex w-full items-center gap-3 rounded-xl px-1 py-1.5 text-left transition-colors hover:bg-white/5 ${collapsed ? "justify-center" : "gap-2 px-0"}`}
+        className={`flex w-full items-center gap-3 rounded-xl px-1 py-1.5 text-left transition-colors hover:bg-white/5 ${collapsed ? "justify-center" : "max-lg:gap-2 max-lg:px-0"}`}
         title={collapsed ? `${name}${roleLabel ? ` — ${roleLabel}` : ""}` : undefined}>
         <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-500/20 text-sm font-bold text-brand-300">
           {initialsOf(user)}
@@ -755,17 +771,23 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
         onClick={handleSignOut}
         title={collapsed ? "Sign out" : undefined}
         aria-label="Sign out"
-        className={`flex items-center rounded-lg bg-white/5 text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
-          collapsed ? "mt-2 w-full justify-center px-2 py-2.5" : "min-h-10 shrink-0 gap-1.5 px-2 text-xs"
+        className={`mt-2 flex w-full items-center gap-3 rounded-xl bg-white/5 py-2.5 text-sm text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white ${
+          collapsed ? "justify-center px-2" : "px-3 max-lg:mt-0 max-lg:min-h-10 max-lg:w-auto max-lg:shrink-0 max-lg:gap-1.5 max-lg:px-2 max-lg:py-2 max-lg:text-xs"
         }`}
       >
-        <LogOut className={`shrink-0 ${collapsed ? "h-[18px] w-[18px]" : "h-4 w-4"}`} />
+        <LogOut className={`h-[18px] w-[18px] shrink-0 ${collapsed ? "" : "max-lg:h-4 max-lg:w-4"}`} />
         {collapsed ? null : <span>Sign out</span>}
       </button>
       </div>
 
-      {/* Item 356: a quiet line of text; the logo is at the top of the menu, once. */}
-      {collapsed ? null : <p data-testid="sidebar-powered-by" className="mt-1 text-center text-[11px] text-[#94A3B8]">Powered by Zoiko Billing</p>}
+      {/* Same logo asset as the top-left brand; collapsed: the logo alone. */}
+      <div data-testid="sidebar-powered-by" className="mt-4 flex flex-col items-center gap-1 max-lg:mt-1.5">
+        <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40"
+          className={collapsed ? "h-6 w-auto" : "h-8 w-auto max-lg:hidden"} />
+        {collapsed ? null : (
+          <p className="text-center text-[10px] font-medium uppercase tracking-[0.2em] text-[#64748B]">Powered by Zoiko Billing</p>
+        )}
+      </div>
     </div>
   );
 }
@@ -782,7 +804,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   // applies to org_admin/billing_admin.
   const featureConfig = useBillingFeatureConfig();
   const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig).map((section) => (section.children
-    ? { ...section, children: section.children.filter((c) => (!c.legacyTaxOnly || usesLegacyTax) && (!c.notForAuditor || role !== "auditor")) }
+    ? { ...section, children: section.children.filter((c) => (!c.billingAdminOnly || (role === "billing_admin" && can("stripe_connect.manage"))) && (!c.legacyTaxOnly || usesLegacyTax) && (!c.notForAuditor || role !== "auditor")) }
     : section));
 
   const finance = role === "finance_approver";
@@ -799,34 +821,21 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   const showWorkspace = role === "billing_admin";
   const showOrgNav = role === "org_admin";
 
-  const workspaceItems = WORKSPACE_NAV_ITEMS.filter((item) => !item.needs || can(item.needs));
   const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : [];
-  // Integrations takes part in the same single-expand accordion as the sections.
+  // Footer groups (Payments & Integrations) take part in the same single-expand accordion as the sections.
   const accordionSections = [...sectionsForRole, ...visibleFooter.filter((item) => item.children)];
 
   // ONE link of the whole sidebar is current: the most specific match over everything this role sees (top links,
   // approvals, workspace, every section, footer), so no page lights up two items or the wrong one.
-  const adminItems = [
+  const currentHref = pickCurrent([
     ...(showOrgNav ? visibleTop : []),
+    ...(finance ? financeNav.flatMap((g) => g.children) : []),
     ...(showApprovals && !finance ? [MY_ACTIONS_NAV_ITEM, APPROVALS_NAV_ITEM] : []),
     ...(showFinanceControls ? [FINANCE_CONTROLS_NAV_ITEM] : []),
-    ...(showWorkspace ? workspaceItems : []),
-    ...visibleFooter.flatMap((item) => item.children || [item]),
-  ];
-  const currentHref = pickCurrent([
-    ...(finance ? financeNav.flatMap((g) => g.children) : []),
-    ...adminItems,
+    ...(showWorkspace ? WORKSPACE_NAV_ITEMS : []),
     ...sectionsForRole.flatMap((section) => section.children || [section]),
+    ...visibleFooter.flatMap((item) => item.children || [item]),
   ], pathname, search)?.item.href ?? null;
-
-  // Item 352: "Admin | Billing" at the top shows one half of the menu at a time, so it fits without scrolling. The page decides which
-  // half; a click on the switch only shows the other one, until the person goes somewhere.
-  const switches = showOrgNav || showWorkspace;
-  const [areaChoice, setAreaChoice] = useState(null);
-  const pageArea = adminItems.some((item) => item.href === currentHref) || /^\/organization-admin|^\/billing\/workspace/.test(pathname) ? "admin" : "billing";
-  const area = areaChoice?.route === pathname ? areaChoice.area : pageArea;
-  const showAdmin = !switches || area === "admin";
-  const showBilling = !switches || area === "billing";
 
   // Single-expand: opening a section closes the previously open one. With no
   // explicit toggle on the current route, the section containing the route
@@ -854,14 +863,30 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   const chosenLabel = sectionChoice?.route === currentRoute ? sectionChoice.label : undefined;
   useEffect(() => { if (chosenLabel !== undefined) writeLastSection(role, chosenLabel); }, [role, chosenLabel]);
 
+  // Item 320: the whole NAVIGATION group of an Org Admin, open until this person closes it.
+  const { user } = useAuth();
+  const groupOwner = user?.id ?? role;
+  const groupId = useId();
+  const [groupChoice, setGroupChoice] = useState({});
+  const groupOpen = role !== "org_admin" || (groupChoice[groupOwner] ?? readNavigationOpen(groupOwner));
+  const toggleGroup = () => {
+    writeNavigationOpen(groupOwner, !groupOpen);
+    setGroupChoice((c) => ({ ...c, [groupOwner]: !groupOpen }));
+  };
+
   // Trial over, nothing paid: the workspace is closed and only the Zoiko
   // Subscription page (to pay) is reachable — the navigation says so.
   if (locked) {
     return (
       <div className="flex h-full min-h-0 flex-col" data-testid="locked-sidebar">
-        <span className="mb-4 inline-flex w-fit shrink-0 items-center rounded-lg bg-white px-3 py-1.5">
-          <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="90" height="32" className="h-8 w-auto" />
-        </span>
+        <div className="mb-6 flex shrink-0 flex-col gap-2 max-lg:mb-3">
+          <span className="hidden w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm lg:inline-flex">
+            <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
+          </span>
+          {ROLE_LABELS[role] ? (
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#94A3B8]">{ROLE_LABELS[role]}</p>
+          ) : null}
+        </div>
         <div className="mb-4 rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-100">
           <p className="flex items-center gap-2 font-semibold text-white">
             <Shield className="h-4 w-4 text-red-300" /> Account locked
@@ -880,42 +905,52 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
-        {/* Item 356: the product's logo, once. The page header shows the company and the role. */}
-        <Link
-          to={role === "org_admin" ? "/organization-admin/dashboard" : showWorkspace ? "/billing/workspace/dashboard" : finance ? "/billing/my-work" : "/billing"}
-          onClick={onNavigate}
-          className="inline-flex w-fit items-center rounded-lg bg-white px-3 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-        >
-          <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="90" height="32" className="h-8 w-auto" />
-        </Link>
+      <div className="mb-6 flex shrink-0 items-center justify-between gap-3 max-lg:mb-3">
+        <div className="flex flex-col gap-2">
+          {/* Below lg the top bar, with the same logo, sits right above the drawer (BUG-27). */}
+          <Link
+            to={role === "org_admin" ? "/organization-admin/dashboard" : showWorkspace ? "/billing/workspace/dashboard" : finance ? "/billing/my-work" : "/billing"}
+            onClick={onNavigate}
+            className="hidden w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm lg:inline-flex"
+          >
+            <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
+          </Link>
+          {ROLE_LABELS[role] ? (
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#94A3B8]">
+              {ROLE_LABELS[role]}
+            </p>
+          ) : null}
+        </div>
         <button
           type="button"
           onClick={onNavigate}
           aria-label="Close navigation"
-          className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white transition hover:border-white/20 hover:bg-white/10 lg:hidden"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-white transition hover:border-white/20 hover:bg-white/10 lg:hidden"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      {switches ? (
-        <div role="group" aria-label="Menu" data-testid="menu-switch" className="mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-white/10 p-1">
-          {[["admin", "Admin"], ["billing", "Billing"]].map(([key, words]) => (
-            <button key={key} type="button" aria-pressed={area === key} onClick={() => setAreaChoice({ area: key, route: pathname })}
-              className={`min-h-8 rounded-md text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 max-lg:min-h-10 ${
-                area === key ? "bg-white text-slate-900" : "text-[#CBD5E1] hover:bg-white/10 hover:text-white"}`}>
-              {words}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <nav aria-label="Main navigation" className="sidebar-nav flex-1 min-h-0 space-y-3 max-lg:space-y-2 overflow-y-auto overscroll-contain pb-4 pr-1">
+        {showOrgNav && visibleTop.length > 0 ? (
+          <div className="mb-6 space-y-3 border-b border-white/10 pb-6 max-lg:mb-3 max-lg:space-y-2 max-lg:pb-3">
+            {visibleTop.map((item) => (
+              <MenuItem
+                key={item.label}
+                item={item}
+                currentHref={currentHref}
+                pathname={pathname}
+                search={search}
+                onNavigate={onNavigate}
+                sectionStyle
+              />
+            ))}
+          </div>
+        ) : null}
 
-      {/* The menu fits an ordinary laptop screen. On a very low window it can still be scrolled, without a scrollbar of its own. */}
-      <nav aria-label="Main navigation" className="sidebar-nav sidebar-nav-quiet flex-1 min-h-0 space-y-0.5 overflow-y-auto overscroll-contain p-0.5 pb-4">
         {finance ? financeNav.map((group) => (
-          <div key={group.label || "work"} role="group" aria-label={group.label || "My work and approvals"} data-testid={group.label ? undefined : "finance-nav"}>
-            {group.label ? <p aria-hidden="true" className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-[#94A3B8]">{group.label}</p> : null}
+          <div key={group.label || "work"} role="group" aria-label={group.label || "My work and approvals"} data-testid={group.label ? undefined : "finance-nav"} className="space-y-0.5">
+            {group.label ? <p aria-hidden="true" className="px-3 pt-2 pb-1 text-[11px] font-bold uppercase tracking-[0.2em] text-[#94A3B8]">{group.label}</p> : null}
             {group.children.map((item) => (
               <MenuItem key={item.href} item={item} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate}
                 sectionStyle={!group.label} badgeCount={approvalsWaiting} />
@@ -923,32 +958,87 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           </div>
         )) : null}
 
-        {showAdmin && !finance ? (
-          <>
-            {showOrgNav ? <MenuItem item={visibleTop[0]} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle /> : null}
-            {showApprovals || showFinanceControls ? (
-              <div className="space-y-0.5" data-testid="finance-nav">
-                {[showApprovals && MY_ACTIONS_NAV_ITEM, showApprovals && APPROVALS_NAV_ITEM, showFinanceControls && FINANCE_CONTROLS_NAV_ITEM].filter(Boolean).map((item) => (
-                  <MenuItem key={item.href} item={item} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
-                    badgeCount={approvalsWaiting} />
-                ))}
-              </div>
+        {!finance && (showApprovals || showFinanceControls) ? (
+          <div className="mb-6 space-y-1.5" data-testid="finance-nav">
+            {showApprovals ? (
+              <MenuItem item={MY_ACTIONS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
             ) : null}
-            {[...(showOrgNav ? visibleTop.slice(1) : []), ...(showWorkspace ? workspaceItems : [])].map((item) => (
-              <MenuItem key={item.label} item={item} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
-            ))}
-            {visibleFooter.map((item) => (
-              <MenuItem key={item.label} item={item} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
-                expanded={item.children ? isSectionExpanded(item) : undefined}
-                onToggle={item.children ? () => toggleSection(item) : undefined} />
-            ))}
-          </>
+            {showApprovals ? (
+              <MenuItem item={APPROVALS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
+                badgeCount={approvalsWaiting} />
+            ) : null}
+            {showFinanceControls ? (
+              <MenuItem item={FINANCE_CONTROLS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
+            ) : null}
+          </div>
         ) : null}
 
-        {showBilling ? sectionsForRole.map((section) => (
-          <MenuItem key={section.label} item={section} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate}
-            expanded={isSectionExpanded(section)} onToggle={() => toggleSection(section)} />
-        )) : null}
+        {showWorkspace ? (
+          <div className="mb-6">
+            <p className="mb-3 px-4 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
+              My Organization
+            </p>
+            <div className="space-y-1.5">
+              {WORKSPACE_NAV_ITEMS.map((item) => (
+                <MenuItem
+                  key={item.label}
+                  item={item}
+                  currentHref={currentHref}
+                  pathname={pathname}
+                  search={search}
+                  onNavigate={onNavigate}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {showOrgNav ? (
+          <button type="button" onClick={toggleGroup} aria-expanded={groupOpen} aria-controls={groupOpen ? groupId : undefined} data-testid="navigation-group"
+            className="mb-1 flex min-h-9 w-full items-center justify-between rounded-lg px-4 pt-2 text-left text-[10px] font-bold uppercase tracking-[0.32em] text-[#94A3B8] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
+            Navigation
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${groupOpen ? "" : "-rotate-90"}`} aria-hidden="true" />
+          </button>
+        ) : finance ? null : (
+          <p className="mb-1 px-4 pt-2 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
+            {showWorkspace ? "Billing" : "Navigation"}
+          </p>
+        )}
+
+        {groupOpen ? (
+          <div id={groupId} className="space-y-3 max-lg:space-y-2">
+            {sectionsForRole.map((section) => (
+              <MenuItem
+                key={section.label}
+                item={section}
+                currentHref={currentHref}
+                pathname={pathname}
+                search={search}
+                onNavigate={onNavigate}
+                expanded={isSectionExpanded(section)}
+                onToggle={() => toggleSection(section)}
+              />
+            ))}
+          </div>
+        ) : null}
+
+        {visibleFooter.length > 0 ? (
+          <div className="mt-10 space-y-3 border-t border-white/10 pt-6 max-lg:mt-4 max-lg:space-y-2 max-lg:pt-4">
+            {visibleFooter.map((item) => (
+              <MenuItem
+                key={item.label}
+                item={item}
+                currentHref={currentHref}
+                pathname={pathname}
+                search={search}
+                onNavigate={onNavigate}
+                sectionStyle
+                expanded={item.children ? isSectionExpanded(item) : undefined}
+                onToggle={item.children ? () => toggleSection(item) : undefined}
+              />
+            ))}
+          </div>
+        ) : null}
       </nav>
 
       <SidebarFooter onNavigate={onNavigate} />
@@ -1198,7 +1288,7 @@ export default function BillingShell({ children }) {
         <aside
           ref={asideRef}
           inert={!isDesktopNav && !sidebarOpen ? true : undefined}
-          className={`fixed top-0 bottom-0 left-0 z-40 overflow-hidden border-r border-white/10 bg-gradient-to-b from-[#0B1220] via-[#101B33] to-[#0A0F1F] px-4 py-4 max-lg:py-3 shadow-[4px_0_24px_-8px_rgba(2,6,23,0.35)] transition-[width,transform] lg:translate-x-0 ${
+          className={`fixed top-0 bottom-0 left-0 z-40 overflow-hidden border-r border-white/10 bg-gradient-to-b from-[#0B1220] via-[#101B33] to-[#0A0F1F] px-4 py-6 max-lg:py-3 shadow-[4px_0_24px_-8px_rgba(2,6,23,0.35)] transition-[width,transform] lg:translate-x-0 ${
             sidebarCollapsed ? "w-[76px]" : "w-72"
           } ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
