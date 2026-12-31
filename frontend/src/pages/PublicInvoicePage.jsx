@@ -585,10 +585,11 @@ export default function PublicInvoicePage() {
             <div className="pub-fin-col">
               <h3 className="pub-fin-col-title">Charges Breakdown</h3>
               <div className="pub-fin-rows">
-                <div className="pub-fin-row">
+                {/* Item 394: without a discount or shipping it is the same figure as "Total excluding VAT" */}
+                {(!ukVat || parseMoney(invoice.discount_amount || 0) !== 0 || parseMoney(invoice.shipping_amount || 0) !== 0) && <div className="pub-fin-row">
                   <span>Subtotal</span>
                   <span className="pub-mono">{fmtCcy(parseMoney(invoice.subtotal || 0), currency)}</span>
-                </div>
+                </div>}
                 {/* Billing Configuration -> Invoicing display switches */}
                 {invoice.display?.show_discount !== false && parseMoney(invoice.discount_percentage || 0) > 0 && (
                   <div className="pub-fin-row pub-fin-row--discount">
@@ -629,6 +630,9 @@ export default function PublicInvoicePage() {
                   <span>Invoice Total</span>
                   <span className="pub-mono">{fmtCcy(invoiceTotal, currency)}</span>
                 </div>
+                {ukVat && items.length > 0 && items.every((i) => i.price_includes_tax) && (
+                  <p className="pub-td--muted" data-testid="prices-include-tax">Prices include {taxWord}</p>
+                )}
               </div>
             </div>
 

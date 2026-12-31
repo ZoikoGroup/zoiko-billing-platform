@@ -832,10 +832,12 @@ def _governed_draft_without_tax(db, invoice) -> bool:
 def _uk_invoice_totals(uk, currency, subtotal, discount, discount_percentage, shipping, tax, round_off, total,
                        p, row_style, bold_style):
     """UK Part A, G2: Subtotal, Discount, Shipping, Total excluding VAT, the separate no-VAT totals (para 16.5),
-    VAT, Round off, Total. Every figure is stored; Total excluding VAT = total - VAT - round off."""
+    VAT, Round off, Total. Every figure is stored; Total excluding VAT = total - VAT - round off. Without a discount or
+    shipping the Subtotal is the same line, so it is left out (item 394)."""
     terms = uk.seller.terms                   # "VAT" for a UK seller, "GST" for an Australian one
     word = terms.tax
-    rows = [[p("Subtotal", row_style), p(_fmt_inr(subtotal, currency), row_style)]]
+    rows = [[p("Subtotal", row_style), p(_fmt_inr(subtotal, currency), row_style)]] \
+        if _nonzero(discount) or _nonzero(shipping) else []
     if _nonzero(discount):
         label = "Discount"
         if _nonzero(discount_percentage):
@@ -846,6 +848,9 @@ def _uk_invoice_totals(uk, currency, subtotal, discount, discount_percentage, sh
     if _nonzero(shipping):
         rows.append([p("Shipping", row_style), p(_fmt_inr(shipping, currency), row_style)])
     rows.append([p(f"Total excluding {word}", row_style), p(_fmt_inr(uk.total_excluding_vat, currency), row_style)])
+    if getattr(uk, "vat_not_worked_out", False) and getattr(uk, "prices_include_tax", False):      # item 394
+        return rows[:-1] + [[p(word, row_style), p("Not worked out yet", row_style)],
+                            [p(f"Total including {word}", bold_style), p(_fmt_inr(total, currency), bold_style)]]
     if getattr(uk, "vat_not_worked_out", False):
         # D-UKD-14: a governed draft whose VAT is held. Unknown VAT is never printed as 0% or as "no VAT charged".
         rows.append([p(word, row_style), p("Not worked out yet", row_style)])
@@ -1098,6 +1103,9 @@ def _build_invoice_document(
     if uk is not None:
         elements.append(_uk_items_table(item_rows, currency, p, table_header_style, cell_style, PANEL, BORDER, ZEBRA,
                                         uk.seller.terms.tax))
+        if item_rows and all(row.get("inclusive") for row in item_rows):
+            elements.append(Spacer(1, 1.5 * mm))
+            elements.append(p(f"Prices include {uk.seller.terms.tax}", cell_style))
         elements.append(Spacer(1, 4 * mm))
     code_w = line_codes.code_width([] if _is_compact() else [row.get("code") for row in item_rows])      # item 365: a code stays whole
     desc_w, hsn_w, qty_w, price_w, tax_w, total_w = 64 - code_w, 19, 12, 25, 20, 27
@@ -1731,6 +1739,7 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
     uk = ukdoc.invoice_facts(db, invoice, items, org_config, uk_seller) if uk_seller.tax_layout else None
     if uk is not None:
         uk.vat_not_worked_out = _governed_draft_without_tax(db, invoice)   # D-UKD-14: never shown as 0%
+        uk.prices_include_tax = bool(items) and all(bool(getattr(i, "is_tax_inclusive", False)) for i in items)
         if not uk.vat_not_worked_out and _nonzero(getattr(invoice, "tax_amount", None)):
             invoice_label = uk.seller.terms.invoice_title    # Australia: "Tax Invoice" (AU-03 p.3 item 1), only when GST is charged
     item_rows = []
@@ -2139,8 +2148,9 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
         item_rows = [(debit_note.reason or "Debit note", "1", debit_note.subtotal, debit_note.tax_amount, debit_note.total_amount)]
     from app.modules.billing.services import uk_vat_document as ukdoc
 
+    seller = ukdoc.seller(db, getattr(debit_note, "organization_id", None), debit_note, org_config)
+    word = seller.terms.tax if seller.tax_layout else None      # item 394: a UK or Australian note has the same totals as the invoice
     if Decimal(str(debit_note.tax_amount or 0)) != 0:      # Australia: a debit note that adds GST is an adjustment note
-        seller = ukdoc.seller(db, getattr(debit_note, "organization_id", None), debit_note, org_config)
         if seller.au_layout:
             return _au_debit_adjustment_pdf(seller, debit_note, customer, org_config, db, detail_rows[:2], item_rows,
                                             seller_ids, currency, invoice_number)
@@ -2167,6 +2177,9 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
         tax_split=tax_split,
         einvoice=einvoice,
         uk_statements=statements or None,
+        uk_totals=[(f"Total excluding {word}", _fmt_money(debit_note.subtotal, currency)),
+                   (word, _fmt_money(debit_note.tax_amount, currency)),
+                   ("Total", _fmt_money(debit_note.total_amount, currency))] if word else None,
     )
 
 

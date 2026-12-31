@@ -125,7 +125,8 @@ export const CalculationEngine = {
       const ship = parseFloat(shippingAmount) || 0;
       const rnd = parseFloat(roundOff) || 0;
       return {
-        subtotal: doc.grossSubtotal,
+        // Item 394: with prices that include tax, the subtotal is without it, so that subtotal - discount + tax = total.
+        subtotal: items.some((i) => i.is_tax_inclusive) ? doc.total - doc.tax + doc.discount : doc.grossSubtotal,
         discount: doc.discount,
         tax: doc.tax,
         shipping: ship,
@@ -151,7 +152,8 @@ export const CalculationEngine = {
           const taxableBase = taxable / divisor;
           const taxAmtIncl = taxableBase * taxPct / 100;
           lineTotal = taxable; // total stays the same, tax is extracted
-          taxAmt = taxAmtIncl;
+          // Rounded per line like the server, and left out of the subtotal (item 394).
+          taxAmt = Math.round((taxAmtIncl + Number.EPSILON) * 100) / 100;
           taxable = taxableBase;
         } else {
           taxAmt = (taxable * taxPct) / 100;
@@ -163,6 +165,7 @@ export const CalculationEngine = {
           convertedDiscount: discountAmt,
           convertedTaxAmount: taxAmt,
           convertedLineTotal: lineTotal,
+          includedTax: item.is_tax_inclusive ? taxAmt : 0,
         };
     });
 
@@ -176,9 +179,13 @@ export const CalculationEngine = {
       totalConvertedTax += item.convertedTaxAmount;
     });
 
-    const invDiscount = ((totalConvertedSubtotal - totalConvertedDiscount) * (parseFloat(discountPercentage) || 0)) / 100;
+    const includedTax = calculatedItems.reduce((sum, item) => sum + item.includedTax, 0);
+    // The older document calculation takes the invoice discount from the prices as entered; the current one from the net.
+    const discounted = totalConvertedSubtotal - totalConvertedDiscount - (options?.discountOnEntered ? 0 : includedTax);
+    const invDiscount = (discounted * (parseFloat(discountPercentage) || 0)) / 100;
     const ship = parseFloat(shippingAmount) || 0;
     const rnd = parseFloat(roundOff) || 0;
+    totalConvertedSubtotal -= includedTax;
     const grandTotal = totalConvertedSubtotal - totalConvertedDiscount - invDiscount + totalConvertedTax + ship + rnd;
 
     return {

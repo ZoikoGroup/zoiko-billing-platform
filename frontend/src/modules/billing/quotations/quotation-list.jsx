@@ -467,11 +467,13 @@ export default function QuotationListPage() {
 
   const discountBeforeTax = useDiscountBeforeTax();
   const calcWizardTotals = () => {
-    const subtotal = wizardData.items.reduce((s, item) => s + item.quantity * item.unit_price, 0);
+    // Item 394: a price that includes tax has it taken out of the subtotal, as the server does.
+    const included = wizardData.items.reduce((s, item) => s + (item.is_tax_inclusive ? calcItemTotal(item).taxAmt : 0), 0);
+    const subtotal = wizardData.items.reduce((s, item) => s + item.quantity * item.unit_price, 0) - included;
     if (discountBeforeTax) {
       // UK Part B, B2: the tenant's flag is on, so the quote discount reduces each line before tax (as the server does).
       const doc = summarizeDiscountBeforeTax(wizardData.items, wizardData.discount_percentage);
-      return { subtotal, discount: doc.discount, taxAmount: doc.tax, total: doc.total };
+      return { subtotal: included ? doc.total - doc.tax + doc.discount : subtotal, discount: doc.discount, taxAmount: doc.tax, total: doc.total };
     }
     const discPct = parseFloat(wizardData.discount_percentage || 0);
     const itemDisc = wizardData.items.reduce((s, item) => s + calcItemTotal(item).discAmt, 0);

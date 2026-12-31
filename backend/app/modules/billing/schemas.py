@@ -2555,6 +2555,7 @@ class InvoiceResponse(BaseModel):
     credit_notes: List[Dict[str, Any]] = []    # every credit note that is not voided: [{id, credit_note_number, status, total_amount}]
     creditable_amount: Optional[Decimal] = None  # what can still be credited
     seller_country: Optional[str] = None       # how its dates are written
+    total_excluding_tax: Optional[Decimal] = None      # total - tax - round-off, as on the PDF
     issue_warnings: Optional[List[Dict[str, Any]]] = None      # items 365 to 367; set only when one is opened
     tax_invoice_warning: Optional[str] = None  # Australia, and India e-invoices: what is missing; set only when one is opened
     invoice_number: str
@@ -4498,6 +4499,7 @@ class BillingConfigurationResponse(BaseModel):
     # UK Part B, B2: read-only, from the tenant's billing.discount_before_tax rollout flag (not stored here), so the
     # invoice, quote and contract screens preview totals the way the server will calculate them.
     discount_before_tax: bool = False
+    document_prefs_applied: bool = False     # which of the two document calculations the invoice wizard must preview (item 394)
 
     model_config = ConfigDict(from_attributes=True)
 

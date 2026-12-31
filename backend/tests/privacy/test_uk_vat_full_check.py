@@ -740,7 +740,9 @@ def test_11_the_estimate_equals_the_saved_invoice_and_stores_nothing(uk):
     assert (e["action"], e["tax_word"], e["reason"]) == ("estimated", "VAT", None)
     assert _row_counts(uk) == before
     inv_id, q = draft(uk, cust, rows, discount_percentage="5")
-    assert {k: D(v) for k, v in e["totals"].items()} == {k: D(v) for k, v in q["totals"].items()}
+    worked_out = {k: D(v) for k, v in e["totals"].items()}
+    assert worked_out.pop("total_excluding_tax").quantize(D("0.01")) == D("133.54")          # the wizard's extra line (item 394)
+    assert worked_out == {k: D(v) for k, v in q["totals"].items()}
     assert [(D(a["rate"]), D(a["tax_amount"]), D(a["line_total"])) for a in e["lines"]] == [
         (D(b["effective_rate"]), D(b["tax_amount"]), D(b["line_total"])) for b in q["lines"]]
     plain = estimate(uk, cust, [("SaaS", "100.00", "1")])

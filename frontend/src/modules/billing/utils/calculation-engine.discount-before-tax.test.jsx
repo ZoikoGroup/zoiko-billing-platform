@@ -89,7 +89,7 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, p), "utf8");
 describe("screens preview the totals the server will calculate", () => {
   it("the invoice wizard passes the configuration flag to the engine", () => {
     const src = read("../invoicing/create-invoice-wizard.jsx");
-    expect(src).toMatch(/calculateInvoiceTotals\(lineItems, form\.discount_percentage, shippingAmount, roundOff,\s*\{ discountBeforeTax: Boolean\(orgSettings && orgSettings\.discount_before_tax\) \}\)/);
+    expect(src).toMatch(/calculateInvoiceTotals\(lineItems, form\.discount_percentage, shippingAmount, roundOff,\s*\{ discountBeforeTax: Boolean\(orgSettings && orgSettings\.discount_before_tax\),\s*discountOnEntered: orgSettings\?\.document_prefs_applied === false \}\)/);
   });
   it.each(["../quotations/quotation-create.jsx", "../contracts/contract-create.jsx", "../quotations/quotation-list.jsx"])(
     "%s uses the flag", (p) => {

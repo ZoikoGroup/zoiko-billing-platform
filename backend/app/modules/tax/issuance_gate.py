@@ -45,6 +45,8 @@ NEXT_STEP = {
                                     "country > Customers.",
     "BUYER_SUBDIVISION_MISSING": "The customer's tax address needs its region or state. Complete it in Tax governance > "
                                  "Set up a country > Customers.",
+    "PRICING_MODE_MIXED": "Some prices on this invoice include tax and others don't. Put them on separate invoices, or change "
+                          "\"Price includes tax\" on the products so that all of them match.",
     "CUSTOMER_MISSING": "Choose a customer for this invoice.",
     "CURRENCY_MISSING": "Choose the invoice currency.",
     "SELLER_ENTITY_MISSING": "Choose the company that is selling.",

@@ -93,6 +93,19 @@ def format_line_items(
     return rows
 
 
+def tax_layout_totals(db: Session, doc: Any, items: Iterable[Any], org_config: Any, currency: str) -> Dict[str, Any]:
+    """Item 394: what a UK VAT or Australian GST invoice says in place of "Subtotal", from the same facts as its PDF.
+    Empty for every other seller, whose email stays as it is."""
+    from app.modules.billing.services import uk_vat_document as ukdoc
+
+    items = list(items or [])
+    uk = ukdoc.invoice_facts(db, doc, items, org_config)
+    if uk is None:
+        return {}
+    return {"total_excluding_tax": _money(uk.total_excluding_vat, currency), "tax_label": uk.seller.terms.tax,
+            "prices_include_tax": bool(items) and all(bool(i.is_tax_inclusive) for i in items)}
+
+
 def format_document_totals(doc: Any, currency: str, paid_amount: Optional[Any] = None) -> Dict[str, str]:
     """Totals block for an invoice or quote. Empty discount fields when the
     document has no discount, so the template can omit the row."""
