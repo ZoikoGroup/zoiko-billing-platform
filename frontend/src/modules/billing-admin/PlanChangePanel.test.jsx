@@ -332,30 +332,6 @@ describe("PlanChangePanel without a subscription", () => {
   });
 });
 
-describe("a contract customer", () => {
-  it("has no plan-change buttons, only who to contact", async () => {
-    renderPanel({ subscription: { status: "active", plan_code: "enterprise", price_amount: null }, contract: true });
-    await screen.findByTestId("plan-card-business");
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByText("Your plan is agreed in a contract. Contact your Zoiko representative to change it.")).toBeInTheDocument();
-    expect(screen.getAllByText("Contact your Zoiko representative")).toHaveLength(4);
-    expect(within(screen.getByTestId("plan-card-enterprise")).getByText("Current plan")).toBeInTheDocument();
-  });
-
-  it("has none while on a trial of a contract plan either", async () => {
-    renderPanel({ subscription: { status: "trialing", plan_code: "enterprise" }, trial: true, contract: true });
-    await screen.findByTestId("plan-card-business");
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
-  it("can still keep the contract when a downgrade was scheduled earlier", async () => {
-    renderPanel({ contract: true, pendingChange: { id: 4, status: "scheduled", to_plan_id: 1, to_plan_name: "Essentials", effective_at: "2026-11-01T00:00:00Z" } });
-    expect(await screen.findByRole("button", { name: "Keep my current plan" })).toBeEnabled();
-    expect(screen.getAllByRole("button")).toHaveLength(1);
-    expect(screen.queryByText(/pick a different plan/)).toBeNull();
-  });
-});
-
 describe("BUG-71 plan grid", () => {
   it("uses three columns for two plans plus Enterprise, leaving no empty fourth column", async () => {
     platformSelfServiceApi.getAvailablePlans.mockResolvedValue({ plans: PLANS.plans.slice(1) });

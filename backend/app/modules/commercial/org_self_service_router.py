@@ -110,12 +110,8 @@ def _serialize_subscription(subscription, db: Session | None = None) -> dict | N
         subscription.status.value in ("active", "scheduled_change")
         and not (subscription.current_period_start and subscription.current_period_end)
     )
-    from app.modules.commercial.contract_features import is_contract_plan
-
     return {
         "id": subscription.id,
-        # Arranged with Zoiko: the plan can't be changed from the page.
-        "is_contract": is_contract_plan(db, subscription) if db is not None else bool(plan and plan.is_quote_only),
         "status": subscription.status.value,
         "plan_code": plan.plan_code if plan else None,
         "plan_name": plan.plan_name if plan else None,
@@ -593,7 +589,6 @@ def _resolve_org_active_subscription(db: Session, current_user, *, allow_schedul
     if account is None:
         raise NotFoundException("Commercial Account", "organization_id")
     subscription = CommercialSubscriptionService(db).get_active_subscription(account.id)
-    _assert_not_contract_plan(db, subscription)
     eligible = {CommercialSubscriptionStatus.ACTIVE}
     if allow_scheduled:
         # A subscription with a downgrade already scheduled is still on its
@@ -718,14 +713,6 @@ def _run_preview(db: Session, current_user, target_plan_id: int):
         # When a scheduled (renewal-time) downgrade would take effect.
         "renewal_at": CommercialSubscriptionService(db).next_renewal_at(subscription).isoformat(),
     }
-
-
-def _assert_not_contract_plan(db: Session, subscription) -> None:
-    """A contract customer's plan is only changed by Zoiko, never from here."""
-    from app.modules.commercial.contract_features import CONTRACT_PLAN_CHANGE_MESSAGE, is_contract_plan
-
-    if is_contract_plan(db, subscription):
-        raise BadRequestException(CONTRACT_PLAN_CHANGE_MESSAGE)
 
 
 def _assert_self_serve_target(target_plan: CommercialPlan) -> None:
@@ -1235,13 +1222,6 @@ def convert_trial_to_paid(
     )
     if account is None:
         raise NotFoundException("Commercial Account", "organization_id")
-    if data.plan_id is not None:
-        from app.modules.commercial.service import CommercialSubscriptionService as _SubscriptionService
-
-        # Whatever state it is in, a contract is never swapped for another plan here.
-        current = subscription or _SubscriptionService(db).get_active_subscription(account.id)
-        if current is not None and current.commercial_plan_id != data.plan_id:
-            _assert_not_contract_plan(db, current)
     if subscription is None and data.plan_id is not None:
         # No subscription at all (never had one, or a trial that ended with
         # nothing open): paying for a plan starts here. A PENDING subscription

@@ -315,7 +315,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
 
   const currentCatalogKey = catalogKeyFor(subscription?.plan_code);
   const currentCatalogPlan = currentCatalogKey ? PLAN_CATALOG[currentCatalogKey] : null;
-  const isContractPlan = subscription?.is_contract ?? currentCatalogKey === "enterprise";
+  const isContractPlan = currentCatalogKey === "enterprise";
 
   // While the free trial runs, count limits are capped below the plan's own
   // (see TRIAL_ITEM_LIMIT on the server). Compare Plans shows both figures.
@@ -809,7 +809,6 @@ export default function WorkspaceZoikoSubscriptionPage() {
             <div id="zoiko-plans" className="scroll-mt-24">
               <PlanChangePanel
                 trial={isTrial || neverActivated}
-                contract={isContractPlan}
                 subscription={subscription}
                 pendingChange={pendingChange}
                 navigate={navigate}
