@@ -71,7 +71,57 @@ def tenant(db: Session, organization_id: int, viewer) -> dict:
                          when=i["created_at"], preview=i["summary"], waits_for="Zoiko's Tenant Tax Approver", note=i["note"]))
     if getattr(viewer.role, "value", viewer.role) == "org_admin":
         rows += _setup(db, organization_id, viewer) + _first_invoice(db, organization_id)
+        rows += _ready(db, organization_id, rows) + _alerts(db, organization_id, viewer)
     return _done(rows)
+
+
+def _ready(db: Session, organization_id: int, listed: list) -> list:
+    """Item 347: what still blocks a company's first invoice, one row per company. Not for a test company, not when the company's
+    own setup steps are in the list already, and not when all that is left is with somebody else."""
+    from app.modules.tax import ready_to_invoice
+
+    there = {r["key"].split(":")[1] for r in listed if r["kind"] == "setup"}
+    out = []
+    for c in ready_to_invoice.build(db, organization_id)["items"]:
+        left = [r for r in c["rows"] if r["required"] and not r["done"]]
+        mine = [r for r in left if not r["waiting"]]
+        if c["test"] or str(c["entity_id"]) in there or not mine:
+            continue
+        title = f"{c['name']}: {len(left)} {'thing' if len(left) == 1 else 'things'} left before the first invoice" if not c["invoiced"] \
+            else f"{c['name']}: {len(left)} setup {'detail' if len(left) == 1 else 'details'} to complete"
+        out.append(_row(f"ready:{c['entity_id']}", "ready", DO, title, mine[0]["link"], mine[0]["button"], preview=f"{mine[0]['label']}. {mine[0]['detail']}"))
+    return out
+
+
+#: Notifications that need somebody, with the words for several of the same kind and the list that shows them.
+URGENT = {"payment_failed": ("payments failed", "/billing/payments?status=failed"),
+          "invoice_overdue": ("invoices are overdue", "/billing/invoices?status=overdue"),
+          "email_failed": ("emails could not be delivered", "/organization-admin/notifications")}
+URGENT_DAYS = 30
+
+
+def _alerts(db: Session, organization_id: int, viewer) -> list:
+    """Item 347: this person's own unread urgent notifications, one row per kind. `read`: what opening the row marks as read."""
+    from datetime import timedelta
+
+    from app.core.time_utils import utc_now_naive
+    from app.modules.notifications.models import InAppNotification as N
+
+    found = {}
+    for n in db.query(N).filter(N.organization_id == organization_id, N.user_id == viewer.id, N.read_at.is_(None), N.kind.in_(list(URGENT)),
+                                N.created_at >= utc_now_naive() - timedelta(days=URGENT_DAYS)).order_by(N.id.desc()).limit(200):
+        found.setdefault(n.kind, []).append(n)
+    out = []
+    for kind in URGENT:
+        ns = found.get(kind)
+        if not ns:
+            continue
+        words, listing = URGENT[kind]
+        one = ns[0] if len(ns) == 1 else None
+        out.append({**_row(f"alert:{kind}", "alert", DO, one.title if one else f"{len(ns)} {words}", (one and one.link) or listing, "Open",
+                           when=ns[0].created_at.isoformat() if ns[0].created_at else None, preview=one.body if one else f"Latest: {ns[0].title}"),
+                    "read": [n.id for n in ns]})
+    return out
 
 
 def _first_invoice(db: Session, organization_id: int) -> list:

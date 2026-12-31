@@ -47,23 +47,27 @@ def targets(organization_id: int = Depends(get_organization_id)):
 
 
 @router.get("/context")
-def context(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+def context(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     """Header context for the screen. Nothing here is guessed: what is not recorded says so."""
     import os
     from app.modules.organizations.models import Organization
+    from app.modules.auth.models import UserRole
+    from app.modules.tax import company_name
     from app.modules.tax.legal_entity_service import LegalEntityService
     org = db.query(Organization).filter(Organization.id == organization_id).first()
     entities = LegalEntityService(db).list_entities(organization_id)
     primary = next((e for e in entities if e.is_default), entities[0] if entities else None)
     env = (os.environ.get("ENVIRONMENT") or "production").strip().lower()
     return {"organization": org.organization_name if org else "Not recorded",
-            "seller": primary.legal_name if primary else "Not recorded",
+            "seller": company_name.shown(primary, getattr(org, "organization_name", None)) if primary else "Not recorded",
             "sellers": [{"id": e.id, "entity_code": e.entity_code, "legal_name": e.legal_name, "country_code": e.country_code,
+                         "name": company_name.shown(e, getattr(org, "organization_name", None)),
                          "is_default": bool(e.is_default)} for e in entities],
             "default_seller_id": primary.id if primary else None,
             # Until ZoikoSuite is connected the only destination is a file the user downloads.
             "destination": "ZoikoSuite" if connection_status(organization_id).get("state") == "CONNECTED" else "File download",
-            "environment": env.capitalize(), "date_format": _org_date_format(db, organization_id, org),
+            # Item 357: an internal word, for Zoiko staff only.
+            "environment": env.capitalize() if current_user.role == UserRole.SUPER_ADMIN else None, "date_format": _org_date_format(db, organization_id, org),
             "data_as_of": datetime.now(timezone.utc).isoformat()}
 
 

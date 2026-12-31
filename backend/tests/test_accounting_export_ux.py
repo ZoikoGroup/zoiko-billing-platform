@@ -5,6 +5,8 @@ import zipfile
 
 import pytest
 
+from types import SimpleNamespace
+from app.modules.auth.models import UserRole
 from app.core.exceptions import NotFoundException
 from app.modules.billing.models import PaymentAllocation
 from app.modules.billing.routers import accounting_export_router as router
@@ -76,13 +78,15 @@ def test_context_lists_sellers_and_never_says_not_recorded_for_environment(w, mo
     world_with_documents(w)
     other = _second_seller(w)
     monkeypatch.delenv("ENVIRONMENT", raising=False)
-    ctx = router.context(db=w["db"], organization_id=w["org"].id)
+    staff = SimpleNamespace(role=UserRole.SUPER_ADMIN)                    # item 357: the environment is for Zoiko staff only
+    ctx = router.context(db=w["db"], organization_id=w["org"].id, current_user=staff)
     assert ctx["environment"] == "Production" and ctx["destination"] == "File download"
     assert {s["id"] for s in ctx["sellers"]} == {w["entity"].id, other.id}
     assert ctx["default_seller_id"] == w["entity"].id and ctx["seller"] == w["entity"].legal_name
     assert ctx["date_format"]
     monkeypatch.setenv("ENVIRONMENT", "staging")
-    assert router.context(db=w["db"], organization_id=w["org"].id)["environment"] == "Staging"
+    assert router.context(db=w["db"], organization_id=w["org"].id, current_user=staff)["environment"] == "Staging"
+    assert router.context(db=w["db"], organization_id=w["org"].id, current_user=w["maker"])["environment"] is None
 
 
 def test_download_history_shows_who_when_format_and_file(w):

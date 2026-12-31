@@ -46,7 +46,7 @@ def test_340_the_number_counts_only_once_its_check_is_approved(w, client_for):  
 def test_340_every_open_row_says_what_to_do_and_links_there(w):  # noqa: F811
     e = company(w)
     _, item = row(w["client"], e, "details")
-    assert [r["key"] for r in item["rows"]] == ["details", "registration", "tax_codes", "tax", "customer", "emails", "certificate", "date", "logo"]
+    assert [r["key"] for r in item["rows"]] == ["details", "registration", "tax_codes", "tax", "customer", "emails", "certificate", "date", "logo", "cards"]
     assert [r["key"] for r in item["rows"] if r["required"]] == ["details", "registration", "tax_codes", "tax", "customer"]
     for r in item["rows"]:
         assert r["done"] or (r["detail"] and r["button"] and r["link"].startswith("/")), r
@@ -85,7 +85,7 @@ def test_340_reading_it_changes_nothing_and_another_organization_sees_only_its_o
     from app.modules.auth.models import UserRole
 
     theirs = client_for(_user(w["db"], other, UserRole.ORG_ADMIN, "o")).get(f"{TAX}/ready-to-invoice", params={"entity_id": e.id})
-    assert theirs.status_code == 200 and theirs.json() == {"items": []}
+    assert theirs.status_code == 200 and theirs.json()["items"] == []
 
 
 def test_340_the_date_is_confirmed_by_a_person_and_only_for_this_certificate(w, client_for):  # noqa: F811

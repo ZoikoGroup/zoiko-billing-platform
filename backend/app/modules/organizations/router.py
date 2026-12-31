@@ -93,7 +93,17 @@ def get_my_organization(
     org = db.query(Organization).filter(Organization.id == org_id).first()
     if org is None:
         raise NotFoundException("Organization", "id")
-    return org
+    out = OrganizationResponse.model_validate(org)
+    out.logo_url = _logo_url(db, org_id)
+    return out
+
+
+def _logo_url(db: Session, organization_id: int) -> Optional[str]:
+    """Item 356: the company's own logo for the page header and My Organization, the one its documents use."""
+    from app.modules.billing.models import BillingConfiguration
+
+    config = db.query(BillingConfiguration).filter(BillingConfiguration.organization_id == organization_id).first()
+    return (getattr(config, "logo_url", None) or getattr(config, "invoice_logo_url", None) or "").strip() or None
 
 
 @router.put("/me", response_model=OrganizationResponse)
@@ -298,7 +308,7 @@ def get_my_organization_dashboard_stats(
     metrics = BillingMetrics(db, org_id)
     # The same customer counts as the Customers dashboard and the billing
     # overview (repositories.customer.customer_counts).
-    from app.modules.billing.repositories.customer import customer_counts
+    from app.modules.billing.repositories.customer import CUSTOMER_COUNT_RULES, customer_counts
 
     counts = customer_counts(db, org_id)
     total_customers, active_customers = counts["total"], counts["active"]
@@ -370,6 +380,7 @@ def get_my_organization_dashboard_stats(
     return OrganizationDashboardStats(
         total_customers=total_customers,
         active_customers=active_customers,
+        customer_count_rules=CUSTOMER_COUNT_RULES,
         active_subscriptions=active_subscriptions,
         open_invoices=open_invoices,
         overdue_invoices=overdue_invoices,
@@ -508,7 +519,7 @@ def get_my_organization_detail(
     from app.core.dependencies import get_organization_id
     from app.modules.organizations.models import Organization
     from app.modules.auth.models import User, UserRole
-    from app.modules.billing.models import BillingCustomer, CustomerStatus
+    from app.modules.billing.repositories.customer import CUSTOMER_COUNT_RULES, customer_counts
     from app.core.exceptions import BadRequestException
 
     org_id = get_organization_id(current_user)
@@ -525,15 +536,10 @@ def get_my_organization_detail(
         .order_by(User.created_at.asc())
         .first()
     )
-    total_customers = db.query(BillingCustomer).filter(BillingCustomer.organization_id == org_id).count()
-    active_customers = (
-        db.query(BillingCustomer)
-        .filter(BillingCustomer.organization_id == org_id, BillingCustomer.status == CustomerStatus.ACTIVE)
-        .count()
-    )
+    counts = customer_counts(db, org_id)                       # item 349: this page used to count deleted customers too
     billing_admins = (
         db.query(User)
-        .filter(User.organization_id == org_id, User.role == UserRole.BILLING_ADMIN)
+        .filter(User.organization_id == org_id, User.role == UserRole.BILLING_ADMIN, User.is_active == True)  # noqa: E712
         .count()
     )
 
@@ -564,9 +570,11 @@ def get_my_organization_detail(
         billing_classification=org.billing_classification,
         billing_source=org.billing_source,
         require_tenant_approval_for_support_access=bool(org.require_tenant_approval_for_support_access),
-        total_customers=total_customers,
-        active_customers=active_customers,
+        total_customers=counts["total"],
+        active_customers=counts["active"],
+        customer_count_rules=CUSTOMER_COUNT_RULES,
         billing_admins=billing_admins,
+        logo_url=_logo_url(db, org_id),
         created_at=org.created_at,
     )
 

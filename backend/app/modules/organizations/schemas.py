@@ -129,6 +129,7 @@ class OrganizationResponse(BaseModel):
     organization_name: str
     organization_code: str
     display_name: Optional[str] = None
+    logo_url: Optional[str] = None                  # item 356: only GET /organizations/me fills it (the page header)
     legal_name: Optional[str] = None
     industry: Optional[str] = None
     address: Optional[str] = None
@@ -184,6 +185,7 @@ class RecentCustomer(BaseModel):
 class OrganizationDashboardStats(BaseModel):
     total_customers: int = 0
     active_customers: int = 0
+    customer_count_rules: dict[str, str] = {}
     active_subscriptions: int = 0
     open_invoices: int = 0
     overdue_invoices: int = 0
@@ -231,7 +233,9 @@ class OrganizationDetail(BaseModel):
     require_tenant_approval_for_support_access: bool = False
     total_customers: int = 0
     active_customers: int = 0
+    customer_count_rules: dict[str, str] = {}
     billing_admins: int = 0
+    logo_url: Optional[str] = None
     created_at: datetime
 
 

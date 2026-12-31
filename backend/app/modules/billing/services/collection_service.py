@@ -1,9 +1,10 @@
 from app.core.time_utils import utc_now_naive
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
@@ -500,7 +501,49 @@ class CollectionService:
             "real_total_outstanding": real_total_outstanding,
             "case_amount_collected": case_stats["amount_collected"],
             "case_total_outstanding": case_stats["total_outstanding"],
+            "overdue_collected": self.overdue_collected(organization_id),
         }
+
+    def overdue_collected(self, organization_id: int, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
+        """Item 353: of the money that was overdue in a month, how much came in that month: {"this_month", "last_month"} in percent.
+
+        Overdue in a month = what was owed on invoices past their due date, at the start of the month or, for one that fell due
+        during it, the day after its due date. What was owed on a day is the balance today plus every cleared payment since, so a
+        credit or a write-off never counts as collected. None when nothing was overdue this month; a month without overdue money
+        has no figure."""
+        from app.modules.billing.models import Invoice, Payment, PaymentAllocation
+        from app.modules.billing.services.metrics import build_currency_rates
+
+        today = today or date.today()
+        this = today.replace(day=1)
+        last = (this - timedelta(days=1)).replace(day=1)
+        rates = build_currency_rates(self.db, organization_id) or {}
+        paid: Dict[int, list] = {}
+        for inv, day, amount in (self.db.query(PaymentAllocation.invoice_id, Payment.payment_date, PaymentAllocation.amount)
+                                 .join(Payment, PaymentAllocation.payment_id == Payment.id)
+                                 .filter(PaymentAllocation.organization_id == organization_id, Payment.organization_id == organization_id,
+                                         Payment.status == "cleared", Payment.is_active == True, Payment.payment_date >= last)):  # noqa: E712
+            paid.setdefault(inv, []).append((day, amount or Decimal("0")))
+        open_ = (InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID)
+        rows = self.db.query(Invoice.id, Invoice.due_date, Invoice.currency, Invoice.balance_due, Invoice.status).filter(
+            Invoice.organization_id == organization_id, Invoice.is_active == True, Invoice.deleted_at.is_(None),  # noqa: E712
+            Invoice.due_date.isnot(None), Invoice.due_date < today,
+            or_(Invoice.status.in_(open_), Invoice.id.in_(list(paid) or [0]))).all()
+
+        def percent(start: date, end: date) -> Optional[float]:
+            owed = came = 0.0
+            for id_, due, currency, balance, state in rows:
+                late_from = max(start, due + timedelta(days=1))
+                if late_from >= end:
+                    continue
+                rate = float(rates.get(currency, 1) or 1)
+                after = [(d, float(a)) for d, a in paid.get(id_, []) if d >= late_from]
+                owed += rate * ((float(balance or 0) if state in open_ else 0.0) + sum(a for _, a in after))
+                came += rate * sum(a for d, a in after if d < end)
+            return round(came / owed * 100, 1) if owed > 0 else None
+
+        now = percent(this, today + timedelta(days=1))
+        return None if now is None else {"this_month": now, "last_month": percent(last, this)}
 
     def get_priority_distribution(self, organization_id: int) -> List[Dict[str, Any]]:
         return self.repo.get_priority_distribution(organization_id)
