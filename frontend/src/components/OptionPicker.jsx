@@ -17,7 +17,7 @@ export function Flag({ code }) {
     className="inline-block h-[15px] w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-slate-300" /> : null;
 }
 
-/** `clearable`: emptying the box and leaving it takes the choice away. groups: [{label, options: [{value, label, flag, words}]}]; `words` are extra words to search by. */
+/** `clearable`: emptying the box and leaving it takes the choice away. groups: [{label, options: [{value, label, flag, words, short}]}]; `words` are extra words to search by, `short` is what the closed box shows. */
 export function OptionPicker({ id, value, onChange, groups, placeholder, className = FORM_CONTROL_CLASS, disabled, required, clearable = false, "aria-label": ariaLabel }) {
   const listId = useId();
   const all = useMemo(() => groups.flatMap((g) => g.options), [groups]);
@@ -49,7 +49,7 @@ export function OptionPicker({ id, value, onChange, groups, placeholder, classNa
         aria-activedescendant={open && flat[active] ? `${listId}-${active}` : undefined}
         data-value={value || ""} disabled={disabled} required={required && !value} placeholder={placeholder}
         className={`${className} !pr-8 text-ellipsis ${flag ? "!pl-10" : ""}`} title={selected?.label}
-        value={text ?? selected?.label ?? ""}
+        value={text ?? selected?.short ?? selected?.label ?? ""}
         onFocus={(e) => e.target.select()} onClick={() => setOpen(true)}
         onChange={(e) => {
           const typed = e.target.value;
