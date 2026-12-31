@@ -154,7 +154,13 @@ def test_a_failed_read_is_logged_as_an_error(world, caplog):
     assert any(r.levelname == "ERROR" and "[ROLLOUT] could not read rollout_settings" in r.getMessage() for r in caplog.records)
 
 
-def test_the_capability_list_answers_with_the_strict_roles(world):
+def test_the_capability_list_answers_with_the_strict_roles(world, monkeypatch):
+    # other test files add made-up gates ("t.org") to this list, in the same process; only the real switches have a strict side
+    import app.main  # noqa: F401  (loads every route, and with it every real gate)
+
+    real = {k: v for k, v in role_alignment.GATE_RULES.items() if k in rollout.REGISTRY}
+    monkeypatch.setattr(role_alignment, "GATE_RULES", real)
+    assert len(real) >= 11
     world.fail()
     caps = capabilities_for("billing_admin", world.org.id)
     for action, (_legacy, aligned) in role_alignment.GATE_RULES.items():
