@@ -14,6 +14,9 @@ import AddressAssist, { Suggest } from "./AddressAssist";
 import { countryName, suggestedTimezone } from "../../utils/geo";
 import { emailProblem, nextShortCode, placeName, possibleDuplicate, postcodeField, stateName, suggestedLegalName, withCallingCode } from "../../utils/addressHelp";
 import { phoneProblem } from "../../utils/phone-rules";
+import { numberCheck, typeIsChecked } from "../../utils/companyNumbers";
+import TestNumberNote from "../../components/TestNumberNote";
+import useCapabilities from "../../hooks/useCapabilities";
 import { LocationFields } from "./GeoFields";
 import India2027Notice from "./IndiaNotice";
 import MigrationPanel from "./MigrationPanel";
@@ -190,7 +193,11 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   const phoneBad = form.contact_phone && form.contact_phone !== existing?.contact_phone ? phoneProblem(form.contact_phone, { country: countryName(country) }) : null;
   const prefixed = country ? withCallingCode(form.contact_phone || "", country) : null;
   const emailBad = emailProblem(form.contact_email);
+  const { testOrganization } = useCapabilities();
+  const taxId = numberCheck({ value: form.primary_tax_id, testOrganization, state: form.subdivision_code,
+                              country: typeIsChecked(existing?.primary_tax_id_type, country) ? country : "" });        // item 381
   const notes = {
+    primary_tax_id: <TestNumberNote check={taxId} />,
     legal_name: <>
       {twin ? <Suggest warn>You already have {twin.legal_name}. Add a second one only if it is another company.</Suggest> : null}
       {fullName ? <Suggest action={`Use "${fullName}"`} onClick={() => set({ legal_name: fullName })}>Type the name as registered.</Suggest> : null}
@@ -202,8 +209,8 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
       : prefixed ? <Suggest action={`Use ${prefixed}`} onClick={() => set({ contact_phone: prefixed })}>Add the country code.</Suggest> : null,
   };
   const textField = (f) => (
-    <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")} error={fieldErrors[f]}>
-      <input id={`${base}-${f}`} autoComplete="off" className={FORM_CONTROL_CLASS}
+    <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")} error={(f === "primary_tax_id" && taxId.problem) || fieldErrors[f]}>
+      <input id={`${base}-${f}`} autoComplete="off" aria-invalid={f === "primary_tax_id" && taxId.problem ? true : undefined} className={FORM_CONTROL_CLASS}
              placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
              required={!existing && (f === "entity_code" || f === "legal_name")}
              {...(f === "postal_code" ? postcodeField(form[f] ?? "", country, (v) => set({ [f]: v })) : { value: form[f] ?? "", onChange: (e) => set({ [f]: e.target.value }) })} />
@@ -232,7 +239,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus}
                title={existing ? `Edit ${existing.entity_code}` : "Add a seller entity"}
-               submitLabel={existing ? "Save changes" : "Check and add"}
+               submitLabel={existing ? "Save changes" : "Check and add"} submitDisabled={Boolean(taxId.problem)}
                description="The tax regime is changed on the Regime screen, never here.">
       <FormGrid>
         {["entity_code", "legal_name"].map((f) => textField(f))}

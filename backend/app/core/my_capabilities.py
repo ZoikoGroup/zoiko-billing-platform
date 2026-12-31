@@ -3,6 +3,7 @@ cannot use instead of calling routes that refuse. Informational only: the server
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.company_numbers import is_test_organization
 from app.core.dependencies import _role_value, get_current_user
 from app.core.role_alignment import capabilities_for
 from app.database import get_db
@@ -14,7 +15,9 @@ router = APIRouter(prefix="/api/v1/me", tags=["Me"])
 def my_capabilities(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
     role = _role_value(current_user)
     return {"role": role, "organization_id": getattr(current_user, "organization_id", None),
-            "capabilities": capabilities_for(role, getattr(current_user, "organization_id", None)), "uses_legacy_tax": _uses_legacy_tax(db, getattr(current_user, "organization_id", None))}
+            "capabilities": capabilities_for(role, getattr(current_user, "organization_id", None)), "uses_legacy_tax": _uses_legacy_tax(db, getattr(current_user, "organization_id", None)),
+            # Item 381: only these may save a test number such as GB123456789.
+            "test_organization": is_test_organization(db, getattr(current_user, "organization_id", None))}
 
 
 def _uses_legacy_tax(db: Session, organization_id) -> bool:

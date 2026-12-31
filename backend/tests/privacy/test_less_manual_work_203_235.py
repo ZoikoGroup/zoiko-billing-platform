@@ -92,7 +92,7 @@ def test_212_the_registrations_screen_waits_too_and_only_another_person_decides(
     monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"tax_registration.checker": "off"})         # a leftover setting: ignored
     assert "tax_registration.checker" not in rollout.REGISTRY
     client = client_for(w["admin"])
-    shown, reg = _save_on_the_registrations_screen(w, client, "GB111111111")
+    shown, reg = _save_on_the_registrations_screen(w, client, "GB111851111")
     assert (shown["status"], shown["check_state"]) == ("PENDING", "pending")
     row = next(i for i in inbox.collect(w["db"], w["org"].id) if i["key"] == f"registration:{reg.id}")
     assert row["created_by_id"] == w["admin"].id
@@ -110,7 +110,7 @@ def test_212_without_a_finance_approver_it_takes_effect_and_says_nobody_checked_
 
     w["checker"].is_active = False
     w["db"].commit()
-    shown, reg = _save_on_the_registrations_screen(w, client_for(w["admin"]), "GB222222222")
+    shown, reg = _save_on_the_registrations_screen(w, client_for(w["admin"]), "GB222322222")
     assert (shown["status"], shown["check_state"]) == ("ACTIVE", None)
     label = ta.registration_approved_by(reg)["label"]
     assert "No tenant check" in label and "no Finance Approver" in label
@@ -122,7 +122,7 @@ def test_212_an_earlier_registration_keeps_its_record(w):
     from app.modules.tax import tenant_approvals as ta
     from tests.conftest import approve_registration
 
-    reg = approve_registration(_plain_registration(w, "GB333333333"))
+    reg = approve_registration(_plain_registration(w, "GB333423333"))
     reg.check_state = reg.checked_by = reg.checked_at = None
     w["db"].commit()
     assert "was not switched on" in ta.registration_approved_by(reg)["label"]

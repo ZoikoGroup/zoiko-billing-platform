@@ -46,7 +46,7 @@ def test_a_registration_recorded_before_there_was_a_finance_approver_stays_effec
     _fa(gw, active=False)
     reg = TenantTaxService(gw["db"]).create_registration(
         gw["org"].id, gw["maker"].id, seller_entity_id=gw["entity"].id, jurisdiction_id=gw["gb"].id, tax_type_id=gw["vat"].id,
-        registration_number="GB-EARLIER", valid_from=date(2020, 1, 1))
+        registration_number="GB980780684", valid_from=date(2020, 1, 1))
     _fa(gw)
     assert reg.check_state is None and reg.status.name == "ACTIVE"
     assert TenantTaxService.registration_valid_on(reg, date(2026, 6, 1)) == []

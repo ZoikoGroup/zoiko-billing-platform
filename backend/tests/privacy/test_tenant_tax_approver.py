@@ -179,20 +179,20 @@ def test_the_redacted_view_has_only_the_allowed_fields_and_a_masked_number(db_se
     body = c.get(f"{SA}/tenant-tax-approvals")
     assert body.status_code == 200
     raw = _without_the_named_people(body.json())
-    for secret in ("GB-FIXTURE", "buyer.example", "INV-", "@p09.example", "value_raw", "evidence_file", "invoice",
+    for secret in ("GB123456789", "buyer.example", "INV-", "@p09.example", "value_raw", "evidence_file", "invoice",
                    "customer", "amount", "exemption"):
         assert secret.lower() not in raw.lower(), secret
     item = next(i for i in body.json()["items"] if i["kind"] == "activation" and i["id"] == act.id)
     assert item["organization_name"] and item["seller_entity"]["legal_name"]
     assert item["registration"]["registration_number"].startswith("•")
-    assert item["registration"]["registration_number"].endswith("TURE")
+    assert item["registration"]["registration_number"].endswith("6789")
     assert set(item) == {"kind", "id", "status", "organization_name", "seller_entity", "market", "registration", "registrations",
                          "legal_basis", "market_published", "market_gates", "proposed_by", "proposed_at",
                          "decision_reason", "decided_at", "can_decide", "reason_if_not", "not_you", "proposed_by_label", "who_can_decide",
                          "market_people", "market_gate_details"}
     assert item["market_published"] is True
     one = c.get(f"{SA}/tenant-tax-approvals/activation/{act.id}")
-    assert one.status_code == 200 and "GB-FIXTURE" not in one.text
+    assert one.status_code == 200 and "GB123456789" not in one.text
     assert c.get(f"{SA}/tenant-tax-approvals/nonsense/1").status_code == 404
 
 
@@ -233,7 +233,7 @@ def test_the_dashboard_is_counts_only_and_role_limited(db_session, client_for, w
     assert set(row) == {"organization_id", "organization_name", "pending_approvals", "registrations_expiring",
                         "invoices_blocked"}
     raw = json.dumps(data)
-    for secret in ("GB-FIXTURE", "legal_name", "registration_number", "email", "amount", "customer"):
+    for secret in ("GB123456789", "legal_name", "registration_number", "email", "amount", "customer"):
         assert secret not in raw
     for role in ("platform_administrator", "reliability_operator", "support_operator", "security_operator",
                  "finance_readonly", "tax_reviewer", "release_signatory"):

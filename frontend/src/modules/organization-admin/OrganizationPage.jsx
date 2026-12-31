@@ -10,6 +10,8 @@ import { ROLES } from "../../config/roles";
 import { formatDisplayDate } from "../../utils/billing-helpers";
 import { countryCodeOf, postcodeField, postcodeWarning } from "../../utils/addressHelp";
 import { phoneInput, phoneProblem } from "../../utils/phone-rules";
+import useCapabilities from "../../hooks/useCapabilities";
+import { numberCheck, TEST_NOTE } from "../../utils/companyNumbers";
 import { checkEmail } from "../../utils/credential-rules";
 import { organizationNameError } from "../../utils/text-validation";
 import { useUnsavedChangesGuard } from "../../components/billing-ui";
@@ -623,6 +625,7 @@ export default function OrgAdminOrganizationPage() {
   const [industryCustom, setIndustryCustom] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [countryNote, setCountryNote] = useState(null);
+  const { testOrganization } = useCapabilities();
   const [toast, setToast] = useState({ msg: null, type: "success" });
   const { user } = useAuth();
   // PUT /organizations/me is org-admin only; billing admins get a read-only view.
@@ -664,6 +667,10 @@ export default function OrgAdminOrganizationPage() {
     [showEdit, editForm, org],
   );
   const nameProblems = showEdit && org ? orgNameProblems(editForm, orgToForm(org)) : {};
+  // Item 381: the message shows while typing, and Save waits until the number is right.
+  const country = countryCodeOf(editForm.country);
+  const taxNo = numberCheck({ value: editForm.tax_no, country, state: editForm.state, testOrganization });
+  const companyNo = numberCheck({ value: editForm.registration_number, old: org?.registration_number, country, company: true });
   const dirty = Object.keys(pendingChanges).length > 0;
   // BUG-24: reloading, closing the tab or following a link asks first.
   useUnsavedChangesGuard(dirty, "You have unsaved organization changes. Leave this page and discard them?");
@@ -744,6 +751,7 @@ export default function OrgAdminOrganizationPage() {
   const handleSave = async (e) => {
     e?.preventDefault?.();
     if (saving) return; // no duplicate submissions
+    if (taxNo.problem || companyNo.problem) return;
     const errors = validateOrgForm(editForm, orgToForm(org));
     setFormErrors(errors);
     if (Object.keys(errors).length) return;
@@ -1127,9 +1135,9 @@ export default function OrgAdminOrganizationPage() {
                     error={formErrors.fiscal_year_end} warn={fiscalEndWarning} />
                   {org?.tax_no_from_registration ? (
                     <EditField id="org-edit-tax_no" label="Tax ID" value={org.tax_no} readOnly mono hint="From registration. To change it, record a new registration in Tax governance." />
-                  ) : <EditField id="org-edit-tax_no" label="Tax ID" value={editForm.tax_no} onChange={setField("tax_no")} maxLength={50} mono
+                  ) : <EditField id="org-edit-tax_no" label="Tax ID" value={editForm.tax_no} onChange={setField("tax_no")} maxLength={50} mono error={taxNo.problem} hint={taxNo.test ? TEST_NOTE : undefined}
                     placeholder={org?.tax_no ? `${org.tax_no} (leave blank to keep)` : undefined} autoComplete="off" />}
-                  <EditField id="org-edit-registration_number" label="Registration Number" value={editForm.registration_number} onChange={setField("registration_number")} maxLength={100} mono />
+                  <EditField id="org-edit-registration_number" label="Registration Number" value={editForm.registration_number} onChange={setField("registration_number")} maxLength={100} mono error={companyNo.problem} />
                 </div>
               </section>
 
@@ -1153,7 +1161,7 @@ export default function OrgAdminOrganizationPage() {
             <div className="modal-foot">
               {dirty && <span className="dirty-dot">{Object.keys(pendingChanges).length} unsaved change{Object.keys(pendingChanges).length === 1 ? "" : "s"}</span>}
               <button type="button" className="btn btn-ghost" onClick={closeEdit} disabled={saving}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={saving || !dirty} aria-busy={saving}
+              <button type="submit" className="btn btn-primary" disabled={saving || !dirty || Boolean(taxNo.problem || companyNo.problem)} aria-busy={saving}
                 title={!dirty ? "Make a change to save" : undefined}>
                 {saving ? "Saving..." : "Save Changes"}
               </button>

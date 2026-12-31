@@ -178,11 +178,11 @@ describe("registrations and legal bases (T3)", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Seller entity/), { target: { value: "10" } });
     fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "GB" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "4" } });
-    fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: "GB123456789" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: "GB980780684" } });
     fireEvent.change(within(dialog).getByLabelText(/^Effective date of registration/), { target: { value: "2025-01-01" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add registration" }));
     await waitFor(() => expect(svc.createRegistration).toHaveBeenCalledWith({
-      seller_entity_id: 10, country_code: "GB", tax_type_id: 4, registration_number: "GB123456789", valid_from: "2025-01-01" }));
+      seller_entity_id: 10, country_code: "GB", tax_type_id: 4, registration_number: "GB980780684", valid_from: "2025-01-01" }));
   });
 
   it("offers states only for a country that has them, and sends the ISO 3166-2 code", async () => {

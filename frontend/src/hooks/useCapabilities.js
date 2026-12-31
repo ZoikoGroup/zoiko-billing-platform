@@ -56,7 +56,7 @@ export function defaultCapabilities(role) {
   return Object.fromEntries(Object.entries(ROLE_DEFAULTS).map(([name, roles]) => [name, roles.includes(role)]));
 }
 
-const cache = new Map(); // "<user id>:<role>" -> { capabilities, uses_legacy_tax }
+const cache = new Map(); // "<user id>:<role>" -> { capabilities, uses_legacy_tax, test_organization }
 
 export function clearCapabilitiesCache() {
   cache.clear();
@@ -79,7 +79,7 @@ export default function useCapabilities() {
       .then((body) => {
         const list = body?.capabilities;
         if (list && typeof list === "object") {
-          const entry = { capabilities: list, uses_legacy_tax: body.uses_legacy_tax !== false };
+          const entry = { capabilities: list, uses_legacy_tax: body.uses_legacy_tax !== false, test_organization: body.test_organization === true };
           cache.set(key, entry);
           if (live) setAnswer(entry);
         }
@@ -91,5 +91,6 @@ export default function useCapabilities() {
   const merged = { ...defaultCapabilities(role), ...(answer?.capabilities || {}) };
   // Legacy tax pages stay visible until the server says every seller entity is on the governed regime.
   return { can: (name) => merged[name] === true, role, ready: answer !== null, capabilities: merged,
-           usesLegacyTax: answer ? answer.uses_legacy_tax : true };
+           usesLegacyTax: answer ? answer.uses_legacy_tax : true,
+           testOrganization: answer?.test_organization === true };
 }

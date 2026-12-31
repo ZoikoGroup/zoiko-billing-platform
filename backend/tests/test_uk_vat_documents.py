@@ -140,11 +140,17 @@ from app.modules.tax.governed_credit_service import GovernedCreditService  # noq
 from app.modules.tax.quote_models import CreditNoteTaxLine, TaxQuote, TaxQuoteComponent, TaxQuoteLine  # noqa: E402
 from app.modules.billing.services import uk_vat_document as ukdoc  # noqa: E402
 from tests.test_tax_phase3b_packs import (  # noqa: E402,F401
-    NOW, draft, issue, published_rate, quote, uk, w,
+    NOW, build_world, draft, issue, published_rate, quote, uk,
 )
 
 SELLER_VAT = "GB987654321"
 NOW_TS = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+@pytest.fixture()
+def w(db_session):
+    """The seller here is registered with its own number, so it never reads the same as the buyer's (item 381)."""
+    return build_world(db_session, uk_vat=SELLER_VAT)
 
 
 def _money(label: str, text: str) -> list:

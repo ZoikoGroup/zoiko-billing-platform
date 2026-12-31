@@ -123,7 +123,7 @@ def test_every_tenant_tax_decision_asks_for_a_reason(w, approve):
     _, row = _propose_code(w, "Reason plan")
     svc = TenantTaxService(db)
     reg = svc.create_registration(org, w["maker"].id, seller_entity_id=w["uk"].id, jurisdiction_id=w["gb"]["jurisdiction"].id,
-                                  tax_type_id=w["gb"]["tax_type"].id, registration_number="GB-SECOND", valid_from=date(2027, 1, 1))
+                                  tax_type_id=w["gb"]["tax_type"].id, registration_number="GB980780684", valid_from=date(2027, 1, 1))
     for call in (lambda: ClassificationService(db).decide(org, who, row.id, approve=approve, reason="ok"),
                  lambda: svc.decide_registration_check(org, who, reg.id, approve=approve, reason="ok")):
         with pytest.raises(BadRequestException) as e:

@@ -47,7 +47,7 @@ def test_a_registration_can_be_recorded_by_country_and_state_and_finds_the_same_
     assert by_id.jurisdiction_id == by_geo.jurisdiction_id == ontario.id
     assert (by_geo.country_code, by_geo.subdivision_code) == ("CA", "CA-ON")
     country_only = svc.create_registration(w["org"].id, w["proposer"].id, seller_entity_id=w["entity"].id, country_code="GB",
-                                           tax_type_id=w["vat"].id, registration_number="222", valid_from=date(2020, 1, 1))
+                                           tax_type_id=w["vat"].id, registration_number="GB980780684", valid_from=date(2020, 1, 1))
     assert country_only.jurisdiction_id == w["gb"].id
 
 
@@ -76,7 +76,7 @@ def test_backfill_derives_country_and_state_and_lists_the_unmappable_for_review(
     svc = TenantTaxService(db)
     for jur in (w["gb"], ontario, eu):
         svc.create_registration(w["org"].id, w["proposer"].id, seller_entity_id=w["entity"].id, jurisdiction_id=jur.id,
-                                tax_type_id=w["vat"].id, registration_number=f"R-{jur.code}", valid_from=date(2020, 1, 1))
+                                tax_type_id=w["vat"].id, registration_number="GB980780684", valid_from=date(2020, 1, 1))
     # as they were before the migration: no new columns filled
     db.execute(text("UPDATE entity_tax_registrations SET country_code = NULL, subdivision_code = NULL, geo_review = NULL"))
     for statement in BACKFILL_SQL:

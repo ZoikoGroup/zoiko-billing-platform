@@ -481,7 +481,7 @@ def test_super_admin_new_organization_form_payload_creates_org(db_session, quiet
     actor = _user(db_session, "creator2@s8.example", UserRole.SUPER_ADMIN)
     data = OrganizationBase(
         organization_name="Payroll", industry="software", email="sampath@zoikogroup.com",
-        address="Pune, Maharashtra", phone="+91 6325417894", tax_no="123",
+        address="Pune, Maharashtra", phone="+91 6325417894", tax_no="27AAPFU0939F1ZV",
         registration_number="123456", country="India", currency="INR",
     )
 

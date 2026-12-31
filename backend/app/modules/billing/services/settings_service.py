@@ -562,6 +562,32 @@ class BillingConfigurationService:
         out.update(extra)
         return out
 
+    def _check_numbers(self, organization_id: int, data: Dict[str, Any]) -> tuple:
+        """Item 381: a new or changed tax or company number has to be right. The settings pages send every number back, so one
+        that didn't change is left alone. Returns the problems, and the fields checked here (the older patterns skip them)."""
+        from app.core import company_numbers as numbers
+        from app.modules.organizations.models import Organization
+
+        fields = ("tax_number", "vat_number", "gst_number", "business_registration_number")
+        if not any(data.get(f) for f in fields):
+            return [], set()
+        config = self.repo.get_by_organization(organization_id)
+        org = self.db.get(Organization, organization_id)
+        country = numbers.country_code(data.get("country") or getattr(config, "country", None) or getattr(org, "country", None))
+        # What each box holds, by country. In Australia the registration box is labelled ABN, and GST is registered with the ABN.
+        checked = {"GB": {"tax_number", "vat_number", "business_registration_number"}, "IN": {"tax_number", "gst_number"},
+                   "AU": {"tax_number", "gst_number", "business_registration_number"}}.get(country, set())
+        errors = []
+        for field in fields:
+            if data.get(field) and field in checked:
+                try:
+                    data[field] = numbers.checked(self.db, organization_id, data[field], country, old=getattr(config, field, None),
+                                                  state=data.get("state") or getattr(org, "state", None),
+                                                  company=country == "GB" and field == "business_registration_number")
+                except BadRequestException as exc:
+                    errors.append(f"{field}: {exc.message}")
+        return errors, checked
+
     def update_configuration(
         self, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingConfiguration:
@@ -583,7 +609,8 @@ class BillingConfigurationService:
                 data[_field] = data[_field].strip() or None
         if isinstance(data.get("invoice_watermark"), str):
             data["invoice_watermark"] = data["invoice_watermark"].strip() or None     # empty = automatic, by status
-        errors = self._validate_config_data(data)
+        errors, checked = self._check_numbers(organization_id, data)
+        errors += self._validate_config_data({k: v for k, v in data.items() if k not in checked})
         if errors:
             logger.warning("Validation failed for organization_id=%s: %s", organization_id, errors)
             raise BadRequestException("Validation failed: " + "; ".join(errors))

@@ -21,6 +21,9 @@ import { SettingsSaveBar, OverflowMenu, DataTable, useUnsavedChangesGuard } from
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { formatDisplayDate, formatDisplayDateTime, parseInstant } from "../../../utils/billing-helpers";
 import { countryCodeOf, postcodeField, postcodeWarning } from "../../../utils/addressHelp";
+import { numberProblems, settingsNumbers } from "../../../utils/companyNumbers";
+import TestNumberNote from "../../../components/TestNumberNote";
+import useCapabilities from "../../../hooks/useCapabilities";
 import { phoneInput, phoneProblem } from "../../../utils/phone-rules";
 
 const TABS = [
@@ -846,6 +849,7 @@ export default function BillingSettingsPage() {
   const sameFlatFee = Number(form.late_payment_fee_flat || 0) > 0 && Number(original?.late_payment_fee_flat || 0) === Number(form.late_payment_fee_flat || 0);
   const lateFeeCurrency = (sameFlatFee && (feeSetIn || original.base_currency)) || form.base_currency;
   const [confirmReset, setConfirmReset] = useState(false);
+  const { testOrganization } = useCapabilities();
   const [showUnsavedWarning, setShowUnsavedWarning] = useState(false);
   const [highlightedField, setHighlightedField] = useState(null);
   const [validationExpanded, setValidationExpanded] = useState(false);
@@ -1214,7 +1218,13 @@ export default function BillingSettingsPage() {
     form.billing_phone === original?.billing_phone ? {} : { country: form.country },
   );
 
+  // Item 381: the message shows while typing, and Save waits until the number is right.
+  const numbers = settingsNumbers(form, original, testOrganization);
+  const badNumbers = numberProblems(numbers);
+  const blocked = Object.keys(badNumbers).length > 0;
+
   const handleSave = async () => {
+    if (blocked) return false;
     const badPhone = billingPhoneProblem();
     if (badPhone) {
       setSaved(false);
@@ -1799,8 +1809,9 @@ export default function BillingSettingsPage() {
               return (
                 <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
                   {keys.map((k) => (
-                    <Field key={k} id={k} label={cfg[k].label} description={help[k]} error={fieldErrors[k]}>
+                    <Field key={k} id={k} label={cfg[k].label} description={help[k]} error={badNumbers[k] || fieldErrors[k]}>
                       <Input id={k} ariaLabel={cfg[k].label} value={form[k]} onChange={(e) => update(k, e.target.value)} />
+                      <TestNumberNote check={numbers[k]} />
                     </Field>
                   ))}
                 </div>
@@ -2149,8 +2160,9 @@ export default function BillingSettingsPage() {
               <Field id="tax_label" label="Tax Label" description="The name printed for tax, e.g. VAT, GST or Sales Tax.">
                 <Input id="tax_label" value={form.tax_label} onChange={(e) => update("tax_label", e.target.value)} ariaLabel="Tax label" />
               </Field>
-              <Field id="tax_number" label="Tax Registration Number" description="Printed next to the tax label on invoices.">
+              <Field id="tax_number" label="Tax Registration Number" description="Printed next to the tax label on invoices." error={badNumbers.tax_number || fieldErrors.tax_number}>
                 <Input id="tax_number" value={form.tax_number} onChange={(e) => update("tax_number", e.target.value)} ariaLabel="Tax registration number" />
+                <TestNumberNote check={numbers.tax_number} />
               </Field>
             </div>
             <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -2342,7 +2354,7 @@ export default function BillingSettingsPage() {
                 { key: "reset", label: confirmReset ? "Confirm Reset" : "Reset", icon: RotateCcw, danger: confirmReset, disabled: !hasChanges, onClick: handleReset },
               ]}
             />
-            <button onClick={handleSave} disabled={saving || !hasChanges}
+            <button onClick={handleSave} disabled={saving || !hasChanges || blocked} title={blocked ? "Correct the highlighted number first." : undefined}
               className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[var(--color-brand)] to-[var(--color-brand-700)] text-white rounded-xl text-sm font-medium hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)]/50 focus-visible:ring-offset-1">
               {saving ? <RefreshCw size={16} className="animate-spin" /> : <Save size={16} />}
               {saving ? "Saving..." : "Save Changes"}
@@ -2364,7 +2376,7 @@ export default function BillingSettingsPage() {
               <RotateCcw size={14} />
               {confirmReset ? "Confirm Reset" : "Reset"}
             </button>
-            <button onClick={handleSave} disabled={saving || !hasChanges}
+            <button onClick={handleSave} disabled={saving || !hasChanges || blocked} title={blocked ? "Correct the highlighted number first." : undefined}
               className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[var(--color-brand)] to-[var(--color-brand-700)] text-white rounded-xl text-sm font-medium hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)]/50 focus-visible:ring-offset-1">
               {saving ? <RefreshCw size={16} className="animate-spin" /> : <Save size={16} />}
               {saving ? "Saving..." : "Save Changes"}

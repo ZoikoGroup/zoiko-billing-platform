@@ -154,11 +154,11 @@ def _market(w, country, tz, tax_type, authority_code, component_code, ref, rate,
             "rate": rate_version}
 
 
-def _activate(w, entity, market, registration_valid_to=None):
+def _activate(w, entity, market, registration_valid_to=None, uk_vat="GB123456789"):
     tenant = TenantTaxService(w["db"])
     reg = approve_registration(tenant.create_registration(w["org"].id, w["maker"].id, seller_entity_id=entity.id,
                                      jurisdiction_id=market["jurisdiction"].id, tax_type_id=market["tax_type"].id,
-                                     registration_number={"AU": "51824753556"}.get(       # an ABN: invoices are checked against it
+                                     registration_number={"AU": "51824753556", "GB": uk_vat}.get(   # real check digits (item 381)
                                          market["jurisdiction"].code, f"{market['jurisdiction'].code}-REG"),
                                      valid_from=date(2020, 1, 1), valid_to=registration_valid_to))
     for cls in SERVICES:
@@ -170,7 +170,7 @@ def _activate(w, entity, market, registration_valid_to=None):
     return reg
 
 
-def build_world(db, org_code="P3B"):
+def build_world(db, org_code="P3B", uk_vat="GB123456789"):
     org = make_organization(db, code=org_code, name="Phase 3b Org")
     w = {
         "db": db, "org": org,
@@ -185,7 +185,7 @@ def build_world(db, org_code="P3B"):
     w["uk"] = LegalEntityService(db).ensure_default_entity(org.id)
     w["uk"].country_code = "GB"
     w["uk"].address_line1, w["uk"].city, w["uk"].postal_code = "1 Fixture Street", "London", "EC1A 1AA"
-    w["uk"].primary_tax_id = "GB123456789"               # what a governed UK company must print (T08)
+    w["uk"].primary_tax_id = uk_vat               # what a governed UK company must print (T08)
     w["au"] = LegalEntityService(db).create_entity(org.id, w["maker"].id, entity_code="AU1",
                                                    legal_name="Fixture AU Pty Ltd", country_code="AU")
     w["gb"] = _market(w, "GB", "Europe/London", "VAT", "GB-HMRC", "GB-VAT", "S11", "20", date(2011, 1, 4))
@@ -204,7 +204,7 @@ def build_world(db, org_code="P3B"):
     codes.publish(actor_id=w["publisher"].id, version_id=cs.id)
     db.commit()
 
-    w["uk_reg"] = _activate(w, w["uk"], w["gb"])
+    w["uk_reg"] = _activate(w, w["uk"], w["gb"], uk_vat=uk_vat)
     w["au_reg"] = _activate(w, w["au"], w["aus"])
     w["svc"] = product(w, "SVC1", "SVC")
     w["zrs"] = product(w, "ZRS1", "ZRS")

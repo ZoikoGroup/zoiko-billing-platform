@@ -8,6 +8,8 @@ import {
 } from "../../service/commercialService";
 import { getCurrencyInfo } from "../../utils/currency";
 import { phoneInput, phoneProblem, PHONE_HINT } from "../../utils/phone-rules";
+import { numberCheck } from "../../utils/companyNumbers";
+import { countryCodeOf } from "../../utils/addressHelp";
 import { checkEmail } from "../../utils/credential-rules";
 import EmailFieldError from "../../components/EmailFieldError";
 import { organizationNameError } from "../../utils/text-validation";
@@ -119,10 +121,13 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
   const emailProblem = emailChecked ? badEmail : null;
   const nameError = organizationNameError("Organization name", form.organization_name);
   const phoneError = phoneProblem(form.phone, { country: form.country });
+  // Item 381: a new organization is a real one, so a test number is refused here.
+  const taxNoError = numberCheck({ value: form.tax_no, country: countryCodeOf(form.country) }).problem;
+  const companyNoError = numberCheck({ value: form.registration_number, country: countryCodeOf(form.country), company: true }).problem;
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || taxNoError || companyNoError) return;
     setEmailChecked(true);
     if (nameError || badEmail || phoneError) {
       document.getElementById(nameError ? "new-org-name" : badEmail ? "new-org-email" : "new-org-phone")?.focus();
@@ -149,7 +154,7 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" form="create-organization-form" variant="primary" loading={busy}>
+          <Button type="submit" form="create-organization-form" variant="primary" loading={busy} disabled={Boolean(taxNoError || companyNoError)}>
             {busy ? "Creating…" : "Create"}
           </Button>
         </>
@@ -205,9 +210,10 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
         </Field>
-        <Field label="Tax No" htmlFor="new-org-tax">
+        <Field label="Tax No" htmlFor="new-org-tax" error={taxNoError}>
           <input
             id="new-org-tax"
+            aria-invalid={taxNoError ? true : undefined}
             value={form.tax_no}
             onChange={set("tax_no")}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
@@ -249,9 +255,10 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
             <button type="button" onClick={countryDefaults.retry} className="font-semibold underline">Retry</button>
           </p>
         )}
-        <Field label="Registration Number" htmlFor="new-org-registration" className="sm:col-span-2">
+        <Field label="Registration Number" htmlFor="new-org-registration" className="sm:col-span-2" error={companyNoError}>
           <input
             id="new-org-registration"
+            aria-invalid={companyNoError ? true : undefined}
             value={form.registration_number}
             onChange={set("registration_number")}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"

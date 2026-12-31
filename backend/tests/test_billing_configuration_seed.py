@@ -40,7 +40,7 @@ def _make_full_org(db):
     org.timezone = "Europe/London"
     org.fiscal_year_start = "04-06"
     org.fiscal_year_end = "04-05"
-    org.tax_no = "GB123456789"
+    org.tax_no = "GB980780684"
     org.registration_number = "08452128"
     db.commit()
     db.refresh(org)
@@ -67,7 +67,7 @@ def test_billing_configuration_seed_from_organization(db_session):
     assert config.default_currency == CurrencyCode.GBP
     assert config.home_currency == CurrencyCode.GBP
     assert config.base_currency == CurrencyCode.GBP
-    assert config.tax_number == "GB123456789"
+    assert config.tax_number == "GB980780684"
     assert config.business_registration_number == "08452128"
 
 
@@ -127,7 +127,7 @@ def test_registration_creates_billing_configuration(db_session):
         timezone="Europe/London",
         phone="+44 20 7946 0000",
         currency="GBP",
-        tax_no="GB123456789",
+        tax_no="GB980780684",
         registration_number="08452128",
         fiscal_year_start="04-06",
         fiscal_year_end="04-05",
@@ -151,7 +151,7 @@ def test_registration_creates_billing_configuration(db_session):
     assert config.postal_code == "SW1A 1AA"
     assert config.timezone == "Europe/London"
     assert config.default_currency == CurrencyCode.GBP
-    assert config.tax_number == "GB123456789"
+    assert config.tax_number == "GB980780684"
     assert config.business_registration_number == "08452128"
     assert config.fiscal_year_start == "04-06"
     assert config.fiscal_year_end == "04-05"

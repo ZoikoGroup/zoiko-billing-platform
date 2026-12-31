@@ -45,7 +45,7 @@ def test_register_enterprise_persists_full_profile(db_session):
         timezone="Europe/London",
         phone="+44 20 7946 0000",
         currency="GBP",
-        tax_no="GB123456789",
+        tax_no="GB980780684",
         registration_number="08452128",
         fiscal_year_start="04-06",
         fiscal_year_end="04-05",
@@ -66,7 +66,7 @@ def test_register_enterprise_persists_full_profile(db_session):
     assert org.timezone == "Europe/London"
     assert org.phone == "+44 20 7946 0000"
     assert org.currency == "GBP"
-    assert org.tax_no == "GB123456789"
+    assert org.tax_no == "GB980780684"
     assert org.registration_number == "08452128"
     assert org.fiscal_year_start == "04-06"
     assert org.fiscal_year_end == "04-05"

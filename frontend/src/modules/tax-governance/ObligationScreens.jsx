@@ -17,6 +17,8 @@ import RegistrationDateCheck from "./RegistrationDateCheck";
 import RegistrationCertificate from "./RegistrationCertificate";
 import { CHECK_DAY_WARNING, EFFECTIVE_DATE_HINT, effectiveDateLabel, looksLikeCheckDay } from "./registrationDate";
 import { GstinFeedback } from "./GstinInput";
+import { numberCheck, typeIsChecked } from "../../utils/companyNumbers";
+import TestNumberNote from "../../components/TestNumberNote";
 import { isIndianGstRegistration } from "./indiaGst";
 import {
   createRegistration, getActivationEffective, listActivations, listCoverage,
@@ -36,7 +38,7 @@ function useRefs(open) {
   return { jurisdictions, taxTypes };
 }
 
-function SimpleForm({ open, title, fields, onClose, onSubmit, submitLabel, description }) {
+function SimpleForm({ open, title, fields, onClose, onSubmit, submitLabel, description, problems }) {
   const base = useId();
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
@@ -49,20 +51,21 @@ function SimpleForm({ open, title, fields, onClose, onSubmit, submitLabel, descr
     catch (err) { setError(err?.message || "Couldn't save."); }
     finally { setBusy(false); }
   };
+  const wrong = problems?.(form) || {};           // shown while typing; the button waits (item 381)
   return (
-    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} title={title} icon={Plus}
+    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} title={title} icon={Plus} submitDisabled={Object.keys(wrong).length > 0}
                submitLabel={submitLabel} description={description} size="lg">
       <FormGrid>
         {fields.filter((f) => !f.hidden?.(form)).map((f) => (
-          <Field key={f.key} label={typeof f.label === "function" ? f.label(form) : f.label} htmlFor={`${base}-${f.key}`} required={f.required} hint={f.hint}>
+          <Field key={f.key} label={typeof f.label === "function" ? f.label(form) : f.label} htmlFor={`${base}-${f.key}`} required={f.required} hint={f.hint} error={wrong[f.key]}>
             {f.options ? (
               <Select id={`${base}-${f.key}`} value={form[f.key] ?? ""} onChange={set(f.key)} required={f.required}
                       placeholder="Choose…" options={typeof f.options === "function" ? f.options(form) : f.options} />
             ) : (
               <input id={`${base}-${f.key}`} type={f.type || "text"} className={FORM_CONTROL_CLASS} value={form[f.key] ?? ""}
-                     onChange={set(f.key)} required={f.required} />
+                     onChange={set(f.key)} required={f.required} aria-invalid={wrong[f.key] ? true : undefined} />
             )}
-            {f.feedback?.(form)}
+            {!wrong[f.key] && f.feedback?.(form)}
           </Field>
         ))}
       </FormGrid>
@@ -113,7 +116,10 @@ export function ObligationsScreen({ user }) {
   ];
   const done = () => { setAdding(null); setReload((n) => n + 1); };
   // India GST registrations get the same GSTIN checksum feedback as the backend applies.
-  const gstinFeedback = (form) => (isIndianGstRegistration(form.country_code, tName(Number(form.tax_type_id)))
+  const { testOrganization } = useCapabilities();
+  const numberOf = (form) => numberCheck({ value: form.registration_number, state: form.subdivision_code, testOrganization,
+                                           country: typeIsChecked(tName(Number(form.tax_type_id)), form.country_code) ? form.country_code : "" });
+  const gstinFeedback = (form) => (numberOf(form).test ? <TestNumberNote check={numberOf(form)} /> : isIndianGstRegistration(form.country_code, tName(Number(form.tax_type_id)))
     ? <GstinFeedback value={form.registration_number} /> : null);
 
   return (
@@ -190,6 +196,7 @@ export function ObligationsScreen({ user }) {
       <LoadMore list={bases} noun="legal bases" />
 
       <SimpleForm open={adding === "registration"} title="Add a registration" submitLabel="Add registration"
+                  problems={(f) => (numberOf(f).problem ? { registration_number: numberOf(f).problem } : {})}
                   description="If your organization has a Finance Approver, the registration waits for them. Without one it is used at once."
                   onClose={() => setAdding(null)}
                   fields={[

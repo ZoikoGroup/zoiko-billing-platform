@@ -149,6 +149,7 @@ _REAL_FX_METHODS = {name: getattr(_FxService, name) for name in ("_fetch_live_ra
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "real_organization_numbers: test numbers (GB123456789) are refused unless the organization is a test one (item 381).")
     config.addinivalue_line("markers", "first_invoice_email: the test lets the first-invoice email go out (item 376); it is off in every other test.")
     config.addinivalue_line(
         "markers",
@@ -198,6 +199,14 @@ def _build_openapi_on_a_big_stack():
 
     openapi._big_stack = True
     FastAPI.openapi = openapi
+
+
+@pytest.fixture(autouse=True)
+def _organizations_may_use_test_numbers(request, monkeypatch):
+    """Item 381: the made-up organizations here use the test numbers (GB123456789), so each counts as a test organization.
+    The rule itself is tested in test_company_numbers_381.py (marker `real_organization_numbers`)."""
+    if request.node.get_closest_marker("real_organization_numbers") is None:
+        monkeypatch.setattr("app.core.company_numbers.is_test_organization", lambda db, organization_id: True)
 
 
 @pytest.fixture(autouse=True)
