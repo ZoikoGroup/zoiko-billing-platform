@@ -432,6 +432,8 @@ body {
 
 /* Items 359-363: the invoice, quote and contract pages with their product picker and steps. */
 .dark .saas-page :is(.bg-brand-50, .bg-brand-100, [class*="bg-brand-50/"], .bg-blue-100, .bg-indigo-50):not([class*="dark:bg-"]) { background: var(--color-slate-800); }
+/* Icon chips drawn in their accent: a lighter mark of the same colour on navy. */
+.dark .tone-chip > svg { color: color-mix(in srgb, currentColor 50%, #fff); }
 .dark .saas-page :is(.text-brand-500, .text-brand-600, .text-brand-700, .text-brand-800, .text-indigo-700):not([class*="dark:text-"]) { color: var(--color-brand-300); }
 .dark .saas-page :is(.border-brand-100, .border-brand-200):not([class*="dark:border-"]) { border-color: var(--color-brand-700); }
 .dark .saas-page .bg-amber-100:not([class*="dark:bg-"]) { background: #451a03; }

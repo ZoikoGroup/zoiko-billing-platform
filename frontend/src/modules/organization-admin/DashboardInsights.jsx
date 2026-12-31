@@ -37,7 +37,7 @@ const Card = ({ title, subtitle, icon: Icon, tone = KPI_TONES.blue, action, chil
     <div className="mb-4 flex items-start justify-between gap-3">
       <div className="flex items-center gap-3">
         {Icon && (
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ background: tone.soft, color: tone.from }}>
+          <div className="tone-chip flex h-9 w-9 items-center justify-center rounded-lg" style={{ background: tone.soft, color: tone.from }}>
             <Icon className="h-4.5 w-4.5" strokeWidth={2.25} />
           </div>
         )}

@@ -970,7 +970,7 @@ export default function ZoikoBillingModule() {
               )}
               <div className="ml-auto">
                 <button onClick={() => navigate("/billing/settings")}
-                  className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-semibold text-[var(--color-brand)] shadow-sm ring-1 ring-slate-200 transition-all hover:text-[var(--color-brand-700)] hover:ring-brand-200">
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand shadow-sm ring-1 ring-slate-200 transition-all hover:text-[var(--color-brand-700)] hover:ring-brand-200">
                   <Settings2 size={12} /> View details
                 </button>
               </div>
@@ -1127,7 +1127,7 @@ export default function ZoikoBillingModule() {
           <div className={DASHBOARD_CHART_GRID}>
             {r.invoices && r.customers ? (
 <WidgetErrorBoundary title="Recent Invoices">
-              <ChartCard title="Recent Invoices" action={<button onClick={() => navigate("/billing/invoices")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
+              <ChartCard title="Recent Invoices" action={<button onClick={() => navigate("/billing/invoices")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-brand transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
                 <DataTable columns={invoiceColumns} minWidth={0} data={d.invoices.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/invoices/${row.id}`)} emptyTitle="No invoices yet" emptyMessage={null} emptyIcon={FileText} />
               </ChartCard>
             </WidgetErrorBoundary>
@@ -1135,7 +1135,7 @@ export default function ZoikoBillingModule() {
 
             {r.payments && r.customers ? (
 <WidgetErrorBoundary title="Recent Payments">
-              <ChartCard title="Recent Payments" action={<button onClick={() => navigate("/billing/payments")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
+              <ChartCard title="Recent Payments" action={<button onClick={() => navigate("/billing/payments")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-brand transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
                 <DataTable columns={paymentColumns} minWidth={0} data={d.payments.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/payments/${row.id}`)} emptyTitle="No payments yet" emptyMessage={null} emptyIcon={Receipt} />
               </ChartCard>
             </WidgetErrorBoundary>
@@ -1145,7 +1145,7 @@ export default function ZoikoBillingModule() {
           <div className={DASHBOARD_CHART_GRID}>
             {r.customers ? (
 <WidgetErrorBoundary title="Recent Customers">
-              <ChartCard title="Recent Customers" action={<button onClick={() => navigate("/billing/customers")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
+              <ChartCard title="Recent Customers" action={<button onClick={() => navigate("/billing/customers")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-brand transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
                 <DataTable columns={customerColumns} minWidth={0} data={d.customers.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/customers/${row.id}`)} emptyTitle="No customers yet" emptyMessage={null} emptyIcon={Users} />
               </ChartCard>
             </WidgetErrorBoundary>
@@ -1153,7 +1153,7 @@ export default function ZoikoBillingModule() {
 
             {r.expiringContracts && r.customers ? (
 <WidgetErrorBoundary title="Upcoming Renewals">
-              <ChartCard title="Upcoming Renewals" action={<button onClick={() => navigate("/billing/contracts")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
+              <ChartCard title="Upcoming Renewals" action={<button onClick={() => navigate("/billing/contracts")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-brand transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
                 <DataTable columns={renewalColumns} minWidth={0} data={d.expiringContracts.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/contracts/${row.id}`)} emptyTitle="No upcoming renewals" emptyMessage={null} emptyIcon={Clock} />
               </ChartCard>
             </WidgetErrorBoundary>
