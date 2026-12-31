@@ -314,9 +314,16 @@ def view(db: Session, organization_id: int) -> dict:
             "tax_number_from_registration": records.tax_is_registered()}
 
 
+def settings_changed(organization_id: int) -> None:
+    """After the commit: this organization's Billing Settings are read again. Kept here because tax code uses no shared cache."""
+    from app.core import cache_service
+
+    cache_service.invalidate_billing_config(organization_id)
+
+
 def choose(db: Session, organization_id: int, actor_id: int, *, version: str, choices: Dict[str, int]) -> dict:
     """Write the chosen value of each field in every place, in one commit with one audit row. `version`: the differences the person saw."""
-    from app.core import cache_service, company_numbers
+    from app.core import company_numbers
     from app.modules.billing.models import BillingAuditAction
     from app.modules.billing.services.audit_service import BillingAuditService
     from app.modules.tax import number_fill
@@ -361,5 +368,5 @@ def choose(db: Session, organization_id: int, actor_id: int, *, version: str, ch
     except Exception:
         db.rollback()
         raise
-    cache_service.invalidate_billing_config(organization_id)
+    settings_changed(organization_id)
     return view(db, organization_id)

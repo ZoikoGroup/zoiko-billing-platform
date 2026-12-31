@@ -324,7 +324,6 @@ class LegalEntityService:
         old = {k: getattr(entity, k) for k in changed}
         for k, v in changed.items():
             setattr(entity, k, v)
-        from app.core import cache_service
         from app.modules.organizations import company_details
 
         # Item 382: the organization's own company shares its details; any other company keeps its own.
@@ -339,7 +338,7 @@ class LegalEntityService:
         )
         self.db.commit()
         if also:
-            cache_service.invalidate_billing_config(organization_id)
+            company_details.settings_changed(organization_id)
         self.db.refresh(entity)
         return entity
 
