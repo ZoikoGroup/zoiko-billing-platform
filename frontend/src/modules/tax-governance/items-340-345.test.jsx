@@ -23,13 +23,13 @@ describe("340: ready to invoice", () => {
   const row = (key, required, done, more = {}) => ({ key, label: key, required, done, detail: `${key} detail`, button: `Fix ${key}`, link: `/x/${key}`, ...more });
   const logo = row("logo", false, null, { logos: [{ url: "https://api.example.com/l", uploaded: true }] });
   const item = (id, ready, rows) => ({ entity_id: id, name: `Company ${id}`, ready, blockers: ready ? 0 : 1, rows });
-  it("says what is left, links only open rows to where they are fixed, and opens the first company that needs something", async () => {
+  it("says what is left, keeps every company folded, and links only open rows to where they are fixed (340, 348)", async () => {
     m.ready.mockResolvedValue({ items: [item(1, true, [row("tax", true, true)]), item(2, false, [row("tax", true, false), row("customer", true, true), logo])] });
     at(<ReadyToInvoice />);
     const [one, two] = await screen.findAllByTestId("ready-to-invoice");
-    expect([one.open, two.open]).toEqual([false, true]);
-    expect(one).toHaveTextContent("Ready to send its first invoice");
-    expect(two).toHaveTextContent("1 thing left before the first invoice");
+    expect([one.open, two.open]).toEqual([false, false]);
+    expect(one).toHaveTextContent("Ready");
+    expect(two).toHaveTextContent("1 thing left: tax");
     expect(within(two).getByRole("link", { name: "Fix tax" })).toHaveAttribute("href", "/x/tax");
     expect(within(two).getAllByRole("link")).toHaveLength(1);
     expect(within(two).getByTestId("ready-logo")).toHaveAttribute("data-done", "true");

@@ -6,6 +6,7 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
+import { monthChange } from "../utils/insights";
 import { refundApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -172,25 +173,9 @@ export default function RefundDashboard() {
     return items;
   }, [kpis.pendingApprovalCount, kpis.processingCount, kpis.failedCount, kpis.cancelledCount]);
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (kpis.pendingApprovalCount > 0) {
-      items.push({ tone: "warning", icon: Clock, text: `${kpis.pendingApprovalCount} refund${kpis.pendingApprovalCount === 1 ? "" : "s"} awaiting approval` });
-    }
-    if (kpis.processingCount > 0) {
-      items.push({ tone: "neutral", icon: Send, text: `${kpis.processingCount} refund${kpis.processingCount === 1 ? "" : "s"} currently processing` });
-    }
-    if (kpis.failedCount + kpis.cancelledCount > 0) {
-      items.push({ tone: "down", icon: Ban, text: `${kpis.failedCount + kpis.cancelledCount} refund${kpis.failedCount + kpis.cancelledCount === 1 ? "" : "s"} failed or cancelled` });
-    }
-    if (kpis.outstandingValue > 0) {
-      items.push({ tone: "neutral", icon: Wallet, text: `${formatDisplayCurrency(kpis.outstandingValue, "—", baseCurrency)} still in flight` });
-    }
-    if (!items.length) {
-      items.push({ tone: "up", icon: CheckCircle, text: "All refunds are processed and up to date" });
-    }
-    return items;
-  }, [kpis.pendingApprovalCount, kpis.processingCount, kpis.failedCount, kpis.cancelledCount, kpis.outstandingValue, baseCurrency]);
+  const insightItems = [
+    monthChange(dashboard.monthlyTrend, { field: "total_amount", words: "refunded", format: (v) => formatDisplayCurrency(v, "—", baseCurrency), href: "/billing/refunds" }),
+  ].filter(Boolean);
 
   if (loading) {
     return (

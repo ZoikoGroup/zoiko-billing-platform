@@ -1,4 +1,7 @@
+import { useId } from "react";
+import { Link } from "react-router-dom";
 import { AlertCircle, Check, CheckCircle2, Circle, Clock, RotateCw } from "lucide-react";
+import HelpTip from "./HelpTip";
 
 /* Small, calm building blocks for SaaS-style dashboards (24 Dec 2026): StatCard, StatusPill, StepTrack, EmptyState, Skeleton.
  * Presentation only: they show what they are given and never compute or invent a value. Re-exported from billing-ui so
@@ -9,11 +12,12 @@ export function Skeleton({ className = "" }) {
 }
 
 const PILL = {
-  neutral: "bg-slate-100 text-slate-700 ring-slate-200",
-  blue: "bg-blue-50 text-blue-800 ring-blue-200",
-  green: "bg-emerald-50 text-emerald-800 ring-emerald-200",
-  amber: "bg-amber-50 text-amber-900 ring-amber-200",
-  red: "bg-red-50 text-red-800 ring-red-200",
+  // green ready, amber something to do, red blocked, neutral optional or not started, blue in progress
+  neutral: "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-600",
+  blue: "bg-blue-50 text-blue-800 ring-blue-200 dark:bg-blue-950 dark:text-blue-200 dark:ring-blue-800",
+  green: "bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-800",
+  amber: "bg-amber-50 text-amber-900 ring-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-800",
+  red: "bg-red-50 text-red-800 ring-red-200 dark:bg-red-950 dark:text-red-200 dark:ring-red-800",
 };
 
 export function StatusPill({ tone = "neutral", icon: Icon, children, title, className = "", ...rest }) {
@@ -25,11 +29,14 @@ export function StatusPill({ tone = "neutral", icon: Icon, children, title, clas
   );
 }
 
-/** One figure. `loading` shows a skeleton, `error` a small inline message with a retry button; neither breaks the page. */
-export function StatCard({ label, value, helper, loading = false, error = null, onRetry, testId }) {
+/** One figure. `help` explains it on hover or a tap; `to` makes the figure a link to its list. `loading` shows a skeleton, `error` a small inline message with a retry button; neither breaks the page. */
+export function StatCard({ label, value, helper, loading = false, error = null, onRetry, testId, help, to }) {
+  const helpId = useId();
   return (
     <div data-testid={testId} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-      <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p>
+      {help ? (
+        <div className="-my-0.5 flex flex-wrap items-center gap-x-1"><p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p><HelpTip label={label} text={help} id={helpId} /></div>
+      ) : <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p>}
       {loading ? (
         <div role="status" aria-label={`Loading ${label}`} className="mt-2 space-y-2"><Skeleton className="h-8 w-24" /><Skeleton className="h-3 w-32" /></div>
       ) : error ? (
@@ -43,7 +50,9 @@ export function StatCard({ label, value, helper, loading = false, error = null, 
         </p>
       ) : (
         <>
-          <p className="mt-1 text-[28px] font-semibold leading-tight text-slate-900 dark:text-slate-50">{value}</p>
+          <p className="mt-1 break-words text-2xl font-semibold leading-tight tabular-nums text-slate-900 sm:text-[28px] dark:text-slate-50">
+            {to ? <Link to={to} aria-label={`${label}: ${value}`} className="rounded hover:text-blue-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:hover:text-blue-200">{value}</Link> : value}
+          </p>
           {helper ? <p className="mt-1 text-[13px] text-slate-600 dark:text-slate-300">{helper}</p> : null}
         </>
       )}

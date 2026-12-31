@@ -61,10 +61,12 @@ describe("Organization Admin dashboard", () => {
     expect(screen.getByText("43")).toBeInTheDocument();
   });
 
-  it("explains that Organization Admins also manage billing when there are no Billing Admins", async () => {
+  it("starts with four numbers that open their detail, and one main button (347)", async () => {
     render(<MemoryRouter><DashboardPage /></MemoryRouter>);
-    expect(await screen.findByText("1 organization admin also manage billing")).toBeInTheDocument();
-    expect(screen.getByText("Billing Admins")).toBeInTheDocument();
+    await screen.findByText("42 active");
+    for (const key of ["outstanding", "revenue", "overdue", "customers"]) expect(screen.getByTestId(`kpi-${key}`)).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^kpi-/)).toHaveLength(4);
+    expect(screen.getByRole("link", { name: /create invoice/i })).toBeInTheDocument();
   });
 
   it("hosts the billing-activity panel and the customer table, and says so honestly when there are no customers", async () => {

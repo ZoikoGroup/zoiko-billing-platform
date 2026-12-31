@@ -4,12 +4,13 @@ import {
   FileText, Clock, AlertCircle,
   CheckCircle, RefreshCw, DollarSign, Activity,
   BarChart3, Wallet, ChevronRight, Send, Ban, Calendar, TrendingUp, TrendingDown,
-  PieChart as PieChartIcon, Users, Receipt, PlusCircle, Settings, FileClock
+  PieChart as PieChartIcon, Users, Receipt, PlusCircle, Settings
 } from "lucide-react";
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area
 } from "recharts";
+import { monthChange } from "../utils/insights";
 import { invoiceApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency, formatDisplayDate, formatCompactCurrency } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -183,29 +184,9 @@ export default function InvoiceDashboard() {
     { label: "Settings", hint: "Invoicing preferences", href: "/billing/invoices/settings", icon: Settings },
   ], []);
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (kpis.overdue > 0) {
-      items.push({
-        tone: "down", icon: AlertCircle,
-        text: `${kpis.overdue.toLocaleString()} invoice${kpis.overdue === 1 ? "" : "s"} overdue — ${formatDisplayCurrency(kpis.overdueAmount, "—", baseCurrency)}`,
-      });
-    }
-    if (kpis.draft > 0) {
-      items.push({ tone: "warning", icon: FileClock, text: `${kpis.draft.toLocaleString()} invoice${kpis.draft === 1 ? "" : "s"} still in draft` });
-    }
-    if (kpis.collectionRate > 0) {
-      items.push({
-        tone: kpis.collectionRate >= 80 ? "up" : "neutral",
-        icon: Activity,
-        text: `${kpis.collectionRate}% collection rate`,
-      });
-    }
-    if (!items.length) {
-      items.push({ tone: "up", icon: CheckCircle, text: "All invoices current — nothing overdue or in draft" });
-    }
-    return items;
-  }, [kpis.overdue, kpis.overdueAmount, kpis.draft, kpis.collectionRate, baseCurrency]);
+  const insightItems = [
+    monthChange(d.revenueTrend, { field: "revenue", words: "invoiced", format: (v) => formatDisplayCurrency(v, "—", baseCurrency), href: "/billing/invoicing/reports", good: "up" }),
+  ].filter(Boolean);
 
   // stats.status_counts.overdue reflects the full org-wide overdue count,
   // whereas d.overdueInvoices only holds the 5 records fetched for the panel

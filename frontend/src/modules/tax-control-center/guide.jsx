@@ -1,6 +1,7 @@
 import { actionsChanged, sentTo } from "../../service/myActionsService";
 import { createContext, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import HelpTip from "../../components/HelpTip";
 import { ChevronDown, HelpCircle, Lock, Search, UserCheck } from "lucide-react";
 
 import useMediaQuery, { BELOW_SM } from "../../hooks/useMediaQuery";
@@ -540,19 +541,7 @@ export const FIELD_HELP = {
   risk_tier: "How often the page is checked for changes.",
 };
 
-/** A "?" button that shows one sentence under the label. It works by mouse, touch and keyboard. */
-export function HelpTip({ label, text, id }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" title={text} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 dark:hover:bg-white/10">
-        <HelpCircle size={15} aria-hidden="true" /><span className="sr-only">What does {label} mean?</span>
-      </button>
-      <p id={id} hidden={!open} className={`w-full basis-full text-xs normal-case ${STRONG}`}>{text}</p>
-    </>
-  );
-}
+export { HelpTip };
 
 /** The kit's Field with a "?" beside the label (the button is outside the label, so the field keeps its plain name). */
 export function GuidedField({ label, htmlFor, required, error, hint, help, children, className = "" }) {

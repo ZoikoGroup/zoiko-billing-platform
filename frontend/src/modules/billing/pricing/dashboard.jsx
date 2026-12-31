@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
 import {
   DollarSign, Tag, Layers, Package, TrendingUp, BarChart3, AlertTriangle, Calendar, Globe, BadgePercent, Gauge,
-  CheckCircle, List, SlidersHorizontal, PlusCircle,
+  List, SlidersHorizontal, PlusCircle,
 } from "lucide-react";
 import {
   BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList,
 } from "recharts";
 import { Link, useNavigate } from "react-router-dom";
+import { comingUp } from "../utils/insights";
 import { pricingApi, productApi, subscriptionApi, currencyPricingApi, discountApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
 import {
@@ -217,22 +218,9 @@ export default function PricingDashboardPage() {
 
   // Business insights — derived entirely from data already fetched above
   // (plans/products/discounts), no extra API calls.
-  const insightItems = [];
-  if (upcomingExpirations.length > 0) {
-    insightItems.push({ tone: "warning", icon: Calendar, text: `${upcomingExpirations.length} pricing plan${upcomingExpirations.length === 1 ? "" : "s"} expiring within 30 days` });
-  }
-  if (expiredPlans.length > 0) {
-    insightItems.push({ tone: "down", icon: AlertTriangle, text: `${expiredPlans.length} pricing plan${expiredPlans.length === 1 ? "" : "s"} past their effective end date` });
-  }
-  if (productsWithoutPlans.length > 0) {
-    insightItems.push({ tone: "neutral", icon: Package, text: `${productsWithoutPlans.length} product${productsWithoutPlans.length === 1 ? "" : "s"} without a pricing plan` });
-  }
-  if (activeDiscounts.length > 0) {
-    insightItems.push({ tone: "up", icon: BadgePercent, text: `${activeDiscounts.length} active discount${activeDiscounts.length === 1 ? "" : "s"} in effect` });
-  }
-  if (!insightItems.length) {
-    insightItems.push({ tone: "up", icon: CheckCircle, text: "All plans active and every product has pricing coverage" });
-  }
+  const insightItems = [
+    comingUp(upcomingExpirations.length, "pricing plan ends", "pricing plans end", 30, "/billing/pricing"),
+  ].filter(Boolean);
 
   // Action Center — reuses the same expiredPlans/upcomingExpirations/productsWithoutPlans
   // arrays already derived above, just surfaced as actionable rows instead of narrative text.

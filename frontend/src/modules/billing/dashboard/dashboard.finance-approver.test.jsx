@@ -15,10 +15,10 @@ vi.mock("../../../service/billingService", () => {
   const full = { kpis: { total_revenue: 5800, collections: 3398.8, outstanding_amount: 8890, overdue_amount: 0, paid_amount: 3398.8, total_invoices: 4, monthly_growth: 0 }, monthly_revenue: [], invoice_summary: {} };
   h.audit = vi.fn(none);
   return {
-    dashboardApi: { getFull: () => Promise.resolve(full), getPaymentTrend: () => Promise.resolve({ payment_trend: [] }) },
+    dashboardApi: { getFull: () => Promise.resolve(full), getPaymentTrend: () => Promise.resolve({ payment_trend: [] }), getMonthlyRevenue: () => Promise.resolve({ monthly_revenue: [] }) },
     invoiceApi: { list: none }, paymentApi: { list: none, getTotalCollected: vi.fn() }, customerApi: { list: none },
     subscriptionApi: { listActive: none, getReporting: () => Promise.resolve(null) }, contractApi: { listActive: none, listExpiring: none },
-    collectionApi: { getAgingBuckets: none }, auditApi: { list: (...a) => h.audit(...a) }, settingsApi: { getHealth: () => Promise.resolve(null) },
+    collectionApi: { getAgingBuckets: none, getDashboardStats: () => Promise.resolve({ overdue_collected: { this_month: 4.8, last_month: 3.1 } }) }, auditApi: { list: (...a) => h.audit(...a) }, settingsApi: { getHealth: () => Promise.resolve(null) },
   };
 });
 vi.mock("../utils/CurrencyContext", () => ({ getOrgBaseCurrency: () => "", useCurrency: () => ({ baseCurrency: "INR", currencySymbol: "₹", formatCurrency: (v) => `₹${v}` }) }));
@@ -104,11 +104,16 @@ describe("item 60", () => {
 });
 
 describe("item 61", () => {
-  it("the collection rate is rounded the same way in the message and on the card", async () => {
+  it("the insight says what changed, over which period, and opens the detail (353)", async () => {
     await mount();
-    expect(await screen.findByText("Collection rate of 58.6% needs attention")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "4.8% of overdue invoices collected so far this month (up from 3.1% last month)" })).toHaveAttribute("href", "/billing/invoices?status=overdue");
+  });
+
+  it("the collection rate has one decimal on its card", async () => {
+    await mount();
+    await screen.findAllByText(/58\.6%/);
     expect(card("Collection Rate")).toHaveTextContent("58.6%");
-    expect(document.body.textContent).not.toMatch(/59%/);
+    expect(document.body.textContent).not.toMatch(/59%|needs attention/);
   });
 
   it("each card says its period, and an abbreviated amount has the full one on hover and for a screen reader", async () => {

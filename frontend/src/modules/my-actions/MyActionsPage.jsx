@@ -4,6 +4,7 @@ import { useAuth } from "../../context/AuthContext";
 import { EmptyState, PageHeader, Skeleton } from "../../components/billing-ui";
 import useMyActions from "../../hooks/useMyActions";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import { markNotificationRead } from "../../service/notificationsLive";
 
 /* My actions (item 221): one page for everything the signed-in person can decide or must do next, and what waits on somebody
  * else with who has it. It decides nothing: each button opens the item where it is decided, and the server checks it there. */
@@ -15,20 +16,23 @@ const GROUPS = [
   { key: "policy", title: "Approved by policy", hint: "Approved automatically because every condition of the policy held. Open one to look at it or take it back with a reason.", icon: CheckCircle2 },
 ];
 
-export function ActionRow({ row, primary }) {
+/** A row made of unread notifications marks them read when it is opened, like opening them from the bell. */
+const readAlerts = (row) => (row.read || []).forEach((id) => { Promise.resolve(markNotificationRead(id)).catch(() => {}); });
+
+export function ActionRow({ row, primary, onOpen }) {
   const asked = [row.who && `Asked by ${row.who}`, row.when && formatDisplayDate(row.when)].filter(Boolean).join(" · ");
   return (
-    <li data-testid={`action-${row.key}`} className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 first:border-t-0 sm:flex-row sm:items-center sm:justify-between">
+    <li data-testid={`action-${row.key}`} className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 first:border-t-0 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700">
       <div className="min-w-0">
-        <p className="break-words text-sm font-semibold text-slate-900">{row.title}</p>
-        {row.preview ? <p className="line-clamp-2 break-words text-sm text-slate-700">{row.preview}</p> : null}
-        {asked ? <p className="mt-0.5 break-words text-xs text-slate-600">{asked}</p> : null}
+        <p className="break-words text-sm font-semibold text-slate-900 dark:text-slate-50">{row.title}</p>
+        {row.preview ? <p className="line-clamp-2 break-words text-sm text-slate-700 dark:text-slate-200">{row.preview}</p> : null}
+        {asked ? <p className="mt-0.5 break-words text-xs text-slate-600 dark:text-slate-300">{asked}</p> : null}
         {row.waits_for ? <p className="mt-1 break-words text-xs font-medium text-amber-900">Waiting for: {row.waits_for}</p> : null}
         {row.note ? <p className="break-words text-xs text-slate-600">{row.note}</p> : null}
       </div>
-      <Link to={row.link} aria-label={`${row.button}: ${row.title}`}
+      <Link to={row.link} aria-label={`${row.button}: ${row.title}`} onClick={() => { readAlerts(row); onOpen?.(row); }}
         className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:min-h-9 ${
-          primary ? "bg-blue-700 text-white hover:bg-blue-800" : "border border-slate-300 bg-white text-slate-900 hover:bg-slate-50"}`}>
+          primary ? "bg-blue-700 text-white hover:bg-blue-800" : "border border-slate-300 bg-white text-slate-900 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-50 dark:hover:bg-slate-700"}`}>
         {row.button} <ArrowRight size={14} aria-hidden="true" />
       </Link>
     </li>

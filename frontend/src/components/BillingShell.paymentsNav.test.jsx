@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /* R3-8: Org Admin sidebar groups Accounting Export, Stripe (merged) and Payout Reconciliation under
- * "Payments & Integrations". org_admin sees the group; billing_admin sees no Org Admin footer, as today. */
+ * "Integrations". org_admin sees the group; billing_admin sees no Org Admin footer, as today. */
 
 vi.setConfig({ testTimeout: 30000 });
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { id: 1, email: "a@x.test" }, logout: vi.fn() }) }));
@@ -19,9 +19,9 @@ afterEach(() => cleanup());
 const side = (role, path = "/organization-admin/dashboard") =>
   render(<MemoryRouter initialEntries={[path]}><SidebarContent role={role} onNavigate={() => {}} /></MemoryRouter>);
 
-describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
+describe("Org Admin sidebar: Integrations (R3-8)", () => {
   it("the footer data has one group with the three screens and no loose duplicates", () => {
-    const group = FOOTER_NAV_ITEMS.find((i) => i.label === "Payments & Integrations");
+    const group = FOOTER_NAV_ITEMS.find((i) => i.label === "Integrations");
     expect(group.children.map((c) => [c.label, c.href])).toEqual([
       ["Accounting Export", "/organization-admin/accounting-export"],
       ["Stripe", "/organization-admin/stripe-onboarding"],
@@ -35,7 +35,7 @@ describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
 
   it("org_admin sees the group, collapsed until opened, then the three links", () => {
     side("org_admin");
-    const btn = screen.getByRole("button", { name: /Payments & Integrations/ });
+    const btn = screen.getByRole("button", { name: /^Integrations$/ });
     expect(btn).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("link", { name: /Accounting Export/ })).toBeNull();
     fireEvent.click(btn);
@@ -47,7 +47,7 @@ describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
 
   it("opens by itself on one of its pages", () => {
     side("org_admin", "/organization-admin/stripe-onboarding");
-    expect(screen.getByRole("button", { name: /Payments & Integrations/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /^Integrations$/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: /^Stripe$/ })).toBeInTheDocument();
   });
 
@@ -60,7 +60,7 @@ describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
     expect(screen.queryByRole("link", { name: /Stripe Connect/ })).toBeNull();
   });
 
-  it("billing_admin gets one Stripe entry under Payments (same screen); org_admin does not get a second one", () => {
+  it("Stripe is in one place only: Admin, for both roles (352)", () => {
     const openPayments = () => {
       const b = screen.getByRole("button", { name: /^Payments$/ });
       if (b.getAttribute("aria-expanded") !== "true") fireEvent.click(b);
@@ -69,7 +69,9 @@ describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
     };
     side("billing_admin", "/billing/payments");
     openPayments();
-    expect(screen.getByRole("link", { name: /^Stripe$/ })).toHaveAttribute("href", "/billing/payments/stripe");
+    expect(screen.queryByRole("link", { name: /^Stripe$/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
+    expect(screen.getAllByRole("link", { name: /^Stripe$/ }).map((a) => a.getAttribute("href"))).toEqual(["/billing/payments/stripe"]);
     cleanup();
     side("org_admin", "/billing/payments");
     openPayments();
@@ -78,7 +80,7 @@ describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
 
   it("billing_admin sees none of the Org Admin entries, as before", () => {
     side("billing_admin", "/billing/payments");
-    expect(screen.queryByRole("button", { name: /Payments & Integrations/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Integrations$/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Accounting Export/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /User Management/ })).toBeNull();
   });

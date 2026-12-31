@@ -327,6 +327,34 @@ body {
   color: #f1f5f9;
 }
 
+/* Dark mode for the redone pages (item 355). Elements with their own dark: class keep it. */
+.dark main:has(.saas-page) { background: #0f172a; }
+.dark .saas-page {
+  --saas-ink: #f1f5f9; --saas-ink-soft: #cbd5e1; --saas-ink-faint: #a9b6c8;
+  --saas-line: #334155; --saas-grid: #26334a; --saas-soft: #172033; --saas-card: #0f172a; --saas-link: #93c5fd;
+  color: #f1f5f9; color-scheme: dark;
+}
+.dark .saas-page :is(.bg-white, .kpi-card, .card-shadow):not([class*="dark:bg-"]) { background: #0f172a; }
+.dark .saas-page :is(.bg-slate-50, [class*="bg-slate-50/"], .bg-gray-50):not([class*="dark:bg-"]) { background: #172033; }
+.dark .saas-page :is(.bg-slate-100, .bg-slate-200, .bg-gray-100):not([class*="dark:bg-"]) { background: #334155; }
+.dark .saas-page :is(.text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800):not([class*="dark:text-"]) { color: #f1f5f9; }
+.dark .saas-page :is(.text-slate-600, .text-slate-500, .text-slate-400, .text-gray-600, .text-gray-500):not([class*="dark:text-"]) { color: #b6c2d2; }
+.dark .saas-page :is(.border, .border-b, .border-t, .divide-y > *):not([class*="dark:border-"]):not([class*="border-transparent"]) { border-color: #334155; }
+.dark .saas-page :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-brand):not([class*="dark:text-"]) { color: #93c5fd; }
+.dark .saas-page :is(.bg-red-50, .bg-rose-50):not([class*="dark:bg-"]) { background: #450a0a; }
+.dark .saas-page :is(.text-red-600, .text-red-700, .text-red-800, .text-rose-700):not([class*="dark:text-"]) { color: #fecaca; }
+.dark .saas-page .bg-amber-50:not([class*="dark:bg-"]) { background: #451a03; }
+.dark .saas-page :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900):not([class*="dark:text-"]) { color: #fde68a; }
+.dark .saas-page .bg-emerald-50:not([class*="dark:bg-"]) { background: #022c22; }
+.dark .saas-page :is(.text-emerald-600, .text-emerald-700, .text-emerald-800):not([class*="dark:text-"]) { color: #a7f3d0; }
+.dark .saas-page .bg-blue-50:not([class*="dark:bg-"]) { background: #172554; }
+.dark .saas-page :is(input, select, textarea):not([class*="dark:bg-"]):not([type="checkbox"]):not([type="radio"]) { background: #0f172a; color: #f1f5f9; border-color: #475569; }
+
+.dark .saas-page .kpi-card { border-color: #334155; }
+.recharts-pie-label-text { fill: #334155; }
+.dark .saas-page .recharts-pie-label-text { fill: #cbd5e1; }
+.saas-page .recharts-legend-item-text { color: var(--saas-ink-soft, #334155) !important; }
+
 /* Modern minimalist sidebar scrollbar (dark nav on gradient background) */
 .sidebar-nav {
   scrollbar-width: thin;
@@ -344,6 +372,13 @@ body {
 }
 .sidebar-nav::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.4);
+}
+/* Item 352: the company menu is short enough to fit; on a very low window it scrolls without a bar (or its arrows on Windows). */
+.sidebar-nav-quiet {
+  scrollbar-width: none;
+}
+.sidebar-nav-quiet::-webkit-scrollbar {
+  display: none;
 }
 /* Item 201 (Super Admin): a scrollbar that can be seen, and a fade at the bottom edge, so a menu item is never cut in half there. */
 .sidebar-nav-fade {

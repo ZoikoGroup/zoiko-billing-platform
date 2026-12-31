@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Bell, ChevronDown, User, Building, ListChecks, LogOut, Menu, X, HelpCircle } from "lucide-react";
+import { Bell, ChevronDown, User, Building, ListChecks, LogOut, Menu, X, HelpCircle, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCommandCenter } from "../context/CommandCenterContext";
 import { ROLE_LABELS } from "../config/roles";
-import ZoikoMark from "./ZoikoMark";
-import { getMyOrganization, getOrganizationDetails } from "../service/orgAdminService";
+import CompanyMark from "./CompanyMark";
+import useCompany from "../hooks/useCompany";
+import { Skeleton } from "./saas-ui";
 import NotificationBell from "./notifications/NotificationBell";
 import DisplayNameDialog from "./DisplayNameDialog";
 import MyProfileDialog from "./MyProfileDialog";
@@ -21,56 +22,24 @@ const NOTIFICATIONS_ROUTE_BY_ROLE = {
 };
 
 
-// Organization/workspace context — Plane 2 only (org_admin, billing_admin).
-// Super Admin operates across organizations, not inside one, so it never
-// renders here (see ProtectedRoute's ROLE_PATH_RULES for the same split).
-const ORG_CONTEXT_ROLES = ["org_admin", "billing_admin", "finance_approver"];
+// Item 356: the company the person works in, with its own logo and the person's role. Zoiko's staff work across companies, so they
+// have none; the product's own logo is at the top of the menu (and here only while a staff member's menu is closed on a phone).
+const HOME = { org_admin: "/organization-admin/dashboard", billing_admin: "/billing", finance_approver: "/billing/my-work", auditor: "/billing" };
 
-function OrgContext({ role }) {
-  const [org, setOrg] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const showOrgContext = ORG_CONTEXT_ROLES.includes(role);
-
-  useEffect(() => {
-    if (!showOrgContext) return;
-    let cancelled = false;
-    setLoading(true);
-    // The full company profile is for admins; a Finance Approver may read the organization's name (item 119).
-    (role === "finance_approver" ? getMyOrganization() : getOrganizationDetails())
-      .then((data) => {
-        if (!cancelled) setOrg(data);
-      })
-      .catch(() => {
-        if (!cancelled) setOrg(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showOrgContext, role]);
-
-  if (!showOrgContext) return null;
-
-  const orgName = org?.name || org?.company_name || org?.display_name || org?.organization_name || null;
-
+function CompanyIdentity({ role }) {
+  const { name, logo, loading } = useCompany();
+  const shown = name || "Your company";
   return (
-    <div className="hidden md:flex min-w-0 items-center gap-3">
-      <div className="h-7 w-px shrink-0 bg-gray-200" aria-hidden="true" />
-      <div className="min-w-0 leading-tight">
-        {loading ? (
-          <div className="h-4 w-28 animate-pulse rounded bg-gray-100" />
-        ) : (
-          <p className="truncate text-sm font-semibold text-gray-800" title={orgName || undefined}>
-            {orgName || "Organization"}
-          </p>
-        )}
-        <p className="truncate text-[11px] font-medium text-gray-500">
-          {ROLE_LABELS[role] || "Workspace"}
-        </p>
-      </div>
-    </div>
+    <Link to={HOME[role] || "/billing"} data-testid="company-identity" aria-label={loading ? "Home" : `${shown}, ${ROLE_LABELS[role] || "member"}. Go to your home page`}
+      className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg pr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 sm:gap-3">
+      {loading ? <Skeleton className="h-9 w-9 shrink-0" /> : <CompanyMark name={shown} logo={logo} />}
+      <span className="min-w-0 leading-tight">
+        {loading ? <Skeleton className="h-4 w-20 sm:w-28" /> : <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-50" title={shown}>{shown}</span>}
+        <span className="block truncate text-xs text-slate-600 dark:text-slate-300">
+          {role === "org_admin" ? <><span className="sm:hidden">Org Admin</span><span className="hidden sm:inline">{ROLE_LABELS[role]}</span></> : ROLE_LABELS[role] || "Member"}
+        </span>
+      </span>
+    </Link>
   );
 }
 
@@ -81,7 +50,7 @@ function MyActionsLink({ role }) {
   const label = mine > 0 ? `${name} (${mine} waiting for you)` : name;
   return (
     <Link to={myActionsPath(role)} aria-label={label} title={label}
-      className="relative p-3 sm:p-2 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
+      className="relative p-3 sm:p-2 rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
       <ListChecks size={20} />
       {mine > 0 && (
         <span data-testid="my-actions-badge" aria-hidden="true"
@@ -141,7 +110,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
   };
 
   return (
-    <header className={`fixed top-0 left-0 right-0 h-[65px] bg-white border-b border-gray-200 flex items-center justify-between gap-3 px-4 sm:px-6 z-50 shadow-sm transition-[left] ${sidebarCollapsed ? "lg:left-[76px]" : "lg:left-72"}`}>
+    <header className={`fixed top-0 left-0 right-0 h-[65px] bg-white border-b border-gray-200 dark:bg-slate-900 dark:border-slate-700 flex items-center justify-between gap-1 sm:gap-3 px-4 sm:px-6 z-50 shadow-sm transition-[left] ${sidebarCollapsed ? "lg:left-[76px]" : "lg:left-72"}`}>
       {/* Left: Brand + Organization/Workspace Context */}
       <div className="flex min-w-0 items-center gap-2">
         {onMenuClick && (
@@ -155,17 +124,19 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
             {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         )}
-        <Link
-          to={role === "super_admin" ? "/super-admin/dashboard" : "/billing"}
-          className="flex min-h-11 shrink-0 items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
-        >
-          <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="123" height="44" className="h-9 w-auto sm:h-11" />
-        </Link>
-        <OrgContext role={role} />
+        {role === "super_admin" ? (
+          <>
+            <Link to="/super-admin/dashboard"
+              className="flex min-h-11 shrink-0 items-center rounded-lg bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 lg:hidden">
+              <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="101" height="36" className="h-9 w-auto" />
+            </Link>
+            <span className="hidden text-sm font-semibold text-slate-900 lg:block dark:text-slate-50">Zoiko staff</span>
+          </>
+        ) : <CompanyIdentity role={role} />}
       </div>
 
       {/* Right: Actions & User Dropdown */}
-      <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+      <div className="flex shrink-0 items-center gap-0 sm:gap-4">
         {/* AI assistant launcher, at every width. It used to float at the
             bottom-right of the page, where it covered list rows, footer
             actions and "Next"/"Record Payment" buttons as pages scrolled. */}
@@ -175,9 +146,9 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
             onClick={onAssistantClick}
             aria-label="Open AI Billing Assistant"
             title="AI Billing Assistant"
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-gray-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
           >
-            <ZoikoMark size={30} rounded="rounded-md" showAccentDot />
+            <Sparkles size={20} aria-hidden="true" className="text-gray-600 dark:text-slate-300" />
           </button>
         )}
 
@@ -185,7 +156,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
         {role === "billing_admin" && (
           <Link
             to="/billing/workspace/help"
-            className="hidden sm:inline-flex p-2 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+            className="hidden sm:inline-flex p-2 rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
             aria-label="Help and documentation"
           >
             <HelpCircle size={20} />
@@ -205,7 +176,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
         ) : NOTIFICATIONS_ROUTE_BY_ROLE[role] ? (
           <Link
             to={NOTIFICATIONS_ROUTE_BY_ROLE[role]}
-            className="relative p-3 sm:p-2 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+            className="relative p-3 sm:p-2 rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
             aria-label={superAdminUnread > 0 ? `Notifications (${superAdminUnread} unread)` : "Notifications"}
             title={superAdminUnread > 0 ? `${superAdminUnread} unread notification${superAdminUnread === 1 ? "" : "s"}` : "Notifications"}
           >
@@ -240,7 +211,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
           <button
             type="button"
             onClick={() => setIsDropdownOpen((v) => !v)}
-            className="flex items-center gap-3 p-1 sm:p-1.5 rounded-lg hover:bg-gray-50 transition-colors focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+            className="flex items-center gap-3 p-1 sm:p-1.5 rounded-lg hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
             aria-haspopup="menu"
             aria-expanded={isDropdownOpen}
             aria-label="Open account menu"
@@ -252,12 +223,12 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
 
             {/* User Details & Role Badge — collapses on narrow viewports */}
             <div className="hidden flex-col items-start text-left sm:flex">
-              <span className="text-sm font-semibold text-gray-800 leading-tight">
+              <span className="text-sm font-semibold text-gray-800 dark:text-slate-50 leading-tight">
                 {labelOf(user) || "User"}
               </span>
               {/* Name with the email underneath (the sidebar footer shows name + role). */}
               {user?.email && displayNameOf(user) ? (
-                <span className="text-[11px] text-gray-500 leading-tight mt-0.5" data-testid="topbar-email">{user.email}</span>
+                <span className="text-[11px] text-gray-600 dark:text-slate-300 leading-tight mt-0.5" data-testid="topbar-email">{user.email}</span>
               ) : null}
             </div>
 

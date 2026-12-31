@@ -4,10 +4,10 @@ import { ArrowDown, ArrowUp, ArrowRight, ChevronDown, ChevronLeft, ChevronUp, Ch
 import { customerApi } from "../../service/billingService";
 import useLatestRequest from "../billing/utils/useLatestRequest";
 
-const LINE = "#E5E7EB";
-const INK = "#0F172A";
-const INK_SOFT = "#374151";
-const INK_FAINT = "#6B7280";
+const LINE = "var(--saas-line, #E5E7EB)";
+const INK = "var(--saas-ink, #0F172A)";
+const INK_SOFT = "var(--saas-ink-soft, #374151)";
+const INK_FAINT = "var(--saas-ink-faint, #5B6B80)";
 const PAGE_SIZE = 10;
 // Collapsed preview size; "View more" expands to the paginated PAGE_SIZE view.
 const PREVIEW_SIZE = 5;
@@ -30,7 +30,7 @@ const STATUS_STYLES = {
   suspended: { bg: "#FFF1F2", fg: "#BE123C", dot: "#F43F5E" },
   pending: { bg: "#FFFBEB", fg: "#B45309", dot: "#F59E0B" },
 };
-const AVATAR_COLORS = ["#2563EB", "#7C3AED", "#059669", "#D97706", "#DB2777", "#0891B2", "#4F46E5"];
+const AVATAR_COLORS = ["#2563EB", "#7C3AED", "#047857", "#B45309", "#BE185D", "#0E7490", "#4F46E5"];
 const avatarColor = (id) => AVATAR_COLORS[Math.abs(Number(id) || 0) % AVATAR_COLORS.length];
 const initialsOf = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 
@@ -91,7 +91,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight" style={{ color: INK }}>Recent Customers</h2>
-          <p className="mt-0.5 text-[12px]" style={{ color: "#94A3B8" }}>Newest active customers first. Sort by any column or search.</p>
+          <p className="mt-0.5 text-[12px]" style={{ color: "var(--saas-ink-faint, #5B6B80)" }}>Newest active customers first. Sort by any column or search.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="relative">

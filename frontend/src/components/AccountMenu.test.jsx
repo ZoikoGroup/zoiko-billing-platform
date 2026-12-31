@@ -68,6 +68,7 @@ describe("your account menu", () => {
 describe("User Management in the main menu (283)", () => {
   it("comes right after My Organization, once, and not in the footer", () => {
     show(<SidebarContent role="org_admin" />);
+    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
     const links = screen.getAllByRole("link").map((l) => l.textContent.trim());
     expect(links.filter((t) => t === "User Management")).toHaveLength(1);
     expect(links[links.indexOf("My Organization") + 1]).toBe("User Management");

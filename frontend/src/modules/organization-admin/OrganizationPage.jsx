@@ -1,13 +1,10 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 import { getOrganizationDetails, updateOrganizationDetails } from "../../service/orgAdminService";
-import { stripeConnectApi } from "../../service/billingService";
-import {
-  STRIPE_CONNECT_CALLBACK_PATH,
-  rememberStripeConnectReturnPath,
-} from "../billing/payments/stripeConnectReturn";
-import { X, CheckCircle, AlertTriangle, Copy, Check, RefreshCw, Users, UserCheck, ShieldCheck, Pencil, ExternalLink } from "lucide-react";
-import { KPI_TONES, KpiCard } from "./KpiCard";
+import { X, CheckCircle, AlertTriangle, Copy, Check, RefreshCw, ShieldCheck, Pencil, ExternalLink } from "lucide-react";
+import CompanyMark from "../../components/CompanyMark";
+import { StatCard } from "../../components/saas-ui";
 import { useAuth } from "../../context/AuthContext";
 import { ROLES } from "../../config/roles";
 import { formatDisplayDate } from "../../utils/billing-helpers";
@@ -26,8 +23,6 @@ import {
 // Palette + type match the Login page: Inter/JetBrains Mono, blue/navy primary,
 // emerald success, red danger, slate ink. See src/pages/LoginPage.jsx.
 const styles = `
-  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&display=swap');
-
   .org-dash{
     --bg:transparent;
     --glass: rgba(255,255,255,0.85);
@@ -44,7 +39,11 @@ const styles = `
     --success-soft:rgba(5,150,105,0.10);
     --danger:#DC2626;
     --danger-soft:#FEF2F2;
-    --radius:14px;
+    --radius:16px;
+    --sunk:#F8FAFC;
+    --line-soft:#F1F5F9;
+    --line-strong:#CBD5E1;
+    --field:#FFFFFF;
 
     position:relative;
     background:var(--bg);
@@ -60,10 +59,6 @@ const styles = `
      but none of the page's own box or stacking context. */
   .org-dash.org-dash-portal{ position:static; min-height:0; background:none; overflow:visible; isolation:auto; }
 
-  .org-dash .orb{ position:absolute; border-radius:50%; filter:blur(100px); z-index:0; pointer-events:none; }
-  .org-dash .orb-1{ width:560px; height:560px; top:-220px; right:-160px; background:radial-gradient(circle, rgba(37,99,235,0.08), transparent 70%); }
-  .org-dash .orb-2{ width:480px; height:480px; bottom:-200px; left:-160px; background:radial-gradient(circle, rgba(37,99,235,0.06), transparent 70%); }
-
   .org-dash .page{ position:relative; z-index:2; margin:0 auto; padding:4px 0 24px; }
 
   @keyframes org-rise{ from{ opacity:0; transform:translateY(14px);} to{ opacity:1; transform:translateY(0);} }
@@ -74,12 +69,10 @@ const styles = `
     display:flex; align-items:flex-start; justify-content:space-between; gap:20px;
     margin-bottom:20px; flex-wrap:wrap;
   }
-  .org-dash h1.title{
-    font-family:'Inter', sans-serif; font-weight:800; font-size:32px; line-height:1.2;
-    margin:0 0 10px; letter-spacing:-0.5px; color:var(--ink);
-  }
-  @media (max-width:640px){ .org-dash h1.title{ font-size:26px; } }
-  .org-dash .subtitle{ color:var(--ink-soft); font-size:15px; margin:0; max-width:520px; }
+  .org-dash h1.title{ font-weight:600; font-size:24px; line-height:1.3; margin:0 0 2px; color:var(--ink); }
+  .org-dash .org-known{ margin:-4px 0 8px; font-size:13px; color:var(--ink-soft); }
+  .org-dash .panel-words, .org-dash .panel-head > .panel-icon + div{ flex:1; min-width:0; }
+  .org-dash .subtitle{ color:var(--ink-soft); font-size:14px; margin:0; max-width:520px; }
   .org-dash .head-actions{ display:flex; gap:10px; flex:none; margin-top:2px; }
 
   .org-dash .btn{
@@ -89,36 +82,25 @@ const styles = `
     transition:transform .18s ease, box-shadow .18s ease, background .18s ease, border-color .18s ease;
     white-space:nowrap;
   }
-  .org-dash .btn:hover{ transform:translateY(-2px); }
+  .org-dash .btn:focus-visible{ outline:2px solid var(--primary); outline-offset:2px; }
   .org-dash .btn-primary{
-    background:linear-gradient(135deg, var(--primary), var(--primary-deep));
-    color:#fff; box-shadow:0 4px 16px rgba(37,99,235,0.35);
+    background:#1D4ED8; color:#fff;
   }
-  .org-dash .btn-primary:hover{ box-shadow:0 8px 22px rgba(37,99,235,0.45); }
+  .org-dash .btn-primary:hover{ background:#1E40AF; }
   .org-dash .btn-ghost{ background:var(--glass-solid); color:var(--ink-soft); border-color:var(--glass-border); border-radius:8px; }
-  .org-dash .btn-ghost:hover{ border-color:#D1D5DB; background:#F9FAFB; }
+  .org-dash .btn-ghost:hover{ border-color:var(--line-strong); background:var(--sunk); }
   .org-dash .btn[disabled]{ opacity:0.5; cursor:not-allowed; transform:none; }
 
   .org-dash .glass{
-    background:var(--glass-solid); border:1.5px solid var(--glass-border); border-radius:var(--radius);
-    box-shadow:0 1px 2px rgba(15,23,42,0.04), 0 8px 24px -12px rgba(15,23,42,0.10);
-    transition:border-color .2s ease, transform .2s ease, box-shadow .2s ease;
+    background:var(--glass-solid); border:1px solid var(--glass-border); border-radius:var(--radius);
   }
-  .org-dash .glass:hover{ border-color:#D1D5DB; }
 
   .org-dash .id-card{
     padding:22px 28px; display:flex; align-items:center; justify-content:space-between;
     gap:20px; margin:0 0 20px; flex-wrap:wrap; position:relative; overflow:hidden;
   }
   .org-dash .id-left{ display:flex; align-items:center; gap:18px; }
-  .org-dash .org-mark{
-    width:60px; height:60px; border-radius:16px; flex:none; position:relative;
-    background:linear-gradient(135deg, var(--primary), var(--primary-deep));
-    display:flex; align-items:center; justify-content:center;
-    box-shadow:0 4px 16px rgba(37,99,235,0.35);
-  }
-  .org-dash .org-mark svg{ width:27px; height:27px; }
-  .org-dash .org-name{ font-family:'Inter', sans-serif; font-weight:800; font-size:22px; margin:0 0 8px; color:var(--ink); letter-spacing:-0.3px; }
+  .org-dash .org-name{ font-weight:600; font-size:20px; margin:0 0 6px; color:var(--ink); overflow-wrap:anywhere; }
   .org-dash .org-meta{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:13px; color:var(--ink-soft); }
   .org-dash .code-tag{
     font-family:'JetBrains Mono', monospace; font-size:11.5px; letter-spacing:0.03em;
@@ -145,21 +127,6 @@ const styles = `
   .org-dash .banner-text{ font-size:13.5px; line-height:1.6; color:#7F1D1D; }
   .org-dash .banner-text b{ color:var(--danger); }
 
-  .org-dash .stat-strip{ display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; margin-bottom:20px; }
-  @media (max-width:860px){ .org-dash .stat-strip{ grid-template-columns:repeat(1, 1fr); gap:12px; } }
-  .org-dash .stat-tile{
-    padding:20px 22px; position:relative; overflow:hidden;
-    display:flex; flex-direction:column; justify-content:space-between;
-    min-height:114px;
-  }
-  .org-dash .stat-tile .glow{
-    position:absolute; width:120px; height:120px; border-radius:50%; filter:blur(44px);
-    top:-40px; right:-30px; opacity:0.18; pointer-events:none;
-  }
-  .org-dash .stat-label{ font-size:11.5px; font-weight:600; letter-spacing:0.05em; text-transform:uppercase; color:var(--ink-faint); margin:0 0 8px; }
-  .org-dash .stat-value{ font-family:'Inter', sans-serif; font-size:28px; font-weight:800; margin:0 0 6px; line-height:1.1; color:var(--ink); letter-spacing:-0.02em; }
-  .org-dash .stat-sub{ font-size:12px; color:var(--ink-soft); margin:0; line-height:1.4; }
-
   .org-dash .grid{ display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-bottom:16px; align-items:start; }
   @media (max-width:860px){ .org-dash .grid{ grid-template-columns:1fr; gap:14px; } }
 
@@ -176,28 +143,20 @@ const styles = `
   .org-dash .icon-emerald{ background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
   .org-dash .icon-indigo{ background:#EEF2FF; color:#4338CA; border:1px solid #C7D2FE; }
   .org-dash .glass.panel{ overflow:hidden; }
-  .org-dash .glass.panel:hover{ box-shadow:0 1px 2px rgba(15,23,42,0.04), 0 14px 30px -16px rgba(15,23,42,0.18); }
-  .org-dash .panel-accent{ height:3px; }
 
   /* identity card */
   .org-dash .id-card{ padding:0; display:block; }
-  .org-dash .id-banner{ height:64px; background:linear-gradient(120deg, #1D4ED8 0%, #4F46E5 45%, #7C3AED 100%); position:relative; overflow:hidden; }
-  .org-dash .id-banner::after{ content:""; position:absolute; inset:0; opacity:.14;
-    background-image:linear-gradient(rgba(255,255,255,.7) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.7) 1px, transparent 1px);
-    background-size:22px 22px; }
   .org-dash .id-body{ display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap; padding:16px 28px 22px; position:relative; }
   .org-dash .id-body .id-left{ align-items:flex-start; }
-  .org-dash .id-body .org-mark{ margin-top:-46px; border:4px solid #fff; width:72px; height:72px; border-radius:18px; font-size:28px; font-weight:800; color:#fff;
-    background:linear-gradient(135deg, #2563EB, #7C3AED); }
   .org-dash .copy-btn{
-    display:inline-flex; align-items:center; gap:4px; border:1px solid rgba(37,99,235,0.22); background:#fff; color:var(--primary-deep);
+    display:inline-flex; align-items:center; gap:4px; border:1px solid rgba(37,99,235,0.22); background:var(--field); color:var(--primary-deep);
     font-size:11px; font-weight:600; padding:3px 8px; border-radius:6px; cursor:pointer; transition:background .15s ease;
   }
   .org-dash .copy-btn:hover{ background:var(--primary-soft); }
-  .org-dash .completeness{ min-width:240px; padding:14px 16px; border-radius:12px; background:#F8FAFC; border:1px solid var(--glass-border); }
+  .org-dash .completeness{ min-width:240px; padding:14px 16px; border-radius:12px; background:var(--sunk); border:1px solid var(--glass-border); }
   .org-dash .completeness-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:12px; font-weight:600; color:var(--ink-soft); }
-  .org-dash .completeness-pct{ font-size:18px; font-weight:800; color:var(--ink); }
-  .org-dash .meter{ height:6px; border-radius:99px; background:#E2E8F0; overflow:hidden; margin:8px 0 6px; }
+  .org-dash .completeness-pct{ font-size:18px; font-weight:600; color:var(--ink); }
+  .org-dash .meter{ height:6px; border-radius:99px; background:var(--glass-border); overflow:hidden; margin:8px 0 6px; }
   .org-dash .meter > span{ display:block; height:100%; border-radius:99px; transition:width .7s ease; }
   .org-dash .completeness-hint{ font-size:12px; color:var(--ink-soft); margin:0; }
   .org-dash .link-btn{ background:none; border:none; padding:0; color:var(--primary-deep); font-weight:600; font-size:12.5px; cursor:pointer; text-decoration:underline; }
@@ -210,7 +169,6 @@ const styles = `
   .org-dash .link-btn:hover{ text-decoration:underline; }
   .org-dash .row .value a{ color:var(--primary-deep); text-decoration:none; display:inline-flex; align-items:center; gap:4px; }
   .org-dash .row .value a:hover{ text-decoration:underline; }
-  .org-dash .row:hover{ background:linear-gradient(90deg, transparent, #F8FAFC 12%, #F8FAFC 88%, transparent); }
   .org-dash .yesno{ display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:3px 10px; border-radius:100px; }
   .org-dash .yesno.on{ background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
   .org-dash .yesno.off{ background:#F1F5F9; color:#475569; border:1px solid #E2E8F0; }
@@ -218,7 +176,7 @@ const styles = `
   @media (max-width:860px){ .org-dash .stat-grid{ grid-template-columns:1fr; gap:12px; } }
 
   /* support-access switch in the edit form */
-  .org-dash .switch-row{ display:flex; align-items:flex-start; gap:12px; padding:12px 14px; border-radius:10px; border:1.5px solid var(--glass-border); background:#fff; cursor:pointer; }
+  .org-dash .switch-row{ display:flex; align-items:flex-start; gap:12px; padding:12px 14px; border-radius:10px; border:1.5px solid var(--glass-border); background:var(--field); cursor:pointer; }
   .org-dash .switch-row:hover{ border-color:#CBD5E1; }
   .org-dash .switch-row input{ position:absolute; opacity:0; width:1px; height:1px; }
   .org-dash .switch{ flex:none; width:38px; height:22px; border-radius:99px; background:#CBD5E1; position:relative; transition:background .2s ease; margin-top:1px; }
@@ -242,7 +200,7 @@ const styles = `
   .org-dash .rows{ padding:6px 24px 18px; }
   .org-dash .row{
     display:flex; align-items:center; justify-content:space-between;
-    gap:16px; padding:13px 0; border-bottom:1px solid #F3F4F6;
+    gap:16px; padding:13px 0; border-bottom:1px solid var(--line-soft);
     font-size:13.5px;
   }
   .org-dash .row .label{ flex:none; }
@@ -283,17 +241,17 @@ const styles = `
   .org-dash .form-section-title{ margin:0; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-faint); }
   .org-dash .form-field label.req::after{ content:" *"; color:var(--danger); }
   .org-dash .form-hint{ margin:6px 0 0; font-size:12px; color:var(--ink-faint); }
-  .org-dash .form-readonly{ display:flex; flex-wrap:wrap; gap:8px 18px; padding:10px 12px; border-radius:8px; background:#F9FAFB; border:1px dashed var(--glass-border); font-size:12.5px; color:var(--ink-soft); }
+  .org-dash .form-readonly{ display:flex; flex-wrap:wrap; gap:8px 18px; padding:10px 12px; border-radius:8px; background:var(--sunk); border:1px dashed var(--glass-border); font-size:12.5px; color:var(--ink-soft); }
   .org-dash .form-readonly b{ color:var(--ink); font-weight:600; }
   .org-dash .form-alert{ padding:10px 12px; border-radius:8px; background:#FEF2F2; border:1px solid #FECACA; color:#B91C1C; font-size:13px; }
-  .org-dash .form-field select{ width:100%; font-family:'Inter', sans-serif; font-size:14px; color:#111827; background:#fff; border:1.5px solid var(--glass-border); border-radius:8px; padding:11px 14px; outline:none; }
+  .org-dash .form-field select{ width:100%; font-family:'Inter', sans-serif; font-size:14px; color:var(--ink); background:var(--field); border:1.5px solid var(--glass-border); border-radius:8px; padding:11px 14px; outline:none; }
   .org-dash .form-field select:focus{ border-color:var(--primary); box-shadow:0 0 0 3px var(--primary-soft); }
   .org-dash .form-field .field-error{ margin:6px 0 0; font-size:12px; color:var(--danger); }
   .org-dash .form-field [aria-invalid="true"]{ border-color:var(--danger); }
   .org-dash .form-field label{ display:block; font-size:13px; font-weight:500; color:var(--ink-soft); margin-bottom:6px; }
   .org-dash .form-field input, .org-dash .form-field textarea{
-    width:100%; font-family:'Inter', sans-serif; font-size:14px; color:#111827;
-    background:#fff; border:1.5px solid var(--glass-border); border-radius:8px;
+    width:100%; font-family:'Inter', sans-serif; font-size:14px; color:var(--ink);
+    background:var(--field); border:1.5px solid var(--glass-border); border-radius:8px;
     padding:11px 14px; outline:none; transition:border-color .18s ease, box-shadow .18s ease;
   }
   .org-dash .form-field input:focus, .org-dash .form-field textarea:focus{
@@ -302,7 +260,7 @@ const styles = `
   .org-dash .form-field .mono{ font-family:'JetBrains Mono', monospace; font-size:13px; }
   .org-dash .modal-foot{
     display:flex; justify-content:flex-end; gap:10px; padding:16px 26px;
-    border-top:1px solid var(--glass-border); background:#F9FAFB;
+    border-top:1px solid var(--glass-border); background:var(--sunk);
   }
 
   .org-dash .toast{
@@ -320,58 +278,11 @@ const styles = `
   }
   .org-dash .toast button:hover{ background:rgba(255,255,255,0.18); }
 
-  /* ── Stripe panel ── */
   .org-dash .btn-sm{ padding:9px 16px; font-size:12.5px; border-radius:8px; }
   .org-dash .btn-danger{
     background:var(--glass-solid); color:var(--danger); border-color:rgba(220,38,38,0.35); border-radius:8px;
   }
   .org-dash .btn-danger:hover{ background:#FEF2F2; border-color:rgba(220,38,38,0.5); }
-
-  .org-dash .stripe-panel{ padding:0; margin-top:16px; overflow:hidden; }
-  .org-dash .stripe-panel-head{
-    display:flex; align-items:center; gap:12px; padding:20px 24px; border-bottom:1px solid var(--glass-border);
-    flex-wrap:wrap;
-  }
-  .org-dash .stripe-panel-title-wrap{ flex:1; min-width:200px; }
-  .org-dash .stripe-panel-actions{ display:flex; gap:8px; flex:none; }
-  .org-dash .stripe-panel-body{ padding:6px 24px 20px; }
-  .org-dash .stripe-loading{ padding:16px 0; font-size:13px; color:var(--ink-faint); }
-  .org-dash .stripe-status-summary{
-    display:flex; align-items:center; gap:10px; margin:10px 0 4px; flex-wrap:wrap;
-  }
-  .org-dash .env-tag{
-    font-size:11px; font-weight:600; padding:3px 9px; border-radius:100px;
-    background:var(--primary-soft); color:var(--primary-deep); border:1px solid rgba(37,99,235,0.22);
-  }
-  .org-dash .env-tag--live{ background:rgba(5,150,105,0.10); color:var(--success); border-color:rgba(5,150,105,0.25); }
-  .org-dash .stripe-ready-badge{
-    display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:600;
-    padding:3px 9px; border-radius:100px; background:var(--success-soft); color:var(--success);
-    border:1px solid rgba(5,150,105,0.25);
-  }
-  .org-dash .stripe-hint{
-    margin-top:10px; padding:12px 14px; border-radius:8px; font-size:13px; line-height:1.5;
-    background:var(--primary-soft); border:1px solid rgba(37,99,235,0.15); color:var(--ink-soft);
-  }
-  .org-dash .stripe-inline-error{
-    display:flex; align-items:flex-start; gap:10px; margin:12px 0 8px; padding:12px 14px;
-    border-radius:8px; background:#FEF2F2; border:1px solid #FECACA; color:#B91C1C;
-    font-size:13px; line-height:1.5;
-  }
-  .org-dash .stripe-inline-error-icon{ flex:none; margin-top:2px; color:#DC2626; }
-  .org-dash .stripe-inline-error-text{ flex:1; min-width:0; overflow-wrap:anywhere; }
-  .org-dash .stripe-inline-error-dismiss{
-    flex:none; background:transparent; border:none; color:#991B1B; cursor:pointer;
-    padding:2px; border-radius:4px; display:flex; align-items:center;
-  }
-  .org-dash .stripe-inline-error-dismiss:hover{ background:rgba(220,38,38,0.12); }
-  .org-dash .stripe-warning{
-    margin-top:10px; padding:12px 14px; border-radius:8px; font-size:13px; line-height:1.6;
-    background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.28); color:#7C2D12;
-  }
-  .org-dash .stripe-warning-title{ font-weight:700; margin-bottom:4px; color:#B45309; }
-  .org-dash .stripe-warning-item{ margin:2px 0; }
-  .org-dash .stripe-warning-btn{ margin-top:8px; }
 
   @media (max-width:640px){
     .org-dash .page{ padding:20px 16px 64px; }
@@ -381,24 +292,32 @@ const styles = `
     .org-dash .id-body{ padding:14px 16px 18px; }
     .org-dash .completeness{ width:100%; }
     .org-dash .id-left{ gap:14px; }
-    .org-dash .id-body .org-mark{ width:56px; height:56px; border-radius:14px; font-size:22px; margin-top:-40px; }
-    .org-dash .org-mark svg{ width:22px; height:22px; }
     .org-dash .org-name{ font-size:19px; }
     .org-dash .org-meta{ font-size:12px; gap:8px; }
     .org-dash .panel-head{ padding:16px; }
     .org-dash .rows{ padding:4px 16px 14px; }
     .org-dash .row{ font-size:13px; padding:11px 0; }
-    .org-dash .stripe-panel-head{ padding:16px; flex-direction:column; align-items:stretch; gap:14px; }
-    .org-dash .stripe-panel-title-wrap{ min-width:0; }
-    .org-dash .stripe-panel-actions{ width:100%; }
-    .org-dash .stripe-panel-actions .btn{ width:100%; justify-content:center; padding:11px 16px; font-size:13.5px; min-height:44px; }
-    .org-dash .stripe-panel-body{ padding:4px 16px 18px; }
     .org-dash .toast{
       left:16px; right:16px; bottom:16px; max-width:calc(100vw - 32px); justify-content:space-between;
     }
   }
+  /* Dark: the same page on other colours. */
+  .dark .org-dash{
+    --glass:#0F172A; --glass-solid:#0F172A; --glass-border:#334155; --ink:#F8FAFC; --ink-soft:#CBD5E1; --ink-faint:#B6C2D4;
+    --primary:#60A5FA; --primary-deep:#BFDBFE; --primary-soft:rgba(96,165,250,0.14); --success:#A7F3D0; --success-soft:rgba(16,185,129,0.16);
+    --danger:#FCA5A5; --danger-soft:#450A0A; --sunk:#1E293B; --line-soft:#1E293B; --line-strong:#64748B; --field:#1E293B; color-scheme:dark;
+  }
+  .dark .org-dash .status-pill, .dark .org-dash .yesno{ background:#1E293B !important; color:#E2E8F0 !important; border-color:#475569 !important; }
+  .dark .org-dash .panel-icon{ background:#1E293B; color:#BFDBFE; border-color:#334155; }
+  .dark .org-dash .not-set{ background:#451A03; color:#FDE68A; border-color:#B45309; }
+  .dark .org-dash .banner-text{ color:#FECACA; }
+  .dark .org-dash .form-alert, .dark .org-dash .discard-bar{ background:#1E293B; border-color:#B45309; color:#FDE68A; }
+  .dark .org-dash .form-note{ color:#BFDBFE; }
+  .dark .org-dash .form-warn{ color:#FDE68A; }
+  .dark .org-dash .toast-success{ background:#065F46; }
+  .dark .org-dash .toast-danger{ background:#991B1B; }
   /* Phones: nothing below 12px (kept last so it wins over the tag rules above). */
-  @media (max-width:639.98px){ .org-dash .code-tag, .org-dash .stat-label, .org-dash .env-tag, .org-dash .stripe-ready-badge{ font-size:12px; } }
+  @media (max-width:639.98px){ .org-dash .code-tag{ font-size:12px; } }
 `;
 
 const STATUS_STYLES = {
@@ -413,28 +332,6 @@ function StatusPill({ status }) {
     <span className="status-pill" style={{ background: s.bg, color: s.color, borderColor: s.border }}>
       <span className="dot" />
       {status.charAt(0).toUpperCase() + status.slice(1)}
-    </span>
-  );
-}
-
-const STRIPE_STATUS_STYLES = {
-  pending_onboarding:    { bg: "rgba(37,99,235,0.10)", color: "#1D4ED8", border: "rgba(37,99,235,0.22)" },
-  onboarding_incomplete: { bg: "rgba(245,158,11,0.10)", color: "#B45309", border: "rgba(245,158,11,0.25)" },
-  action_required:       { bg: "rgba(245,158,11,0.12)", color: "#B45309", border: "rgba(245,158,11,0.3)" },
-  active:                { bg: "rgba(5,150,105,0.10)", color: "#047857", border: "rgba(5,150,105,0.22)" },
-  restricted:            { bg: "rgba(220,38,38,0.10)", color: "#DC2626", border: "rgba(220,38,38,0.22)" },
-  disabled:              { bg: "#F3F4F6", color: "#374151", border: "#E5E7EB" },
-  disconnected:          { bg: "#F3F4F6", color: "#6B7280", border: "#E5E7EB" },
-};
-
-function StripeStatusPill({ status }) {
-  if (!status) return <span className="dim">Not connected</span>;
-  const s = STRIPE_STATUS_STYLES[status] || { bg: "#F3F4F6", color: "#374151", border: "#E5E7EB" };
-  const label = status.replace(/_/g, " ");
-  return (
-    <span className="status-pill" style={{ background: s.bg, color: s.color, borderColor: s.border }}>
-      <span className="dot" />
-      {label.charAt(0).toUpperCase() + label.slice(1)}
     </span>
   );
 }
@@ -713,14 +610,6 @@ export function validateOrgForm(form, original = null) {
   return errors;
 }
 
-const StatTile = ({ glowColor, label, value, sub, valueColor }) => (
-  <div className="kpi-card kpi-edge stat-tile" style={{ "--kpi": glowColor }}>
-    <p className="stat-label">{label}</p>
-    <p className="stat-value" style={valueColor ? { color: valueColor } : undefined}>{value}</p>
-    <p className="stat-sub">{sub}</p>
-  </div>
-);
-
 export default function OrgAdminOrganizationPage() {
   const [org, setOrg] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -738,15 +627,11 @@ export default function OrgAdminOrganizationPage() {
   const { user } = useAuth();
   // PUT /organizations/me is org-admin only; billing admins get a read-only view.
   const canEdit = user?.role === ROLES.ORG_ADMIN || user?.role === ROLES.SUPER_ADMIN;
-  const [stripe, setStripe] = useState(null);
-  const [stripeLoading, setStripeLoading] = useState(false);
-  const [stripeBusy, setStripeBusy] = useState(null);
-  const [stripeError, setStripeError] = useState(null);
   const [codeCopied, setCodeCopied] = useState(false);
 
   const copyCode = (code) => {
     if (!code) return;
-    const fail = () => setToast({ msg: "Could not copy the organization code.", type: "error" });
+    const fail = () => setToast({ msg: "Could not copy the organization ID.", type: "error" });
     const done = () => { setCodeCopied(true); setTimeout(() => setCodeCopied(false), 1800); };
     try {
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done, fail);
@@ -755,121 +640,6 @@ export default function OrgAdminOrganizationPage() {
       fail();
     }
   };
-
-  const fetchStripeStatus = () => {
-    setStripeLoading(true);
-    return stripeConnectApi.getStatus()
-      .then((data) => {
-        setStripe(data);
-      })
-      .catch((err) => {
-        // Shown inline in the Stripe card; a toast on page load duplicated it.
-        setStripeError(err?.detail || err?.message || "Failed to load Stripe status.");
-      })
-      .finally(() => setStripeLoading(false));
-  };
-
-  const refreshStripeStatus = () => {
-    setStripeBusy("sync");
-    setStripeError(null);
-    stripeConnectApi.sync()
-      .then(setStripe)
-      .then(() => setToast({ msg: "Stripe status refreshed.", type: "success" }))
-      .catch((err) => {
-        const msg = err?.detail || err?.message || "Failed to refresh Stripe status.";
-        setStripeError(msg);
-        setToast({ msg, type: "error" });
-      })
-      .finally(() => setStripeBusy(null));
-  };
-
-  const handleConnectStripe = async () => {
-    setStripeBusy("connect");
-    setStripeError(null);
-    try {
-      // Stripe only redirects to URIs registered in the Connect settings, and
-      // the one registered is the dedicated callback page. Sending this page's
-      // own URL made Stripe stop on "Invalid redirect URI". The callback page
-      // completes the exchange and returns the admin here.
-      const redirectUri = `${window.location.origin}${STRIPE_CONNECT_CALLBACK_PATH}`;
-      rememberStripeConnectReturnPath(window.location.pathname);
-      const result = await stripeConnectApi.getOnboardingUrl(redirectUri);
-      if (result?.url) {
-        window.location.href = result.url;
-        return;
-      }
-      const msg = "Stripe onboarding URL could not be generated.";
-      setStripeError(msg);
-      setToast({ msg, type: "error" });
-    } catch (err) {
-      const msg = err?.detail || err?.message || "Failed to start Stripe onboarding.";
-      setStripeError(msg);
-      setToast({ msg, type: "error" });
-    } finally {
-      setStripeBusy(null);
-    }
-  };
-
-  const handleDisconnectStripe = async () => {
-    const ok = window.confirm(
-      "Disconnect Stripe? Online payments for this organization will stop until you reconnect."
-    );
-    if (!ok) return;
-    setStripeBusy("disconnect");
-    setStripeError(null);
-    try {
-      await stripeConnectApi.disconnect();
-      await fetchStripeStatus();
-      setToast({ msg: "Stripe disconnected.", type: "success" });
-    } catch (err) {
-      const msg = err?.detail || err?.message || "Failed to disconnect Stripe.";
-      setStripeError(msg);
-      setToast({ msg, type: "error" });
-    } finally {
-      setStripeBusy(null);
-    }
-  };
-
-  // Initial Stripe status load. On return from the Stripe Connect OAuth
-  // callback (?code=&state=) the completeOAuth response IS the fresh status,
-  // so the plain GET is skipped -- running both in parallel let a slower
-  // GET (taken before the connection was saved) overwrite "connected" with
-  // a stale "not connected". If the OAuth exchange fails we fall back to
-  // the regular status GET so the card still renders.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    const state = params.get("state");
-    const errorParam = params.get("error_description") || params.get("error");
-
-    if (errorParam) {
-      const msg = `Stripe connection was not completed: ${errorParam}`;
-      setStripeError(msg);
-      setToast({ msg, type: "error" });
-      window.history.replaceState({}, document.title, window.location.pathname);
-      fetchStripeStatus();
-      return;
-    }
-
-    if (!code || !state) {
-      fetchStripeStatus();
-      return;
-    }
-    setStripeBusy("callback");
-    setStripeError(null);
-    stripeConnectApi.completeOAuth(code, state)
-      .then((status) => { setStripe(status); setToast({ msg: "Stripe connected successfully.", type: "success" }); })
-      .catch((err) => {
-        const msg = err?.detail || err?.message || "Failed to complete Stripe connection.";
-        setStripeError(msg);
-        setToast({ msg, type: "error" });
-        fetchStripeStatus();
-      })
-      .finally(() => {
-        setStripeBusy(null);
-        window.history.replaceState({}, document.title, window.location.pathname);
-      });
-  }, []);
 
   // `silent` refreshes after a save without swapping the page for the skeleton.
   const fetchOrg = ({ silent = false } = {}) => {
@@ -1003,18 +773,16 @@ export default function OrgAdminOrganizationPage() {
 
   if (loading) {
     return (
-      <div className="org-dash">
+      <div className="org-dash saas-page">
         <style>{styles}</style>
-        <div className="orb orb-1" />
-        <div className="orb orb-2" />
         <div className="page">
-          <div className="hero rise">
+          <div className="hero">
             <div>
               <div style={{ width: 180, height: 32, borderRadius: 8, background: "#E5E7EB", marginBottom: 10 }} />
               <div style={{ width: 320, height: 16, borderRadius: 6, background: "#F1F5F9" }} />
             </div>
           </div>
-          <div className="id-card glass rise" style={{ animationDelay: ".1s" }}>
+          <div className="id-card glass">
             <div className="id-left" style={{ gap: 16 }}>
               <div style={{ width: 60, height: 60, borderRadius: 16, background: "#E5E7EB" }} />
               <div>
@@ -1023,7 +791,7 @@ export default function OrgAdminOrganizationPage() {
               </div>
             </div>
           </div>
-          <div className="stat-strip rise" style={{ animationDelay: ".2s" }}>
+          <div className="stat-grid">
             {[1, 2, 3].map((i) => (
               <div key={i} style={{ flex: 1, padding: "20px 24px", borderRadius: 14, background: "#fff", border: "1.5px solid #E5E7EB" }}>
                 <div style={{ width: 80, height: 12, borderRadius: 4, background: "#F1F5F9", marginBottom: 10 }} />
@@ -1038,10 +806,8 @@ export default function OrgAdminOrganizationPage() {
 
   if (error) {
     return (
-      <div className="org-dash">
+      <div className="org-dash saas-page">
         <style>{styles}</style>
-        <div className="orb orb-1" />
-        <div className="orb orb-2" />
         <div className="page">
           <div className="banner">
             <div className="banner-icon">!</div>
@@ -1061,13 +827,14 @@ export default function OrgAdminOrganizationPage() {
   const totalCustomers = org.total_customers || 0;
   const activeCustomers = org.active_customers || 0;
   const billingAdmins = org.billing_admins || 0;
-  const activePct = totalCustomers > 0 ? Math.round((activeCustomers / totalCustomers) * 100) : null;
+  const rules = org.customer_count_rules || {};
   const currency = org.currency;
   const regDate = org.created_at ? formatDisplayDate(org.created_at) : "—";
   const profile = profileCompleteness(org);
-  const profileColor = profile.pct >= 85 ? "#059669" : profile.pct >= 50 ? "#D97706" : "#DC2626";
+  const profileColor = profile.pct >= 85 ? "#059669" : "#D97706";
+  const editCard = (field, words) => (canEdit
+    ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(field)} aria-label={`Edit ${words}`}><Pencil size={14} aria-hidden="true" /> Edit</button> : null);
   const supportApproval = Boolean(org.require_tenant_approval_for_support_access);
-  const orgInitial = (org.name || "?").trim().charAt(0).toUpperCase();
   const expectedEnd = showEdit ? expectedFiscalYearEnd(editForm.fiscal_year_start) : null;
   const typedEnd = String(editForm.fiscal_year_end || "").trim();
   const fiscalEndWarning = expectedEnd && typedEnd && typedEnd !== expectedEnd
@@ -1075,14 +842,12 @@ export default function OrgAdminOrganizationPage() {
     : null;
 
   return (
-    <div className="org-dash">
+    <div className="org-dash saas-page">
       <style>{styles}</style>
-      <div className="orb orb-1" />
-      <div className="orb orb-2" />
 
       <div className="page">
 
-        <div className="hero rise" style={{ animationDelay: ".05s" }}>
+        <div className="hero">
           <div>
             <h1 className="title">My Organization</h1>
             <p className="subtitle">A live record of your organization's identity, billing defaults and payment setup.</p>
@@ -1099,17 +864,18 @@ export default function OrgAdminOrganizationPage() {
         {/* Item 346: the company record or Billing Settings has another address */}
         <div className="mb-4 empty:hidden"><AddressCopies admin={user?.role === ROLES.ORG_ADMIN} reload={[org.address, org.city, org.postal_code, org.country].join("|")} onDone={() => fetchOrg({ silent: true })} /></div>
 
-        <div className="id-card glass rise" style={{ animationDelay: ".1s", overflow: "hidden" }}>
-          <div className="id-banner" aria-hidden="true" />
+        <div className="id-card glass">
           <div className="id-body">
             <div className="id-left">
-              <div className="org-mark" aria-hidden="true">{orgInitial}</div>
+              <CompanyMark name={org.name} logo={org.logo_url} className="h-16 w-16 text-xl" />
               <div style={{ minWidth: 0 }}>
-                <p className="org-name">{org.name}</p>
+                <p className="org-name">{org.legal_name || org.name}</p>
+                {org.legal_name && org.legal_name !== org.name ? <p className="org-known">Shown to customers as {org.name}</p> : null}
                 <div className="org-meta">
+                  <span>Organization ID</span>
                   <span className="code-tag">{org.code}</span>
                   {org.code && (
-                    <button type="button" className="copy-btn" onClick={() => copyCode(org.code)} aria-label="Copy organization code">
+                    <button type="button" className="copy-btn" onClick={() => copyCode(org.code)} aria-label="Copy organization ID">
                       {codeCopied ? <Check size={12} /> : <Copy size={12} />}
                       {codeCopied ? "Copied" : "Copy"}
                     </button>
@@ -1149,30 +915,29 @@ export default function OrgAdminOrganizationPage() {
           </div>
         </div>
 
-        <div className="stat-grid rise" style={{ animationDelay: ".2s" }}>
-          <KpiCard label="Total Customers" value={totalCustomers} supporting="Across your organization" icon={Users} tone={KPI_TONES.blue} />
-          <KpiCard label="Active Customers" value={activeCustomers}
-            supporting={activePct == null ? "No customers yet" : `${activePct}% of customer base`}
-            icon={UserCheck} tone={KPI_TONES.emerald} progress={activePct} />
-          <KpiCard label="Billing Admins" value={billingAdmins} supporting="Users with the Billing Admin role" icon={ShieldCheck} tone={KPI_TONES.violet} />
+        {/* Item 349: the same counts, by the same rules, as Home and Ready to invoice. */}
+        <div className="stat-grid">
+          <StatCard label="Customers" testId="org-total" value={totalCustomers} help={rules.total} />
+          <StatCard label="Active customers" testId="org-active" value={activeCustomers} help={rules.active} />
+          <StatCard label="Billing Admins" testId="org-admins" value={billingAdmins} />
         </div>
 
-        <div className="grid rise" style={{ animationDelay: ".25s" }}>
+        <div className="grid">
           <div className="glass panel">
-            <div className="panel-accent" style={{ background: "linear-gradient(90deg,#2563EB,#60A5FA)" }} />
             <div className="panel-head">
               <div className="panel-icon icon-blue">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
               </div>
               <div>
-                <p className="panel-title">Organization details</p>
-                <p className="panel-sub">Core identity information</p>
+                <h2 className="panel-title">Organization details</h2>
+                <p className="panel-sub">Who you are</p>
               </div>
+              {editCard("name", "company details")}
             </div>
             <div className="rows">
               <DetailRow label="Organization Name" value={org.name} />
               <DetailRow label="Legal Name" value={org.legal_name} />
-              <DetailRow label="Organization Code" value={org.code} mono />
+              <DetailRow label="Organization ID" value={org.code} mono />
               <DetailRow label="Industry" value={org.industry} />
               <DetailRow label="Organization Admin" value={org.admin_name} />
               <DetailRow label="Admin Email" value={org.admin_email} href={org.admin_email ? `mailto:${org.admin_email}` : null} />
@@ -1182,15 +947,15 @@ export default function OrgAdminOrganizationPage() {
           </div>
 
           <div className="glass panel">
-            <div className="panel-accent" style={{ background: "linear-gradient(90deg,#7C3AED,#A78BFA)" }} />
             <div className="panel-head">
               <div className="panel-icon icon-violet">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z" stroke="currentColor" strokeWidth="1.8" /><circle cx="12" cy="10" r="2.5" stroke="currentColor" strokeWidth="1.8" /></svg>
               </div>
               <div>
-                <p className="panel-title">Contact &amp; address</p>
+                <h2 className="panel-title">Contact &amp; address</h2>
                 <p className="panel-sub">How customers and Zoiko reach you</p>
               </div>
+              {editCard("email", "contact and address")}
             </div>
             <div className="rows">
               <DetailRow label="Email" value={org.email} href={org.email ? `mailto:${org.email}` : null} />
@@ -1205,15 +970,15 @@ export default function OrgAdminOrganizationPage() {
           </div>
 
           <div className="glass panel">
-            <div className="panel-accent" style={{ background: "linear-gradient(90deg,#D97706,#FBBF24)" }} />
             <div className="panel-head">
               <div className="panel-icon icon-amber">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="2" stroke="currentColor" strokeWidth="1.8" /><path d="M3 10h18" stroke="currentColor" strokeWidth="1.8" /></svg>
               </div>
               <div>
-                <p className="panel-title">Billing &amp; compliance</p>
-                <p className="panel-sub">Defaults used across invoices and subscriptions</p>
+                <h2 className="panel-title">Billing &amp; compliance</h2>
+                <p className="panel-sub">Used on new invoices and subscriptions</p>
               </div>
+              {editCard("currency", "billing and compliance")}
             </div>
             <div className="rows">
               <DetailRow label="Currency" value={currency} mono />
@@ -1238,113 +1003,19 @@ export default function OrgAdminOrganizationPage() {
           </div>
         </div>
 
-        {/* ── STRIPE PAYMENTS ── */}
-        <div className="glass stripe-panel rise" style={{ animationDelay: ".3s" }}>
-          <div className="panel-accent" style={{ background: "linear-gradient(90deg,#4F46E5,#818CF8)" }} />
-          <div className="stripe-panel-head">
-            <div className="panel-icon icon-indigo">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="2" y="5" width="20" height="14" rx="2" stroke="currentColor" strokeWidth="1.8" /><circle cx="8" cy="12" r="1.4" fill="currentColor" /><circle cx="12" cy="12" r="1.4" fill="currentColor" /><circle cx="16" cy="12" r="1.4" fill="currentColor" /></svg>
+        {/* Item 352: Stripe is managed on its own page only. */}
+        <div className="glass panel" style={{ marginBottom: 16 }}>
+          <div className="panel-head" style={{ borderBottom: "none", flexWrap: "wrap" }}>
+            <div className="panel-words">
+              <h2 className="panel-title">Card payments</h2>
+              <p className="panel-sub">Optional. Connect Stripe so customers can pay your invoices by card.</p>
             </div>
-            <div className="stripe-panel-title-wrap">
-              <p className="panel-title">Stripe Payments</p>
-              <p className="panel-sub">Connect your Stripe account to accept online invoice payments</p>
-            </div>
-            <div className="stripe-panel-actions">
-              {stripe?.connected ? (
-                <>
-                  <button className="btn btn-ghost btn-sm" onClick={refreshStripeStatus} disabled={stripeBusy === "sync"}>
-                    {stripeBusy === "sync" ? "Syncing..." : "Refresh Status"}
-                  </button>
-                  <button className="btn btn-danger btn-sm" onClick={handleDisconnectStripe} disabled={stripeBusy === "disconnect"}>
-                    {stripeBusy === "disconnect" ? "Disconnecting..." : "Disconnect"}
-                  </button>
-                </>
-              ) : (
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={handleConnectStripe}
-                  disabled={stripe?.connect_configured === false || stripeBusy === "connect" || stripeBusy === "callback"}
-                  title={stripe?.connect_configured === false ? "Online payments haven't been enabled for this platform yet — contact Zoiko support." : undefined}
-                >
-                  {stripeBusy === "connect" || stripeBusy === "callback" ? "Connecting..." : "Connect Stripe"}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="stripe-panel-body">
-            {stripeError && (
-              <div className="stripe-inline-error" role="alert">
-                <AlertTriangle className="stripe-inline-error-icon" size={16} />
-                <span className="stripe-inline-error-text">{stripeError}</span>
-                <button
-                  type="button"
-                  className="stripe-inline-error-dismiss"
-                  onClick={() => setStripeError(null)}
-                  aria-label="Dismiss error"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            )}
-
-            {stripeLoading && !stripe ? (
-              <div className="stripe-loading" role="status">Loading Stripe connection status…</div>
-            ) : (
-              <>
-                <div className="stripe-status-summary">
-                  <StripeStatusPill status={stripe?.status} />
-                  {stripe?.environment && (
-                    <span className={`env-tag ${stripe.environment === "live" ? "env-tag--live" : ""}`}>
-                      {stripe.environment === "live" ? "Live" : "Test"} mode
-                    </span>
-                  )}
-                  {stripe?.connected && (
-                    <span className="stripe-ready-badge">
-                      <CheckCircle size={12} /> Ready for payments
-                    </span>
-                  )}
-                </div>
-
-                <div className="rows">
-                  <DetailRow label="Account ID" value={stripe?.connected_account_id || "—"} mono faint={Boolean(stripe?.connected_account_id)} />
-                  <DetailRow label="Country" value={stripe?.country || "—"} mono={Boolean(stripe?.country)} />
-                  <DetailRow label="Default Currency" value={stripe?.default_currency || "—"} mono={Boolean(stripe?.default_currency)} />
-                  <DetailRow label="Charges"><span className={`yesno ${stripe?.charges_enabled ? "on" : "off"}`}>{stripe?.charges_enabled ? "Enabled" : "Disabled"}</span></DetailRow>
-                  <DetailRow label="Payouts"><span className={`yesno ${stripe?.payouts_enabled ? "on" : "off"}`}>{stripe?.payouts_enabled ? "Enabled" : "Disabled"}</span></DetailRow>
-                  {stripe?.connected_at && (
-                    <DetailRow label="Connected At" value={formatDisplayDate(stripe.connected_at)} mono />
-                  )}
-                </div>
-
-                {!stripe?.connected && (
-                  <div className="stripe-hint">
-                    {stripe?.connect_configured === false
-                      ? "Stripe Connect isn't available on this platform yet. Please contact Zoiko support to enable online card payments."
-                      : stripe?.status === "pending_onboarding" || !stripe?.status
-                      ? "Connect your Stripe account to start accepting card payments on invoices."
-                      : "Complete the remaining Stripe requirements to activate online payments."}
-                  </div>
-                )}
-
-                {(stripe?.requirements_currently_due?.length > 0 || stripe?.disabled_reason) && (
-                  <div className="stripe-warning">
-                    <p className="stripe-warning-title">Action needed</p>
-                    {stripe?.disabled_reason && <p className="stripe-warning-item">Reason: {stripe.disabled_reason}</p>}
-                    {stripe?.requirements_currently_due?.length > 0 && (
-                      <p className="stripe-warning-item">Requirements due: {stripe.requirements_currently_due.join(", ")}</p>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
+            <Link className="btn btn-ghost btn-sm" to="/organization-admin/stripe-onboarding">Open Stripe</Link>
           </div>
         </div>
 
         {/* ── EMAIL DELIVERY STATUS ── */}
-        <div className="rise" style={{ animationDelay: ".35s" }}>
-          <EmailDeliveryStatusCard />
-        </div>
+        <EmailDeliveryStatusCard />
 
       </div>
 

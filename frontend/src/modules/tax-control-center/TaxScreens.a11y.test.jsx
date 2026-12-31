@@ -197,6 +197,6 @@ describe("axe scan of the tax and compliance screens (WCAG 2.2 A/AA rules jsdom 
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "30/11/2026" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to ZoikoSuite" }));
     expect(await screen.findByText(/Export finished/)).toBeInTheDocument();
-    expect(screen.getByRole("status", { hidden: false })).toHaveTextContent(/Export finished/);
+    expect(screen.getAllByRole("status").some((s) => /Export finished/.test(s.textContent))).toBe(true);
   });
 });

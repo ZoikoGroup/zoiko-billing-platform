@@ -2,13 +2,14 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { useNavigate } from "react-router-dom";
 import {
   Receipt, FileText, CheckCircle, AlertCircle, RefreshCw, Wallet,
-  BarChart3, PieChart as PieChartIcon, Ban, Clock, Layers, PlusCircle,
-  ArrowUpRight, ArrowDownRight,
+  BarChart3, PieChart as PieChartIcon, Ban, Clock, PlusCircle,
+  
 } from "lucide-react";
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
+import { monthChange } from "../utils/insights";
 import { creditNoteApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -212,59 +213,9 @@ export default function CreditNoteDashboard() {
     value: t.total_amount,
   }));
 
-  const topType = typeData.length > 0
-    ? typeData.reduce((max, t) => (t.count > max.count ? t : max), typeData[0])
-    : null;
-
-  const latestTrendMonth = dashboard.monthlyTrend.length > 0
-    ? dashboard.monthlyTrend[dashboard.monthlyTrend.length - 1]
-    : null;
-
-  const insightItems = [];
-  if (latestTrendMonth) {
-    insightItems.push({
-      tone: "neutral",
-      icon: Wallet,
-      text: `${formatDisplayCurrency(latestTrendMonth.total_amount, "—", baseCurrency)} credited in ${latestTrendMonth.month}`,
-    });
-  }
-  if (dashboard.monthlyTrend.length >= 2) {
-    const prev = dashboard.monthlyTrend[dashboard.monthlyTrend.length - 2].total_amount || 0;
-    const curr = latestTrendMonth?.total_amount || 0;
-    if (prev !== 0) {
-      const delta = ((curr - prev) / prev) * 100;
-      const up = delta >= 0;
-      insightItems.push({
-        tone: up ? "down" : "up",
-        icon: up ? ArrowUpRight : ArrowDownRight,
-        text: `Credits ${up ? "rose" : "fell"} ${Math.abs(delta).toFixed(1)}% versus ${dashboard.monthlyTrend[dashboard.monthlyTrend.length - 2].month}`,
-      });
-    }
-  }
-  if (kpis.draftCount > 0) {
-    insightItems.push({
-      tone: "warning",
-      icon: Clock,
-      text: `${kpis.draftCount} credit note${kpis.draftCount === 1 ? "" : "s"} awaiting approval`,
-    });
-  }
-  if (topType) {
-    insightItems.push({
-      tone: "neutral",
-      icon: Layers,
-      text: `Most common type: ${topType.name || "unknown"} (${topType.count})`,
-    });
-  }
-  if (kpis.voidedCount > 0) {
-    insightItems.push({
-      tone: "down",
-      icon: Ban,
-      text: `${kpis.voidedCount} credit note${kpis.voidedCount === 1 ? "" : "s"} voided`,
-    });
-  }
-  if (!insightItems.length) {
-    insightItems.push({ tone: "up", icon: CheckCircle, text: "All credit notes processed with no outstanding action" });
-  }
+  const insightItems = [
+    monthChange(dashboard.monthlyTrend, { field: "total_amount", words: "credited", format: (v) => formatDisplayCurrency(v, "—", baseCurrency), href: "/billing/credit-notes" }),
+  ].filter(Boolean);
 
   const creditNoteQuickActions = [
     { label: "Credit Notes", hint: "Browse, create, and manage credit notes", href: "/billing/credit-notes", icon: Receipt },

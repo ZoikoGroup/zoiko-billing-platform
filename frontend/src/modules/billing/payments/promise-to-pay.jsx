@@ -1,6 +1,5 @@
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   HandCoins, History, CheckCircle, XCircle, Ban, Loader2, AlertTriangle,
 } from "lucide-react";
@@ -40,7 +39,6 @@ const LABEL_CLASS = "mb-1 block text-xs font-medium text-slate-600";
 const money = (v, currency) => formatDisplayCurrency(v, null, currency || undefined);
 
 export default function PromiseToPayPage() {
-  const navigate = useNavigate();
 
   const [promises, setPromises] = useState([]);
   const [total, setTotal] = useState(0);
@@ -314,9 +312,7 @@ export default function PromiseToPayPage() {
           onToggleFilters={() => setShowFilters(!showFilters)}
           primaryLabel="New Promise"
           onPrimary={() => { setFormError(null); setShowCreateModal(true); }}
-        >
-          <Button variant="secondary" onClick={() => navigate("/billing/collections/dashboard")}>Dashboard</Button>
-        </ListToolbar>
+        />
 
         {showFilters && (
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">

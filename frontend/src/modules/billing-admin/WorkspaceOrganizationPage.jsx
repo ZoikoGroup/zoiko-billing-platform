@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { loadGlobalBillingConfig } from "../../service/billingConfigCache";
 import { getOrganizationDetails } from "../../service/orgAdminService";
+import HelpTip from "../../components/HelpTip";
 import WorkspaceHeader from "./WorkspaceHeader";
 import { normalizeOrgName, formatFiscalYearRange } from "./workspace-format";
 import { Building2, Mail, MapPin, Landmark, CalendarDays, Coins, FileText, ShieldCheck, Loader2, Users, ArrowRight, ScrollText } from "lucide-react";
@@ -31,11 +32,11 @@ function Card({ title, icon: Icon, children }) {
   );
 }
 
-function StatTile({ label, value, sub }) {
+function StatTile({ label, value, sub, help }) {
   return (
     <div className="kpi-card kpi-edge p-4">
       <p className="text-2xl font-bold text-slate-800">{value}</p>
-      <p className="text-[11px] font-medium text-slate-500 mt-1">{label}</p>
+      <div className="mt-1 flex flex-wrap items-center gap-x-1 text-[11px] font-medium text-slate-600">{label}{help && <HelpTip text={help} label={label} id={`help-${label.replace(/\s/g, "-")}`} />}</div>
       {sub && <p className="text-[10px] text-slate-500 mt-0.5">{sub}</p>}
     </div>
   );
@@ -138,8 +139,8 @@ export default function WorkspaceOrganizationPage() {
       </div>
 
       <div className="grid grid-cols-3 gap-4 mb-6">
-        <StatTile label="Total Customers" value={totalCustomers} />
-        <StatTile label="Active Customers" value={activeCustomers} sub={totalCustomers > 0 ? `${Math.round((activeCustomers / totalCustomers) * 100)}%` : undefined} />
+        <StatTile label="Total customers" value={totalCustomers} help={org?.customer_count_rules?.total} />
+        <StatTile label="Active customers" value={activeCustomers} help={org?.customer_count_rules?.active} sub={totalCustomers > 0 ? `${Math.round((activeCustomers / totalCustomers) * 100)}%` : undefined} />
         <StatTile label="Billing Admins" value={billingAdmins} />
       </div>
 

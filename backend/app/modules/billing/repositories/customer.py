@@ -20,6 +20,23 @@ def over_credit_limit_conditions() -> List[Any]:
     ]
 
 
+def active_customer_clauses(organization_id: int) -> list:
+    """Item 349: the one rule for an active customer. Every count and every list of active customers uses it."""
+    from app.modules.billing.models import CustomerStatus
+
+    return [BillingCustomer.organization_id == organization_id, BillingCustomer.deleted_at.is_(None),
+            BillingCustomer.status == CustomerStatus.ACTIVE, BillingCustomer.is_active == True]  # noqa: E712
+
+
+#: The same three counts in words, for the hint on every screen that shows one of them.
+CUSTOMER_COUNT_RULES = {
+    "total": "Every customer you have, except deleted ones.",
+    "active": "Customers with the status Active. Inactive, suspended and closed customers are not counted.",
+    "billable": "Active customers this company can bill now. One that another of your companies bills, or that has no confirmed tax "
+                "address while tax is automatic, is not counted.",
+}
+
+
 def customer_counts(db, organization_id: int) -> Dict[str, int]:
     """The single definition of the customer counts every dashboard shows
     (Customers dashboard, billing overview, Organization Admin): total =

@@ -18,25 +18,20 @@ import { NAV_SECTIONS, SidebarContent } from "./BillingShell";
 const order = (label) => NAV_SECTIONS.find((s) => s.label === label).children.map((c) => c.label);
 
 describe("sidebar order (BUG-60)", () => {
-  it.each(NAV_SECTIONS.map((s) => [s.label, s]))("%s starts with its dashboard", (_label, section) => {
+  it.each(NAV_SECTIONS.filter((s) => s.label !== "Payments").map((s) => [s.label, s]))("%s starts with its dashboard", (_label, section) => {
     expect(section.children[0].label).toMatch(/(Dashboard|Tax overview)$/);
   });
 
   it.each([
-    ["Payments", "Payment Dashboard", "Payment List"],
-    ["Payments", "Collections Dashboard", "Receivables & Collections"],
-    ["Payments", "Refund Dashboard", "Refunds"],
-    ["Payments", "Write-off Dashboard", "Write-offs"],
     ["Invoicing", "Credit Note Dashboard", "Credit Notes"],
   ])("%s: %s comes just before %s", (section, dashboard, list) => {
     const labels = order(section);
     expect(labels.indexOf(list) - labels.indexOf(dashboard)).toBe(1);
   });
 
-  it("shows Payment Dashboard above Payment List on screen", () => {
-    render(<MemoryRouter initialEntries={["/billing/payments"]}><SidebarContent role="org_admin" onNavigate={() => {}} /></MemoryRouter>);
-    const dashboard = screen.getByRole("link", { name: "Payment Dashboard" });
-    const list = screen.getByRole("link", { name: "Payment List" });
-    expect(dashboard.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it("Payments has 9 entries; its dashboards are tabs of their lists (352)", () => {
+    expect(order("Payments")).toEqual(["Payment List", "Receivables", "Credits", "Refunds", "Write-offs", "Disputes", "Dunning", "Reports", "Settings"]);
+    render(<MemoryRouter initialEntries={["/billing/refunds?tab=dashboard"]}><SidebarContent role="org_admin" onNavigate={() => {}} /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "Refunds" })).toHaveAttribute("aria-current", "page");
   });
 });

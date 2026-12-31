@@ -8,11 +8,11 @@ from typing import List, Optional
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.modules.tax import country_setup as cs, number_check
+from app.modules.tax import company_name, country_setup as cs, number_check
 from app.modules.tax.enums import EntityTaxRegime, RegistrationStatus, VerificationStatus
 
 ENTITIES, REGISTRATIONS = "/billing/tax/governance/entities", "/billing/tax/governance/registrations"
-_NO_NAME = {"", "na", "n/a", "n.a.", "none", "null", "-", "--", "tbd"}          # typed only to get past a form
+_NO_NAME = company_name.PLACEHOLDERS                                            # typed only to get past a form
 CERTIFICATE = {"GB": "VAT certificate", "AU": "GST registration notice"}
 
 
@@ -122,21 +122,30 @@ def _tax(db: Session, e, automatic: bool) -> tuple:
 
 
 def _customers(db: Session, e, automatic: bool, billed: dict) -> tuple:
-    """(done, detail, button)"""
+    """(done, detail, button, counts). Item 349: the active customers are the ones every other screen counts, and the sentence says
+    why some of them can't be billed by this company."""
     from app.modules.billing.models import BillingCustomer as C
+    from app.modules.billing.repositories.customer import active_customer_clauses
     from app.modules.tax.models import CustomerTaxAddress as A
 
-    ids = [i for (i,) in db.query(C.id).filter(C.organization_id == e.organization_id, C.deleted_at.is_(None), C.is_active.is_(True))
-           if billed["customers"].get(i) != cs.OTHER]
-    if not ids:
-        return False, "This company has no customer to bill yet.", "Add a customer"
+    active = [i for (i,) in db.query(C.id).filter(*active_customer_clauses(e.organization_id))]
+    ids = [i for i in active if billed["customers"].get(i) != cs.OTHER]
+    ready = ids
     if automatic:
         placed = {i for (i,) in db.query(A.customer_id).filter(A.organization_id == e.organization_id, A.superseded_at.is_(None), A.country_code.isnot(None))}
-        ready = sum(1 for i in ids if i in placed)
-        if not ready:
-            return False, "No customer has a confirmed tax address, so tax can't be worked out.", "Confirm an address"
-        return True, f"{_some(ready, 'customer is', 'customers are')} ready to be billed.", None
-    return True, f"{_some(len(ids), 'customer', 'customers')} to bill.", None
+        ready = [i for i in ids if i in placed]
+    counts = {"active": len(active), "billable": len(ready), "other_company": len(active) - len(ids), "no_address": len(ids) - len(ready)}
+    if not ids:
+        return False, "This company has no customer to bill yet.", "Add a customer", counts
+    if not ready:
+        return False, "No customer has a confirmed tax address, so tax can't be worked out.", "Confirm an address", counts
+    if len(ready) == len(active):
+        said = f"{_some(len(active), 'active customer', 'active customers')}, ready to be billed."
+    else:
+        why = [f"{counts['other_company']} billed by another of your companies" if counts["other_company"] else "",
+               f"{counts['no_address']} without a confirmed tax address" if counts["no_address"] else ""]
+        said = f"{len(ready)} of {len(active)} active customers can be billed by this company ({', '.join(w for w in why if w)})."
+    return True, said, None, counts
 
 
 def _emails(e, config) -> tuple:
@@ -157,7 +166,31 @@ def _logos(db: Session, organization_id: int, config) -> list:
     return [{"url": url, "uploaded": token_of(url) is not None}] if url else []
 
 
-def _company(db: Session, e, config) -> dict:
+def _cards(db: Session, organization_id: int) -> tuple:
+    """(done, detail, button). Item 354: optional, invoices can also be paid by bank transfer. From our own record, Stripe isn't asked."""
+    from app.modules.billing.models import IntegrationConnectionStatus as S, StripeConnectedAccount as A
+    from app.modules.billing.services.stripe_connect_service import _resolve_environment
+
+    a = db.query(A).filter(A.organization_id == organization_id, A.environment == _resolve_environment()).first()
+    if a is None or a.status == S.DISCONNECTED:
+        return False, "Connect Stripe if customers should be able to pay by card.", "Set up card payments"
+    if a.status == S.ACTIVE and a.charges_enabled:
+        return True, "Customers can pay by card.", None
+    if not a.requirements_currently_due and "pending_verification" in (a.disabled_reason or ""):
+        return False, "Stripe is checking your company details. Nothing to do now.", "See the status"
+    return False, "Stripe still needs something from you before customers can pay by card.", "Finish the Stripe setup"
+
+
+def _invoiced(db: Session, e) -> bool:
+    """Did this company send an invoice already? One without a seller belongs to the default company."""
+    from app.modules.billing.models import Invoice as I, InvoiceStatus
+
+    seller = or_(I.seller_entity_id == e.id, I.seller_entity_id.is_(None)) if e.is_default else I.seller_entity_id == e.id
+    return db.query(I.id).filter(I.organization_id == e.organization_id, I.deleted_at.is_(None), seller,
+                                 I.status.notin_([InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED])).first() is not None
+
+
+def _company(db: Session, e, config, organization_name=None) -> dict:
     from app.modules.tax.product_tax_info import is_automatic
     from app.modules.tax.registration_date import confirmed_at, same_as_check_day
 
@@ -167,7 +200,9 @@ def _company(db: Session, e, config) -> dict:
     rows: List[dict] = []
 
     def add(key, label, required, done, detail, button=None, link=None, **more):
-        rows.append({"key": key, "label": label, "required": required, "done": done, "detail": detail, "link": link,
+        # waiting: somebody else has it, or a date has to come; there is nothing to do for whoever reads the list.
+        waiting = done is False and any(w in detail for w in (" waits for ", " wait for ", " starts on ", "Nothing to do now"))
+        rows.append({"key": key, "waiting": waiting, "label": label, "required": required, "done": done, "detail": detail, "link": link,
                      "button": button or "Open", **more})
 
     add("details", "Company details", True, *_details(e, automatic), "Complete the details", ENTITIES)
@@ -178,7 +213,7 @@ def _company(db: Session, e, config) -> dict:
         "/billing/products" if button == "Add a product" else _setup(e, 5) or "/billing/tax/governance/classification")
     done, detail, button, link = _tax(db, e, automatic)
     add("tax", "Tax is set up", True, done, detail, button, link)
-    done, detail, button = _customers(db, e, automatic, billed)
+    done, detail, button, counts = _customers(db, e, automatic, billed)
     add("customer", "A customer to bill", True, done, detail, button,
         _setup(e, 6) or "/billing/tax/governance/customers" if button == "Confirm an address" else "/billing/customers")
 
@@ -196,17 +231,23 @@ def _company(db: Session, e, config) -> dict:
     add("date", "Registration date confirmed", False, sure is not None, said, "Check the date", REGISTRATIONS)
     logos = _logos(db, e.organization_id, config)
     add("logo", "Logo loads", False, None if logos else False, "" if logos else "Your invoices have no logo yet.", "Upload your logo", "/billing/settings", logos=logos)
+    add("cards", "Card payments", False, *_cards(db, e.organization_id), "/organization-admin/stripe-onboarding")
     left = sum(1 for r in rows if r["required"] and not r["done"])
-    return {"entity_id": e.id, "name": e.legal_name if _text(e.legal_name).lower() not in _NO_NAME else e.entity_code, "country_code": e.country_code,
-            "is_default": bool(e.is_default), "ready": left == 0, "blockers": left, "rows": rows}
+    return {"entity_id": e.id, "name": company_name.shown(e, organization_name), "country_code": e.country_code,
+            "is_default": bool(e.is_default), "test": company_name.is_test(e), "ready": left == 0, "blockers": left,
+            "invoiced": _invoiced(db, e), "customers": counts, "rows": rows}
 
 
 def build(db: Session, organization_id: int, entity_id: Optional[int] = None) -> dict:
     from app.modules.billing.models import BillingConfiguration
+    from app.modules.billing.repositories.customer import CUSTOMER_COUNT_RULES
+    from app.modules.organizations.models import Organization
     from app.modules.tax.models import SellerLegalEntity as E
 
     q = db.query(E).filter(E.organization_id == organization_id, E.is_active.is_(True))
     if entity_id is not None:
         q = q.filter(E.id == entity_id)
     config = db.query(BillingConfiguration).filter(BillingConfiguration.organization_id == organization_id).first()
-    return {"items": [_company(db, e, config) for e in q.order_by(E.is_default.desc(), E.id)]}
+    org_name = db.query(Organization.organization_name).filter(Organization.id == organization_id).scalar()
+    items = [_company(db, e, config, org_name) for e in q.order_by(E.is_default.desc(), E.id)]
+    return {"items": items, "customer_count_rules": CUSTOMER_COUNT_RULES}

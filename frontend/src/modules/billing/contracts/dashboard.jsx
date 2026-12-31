@@ -9,6 +9,7 @@ import {
   PieChart, Pie, Cell, BarChart, Bar, AreaChart, Area, Line, XAxis, YAxis,
   CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from "recharts";
+import { comingUp } from "../utils/insights";
 import { contractApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency, formatCompactCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -223,22 +224,9 @@ export default function ContractDashboardPage() {
       .filter((d) => d.value > 0);
   }, [contracts, summary]);
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (expiringContracts.length > 0) {
-      items.push({ tone: "warning", icon: Clock, text: `${expiringContracts.length} contract${expiringContracts.length === 1 ? "" : "s"} expire soon` });
-    }
-    if (kpis.retentionRate != null) {
-      items.push({ tone: kpis.retentionRate >= 80 ? "up" : "neutral", icon: Percent, text: `${kpis.retentionRate.toFixed(1)}% retention rate` });
-    }
-    if (kpis.renewals > 0) {
-      items.push({ tone: "neutral", icon: RotateCcw, text: `${kpis.renewals} active contract${kpis.renewals === 1 ? "" : "s"} set to auto-renew` });
-    }
-    if (!items.length) {
-      items.push({ tone: "up", icon: CheckCircle, text: "No contracts need attention right now" });
-    }
-    return items;
-  }, [expiringContracts.length, kpis.retentionRate, kpis.renewals]);
+  const insightItems = [
+    comingUp(expiringContracts.length, "contract ends", "contracts end", 30, "/billing/contracts?expiring=30&all_dates=1"),
+  ].filter(Boolean);
 
   const contractQuickActions = useMemo(() => [
     { label: "New Contract", hint: "Draft a contract for a customer", href: "/billing/contracts/create", icon: PlusCircle },
