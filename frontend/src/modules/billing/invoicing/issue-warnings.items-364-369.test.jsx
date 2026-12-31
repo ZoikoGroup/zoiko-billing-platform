@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { api } from "../../../service/api";
+import { getIssueWarnings } from "../../tax-governance/smartHelpService";
 import { realName } from "../../../utils/companyLabel";
 import { readyWords } from "../../tax-governance/ReadyToInvoice";
 import InvoicePDFPreview from "./invoice-pdf-preview";
@@ -19,6 +21,13 @@ describe("Before an invoice is issued (items 365 to 367)", () => {
     expect(screen.getByRole("link", { name: "Add the billing email" })).toHaveAttribute("href", "/billing/settings");
     rerender(<MemoryRouter><IssueWarnings items={[]} /></MemoryRouter>);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("the wizard asks the address the server has", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValue({ items: WARNINGS });
+    expect(await getIssueWarnings(2, [1, 0])).toEqual(WARNINGS);
+    expect(get).toHaveBeenCalledWith("/billing/invoices/issue-warnings?seller_entity_id=2&product_id=1&product_id=0");
+    get.mockRestore();
   });
 
   it.each([["NA", ""], ["n/a", ""], ["Test", ""], ["Your company", ""], ["AB", ""], [null, ""], ["IBM", "IBM"], ["Test Kitchen", "Test Kitchen"]])(

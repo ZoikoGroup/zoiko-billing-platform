@@ -119,8 +119,6 @@ def test_365_the_column_shows_a_real_code_or_a_dash(world, group, printed):
 
 
 def test_365_a_line_typed_without_a_product_is_warned_about_too(world):
-    from app.modules.billing.services import issue_warnings
-
     org, e, inv, p = world["make"]("IN", group="998314", contact_email="in@example.com")
     assert issue_warnings.before_saving(world["db"], org.id, e.id, [p.id]) == []
     for by_hand in ([p.id, 0], [None]):
@@ -151,6 +149,24 @@ def test_365_a_code_is_never_cut_inside_a_word(code, lines):
     got, size = line_codes.fit(code, width)
     assert "".join(got) == code and all(stringWidth(g, "Helvetica", size) <= width + 0.1 for g in got)
     assert got == lines if lines else all(g.endswith("-") for g in got[:-1])
+
+
+def test_the_wizard_asks_the_address_the_server_has(world):
+    """The address in smartHelpService.js (its own test checks that side)."""
+    from fastapi.testclient import TestClient
+
+    from app.core.dependencies import get_current_user
+    from app.database import get_db
+    from app.main import app
+
+    org, e, _, p = world["make"]("IN", legal_name="NA", display_name=None)
+    user = make_org_admin(world["db"], org.id)
+    app.dependency_overrides.update({get_db: lambda: world["db"], get_current_user: lambda: user})
+    try:
+        r = TestClient(app).get("/billing/invoices/issue-warnings", params={"seller_entity_id": e.id, "product_id": [p.id, 0]})
+    finally:
+        app.dependency_overrides.pop(get_db), app.dependency_overrides.pop(get_current_user)
+    assert r.status_code == 200 and [w["key"] for w in r.json()["items"]] == ["name", "hsn", "reply"], r.text
 
 
 def test_365_no_warning_outside_india(world):

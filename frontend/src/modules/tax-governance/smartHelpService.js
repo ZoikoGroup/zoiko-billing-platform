@@ -15,7 +15,7 @@ export const getIssueWarnings = (seller_entity_id, product_ids = []) => Promise.
   const q = new URLSearchParams();
   if (seller_entity_id) q.set("seller_entity_id", seller_entity_id);
   product_ids.slice(0, 200).forEach((id) => q.append("product_id", id));
-  return api.get(`/api/v1/billing/invoices/issue-warnings?${q}`);
+  return api.get(`/billing/invoices/issue-warnings?${q}`);
 }).then((r) => r?.items || []);
 /** Item 251: the first invoice of each company that moved to automatic tax. */
 export const getFirstInvoice = () => Promise.resolve().then(() => api.get(`${T}/first-invoice`));

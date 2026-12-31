@@ -45,7 +45,7 @@ for (const view of VIEWS) {
       await ctx.addInitScript((dark) => localStorage.setItem("zoiko-billing-dark-mode", String(dark)), theme === "dark");
       const page = await ctx.newPage();
       await page.goto(`${WEB}${view.path}`);
-      await page.locator("h1, h2").first().waitFor({ timeout: 25_000 });
+      await page.locator("h1:visible, h2:visible, main button:visible").first().waitFor({ timeout: 25_000 });
       await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => {});
       await view.open(page);
       if (NEW && !view.part) {
