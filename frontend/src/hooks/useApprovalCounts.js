@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { getApprovalCounts } from "../service/approvalsService";
 
@@ -8,13 +8,16 @@ import { getApprovalCounts } from "../service/approvalsService";
 export default function useApprovalCounts(enabled) {
   const { pathname } = useLocation();
   const [total, setTotal] = useState(null);
+  const shown = useRef(false);                               // an answer that comes after the page has closed is ignored
+  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
 
   const load = useCallback(() => {
     if (!enabled) return Promise.resolve();
+    const show = (n) => { if (shown.current) setTotal(n); };
     return Promise.resolve()
       .then(() => getApprovalCounts())
-      .then((c) => setTotal(typeof c?.waiting_for_me === "number" ? c.waiting_for_me : typeof c?.total === "number" ? c.total : null))
-      .catch(() => setTotal(null));
+      .then((c) => show(typeof c?.waiting_for_me === "number" ? c.waiting_for_me : typeof c?.total === "number" ? c.total : null))
+      .catch(() => show(null));
   }, [enabled]);
 
   useEffect(() => { load(); }, [load, pathname]);
