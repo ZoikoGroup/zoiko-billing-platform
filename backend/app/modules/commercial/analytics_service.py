@@ -27,7 +27,7 @@ from typing import Any, Dict
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.modules.commercial.entitlement_resolver import resolve_entitlement
+from app.modules.commercial.entitlement_resolver import plan_entitlement_value, resolve_entitlement
 from app.modules.commercial.enums import (
     CommercialSubscriptionStatus,
     SubscriptionChangeDirection,
@@ -335,7 +335,12 @@ class CommercialEntitlementAnalyticsService:
                 except Exception:  # noqa: BLE001
                     continue
                 snapshot_entry = (snapshot.values or {}).get(key)
-                snapshot_value = snapshot_entry.get("value") if snapshot_entry else None
+                snapshot_value = (
+                    plan_entitlement_value(
+                        snapshot_entry.get("value"), spec["value_type"], bool(snapshot_entry.get("is_contracted")),
+                    )
+                    if snapshot_entry else None
+                )
                 if resolved.source_level in (3,):
                     continue  # an active override legitimately isn't reflected in the plan-derived snapshot
                 if snapshot_value != resolved.value:

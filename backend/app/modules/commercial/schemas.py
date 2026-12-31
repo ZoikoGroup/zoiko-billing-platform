@@ -403,6 +403,45 @@ class CommercialOverrideListResponse(BaseModel):
     total: int
 
 
+class ContractFeatureOffRequest(BaseModel):
+    """Item 350: ask for one contract feature to be set to No."""
+
+    reason: str = Field(..., min_length=10, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def _real_reason(cls, value: str) -> str:
+        if len(value.strip()) < 10:
+            raise ValueError("Write a reason of at least 10 characters.")
+        return value.strip()
+
+
+class ContractFeatureChange(BaseModel):
+    id: int
+    status: CommercialOverrideStatus
+    included: bool
+    reason: str
+    requested_by_me: bool = False
+    created_at: Optional[datetime] = None
+
+
+class ContractFeature(BaseModel):
+    entitlement_definition_id: int
+    key: str
+    label: str
+    included: bool
+    checked: bool
+    source: str
+    change: Optional[ContractFeatureChange] = None
+
+
+class ContractFeaturesResponse(BaseModel):
+    organization_id: int
+    is_contract: bool
+    plan_name: Optional[str] = None
+    features: list[ContractFeature]
+
+
 class CommercialOverrideRevokeRequest(BaseModel):
     reason: str = Field(..., min_length=1, max_length=2000)
 

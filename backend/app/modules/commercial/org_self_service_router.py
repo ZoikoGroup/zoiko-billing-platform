@@ -399,8 +399,9 @@ def get_org_plan_limits(
 ):
     """The full resolved entitlement set (all catalog keys) for the caller's
     own organization, so the subscription page can show plan limits even for
-    keys that have no UsageCounter row yet. A null value means the entitlement
-    is contract-governed (Enterprise). Per-key resolution fails OPEN to an
+    keys that have no UsageCounter row yet. A null value means a limit is
+    contract-governed (Enterprise); a feature a contract leaves blank reads
+    true, the same answer the access check gives (item 350). Per-key resolution fails OPEN to an
     omitted row, never a 500 (§14).
 
     `current_usage` is the live count for limits the platform can measure

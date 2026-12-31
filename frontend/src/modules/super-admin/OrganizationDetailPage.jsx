@@ -26,6 +26,7 @@ import {
 } from "../../service/commercialService";
 import CopySetupDialog from "./CopySetupDialog";
 import OrgAdmins from "./OrgAdmins";
+import ContractFeatures from "./ContractFeatures";
 import DeleteOrganizationModal, { canDeleteOrganization } from "./DeleteOrganizationModal";
 import { PageHeader, DataTable, Modal, Field, Select, Button } from "../../components/billing-ui";
 import { StatusBadge, ErrorState, PageSkeleton, EmptyState, SuccessMessage } from "../../components/billing-shared";
@@ -763,6 +764,10 @@ export default function OrganizationDetailPage() {
             )}
           </SectionCard>
         </div>
+
+        <SectionCard icon={ShieldCheck} title="Contract features" subtitle="On a contract, everything is included unless it is set to No">
+          <ContractFeatures organizationId={organizationId} orgName={orgName} />
+        </SectionCard>
 
         <SectionCard icon={KeyRound} title="Entitlements" subtitle="Read-only view from the current open subscription's plan">
           {entitlements.plan ? (

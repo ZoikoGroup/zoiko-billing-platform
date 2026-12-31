@@ -43,8 +43,8 @@ describe("B13 Zoiko Subscription", () => {
       m.role = role;
       m.sub.mockResolvedValue(ACTIVE);
       renderPage();
-      expect(await screen.findByText("No invoices yet")).toBeInTheDocument();
-      expect(screen.getByText("No payments yet")).toBeInTheDocument();
+      expect(await screen.findByText("No invoices yet.")).toBeInTheDocument();
+      expect(screen.getByText("No payments yet.")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^pay\b/i })).toBeNull();
     });
 

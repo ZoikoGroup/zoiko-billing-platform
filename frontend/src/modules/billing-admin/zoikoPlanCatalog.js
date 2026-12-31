@@ -70,7 +70,7 @@ export const PLAN_CATALOG = {
   },
   enterprise: {
     name: "Enterprise",
-    tagline: "Contract-based; limits set in your order form",
+    tagline: "Price and limits agreed in a contract",
     price: null,
     maxUsers: null,
     limits: {},

@@ -40,6 +40,8 @@ from app.modules.commercial.schemas import (
     CommercialOverrideListResponse,
     CommercialOverrideResponse,
     CommercialOverrideRevokeRequest,
+    ContractFeatureOffRequest,
+    ContractFeaturesResponse,
     CommercialPlanCreate,
     CommercialPlanVersionUpdate,
     PlanEntitlementSet,
@@ -2084,6 +2086,57 @@ def withdraw_commercial_override(
     db.commit()
     db.refresh(override)
     return _override_payload(override)
+
+
+# ── Contract features (item 350) ────────────────────────────────────────────
+# A contract's features in one list, and "set to No" for one of them. The
+# change is a normal override, so a different Super Admin still approves it.
+
+def _organization_or_404(db: Session, organization_id: int) -> Organization:
+    from app.core.exceptions import NotFoundException
+
+    org = db.query(Organization).filter(Organization.id == organization_id).first()
+    if org is None:
+        raise NotFoundException("Organization", "id")
+    return org
+
+
+@router.get("/organizations/{organization_id}/contract-features", response_model=ContractFeaturesResponse)
+def get_contract_features(
+    organization_id: int,
+    current_user=Depends(get_current_super_admin),
+    db: Session = Depends(get_db),
+):
+    from app.modules.commercial.contract_features import list_contract_features
+
+    _organization_or_404(db, organization_id)
+    return list_contract_features(db, organization_id, viewer_id=current_user.id)
+
+
+@router.post(
+    "/organizations/{organization_id}/contract-features/{entitlement_definition_id}/set-no",
+    response_model=ContractFeaturesResponse,
+)
+def request_contract_feature_off(
+    organization_id: int,
+    entitlement_definition_id: int,
+    data: ContractFeatureOffRequest,
+    current_user=Depends(get_current_super_admin),
+    db: Session = Depends(get_db),
+):
+    from app.core.exceptions import BadRequestException
+    from app.modules.commercial.contract_features import list_contract_features, request_feature_off
+
+    _organization_or_404(db, organization_id)
+    try:
+        request_feature_off(
+            db, organization_id=organization_id, entitlement_definition_id=entitlement_definition_id,
+            reason=data.reason, actor_id=current_user.id,
+        )
+    except ValueError as exc:
+        raise BadRequestException(str(exc))
+    db.commit()
+    return list_contract_features(db, organization_id, viewer_id=current_user.id)
 
 
 # ── Usage diagnostics (ZB-COM-ENT-001 Part 3 §16) ───────────────────────────

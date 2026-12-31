@@ -154,6 +154,7 @@ class CommercialOverrideService:
             entity_type="CommercialOverride",
             entity_id=override.id,
             organization_id=override.organization_id,
+            new_values=_override_snapshot(override),
             reason=reason,
             correlation_id=f"commercial_override:{override.id}",
         )

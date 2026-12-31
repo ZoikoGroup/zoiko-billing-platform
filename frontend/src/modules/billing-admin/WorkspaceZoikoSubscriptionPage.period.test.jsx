@@ -49,7 +49,7 @@ const renderPage = async (payload) => {
   platformSelfServiceApi.getPlanLimits.mockResolvedValue({ entitlements: [] });
   platformSelfServiceApi.getAvailablePlans.mockResolvedValue({ plans: PLANS });
   render(<MemoryRouter><WorkspaceZoikoSubscriptionPage /></MemoryRouter>);
-  await screen.findByText("Current Period Start");
+  await screen.findByText("Period started");
 };
 
 beforeEach(() => vi.clearAllMocks());
@@ -63,7 +63,7 @@ describe("Zoiko Subscription page", () => {
       payments: [{ id: 1, payment_number: "PPAY-1", status: "cleared", amount: "149.00", currency: "USD",
                    payment_method: "card", created_at: "2026-12-02T10:00:00" }],
     }));
-    expect(screen.getByText("Current Period End").parentElement).toHaveTextContent(/2027|Jan/);
+    expect(screen.getByText("Period ends").parentElement).toHaveTextContent(/2027|Jan/);
     expect(screen.queryByText(/billing dates have not been set up/i)).toBeNull();
     const invoices = screen.getByText("Invoices from Zoiko").closest("div.bg-white");
     expect(within(invoices).getByText("Total")).toBeInTheDocument();
@@ -89,6 +89,6 @@ describe("Zoiko Subscription page", () => {
     await renderPage(base({}));
     await waitFor(() => expect(screen.getAllByText(/Upgrade/i).length).toBeGreaterThan(0));
     expect(screen.queryByText(/To move to a different plan, contact your Zoiko representative/i)).toBeNull();
-    expect(screen.getByText(/Prices are shown in USD\./)).toBeInTheDocument();
+    expect(screen.getByText(/in USD, billed monthly/)).toBeInTheDocument();
   });
 });
