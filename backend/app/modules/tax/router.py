@@ -85,7 +85,7 @@ from app.modules.tax.tenant_tax_service import (
 from app.modules.billing.utils.pdf_response import pdf_response as _pdf_response
 from app.modules.tax.legal_entity_service import LegalEntityService
 from app.modules.tax.schemas import (
-    CheckedAddressRequest, CheckedNameRequest,
+    AddressCopyRequest, CheckedAddressRequest, CheckedNameRequest,
     SellerLegalEntityCreate,
     SellerLegalEntityListResponse,
     SellerLegalEntityResponse,
@@ -224,13 +224,29 @@ def use_checked_name(entity_id: int, data: CheckedNameRequest, db: Session = Dep
 
 
 @router.post("/legal-entities/{entity_id}/use-checked-address", response_model=SellerLegalEntityResponse,
-             summary="Use the address as HMRC shows it (item 342): the normal edit, with a reason and an audit row; issued invoices never change",
+             summary="Use the address as HMRC shows it (item 342): the normal edit, with a reason and an audit row; an issued invoice keeps its amounts and tax",
              dependencies=[Depends(get_current_org_admin)])
 def use_checked_address(entity_id: int, data: CheckedAddressRequest, db: Session = Depends(get_db),
                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     from app.modules.tax import number_check
 
     return number_check.use_checked_address(db, organization_id, current_user.id, entity_id, **data.model_dump())
+
+
+@router.get("/address-copies", summary="Where the organization's address differs from its default company's (item 346). Read only")
+def list_address_copies(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import address_copies
+
+    return address_copies.view(db, organization_id)
+
+
+@router.post("/address-copies", dependencies=[Depends(get_current_org_admin)],
+             summary="Copy the company's address to My Organization or Billing Settings (item 346): one place, with an audit row")
+def copy_address(data: AddressCopyRequest, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                 current_user=Depends(get_current_user)):
+    from app.modules.tax import address_copies
+
+    return address_copies.copy(db, organization_id, current_user.id, **data.model_dump())
 
 
 @router.get("/ready-to-invoice", summary="Can each company send its first invoice? What is missing and where to fix it (item 340). Read only")

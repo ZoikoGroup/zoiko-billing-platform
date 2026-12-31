@@ -29,7 +29,7 @@ function UseAddress({ entity, offer, onClose, onDone }) {
   );
   return (
     <FormModal open onClose={onClose} onSubmit={submit} busy={busy} error={error} title={`Address of ${entity.legal_name}`} submitLabel="Update the company address"
-      description="Check the fields, then save. New invoices print this address. Invoices already issued stay as they are.">
+      description="Check the fields, then save. Invoices print this address. An issued invoice keeps its amounts and tax, but its PDF shows the new address when it is opened again.">
       <dl className="mb-4 space-y-2 text-sm text-slate-800">
         <div><dt className="font-semibold">{offer.place} shows</dt><dd className="break-words">{offer.address}</dd></div>
         <div><dt className="font-semibold">The company has now</dt><dd className="break-words">{offer.ours || "No address"}</dd></div>
