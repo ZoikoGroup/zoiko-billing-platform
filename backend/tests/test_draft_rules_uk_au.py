@@ -72,7 +72,9 @@ def test_only_the_review_routes_import_the_review_module():
     # Items 237 and 243: they only read who signed, for the staff's draft form and go/no-go record ...
     assert importers == {"registry_router.py", "rule_pack_signoff.py", "gate_fill.py", "go_no_go.py"}, importers
     # ... and only the staff routes reach them, never a calculation.
-    for helper, routes in {"gate_fill": {"launch_router.py", "registry_router.py"}, "go_no_go": {"certification_router.py"}}.items():
+    for helper, routes in {"gate_fill": {"launch_router.py", "registry_router.py"}, "go_no_go": {"certification_router.py", "reason_help_rest.py"},
+                           # Item 380: a suggested sentence for the staff's go/no-go reason box; it reads the gate, it signs nothing.
+                           "reason_help_rest": {"reason_help.py", "reason_help_router.py"}}.items():
         users = {p.name for p in APP.rglob("*.py") if p.name != f"{helper}.py"
                  and re.search(rf"^\s*(from|import)\b.*\b{helper}\b", p.read_text(encoding="utf-8", errors="ignore"), re.M)}
         assert users == routes, (helper, users)
