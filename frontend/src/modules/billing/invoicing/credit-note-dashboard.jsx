@@ -22,6 +22,7 @@ import {
 } from "../../../components/billing-shared";
 import { Button, StatGroup } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
 const CREDIT_NOTE_CRUMBS = [
   { label: "Billing", href: "/billing" },
@@ -29,7 +30,7 @@ const CREDIT_NOTE_CRUMBS = [
   { label: "Credit Notes" },
 ];
 
-const CHART_COLORS = ["var(--color-accent-invoicing)", "#10b981", "#f59e0b", "#ef4444", "#3b82f6", "#ec4899", "#FF9B4D", "#06b6d4"];
+const CHART_COLORS = CHART_SERIES;
 const CARD_GRADIENTS = [
   "from-brand to-brand-hover",
   "from-emerald-500 to-green-500",
@@ -40,12 +41,12 @@ const CARD_GRADIENTS = [
 ];
 
 const STATUS_COLORS = {
-  draft: "#6b7280",
-  approved: "#6366f1",
-  issued: "#3b82f6",
-  partially_applied: "#f59e0b",
-  fully_applied: "#10b981",
-  voided: "#ef4444",
+  draft: "var(--color-status-idle)",
+  approved: "var(--color-chart-5)",
+  issued: "var(--color-chart-1)",
+  partially_applied: "var(--color-status-action)",
+  fully_applied: "var(--color-status-ready)",
+  voided: "var(--color-status-overdue)",
 };
 
 export default function CreditNoteDashboard() {
@@ -170,7 +171,7 @@ export default function CreditNoteDashboard() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading credit note dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading credit note dashboard">
         <DashboardHeader title="Credit Note Dashboard" subtitle="Credit note issuance, application, and outstanding balances" icon={Receipt} iconGradient="from-[var(--color-accent-invoicing)] to-[var(--color-accent-invoicing-hover)]" crumbs={CREDIT_NOTE_CRUMBS} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
@@ -185,7 +186,7 @@ export default function CreditNoteDashboard() {
 
   if (error && !dashboard.stats) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader title="Credit Note Dashboard" subtitle="Credit note issuance, application, and outstanding balances" icon={Receipt} iconGradient="from-[var(--color-accent-invoicing)] to-[var(--color-accent-invoicing-hover)]" crumbs={CREDIT_NOTE_CRUMBS} />
         <div className="flex flex-col items-center justify-center py-20">
           <div className="h-16 w-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-4">
@@ -194,7 +195,7 @@ export default function CreditNoteDashboard() {
           <h3 className="text-xl font-bold text-slate-800 mb-2">Something went wrong</h3>
           <p className="text-slate-600 mb-6 text-center max-w-md">{error}</p>
           <button onClick={handleRefresh}
-            className="px-6 py-3 bg-gradient-to-r from-[var(--color-accent-invoicing)] to-[var(--color-accent-invoicing-hover)] text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
+            className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
             <RefreshCw size={18} /> Try Again
           </button>
         </div>
@@ -203,7 +204,7 @@ export default function CreditNoteDashboard() {
   }
 
   const statusData = (dashboard.statusDist.length > 0
-    ? dashboard.statusDist.map((s) => ({ name: (s.status || "").replace(/_/g, " "), value: s.count, color: STATUS_COLORS[s.status] || "var(--color-accent-invoicing)" }))
+    ? dashboard.statusDist.map((s) => ({ name: (s.status || "").replace(/_/g, " "), value: s.count, color: STATUS_COLORS[s.status] || "var(--color-chart-1)" }))
     : []
   ).filter((s) => s.value > 0);
 
@@ -224,7 +225,7 @@ export default function CreditNoteDashboard() {
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader
         title="Credit Note Dashboard"
         subtitle="Credit note issuance, application, and outstanding balances."
@@ -252,7 +253,7 @@ export default function CreditNoteDashboard() {
 
       <StatGroup title="More Metrics">
         <EnterpriseStatCard title="Total Value" value={Number(kpis.totalValue)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[0]} sparkline={dashboard.monthlyTrend.map((m) => m.total_amount)} href="/billing/credit-notes" />
-        <EnterpriseStatCard title="Outstanding Credits" value={Number(kpis.outstandingCredits)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[4]} href="/billing/credit-notes?status=issued,partially_applied" />
+        <EnterpriseStatCard title="Outstanding Credits" value={Number(kpis.outstandingCredits)} currency={baseCurrency} icon={Wallet} color={"from-brand to-brand-hover"} href="/billing/credit-notes?status=issued,partially_applied" />
         <EnterpriseStatCard title="Voided" value={kpis.voidedCount.toLocaleString()} icon={Ban} color={CARD_GRADIENTS[5]} href="/billing/credit-notes?status=voided" />
       </StatGroup>
 
@@ -281,11 +282,11 @@ export default function CreditNoteDashboard() {
             {typeData.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={typeData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Bar dataKey="count" name="Count" fill="var(--color-accent-invoicing)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" name="Count" fill="var(--color-chart-1)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
@@ -303,15 +304,15 @@ export default function CreditNoteDashboard() {
                 <AreaChart data={dashboard.monthlyTrend}>
                   <defs>
                     <linearGradient id="cnTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#DC2626" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#DC2626" stopOpacity={0} />
+                      <stop offset="5%" stopColor="var(--color-status-overdue)" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="var(--color-status-overdue)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Area type="monotone" dataKey="total_amount" name="Total Amount" stroke="#DC2626" strokeWidth={2} fill="url(#cnTrendGrad)" />
+                  <Area type="monotone" dataKey="total_amount" name="Total Amount" stroke="var(--color-status-overdue)" strokeWidth={2} fill="url(#cnTrendGrad)" />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (

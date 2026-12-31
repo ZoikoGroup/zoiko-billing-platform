@@ -16,20 +16,20 @@ import { RANGE_PRESETS, DEFAULT_PRESET, resolvePreset, validateCustomRange } fro
 import { KPI_TONES, KpiCard, KpiCardSkeleton } from "./KpiCard";
 import { parseInstant } from "../../utils/billing-helpers";
 
-const LINE = "var(--saas-line, #E2E8F0)";
-const GRID = "var(--saas-grid, #EEF2F7)";
-const INK = "var(--saas-ink, #0F172A)";
-const INK_SOFT = "var(--saas-ink-soft, #475569)";
-const INK_FAINT = "var(--saas-ink-faint, #5B6B80)";
+const LINE = "var(--saas-line, var(--color-slate-200))";
+const GRID = "var(--saas-grid, var(--color-chart-grid))";
+const INK = "var(--saas-ink, var(--color-slate-900))";
+const INK_SOFT = "var(--saas-ink-soft, var(--color-slate-600))";
+const INK_FAINT = "var(--saas-ink-faint, var(--color-slate-600))";
 const STATUS_COLORS = {
-  paid: "#059669", sent: "#2563EB", partially_paid: "#0EA5E9", overdue: "#DC2626", draft: "#94A3B8",
-  cancelled: "#64748B", void: "#64748B", refunded: "#D97706", written_off: "#7C3AED",
+  paid: "var(--color-emerald-600)", sent: "var(--color-chart-1)", partially_paid: "var(--color-chart-2)", overdue: "var(--color-red-600)", draft: "var(--color-status-muted)",
+  cancelled: "var(--color-slate-500)", void: "var(--color-slate-500)", refunded: "var(--color-chart-4)", written_off: "var(--color-chart-5)",
 };
 const AXIS_TICK = { fontSize: 10.5, fill: INK_FAINT };
 const TOOLTIP_PROPS = {
   contentStyle: { borderRadius: 10, border: `1px solid ${LINE}`, boxShadow: "0 10px 24px -12px rgba(15,23,42,0.25)", fontSize: 12, padding: "8px 10px" },
   labelStyle: { color: INK, fontWeight: 700, marginBottom: 4 },
-  cursor: { stroke: "#CBD5E1", strokeDasharray: "4 4" },
+  cursor: { stroke: "var(--color-slate-300)", strokeDasharray: "4 4" },
 };
 
 const Card = ({ title, subtitle, icon: Icon, tone = KPI_TONES.blue, action, children, testId, className = "" }) => (
@@ -53,7 +53,7 @@ const Card = ({ title, subtitle, icon: Icon, tone = KPI_TONES.blue, action, chil
 );
 
 const Empty = ({ text, icon: Icon = Activity }) => (
-  <div className="flex h-[230px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-xs" style={{ color: INK_FAINT, borderColor: LINE, background: "var(--saas-soft, #FAFBFC)" }}>
+  <div className="flex h-[230px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-xs" style={{ color: INK_FAINT, borderColor: LINE, background: "var(--saas-soft, var(--color-slate-50))" }}>
     <Icon className="h-5 w-5" />
     {text}
   </div>
@@ -137,11 +137,11 @@ export default function DashboardInsights() {
   const firstLoad = loading && !data;
 
   const periodKpis = [
-    { label: "Billed in period", value: k ? money(k.billed) : "—", sub: "Invoices issued", icon: Receipt, tone: KPI_TONES.indigo, path: "/billing/invoices" },
+    { label: "Billed in period", value: k ? money(k.billed) : "—", sub: "Invoices issued", icon: Receipt, tone: KPI_TONES.violet, path: "/billing/invoices" },
     { label: "Collected in period", value: k ? money(k.collected) : "—", sub: "Cleared payments", icon: BadgeCheck, tone: KPI_TONES.emerald, path: "/billing/payments",
       progress: collectedPct, progressLabel: "Collected of billed" },
     { label: "Invoices issued", value: k ? String(k.invoices_issued) : "—", sub: "In this period", icon: FileStack, tone: KPI_TONES.sky, path: "/billing/invoices" },
-    { label: "Outstanding now", value: k ? money(k.outstanding) : "—", sub: k ? `${k.overdue_count} overdue` : "", icon: Hourglass, tone: KPI_TONES.rose, path: "/billing/invoices",
+    { label: "Outstanding now", value: k ? money(k.outstanding) : "—", sub: k ? `${k.overdue_count} overdue` : "", icon: Hourglass, tone: KPI_TONES.blue, path: "/billing/invoices",
       badge: k?.overdue_count > 0 ? { text: "Overdue", alert: true } : null },
   ];
 
@@ -219,12 +219,12 @@ export default function DashboardInsights() {
               <AreaChart data={data.revenue_series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="gBilled" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#2563EB" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="#2563EB" stopOpacity={0} />
+                    <stop offset="0%" stopColor="var(--color-chart-1)" stopOpacity={0.28} />
+                    <stop offset="100%" stopColor="var(--color-chart-1)" stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="gCollected" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#059669" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="#059669" stopOpacity={0} />
+                    <stop offset="0%" stopColor="var(--color-emerald-600)" stopOpacity={0.28} />
+                    <stop offset="100%" stopColor="var(--color-emerald-600)" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
@@ -232,8 +232,8 @@ export default function DashboardInsights() {
                 <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} tickFormatter={compact} width={48} />
                 <Tooltip {...TOOLTIP_PROPS} formatter={(v, n) => [money(v), n]} />
                 <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11.5, paddingTop: 6 }} />
-                <Area type="monotone" dataKey="revenue" name="Billed" stroke="#2563EB" strokeWidth={2.25} fill="url(#gBilled)" activeDot={{ r: 5 }} />
-                <Area type="monotone" dataKey="collected" name="Collected" stroke="#059669" strokeWidth={2.25} fill="url(#gCollected)" activeDot={{ r: 5 }} />
+                <Area type="monotone" dataKey="revenue" name="Billed" stroke="var(--color-chart-1)" strokeWidth={2.25} fill="url(#gBilled)" activeDot={{ r: 5 }} />
+                <Area type="monotone" dataKey="collected" name="Collected" stroke="var(--color-emerald-600)" strokeWidth={2.25} fill="url(#gCollected)" activeDot={{ r: 5 }} />
               </AreaChart>
             </ResponsiveContainer>
           )}
@@ -245,8 +245,8 @@ export default function DashboardInsights() {
               <BarChart data={data.payment_series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="gPayments" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#10B981" />
-                    <stop offset="100%" stopColor="#059669" />
+                    <stop offset="0%" stopColor="var(--color-status-ready)" />
+                    <stop offset="100%" stopColor="var(--color-emerald-600)" />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
@@ -267,8 +267,8 @@ export default function DashboardInsights() {
                 <ResponsiveContainer width="100%" height={220}>
                   <PieChart>
                     <Pie data={statusData} dataKey="count" nameKey="name" innerRadius={62} outerRadius={92} paddingAngle={2}
-                      stroke="var(--saas-card, #fff)" strokeWidth={2}>
-                      {statusData.map((s) => <Cell key={s.status} fill={STATUS_COLORS[s.status] || "#94A3B8"} />)}
+                      stroke="var(--saas-card, white)" strokeWidth={2}>
+                      {statusData.map((s) => <Cell key={s.status} fill={STATUS_COLORS[s.status] || "var(--color-status-muted)"} />)}
                     </Pie>
                     <Tooltip {...TOOLTIP_PROPS} cursor={false} />
                   </PieChart>
@@ -281,7 +281,7 @@ export default function DashboardInsights() {
               <ul className="w-full space-y-1.5 sm:w-1/2" aria-label="Invoice status breakdown">
                 {statusData.map((s) => {
                   const pct = statusTotal ? Math.round((s.count / statusTotal) * 100) : 0;
-                  const color = STATUS_COLORS[s.status] || "#94A3B8";
+                  const color = STATUS_COLORS[s.status] || "var(--color-status-muted)";
                   return (
                     <li key={s.status} className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition hover:bg-slate-50">
                       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
@@ -305,7 +305,7 @@ export default function DashboardInsights() {
                 <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} width={32} />
                 <Tooltip {...TOOLTIP_PROPS} />
                 <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11.5, paddingTop: 6 }} />
-                <Line type="monotone" dataKey="new_customers" name="New" stroke="#6366F1" strokeWidth={2.25} dot={false} activeDot={{ r: 5 }} />
+                <Line type="monotone" dataKey="new_customers" name="New" stroke="var(--color-chart-2)" strokeWidth={2.25} dot={false} activeDot={{ r: 5 }} />
                 <Line type="monotone" dataKey="total_customers" name="Total" stroke={INK} strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} />
               </LineChart>
             </ResponsiveContainer>
@@ -329,7 +329,7 @@ export default function DashboardInsights() {
                   <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
                     <div className="min-w-0 sm:flex-1">
                       {e.href ? (
-                        <button type="button" onClick={() => navigate(e.href)} title={e.title} className="block max-w-full break-words text-left font-semibold hover:underline sm:truncate" style={{ color: "var(--saas-link, #1D4ED8)" }}>{e.title}</button>
+                        <button type="button" onClick={() => navigate(e.href)} title={e.title} className="block max-w-full break-words text-left font-semibold hover:underline sm:truncate" style={{ color: "var(--saas-link, var(--color-brand-700))" }}>{e.title}</button>
                       ) : <span title={e.title} className="block break-words font-semibold sm:truncate" style={{ color: INK }}>{e.title}</span>}
                       {e.entity_type && <p className="text-[11px]" style={{ color: INK_FAINT }}>{entityWords(e.entity_type)}</p>}
                     </div>

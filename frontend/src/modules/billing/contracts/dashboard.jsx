@@ -24,17 +24,18 @@ import {
   BusinessInsights, QuickActions, ActionCenter,
 } from "../../../components/billing-shared";
 import { Button, DataTable, StatGroup } from "../../../components/billing-ui";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
 const STATUS_COLORS = {
-  active: "#10b981",
-  pending: "#3b82f6",
-  draft: "#6b7280",
-  expired: "#f59e0b",
-  terminated: "#ef4444",
-  cancelled: "#94a3b8",
+  active: "var(--color-status-ready)",
+  pending: "var(--color-chart-1)",
+  draft: "var(--color-status-idle)",
+  expired: "var(--color-status-action)",
+  terminated: "var(--color-status-overdue)",
+  cancelled: "var(--color-status-muted)",
 };
 
-const BILLING_PERIOD_COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981"];
+const BILLING_PERIOD_COLORS = CHART_SERIES;
 
 // Converts a contract's face value to a monthly-equivalent figure so contracts on
 // different billing cadences can be summed into one MRR/ARR-style figure. This is
@@ -198,7 +199,7 @@ export default function ContractDashboardPage() {
       counts[s] = (counts[s] || 0) + 1;
     });
     return Object.entries(counts)
-      .map(([name, value]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), value, color: STATUS_COLORS[name] || "var(--color-accent-invoicing)" }))
+      .map(([name, value]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), value, color: STATUS_COLORS[name] || "var(--color-chart-1)" }))
       .filter((d) => d.value > 0);
   }, [contracts, summary]);
 
@@ -209,7 +210,7 @@ export default function ContractDashboardPage() {
       groups[s] = (groups[s] || 0) + contractValue(c);
     });
     return Object.entries(groups)
-      .map(([name, value]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), value, color: STATUS_COLORS[name] || "var(--color-accent-invoicing)" }))
+      .map(([name, value]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), value, color: STATUS_COLORS[name] || "var(--color-chart-1)" }))
       .filter((d) => d.value > 0);
   }, [contracts, summary]);
 
@@ -312,7 +313,7 @@ export default function ContractDashboardPage() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading contracts dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading contracts dashboard">
         <DashboardHeader {...headerProps} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)}
@@ -335,7 +336,7 @@ export default function ContractDashboardPage() {
 
   if (error && contracts.length === 0 && activeContracts.length === 0 && expiringContracts.length === 0) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader {...headerProps} />
         <ErrorState message={error} onRetry={handleRefresh} title="Something went wrong" />
       </div>
@@ -345,7 +346,7 @@ export default function ContractDashboardPage() {
   const hasAnyData = totalContracts > 0 || activeContracts.length > 0 || expiringContracts.length > 0;
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader {...headerProps} />
 
       {hasAnyData && <BusinessInsights items={insightItems} />}
@@ -403,18 +404,18 @@ export default function ContractDashboardPage() {
                     <AreaChart data={monthlyTrend}>
                       <defs>
                         <linearGradient id="contractTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="var(--color-accent-invoicing)" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="var(--color-accent-invoicing)" stopOpacity={0} />
+                          <stop offset="5%" stopColor="var(--color-chart-1)" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="var(--color-chart-1)" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                       <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                       <YAxis yAxisId="left" tick={{ fontSize: 11 }} tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} />
                       <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11 }} allowDecimals={false} />
                       <Tooltip formatter={(v, name) => (name === "Value" ? formatDisplayCurrency(v, sampleCurrency) : v)} />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Area yAxisId="left" type="monotone" dataKey="value" name="Value" stroke="var(--color-accent-invoicing)" strokeWidth={2} fill="url(#contractTrendGrad)" />
-                      <Line yAxisId="right" type="monotone" dataKey="count" name="Count" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} />
+                      <Area yAxisId="left" type="monotone" dataKey="value" name="Value" stroke="var(--color-chart-1)" strokeWidth={2} fill="url(#contractTrendGrad)" />
+                      <Line yAxisId="right" type="monotone" dataKey="count" name="Count" stroke="var(--color-chart-2)" strokeWidth={2} dot={{ r: 3 }} />
                     </AreaChart>
                   </ResponsiveContainer>
                 )}
@@ -449,7 +450,7 @@ export default function ContractDashboardPage() {
                 ) : (
                   <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={valueByStatus}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                       <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                       <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatCompactCurrency(v, sampleCurrency)} />
                       <Tooltip formatter={(v) => formatDisplayCurrency(v, sampleCurrency)} />
@@ -469,7 +470,7 @@ export default function ContractDashboardPage() {
                 ) : (
                   <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={billingPeriodData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                       <XAxis dataKey="name" tick={{ fontSize: 11 }} className="capitalize" />
                       <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                       <Tooltip formatter={(v) => [v, "Contracts"]} />
@@ -483,7 +484,7 @@ export default function ContractDashboardPage() {
             </DashboardChartCard>
 
             <DashboardChartCard title="Upcoming Expiry" action={
-              <button onClick={() => navigate("/billing/contracts")} className="text-xs font-medium text-[var(--color-accent-invoicing)] hover:text-[var(--color-accent-invoicing-hover)] flex items-center gap-1 shrink-0">
+              <button onClick={() => navigate("/billing/contracts")} className="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline dark:text-brand-300 flex items-center gap-1 shrink-0">
                 View All <ChevronRight size={14} />
               </button>
             }>

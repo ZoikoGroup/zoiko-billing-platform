@@ -19,6 +19,7 @@ import { Button, StatGroup } from "../../../components/billing-ui";
 import { extractArray, formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
 const CARD_COLORS = [
   "from-brand to-brand-hover",
@@ -39,13 +40,13 @@ const CARD_COLORS = [
 // that's the largest run of this app's brand hues that clears the data-viz
 // accessibility validator (CVD-safe + normal-vision-safe adjacent pairs).
 // Plans beyond the 4th fold into "Other" rather than cycling the palette.
-const PLAN_CHART_COLORS = ["var(--color-accent-invoicing)", "#f59e0b", "#10b981", "#3b82f6"];
+const PLAN_CHART_COLORS = CHART_SERIES;
 const MAX_PLAN_SLICES = 4;
 
 // Status colors are semantic (good/warning/critical), matching the exact
 // mapping already used across the Subscriptions module (subscription-list.jsx,
 // subscription-detail.jsx, reports.jsx) rather than a generic categorical set.
-const STATUS_CHART_COLORS = { active: "#10b981", paused: "#f59e0b", past_due: "#ef4444", cancelled: "#6b7280" };
+const STATUS_CHART_COLORS = { active: "var(--color-status-ready)", paused: "var(--color-status-action)", past_due: "var(--color-status-overdue)", cancelled: "var(--color-status-idle)" };
 
 function daysUntil(dateStr) {
   if (!dateStr) return null;
@@ -308,7 +309,7 @@ export default function SubscriptionDashboardPage() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading subscription dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading subscription dashboard">
         <DashboardHeader {...headerProps} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)}
@@ -329,7 +330,7 @@ export default function SubscriptionDashboardPage() {
 
   if (error && totalCount === 0) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader {...headerProps} />
         <ErrorState message={error} onRetry={fetchDashboardData} title="Couldn't load subscription data" />
       </div>
@@ -337,7 +338,7 @@ export default function SubscriptionDashboardPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader {...headerProps} />
 
       {error && (
@@ -380,13 +381,13 @@ export default function SubscriptionDashboardPage() {
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={planChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 12 }} interval={0} angle={planChartData.length > 4 ? -20 : 0} textAnchor={planChartData.length > 4 ? "end" : "middle"} height={planChartData.length > 4 ? 50 : 30} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                   <Tooltip formatter={(v) => [v, "Subscriptions"]} />
                   <Bar dataKey="value" radius={[4, 4, 0, 0]} name="Subscriptions">
                     {planChartData.map((entry, idx) => (
-                      <Cell key={entry.name} fill={entry.name === "Other" ? "#94a3b8" : PLAN_CHART_COLORS[idx % PLAN_CHART_COLORS.length]} />
+                      <Cell key={entry.name} fill={entry.name === "Other" ? "var(--color-status-muted)" : PLAN_CHART_COLORS[idx % PLAN_CHART_COLORS.length]} />
                     ))}
                   </Bar>
                 </BarChart>

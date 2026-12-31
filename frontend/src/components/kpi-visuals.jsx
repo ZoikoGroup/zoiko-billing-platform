@@ -2,12 +2,13 @@
 // index.css). Colours are passed as CSS colours through the `--kpi` variable.
 
 const HUES = {
-  brand: "#2563eb", blue: "#2563eb", sky: "#0284c7", cyan: "#0891b2", teal: "#0d9488",
-  emerald: "#059669", green: "#16a34a", amber: "#d97706", orange: "#ea580c",
-  red: "#dc2626", rose: "#e11d48", pink: "#db2777", purple: "#7c3aed",
-  violet: "#7c3aed", indigo: "#4f46e5", slate: "#475569", gray: "#475569",
-  "accent-payments": "#2563eb", "accent-refund": "#0284c7", "accent-writeoff": "#d97706",
-  "accent-invoicing": "#ea580c", "accent-collections": "#0d9488", "accent-tax": "#7c3aed",
+  brand: "var(--color-brand-600)", blue: "var(--color-brand-600)", indigo: "var(--color-brand-600)",
+  sky: "var(--color-brand-cyan-strong)", cyan: "var(--color-brand-cyan-strong)", teal: "var(--color-accent-collections)",
+  emerald: "var(--color-emerald-600)", green: "var(--color-green-600)", amber: "var(--color-amber-600)", orange: "var(--color-orange-600)",
+  red: "var(--color-red-600)", rose: "var(--color-rose-600)", pink: "var(--color-pink-600)", purple: "var(--color-violet-600)",
+  violet: "var(--color-violet-600)", slate: "var(--color-slate-600)", gray: "var(--color-slate-600)",
+  "accent-payments": "var(--color-accent-payments)", "accent-refund": "var(--color-brand-cyan-strong)", "accent-writeoff": "var(--color-accent-writeoff)",
+  "accent-invoicing": "var(--color-orange-600)", "accent-collections": "var(--color-accent-collections)", "accent-tax": "var(--color-accent-tax)",
 };
 
 /** The accent behind a Tailwind gradient such as "from-amber-500 to-orange-500". */

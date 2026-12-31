@@ -114,9 +114,9 @@ function resolveAccent(accent) {
 
 const BUTTON_VARIANTS = {
   primary:
-    "bg-linear-to-b from-brand-500 to-brand-700 text-white border border-brand-700/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(29,78,216,0.35)] hover:from-brand-600 hover:to-brand-800 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_20px_-8px_rgba(37,99,235,0.6)]",
+    "bg-brand-600 text-white border border-brand-700/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-brand-700 hover:bg-brand-gradient-strong hover:shadow-md",
   secondary:
-    "bg-white border border-slate-200 text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.05)] hover:border-brand-300 hover:bg-brand-50/50 hover:text-brand-700",
+"bg-white border border-brand-navy/35 text-brand-navy hover:border-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:hover:bg-slate-700 dark:hover:border-brand-400 dark:hover:text-white",
   ghost: "bg-transparent border-transparent text-slate-600 hover:bg-slate-100",
   danger: "bg-red-50 border border-red-200 text-red-700 hover:bg-red-100",
   // Irreversible actions (permanent delete): the solid red of ConfirmDialog's
@@ -149,7 +149,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center font-semibold transition-all duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${
+      className={`inline-flex items-center justify-center font-semibold transition-all duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 disabled:opacity-50 disabled:cursor-not-allowed ${
         BUTTON_VARIANTS[variant] || BUTTON_VARIANTS.secondary
       } ${BUTTON_SIZES[size] || BUTTON_SIZES.md} ${className}`}
       {...rest}
@@ -353,7 +353,7 @@ export const PageHeaderAccentContext = createContext(null);
 
 // The sidebar's own gradient (BillingShell <aside>), shared so navy headers and
 // hero banners are the exact same colour as the navigation beside them.
-export const NAVY_SURFACE = "bg-linear-to-br from-[#0B1220] via-[#101B33] to-[#0A0F1F]";
+export const NAVY_SURFACE = "bg-linear-to-br from-brand-navy via-brand-navy-lift to-brand-navy-deep";
 // Breadcrumb link: client-side navigation inside the app's router (a real
 // <a href>, so modifier-clicks and the unsaved-changes guard still work);
 // a plain link where a component renders outside a router.
@@ -968,7 +968,7 @@ export function DataTable({
           >
             {caption && <caption className="sr-only">{caption}</caption>}
             <thead className={stickyHeader ? "sticky top-0 z-10" : ""}>
-              <tr className="border-b border-slate-200 bg-slate-50/95 backdrop-blur text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr className="border-b border-slate-200 bg-table-head text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                 {onSelectionChange && (
                   <th className="w-10 px-4 py-3">
                     <input

@@ -33,6 +33,7 @@ import usePolling from "../../../hooks/usePolling";
 import { KpiGrid, KpiCard, KpiSection, KpiCardSkeleton } from "../utils/KpiGrid";
 import useDeferredLoad from "../../../hooks/useDeferredLoad";
 import { createRequestQueue } from "../../../utils/requestQueue";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
 // At most this many dashboard requests are in flight at once; the rest queue.
 const MAX_CONCURRENT_REQUESTS = 6;
@@ -96,9 +97,9 @@ export const formatUpdatedAgo = (date) => {
   return `Updated ${formatDisplayDate(date)}`;
 };
 
-const CHART_COLORS = ["var(--color-brand)", "#60A5FA", "#93C5FD", "#f59e0b", "#10b981", "#ef4444", "var(--color-brand-700)", "#ec4899"];
+const CHART_COLORS = CHART_SERIES;
 // Current (not yet due) through 91+ days past due, green to red.
-const AGING_COLORS = ["#10b981", "#eab308", "#f59e0b", "#f97316", "#ef4444"];
+const AGING_COLORS = ["var(--color-status-ready)", "var(--color-status-watch)", "var(--color-status-action)", "var(--color-status-late)", "var(--color-status-overdue)"];
 
 function SkeletonTable({ className }) {
   return (
@@ -454,7 +455,7 @@ export default function ZoikoBillingModule() {
   }, [d]);
 
   const renderSkeletonLoading = () => (
-    <div className="space-y-8" aria-label="Loading dashboard">
+    <div className="saas-page space-y-8" aria-label="Loading dashboard">
       <div className="flex justify-between items-center bg-white border border-slate-200 rounded-2xl p-4 animate-pulse">
         <div className="h-10 bg-slate-200 rounded-lg w-48" />
         <div className="h-10 bg-slate-200 rounded-lg w-64" />
@@ -498,7 +499,7 @@ export default function ZoikoBillingModule() {
       <h3 className="text-xl font-bold text-slate-800 mb-2">Something went wrong</h3>
       <p className="text-slate-600 mb-6 text-center max-w-md">{error}</p>
       <button onClick={handleRefresh}
-        className="px-6 py-3 bg-gradient-to-r from-[var(--color-brand)] to-[var(--color-brand-700)] text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
+        className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
         <RefreshCw size={18} />
         Try Again
       </button>
@@ -515,7 +516,7 @@ export default function ZoikoBillingModule() {
           : "Revenue, collections and activity appear here once your team starts billing customers."}</p>
       <div className="flex flex-wrap items-center justify-center gap-3">
         {canCreate && <><button onClick={() => navigate("/billing/invoices/create")}
-          className="px-6 py-3 bg-gradient-to-r from-[var(--color-brand)] to-[var(--color-brand-700)] text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
+          className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
           <PlusCircle size={18} />
           Create Invoice
         </button>
@@ -549,10 +550,10 @@ export default function ZoikoBillingModule() {
     const totalOverdue = summary.overdue_count ?? 0;
     const totalDraft = summary.draft_count ?? 0;
     return [
-      { name: "Paid", value: totalPaid, color: "#10b981" },
-      { name: "Sent", value: totalSent, color: "#f59e0b" },
-      { name: "Overdue", value: totalOverdue, color: "#ef4444" },
-      { name: "Draft", value: totalDraft, color: "#6b7280" },
+      { name: "Paid", value: totalPaid, color: "var(--color-status-ready)" },
+      { name: "Sent", value: totalSent, color: "var(--color-status-action)" },
+      { name: "Overdue", value: totalOverdue, color: "var(--color-status-overdue)" },
+      { name: "Draft", value: totalDraft, color: "var(--color-status-idle)" },
     ].filter((d) => d.value > 0);
   }, [d]);
 
@@ -796,7 +797,7 @@ export default function ZoikoBillingModule() {
   const insightsReady = !!(r.full && r.invoices && r.payments && r.activeSubscriptions);
 
   return (
-    <div className="text-slate-800">
+    <div className="saas-page text-slate-800">
       <style>{`@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .no-print { display: none !important; } }`}</style>
 
       <div className="mb-6">
@@ -877,9 +878,9 @@ export default function ZoikoBillingModule() {
                 hint="Billed on issued invoices" to="/billing/reports" spark={revenueRows ? undefined : revenueSpark}
                 trend={revenueSpark.length >= 2 ? { value: formatGrowth(kpis.monthlyGrowth), direction: kpis.monthlyGrowth < 0 ? "down" : "up" } : undefined}
                 tooltip={revenueRows ? "Issued invoices (not drafts or cancelled), in the currency of each invoice" : "Issued invoices (not drafts or cancelled) in your base currency; the chip compares the last two months"} /> : <KpiCardSkeleton />}
-              {r.full ? <KpiCard label="Outstanding" period="All open invoices" value={outstandingRows ? <CurrencyFigures rows={outstandingRows} field="outstanding" /> : money(kpis.outstandingAmount)} exact={outstandingRows ? exactFigures(outstandingRows, "outstanding") : exactMoney(kpis.outstandingAmount)} icon={Wallet} tone="amber"
+              {r.full ? <KpiCard label="Outstanding" period="All open invoices" value={outstandingRows ? <CurrencyFigures rows={outstandingRows} field="outstanding" /> : money(kpis.outstandingAmount)} exact={outstandingRows ? exactFigures(outstandingRows, "outstanding") : exactMoney(kpis.outstandingAmount)} icon={Wallet} tone="brand"
                 hint={outstandingRows ? (overdueRows.length ? `${exactFigures(overdueRows, "overdue")} overdue` : "Nothing overdue") : kpis.overdueAmount > 0 ? `${exactMoney(kpis.overdueAmount)} of it overdue` : "Nothing overdue"} to="/billing/invoices"
-                progress={pctOf(kpis.overdueAmount, kpis.outstandingAmount)} valueClassName={kpis.outstandingAmount > 0 ? "text-amber-700" : "text-slate-900"}
+                progress={pctOf(kpis.overdueAmount, kpis.outstandingAmount)} valueClassName="text-slate-900"
                 tooltip="Unpaid balance on open invoices; the bar is the overdue share" /> : <KpiCardSkeleton />}
               {r.full ? <KpiCard label="Paid Amount" period={period} value={money(kpis.paidAmount)} exact={exactMoney(kpis.paidAmount)} icon={CheckCircle} tone="emerald"
                 hint="Settled on invoices" to="/billing/payments" spark={collectedSpark}
@@ -990,13 +991,13 @@ export default function ZoikoBillingModule() {
                             <stop offset="95%" stopColor="var(--color-brand)" stopOpacity={0} />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                         <XAxis dataKey="period" tick={{ fontSize: 12 }} />
                         <YAxis tickFormatter={(v) => formatCompactMoney(v, baseCurrency)} width={64} tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
                         <Legend verticalAlign="top" height={28} formatter={(value) => <span className="text-xs text-slate-600 font-medium">{value}</span>} />
                         <Area type="monotone" dataKey="revenue" name="Billed" stroke="var(--color-brand)" strokeWidth={3} fill="url(#revenueGrad)" dot={{ fill: "var(--color-brand)", strokeWidth: 2, r: 4 }} />
-                        <Area type="monotone" dataKey="collected" name="Collected" stroke="#10b981" strokeWidth={2} fill="none" dot={false} />
+                        <Area type="monotone" dataKey="collected" name="Collected" stroke="var(--color-status-ready)" strokeWidth={2} fill="none" dot={false} />
                       </AreaChart>
                     </ResponsiveContainer>
                   ) : (
@@ -1014,11 +1015,11 @@ export default function ZoikoBillingModule() {
                   {d.paymentTrend.length > 0 ? (
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={d.paymentTrend}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                         <XAxis dataKey="period" tick={{ fontSize: 11 }} />
                         <YAxis tickFormatter={(v) => formatCompactMoney(v, baseCurrency)} width={64} tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
-                        <Bar dataKey="amount" fill="#10b981" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="amount" fill="var(--color-status-ready)" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   ) : (
@@ -1077,7 +1078,7 @@ export default function ZoikoBillingModule() {
                   {subscriptionChartData.length > 0 ? (
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={subscriptionChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                         <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                         <YAxis tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => v.toLocaleString("en-US")} />} />
@@ -1103,7 +1104,7 @@ export default function ZoikoBillingModule() {
                   {agingData.length > 0 ? (
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={agingData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                         <XAxis dataKey={agingData[0]?.bucket ? "bucket" : "name"} tick={{ fontSize: 12 }} />
                         <YAxis tickFormatter={(v) => formatCompactMoney(v, baseCurrency)} width={64} tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />

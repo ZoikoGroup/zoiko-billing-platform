@@ -3,20 +3,24 @@ import { ArrowUpRight, AlertCircle } from "lucide-react";
 // Colour tones for KPI cards. Each card gets its own accent so the grid reads
 // at a glance: `from`/`to` drive the accent bar and icon tile, `soft` tints
 // the card, `ink` colours text on the soft background.
+const tone = (c) => ({
+  from: c, to: `color-mix(in srgb, ${c} 60%, white)`, soft: `color-mix(in srgb, ${c} 10%, var(--saas-card, white))`,
+  ink: `color-mix(in srgb, ${c} 62%, var(--ink-mix, black))`, glow: `color-mix(in srgb, ${c} 22%, transparent)`,
+});
 export const KPI_TONES = {
-  rose:    { from: "#E11D48", to: "#FB7185", soft: "#FFF1F2", ink: "#BE123C", glow: "rgba(225,29,72,0.22)" },
-  emerald: { from: "#059669", to: "#34D399", soft: "#ECFDF5", ink: "#047857", glow: "rgba(5,150,105,0.22)" },
-  blue:    { from: "#2563EB", to: "#60A5FA", soft: "#EFF6FF", ink: "#1D4ED8", glow: "rgba(37,99,235,0.22)" },
-  violet:  { from: "#7C3AED", to: "#A78BFA", soft: "#F5F3FF", ink: "#6D28D9", glow: "rgba(124,58,237,0.22)" },
-  amber:   { from: "#D97706", to: "#FBBF24", soft: "#FFFBEB", ink: "#B45309", glow: "rgba(217,119,6,0.22)" },
-  cyan:    { from: "#0891B2", to: "#22D3EE", soft: "#ECFEFF", ink: "#0E7490", glow: "rgba(8,145,178,0.22)" },
-  indigo:  { from: "#4F46E5", to: "#818CF8", soft: "#EEF2FF", ink: "#4338CA", glow: "rgba(79,70,229,0.22)" },
-  sky:     { from: "#0284C7", to: "#38BDF8", soft: "#F0F9FF", ink: "#0369A1", glow: "rgba(2,132,199,0.22)" },
+  rose: tone("var(--color-rose-600)"),
+  emerald: tone("var(--color-emerald-600)"),
+  blue: tone("var(--color-brand-600)"),
+  violet: tone("var(--color-violet-600)"),
+  amber: tone("var(--color-amber-600)"),
+  cyan: tone("var(--color-brand-cyan-strong)"),
+  indigo: tone("var(--color-brand-600)"), // a second blue beside the brand's own only clashes (item 374)
+  sky: tone("var(--color-brand-cyan-strong)"),
 };
 
-const INK = "var(--saas-ink, #0F172A)";
-const INK_SOFT = "var(--saas-ink-soft, #475569)";
-const LINE = "var(--saas-line, #E2E8F0)";
+const INK = "var(--saas-ink, var(--color-slate-900))";
+const INK_SOFT = "var(--saas-ink-soft, var(--color-slate-600))";
+const LINE = "var(--saas-line, var(--color-slate-200))";
 
 export function KpiCard({ label, value, supporting, icon: Icon, tone = KPI_TONES.blue, badge, progress, progressLabel, onClick, compact = false }) {
   const Tag = onClick ? "button" : "div";
@@ -37,7 +41,7 @@ export function KpiCard({ label, value, supporting, icon: Icon, tone = KPI_TONES
           {badge && (
             <span
               className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-              style={badge.alert ? { background: "#FEE2E2", color: "#B91C1C" } : { background: tone.soft, color: tone.ink }}
+              style={badge.alert ? { background: "var(--color-red-100)", color: "var(--color-red-700)" } : { background: tone.soft, color: tone.ink }}
             >
               {badge.alert && <AlertCircle className="h-3 w-3" />}
               {badge.text}
@@ -72,7 +76,7 @@ export function KpiCard({ label, value, supporting, icon: Icon, tone = KPI_TONES
             />
           </div>
           {progressLabel && (
-            <p className="mt-1 text-[10.5px] font-medium" style={{ color: "var(--saas-ink-faint, #5B6B80)" }}>{progressLabel} &middot; {progress}%</p>
+            <p className="mt-1 text-[10.5px] font-medium" style={{ color: "var(--saas-ink-faint, var(--color-slate-600))" }}>{progressLabel} &middot; {progress}%</p>
           )}
         </div>
       )}

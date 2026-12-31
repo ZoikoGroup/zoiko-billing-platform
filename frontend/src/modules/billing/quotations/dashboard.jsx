@@ -21,6 +21,7 @@ import {
   BusinessInsights, QuickActions, ActionCenter,
 } from "../../../components/billing-shared";
 import { Button, DataTable, StatGroup } from "../../../components/billing-ui";
+import { CHART_GRID } from "../../../utils/chartColors";
 
 // Generous single-page fetch for a client-side-aggregated summary view — there
 // is no dedicated quotation dashboard-stats/KPI endpoint (unlike invoices or
@@ -45,7 +46,7 @@ const STATUS_OPTIONS = [
   { value: "expired", label: "Expired", color: "bg-slate-100 text-slate-500" },
 ];
 const STATUS_ICONS = { draft: Clock, sent: Send, accepted: CheckCircle, rejected: XCircle, cancelled: Ban, converted: RefreshCw, expired: Clock };
-const STATUS_COLORS = { draft: "#6b7280", sent: "#3b82f6", accepted: "#10b981", rejected: "#ef4444", cancelled: "#f59e0b", converted: "var(--color-accent-invoicing)", expired: "#94a3b8" };
+const STATUS_COLORS = { draft: "var(--color-status-idle)", sent: "var(--color-chart-1)", accepted: "var(--color-status-ready)", rejected: "var(--color-status-overdue)", cancelled: "var(--color-status-action)", converted: "var(--color-chart-1)", expired: "var(--color-status-muted)" };
 
 export default function QuotationDashboardPage() {
   const navigate = useNavigate();
@@ -312,7 +313,7 @@ export default function QuotationDashboardPage() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading quotations dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading quotations dashboard">
         <DashboardHeader {...headerProps} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)}
@@ -334,7 +335,7 @@ export default function QuotationDashboardPage() {
 
   if (error && quotes.length === 0 && total === 0) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader {...headerProps} />
         <ErrorState message={error} onRetry={() => fetchData(true)} title="Something went wrong" />
       </div>
@@ -344,7 +345,7 @@ export default function QuotationDashboardPage() {
   const hasAnyData = total > 0 || quotes.length > 0;
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader {...headerProps} />
 
       {error && (
@@ -402,17 +403,17 @@ export default function QuotationDashboardPage() {
                     <ComposedChart data={monthlyTrend}>
                       <defs>
                         <linearGradient id="quoteTrendValue" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="var(--color-accent-invoicing)" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="var(--color-accent-invoicing)" stopOpacity={0} />
+                          <stop offset="5%" stopColor="var(--color-chart-1)" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="var(--color-chart-1)" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                       <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                       <YAxis yAxisId="left" tick={{ fontSize: 11 }} tickFormatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
                       <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11 }} allowDecimals={false} />
                       <Tooltip formatter={(v, name) => name === "value" || name === "Value" ? [formatDisplayCurrency(v, baseCurrency), "Value"] : [v, "Count"]} />
-                      <Area yAxisId="left" type="monotone" dataKey="value" name="Value" stroke="var(--color-accent-invoicing)" fill="url(#quoteTrendValue)" strokeWidth={2} />
-                      <Line yAxisId="right" type="monotone" dataKey="count" name="Count" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} />
+                      <Area yAxisId="left" type="monotone" dataKey="value" name="Value" stroke="var(--color-chart-1)" fill="url(#quoteTrendValue)" strokeWidth={2} />
+                      <Line yAxisId="right" type="monotone" dataKey="count" name="Count" stroke="var(--color-chart-2)" strokeWidth={2} dot={{ r: 3 }} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 )}
