@@ -1,3 +1,5 @@
+import useCompany from "../../hooks/useCompany";
+import { Skeleton } from "../../components/saas-ui";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -55,6 +57,7 @@ function StatusPill({ status }) {
 export default function WorkspaceOrganizationPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const company = useCompany();
   const [config, setConfig] = useState(null);
   const [org, setOrg] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -123,7 +126,7 @@ export default function WorkspaceOrganizationPage() {
             <Building2 className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-800">{normalizeOrgName(companyName) || "Organization"}</h2>
+            <h2 className="text-lg font-bold text-slate-800">{normalizeOrgName(companyName) || company.name || <Skeleton className="h-6 w-40" />}</h2>
             <div className="flex items-center gap-2 mt-1">
               {orgCode && <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">{orgCode}</span>}
               <StatusPill status={status} />

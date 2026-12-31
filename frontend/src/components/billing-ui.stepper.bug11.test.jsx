@@ -1,54 +1,35 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 
-// BUG-11.4 / 11.13: the 7-step Create Invoice Stepper rendered non-wrapping
-// labels in a non-scrolling flex row; below ~1,410px the shell's
-// overflow-x-hidden clipped the right-hand steps. jsdom has no layout, so the
-// fix is asserted through its classes plus the active-step scroll behaviour.
+// BUG-11.4 / 11.13: the right-hand steps of the 7-step row were cut off. Item 363: the row never scrolls either. With room every
+// step shows its name; without, the numbers and the name of the current step.
 
 import { Stepper } from "./billing-ui";
 
-const STEPS = ["Customer", "Invoice Details", "Line Items", "Taxes & Discounts", "Review", "PDF Preview", "Actions"]
+const STEPS = ["Customer", "Details", "Line items", "Tax & discounts", "Review", "Preview", "Actions"]
   .map((label, i) => ({ key: i + 1, label }));
 
 afterEach(() => cleanup());
 
 describe("BUG-11 Stepper overflow", () => {
-  it("is a horizontally scrollable row whose steps never shrink away", () => {
+  const atWidth = (width) => vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+  afterEach(() => vi.restoreAllMocks());
+  const list = () => screen.getByRole("list", { name: "Wizard progress" });
+
+  it("shows every name when there is room, and never scrolls", () => {
+    atWidth(1023);                                      // what a 1440 screen leaves for it
     render(<Stepper steps={STEPS} current={0} />);
-    const list = screen.getByRole("list", { name: "Wizard progress" });
-    expect(list.className).toContain("overflow-x-auto");
-    expect(list.className).toContain("min-w-0");
-    const items = screen.getAllByRole("listitem");
-    expect(items).toHaveLength(7);
-    items.forEach((li) => expect(li.querySelector("button").className).toContain("shrink-0"));
-    // Every step label stays in the DOM (reachable by scrolling).
-    STEPS.forEach((s) => expect(screen.getByText(s.label)).toBeInTheDocument());
+    expect(list().className).not.toContain("overflow");
+    expect(list()).not.toHaveAttribute("data-compact");
+    STEPS.forEach((s) => expect(screen.getByText(s.label).className).not.toContain("sr-only"));
   });
 
-  it("scrolls the list (not the page) to keep the active step visible", () => {
-    const { rerender } = render(<Stepper steps={STEPS} current={0} />);
-    const list = screen.getByRole("list", { name: "Wizard progress" });
-    Object.defineProperty(list, "scrollWidth", { configurable: true, value: 1400 });
-    Object.defineProperty(list, "clientWidth", { configurable: true, value: 800 });
-    list.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 40, width: 800, height: 40 });
-    const items = screen.getAllByRole("listitem");
-    items[6].getBoundingClientRect = () => ({ left: 1250, right: 1400, top: 0, bottom: 40, width: 150, height: 40 });
-    const pageScroll = vi.fn();
-    items[6].scrollIntoView = pageScroll;
-    list.scrollLeft = 0;
-    rerender(<Stepper steps={STEPS} current={6} />);
-    expect(list.scrollLeft).toBe(600);
-    expect(pageScroll).not.toHaveBeenCalled();
-    expect(items[6].querySelector("button")).toHaveAttribute("aria-current", "step");
-  });
-
-  it("does nothing when the row fits", () => {
-    const { rerender } = render(<Stepper steps={STEPS} current={0} />);
-    const list = screen.getByRole("list", { name: "Wizard progress" });
-    list.scrollLeft = 0;
-    rerender(<Stepper steps={STEPS} current={3} />);
-    expect(list.scrollLeft).toBe(0);
+  it("without room keeps the numbers and the name of the current step", () => {
+    atWidth(560);
+    render(<Stepper steps={STEPS} current={2} />);
+    expect(list()).toHaveAttribute("data-compact");
+    STEPS.forEach((s, i) => (i === 2 ? expect(screen.getByText(s.label).className).not.toContain("sr-only") : expect(screen.getByText(s.label)).toHaveClass("sr-only")));
+    expect(screen.getByRole("button", { name: /Line items/ })).toHaveAttribute("aria-current", "step");
   });
 
   it("keeps the API: only visited steps are clickable", () => {

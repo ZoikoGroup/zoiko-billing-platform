@@ -70,7 +70,6 @@ import { ROLE_LABELS, platformRolesOf, hasAnyPlatformRole } from "../config/role
 import useCockpitStatus from "../hooks/useCockpitStatus";
 import useIsDesktopViewport from "../hooks/useIsDesktopViewport";
 import TopBar from "./TopBar";
-import NextStepPanel, { useNextStepOpen } from "../modules/my-actions/NextStepPanel";
 import PrivilegedSessionBanner from "./PrivilegedSessionBanner";
 import TriageStrip from "./TriageStrip";
 import CommandPalette from "./CommandPalette";
@@ -1220,7 +1219,6 @@ export default function BillingShell({ children }) {
   const sidebarCollapsed = isSuperAdmin && collapsed;
   // Below lg the sidebar is an off-canvas drawer; at lg+ it is always shown.
   const isDesktopNav = useIsDesktopViewport(1024);
-  const [nextStepOpen, setNextStepOpen] = useNextStepOpen();
   const drawerOpen = sidebarOpen && !isDesktopNav;
   const asideRef = useRef(null);
 
@@ -1351,8 +1349,6 @@ export default function BillingShell({ children }) {
                 )}
               </Suspense>
             </PageHeaderAccentContext.Provider>
-            {/* Item 347: a company has one place for this, "Needs your attention" on Home and My actions. Only Zoiko's own staff have the tab. */}
-            {lock.locked || lock.checking || !isSuperAdmin ? null : <NextStepPanel role={role} open={nextStepOpen} onOpen={setNextStepOpen} />}
           </div>
         </main>
 

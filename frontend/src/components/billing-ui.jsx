@@ -1095,93 +1095,79 @@ export function DataTable({
  * Stepper — multi-step wizard progress
  * ------------------------------------------------------------------ */
 
+// Room a row with every name on it needs: number, gap, name and the line to the next step.
+const stepRowWidth = (steps) => steps.reduce((sum, s) => sum + 36 + 8 * String(s.label || "").length, 24 * (steps.length - 1));
+
 export function Stepper({ steps = [], current = 0, onSelect, className = "" }) {
   const listRef = useRef(null);
-  const activeRef = useRef(null);
   const isPhone = useMediaQuery(BELOW_SM);
-
-  // Keep the active step visible when the step row is wider than its card
-  // (7 labelled steps overflow below ~1,400px). Scrolls the list
-  // horizontally only — never the page — so pressing Next from the footer
-  // doesn't jump the viewport.
-  useEffect(() => {
+  // Item 363: the row never scrolls. With room, every step has its name; without, numbers and the name of the current step.
+  const needed = stepRowWidth(steps);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
     const list = listRef.current;
-    const el = activeRef.current;
-    if (!list || !el || list.scrollWidth <= list.clientWidth) return;
-    const listRect = list.getBoundingClientRect();
-    const elRect = el.getBoundingClientRect();
-    if (elRect.left < listRect.left) list.scrollLeft -= listRect.left - elRect.left;
-    else if (elRect.right > listRect.right) list.scrollLeft += elRect.right - listRect.right;
-  }, [current, steps.length]);
+    if (!list) return undefined;
+    const fit = () => setCompact(list.clientWidth > 0 && list.clientWidth < needed);
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(fit);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [needed, isPhone]);
 
   if (!steps.length) return null;
+  const at = Math.min(Math.max(current, 0), steps.length - 1);
 
-  // Phones: compact "Label · Step X of Y" with a segmented progress bar
-  // instead of a sideways-scrolling row of labelled steps.
+  // Phones: "Step 3 of 7 · Line items" and one progress bar.
   if (isPhone) {
-    const active = steps[Math.min(Math.max(current, 0), steps.length - 1)];
     return (
       <div className={className} role="group" aria-label="Wizard progress">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="min-w-0 truncate text-sm font-semibold text-slate-900" aria-current="step">{active?.label}</p>
-          <p className="shrink-0 text-xs font-medium text-slate-500">
-            Step {Math.min(current + 1, steps.length)} of {steps.length}
-          </p>
-        </div>
-        <div className="mt-2 flex gap-1" aria-hidden="true">
-          {steps.map((step, idx) => (
-            <span
-              key={step.key || step.label}
-              className={`h-1.5 flex-1 rounded-full ${idx < current ? "bg-brand-300" : idx === current ? "bg-brand" : "bg-slate-200"}`}
-            />
-          ))}
+        <p className="truncate text-sm font-semibold text-slate-900" aria-current="step">
+          Step {at + 1} of {steps.length} · {steps[at]?.label}
+        </p>
+        <div role="progressbar" aria-label="Steps done" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={at + 1}
+          className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200">
+          <div className="h-full rounded-full bg-brand" style={{ width: `${((at + 1) / steps.length) * 100}%` }} />
         </div>
       </div>
     );
   }
 
-  // overflow-x-auto + min-w-0: step labels never wrap, so on narrower
-  // viewports the row scrolls instead of being clipped by the shell's
-  // overflow-x-hidden (which hid the right-hand steps). -m-1/p-1 leaves room
-  // for the focus ring inside the scroll container without shifting layout.
   return (
-    <ol ref={listRef} tabIndex={0} className={`-m-1 flex min-w-0 items-center overflow-x-auto p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${className}`} aria-label="Wizard progress">
+    <ol ref={listRef} data-compact={compact || undefined} className={`flex w-full min-w-0 items-center ${className}`} aria-label="Wizard progress">
       {steps.map((step, idx) => {
         const isDone = idx < current;
         const isActive = idx === current;
         const clickable = isDone && onSelect;
         return (
-          <li
-            key={step.key || step.label}
-            ref={isActive ? activeRef : undefined}
-            className="flex flex-[1_0_0%] items-center last:flex-none"
-          >
+          <li key={step.key || step.label} className="flex flex-auto items-center last:flex-none">
             <button
               type="button"
               disabled={!clickable}
               onClick={clickable ? () => onSelect(idx) : undefined}
-              className={`flex shrink-0 items-center gap-2.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 rounded-xl ${
+              title={compact && !isActive ? step.label : undefined}
+              className={`flex shrink-0 items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 rounded-xl ${
                 clickable ? "cursor-pointer hover:opacity-80" : "cursor-default"
               }`}
               aria-current={isActive ? "step" : undefined}
             >
               <span
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold transition-all ${
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold transition-all ${
                   isActive
                     ? "border-brand bg-brand text-white shadow-md"
                     : isDone
-                    ? "border-brand-200 bg-brand-50 text-brand-600"
-                    : "border-slate-200 bg-white text-slate-500"
+                    ? "border-brand-200 bg-brand-50 text-brand-700"
+                    : "border-slate-200 bg-white text-slate-600"
                 }`}
               >
-                {isDone ? <Check size={14} /> : idx + 1}
+                {isDone ? <Check size={14} aria-hidden="true" /> : idx + 1}
               </span>
-              <span className={`whitespace-nowrap text-sm font-semibold ${isActive ? "text-slate-900" : isDone ? "text-slate-600" : "text-slate-500"}`}>
+              <span className={compact && !isActive ? "sr-only" : `whitespace-nowrap text-sm font-semibold ${isActive ? "text-slate-900" : "text-slate-600"}`}>
                 {step.label}
               </span>
             </button>
             {idx < steps.length - 1 && (
-              <span className={`mx-3 h-px min-w-6 flex-1 ${idx < current ? "bg-brand-300" : "bg-slate-200"}`} aria-hidden="true" />
+              <span className={`mx-2 h-px min-w-2 flex-1 ${idx < current ? "bg-brand-300" : "bg-slate-200"}`} aria-hidden="true" />
             )}
           </li>
         );
@@ -1829,7 +1815,7 @@ export function useActiveSection(scrollRef) {
 export function RequiredNote({ className = "" }) {
   return (
     <p className={`text-xs text-slate-600 ${className}`}>
-      <span className="text-red-600">*</span> Required
+      <span className="text-red-700">*</span> Required
     </p>
   );
 }
