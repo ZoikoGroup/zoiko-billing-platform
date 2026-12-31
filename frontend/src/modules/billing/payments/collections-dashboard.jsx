@@ -9,6 +9,7 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
+import { overdueCollected } from "../utils/insights";
 import { dunningApi, collectionApi, promiseToPayApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -180,34 +181,10 @@ export default function CollectionsDashboard() {
   const totalOverdueAmt = collectionsStats.real_overdue_amount || 0;
   const collectedAmt = collectionsStats.real_amount_collected || 0;
   const outstandingAmt = collectionsStats.real_total_outstanding || 0;
-  const collectionRate = (collectedAmt + outstandingAmt) > 0 ? (collectedAmt / (collectedAmt + outstandingAmt)) * 100 : 0;
-  const topPriority = [...collectionsPriorityData].sort((a, b) => b.value - a.value)[0];
 
-  const insightItems = [];
-  if (collectedAmt + outstandingAmt > 0) {
-    insightItems.push({
-      tone: collectionRate >= 50 ? "up" : "warning",
-      icon: TrendingUp,
-      text: `Collection rate improved to ${collectionRate.toFixed(1)}% of overdue receivables`,
-    });
-  }
-  if (dunningStats.escalated_count > 0) {
-    insightItems.push({ tone: "warning", icon: AlertTriangle, text: `${dunningStats.escalated_count} case${dunningStats.escalated_count === 1 ? "" : "s"} escalated to collections` });
-  }
-  if (topPriority) {
-    insightItems.push({ tone: "neutral", icon: Users, text: `${topPriority.name} priority accounts for ${topPriority.value} open collections case${topPriority.value === 1 ? "" : "s"}` });
-  }
-  if ((dunningStats.active_count || 0) > 0) {
-    insightItems.push({ tone: "warning", icon: Bell, text: `${dunningStats.active_count} active dunning case${dunningStats.active_count === 1 ? "" : "s"} in progress` });
-  }
-  if (!insightItems.length && totalOverdueAmt > 0) {
-    // Real overdue money exists org-wide but nothing above (case-based)
-    // fired — surface that instead of the misleading "all current" message.
-    insightItems.push({ tone: "warning", icon: AlertTriangle, text: "Overdue invoices exist with no dunning or collections case opened yet" });
-  }
-  if (!insightItems.length) {
-    insightItems.push({ tone: "up", icon: CheckCircle, text: "No overdue balances — all accounts current" });
-  }
+  const insightItems = [
+    overdueCollected(collectionsStats.overdue_collected, "/billing/invoices?status=overdue"),
+  ].filter(Boolean);
 
   const collectionsQuickActions = [
     { label: "Collections Cases", hint: "Manage open receivables cases", href: "/billing/collections-receivables", icon: Users },

@@ -4,7 +4,13 @@ import { downloadExportJson, downloadExportPackage, getExportContext, listExport
 import { datePlaceholder, formatOrgDate, formatOrgDateTime, isoToOrgDate, orgDateToIso } from "../../utils/orgDate";
 import { PageHeader, Button, DataTable, Field, FORM_CONTROL_CLASS, Select } from "../../components/billing-ui";
 import { ErrorState, Spinner, StatusBadge } from "../../components/billing-shared";
+import useSuccessToast from "../../components/useSuccessToast";
+import companyLabel from "../../utils/companyLabel";
+import { resolvePreset } from "./dashboardRanges";
 import PanelSection from "./PanelSection";
+
+/** Item 357: a click fills both dates; typing a date yourself makes it "Custom". */
+const PERIODS = [["this_month", "This month"], ["last_month", "Last month"], ["this_quarter", "This quarter"], ["last_quarter", "Last quarter"], ["custom", "Custom"]];
 
 const LABELS = { file_json: "JSON file download", zoikosuite: "ZoikoSuite" };
 const NOT_CONNECTED = "Not connected \u2014 available once your ZoikoSuite connection is set up";
@@ -104,6 +110,8 @@ export default function AccountingExportPage() {
   const [notice, setNotice] = useState("");
   const [connection, setConnection] = useState(null);
   const [context, setContext] = useState(null);
+  const [period, setPeriod] = useState("custom");
+  const { show, element: toast } = useSuccessToast("export-toast");
 
   const load = useCallback(async () => {
     try {
@@ -127,12 +135,21 @@ export default function AccountingExportPage() {
   const sellers = context?.sellers || [];
   const sellerName = (id) => {
     const s = sellers.find((x) => String(x.id) === String(id));
-    return s ? `${s.legal_name}${s.country_code ? ` (${s.country_code})` : ""}` : "All sellers";
+    return s ? companyLabel(s) : "All companies";
   };
   const zoikosuite = targets.find((t) => t.code === "zoikosuite");
   const connected = !!zoikosuite && zoikosuite.available;
   const body = (extra = {}) => ({ period_start: start, period_end: end, ...(sellerId ? { seller_entity_id: Number(sellerId) } : {}), ...extra });
   const ready = !!start && !!end && end >= start;
+  const why = ready ? null : !start && !end ? "Choose a period first." : !start ? "Fill in the From date first." : !end ? "Fill in the To date first." : "The To date is before the From date.";
+  const pickPeriod = (id) => {
+    setPeriod(id);
+    if (id === "custom") return;
+    const range = resolvePreset(id);
+    setStart(range.date_from);
+    setEnd(range.date_to);
+  };
+  const typeDate = (set) => (value) => { setPeriod("custom"); set(value); };
 
   const downloadPackage = async () => {
     setBusy(true); setNotice(""); setError("");
@@ -147,7 +164,7 @@ export default function AccountingExportPage() {
         a.download = "accounting-export-package.zip";
         a.click();
         URL.revokeObjectURL(a.href);
-        setNotice("Downloaded the CSV and JSON package with its manifest. Downloaded \u2014 not posted to ZoikoSuite.");
+        show("Downloaded the CSV and JSON package with its manifest. Downloaded \u2014 not posted to ZoikoSuite.");
         listExportDownloads().then((d) => setDownloads(d?.items || [])).catch(() => {});
       }
     } catch (e) {
@@ -165,7 +182,7 @@ export default function AccountingExportPage() {
         setNotice(NOTHING);
       } else {
         saveJsonFile(doc);
-        setNotice(`Downloaded ${doc.record_count} records as a JSON file. Downloaded \u2014 not posted to ZoikoSuite.`);
+        show(`Downloaded ${doc.record_count} records as a JSON file. Downloaded \u2014 not posted to ZoikoSuite.`);
         listExportDownloads().then((d) => setDownloads(d?.items || [])).catch(() => {});
       }
     } catch (e) {
@@ -184,7 +201,7 @@ export default function AccountingExportPage() {
         setNotice(NOTHING);
       } else {
         await load();
-        setNotice("Export finished. The history below is up to date.");
+        show("Export finished. The history below is up to date.");
       }
     } catch (e) {
       setError(e?.message || "The export failed.");
@@ -195,10 +212,10 @@ export default function AccountingExportPage() {
 
   if (error && batches === null) return <ErrorState message={error} onRetry={load} />;
   if (batches === null) return <Spinner />;
-  const chosenSeller = sellers.find((s) => String(s.id) === String(sellerId));
   return (
-    <div className="space-y-6">
-      <PageHeader title="Accounting export" description="Download your invoices, payments, tax and credit/debit notes for a period, one seller at a time. Re-running a period never duplicates." icon={FileDown} />
+    <div className="saas-page space-y-6">
+      {toast}
+      <PageHeader title="Accounting export" description="Download your invoices, payments, tax and credit/debit notes for a period, one company at a time. Running a period again never duplicates." icon={FileDown} />
       {error ? (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" /><span>{error}</span>
@@ -210,33 +227,42 @@ export default function AccountingExportPage() {
       </div>
 
       <PanelSection title="Export details" icon={Info} aria-label="Export details">
-        <dl aria-label="Export context" className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {[["Organization", context?.organization], ["Seller", chosenSeller ? sellerName(chosenSeller.id) : context?.seller],
-            ["Destination", context?.destination || "File download"], ["Environment", context?.environment || "Production"],
+        <dl aria-label="Export context" className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[["Organization", context?.organization], ["Destination", context?.destination || "File download"],
+            // The server sends the environment to Zoiko's staff only.
+            ...(context?.environment ? [["Environment", context.environment]] : []),
             ["Data as of", context?.data_as_of ? formatOrgDateTime(context.data_as_of, fmt) : null]].map(([k, v]) => (
             <div key={k} className="min-w-0">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">{k}</dt>
+              <dt className="text-xs font-medium text-slate-600">{k}</dt>
               <dd className="mt-1 text-sm font-medium text-slate-800 wrap-anywhere">{v || "\u2014"}</dd>
             </div>
           ))}
         </dl>
       </PanelSection>
 
-      <PanelSection title="Export a period" icon={FileDown} aria-label="Export a period" description="Choose the seller and the dates to include.">
+      <PanelSection title="Export a period" icon={FileDown} aria-label="Export a period" description="Choose the company and the dates to include.">
+        <div role="group" aria-label="Quick periods" className="mt-5 flex flex-wrap gap-2">
+          {PERIODS.map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={period === id} onClick={() => pickPeriod(id)}
+              className={`min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:min-h-9 ${
+                period === id ? "border-blue-700 bg-blue-50 text-blue-800" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>{label}</button>
+          ))}
+        </div>
         <div className="mt-5 grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Seller" htmlFor="export-seller" className="sm:col-span-2 lg:col-span-1">
-            <Select id="export-seller" value={sellerId} onChange={setSellerId} placeholder="All sellers"
-              options={sellers.map((s) => ({ value: String(s.id), label: `${s.legal_name}${s.country_code ? ` (${s.country_code})` : ""}${s.is_default ? " \u2014 primary" : ""}` }))} />
+            <Select id="export-seller" value={sellerId} onChange={setSellerId} placeholder="All companies"
+              options={sellers.map((s) => ({ value: String(s.id), label: companyLabel(s) }))} />
           </Field>
           <Field label="From" htmlFor="export-from">
-            <OrgDateInput id="export-from" value={start} onChange={setStart} format={fmt} max={end || undefined} />
+            <OrgDateInput id="export-from" value={start} onChange={typeDate(setStart)} format={fmt} max={end || undefined} />
           </Field>
           <Field label="To" htmlFor="export-to">
-            <OrgDateInput id="export-to" value={end} onChange={setEnd} format={fmt} min={start || undefined} />
+            <OrgDateInput id="export-to" value={end} onChange={typeDate(setEnd)} format={fmt} min={start || undefined} />
           </Field>
         </div>
-        <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
-          <Button variant="primary" icon={Package} onClick={downloadPackage} disabled={busy || !ready}>Download CSV + JSON package</Button>
+        <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          {why ? <p id="export-why" className="text-sm text-slate-700">{why}</p> : null}
+          <Button variant="primary" icon={Package} onClick={downloadPackage} disabled={busy || !ready} aria-describedby={why ? "export-why" : undefined}>Download CSV + JSON package</Button>
         </div>
         <details className="mt-4 rounded-xl border border-slate-200 p-3" data-testid="legacy-format">
           <summary className="cursor-pointer text-sm font-semibold text-slate-700">Legacy format</summary>

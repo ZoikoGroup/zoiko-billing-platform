@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { monthChange } from "../utils/insights";
 import TaxSetupStatus from "../../tax-governance/TaxSetupStatus";
 import {
   Receipt, DollarSign, Landmark, FileText, Globe, CheckCircle, TrendingUp, AlertTriangle, Settings,
@@ -166,25 +167,9 @@ export default function TaxDashboardPage() {
     [breakdown]
   );
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (totalTax > 0) {
-      const periodLabel = "this period";
-      items.push({ tone: "up", icon: TrendingUp, text: `${formatDisplayCurrency(totalTax, baseCurrency)} tax collected ${periodLabel}` });
-    }
-    const inactiveCount = taxRates.length - activeRates.length;
-    if (inactiveCount > 0) {
-      items.push({ tone: "warning", icon: AlertTriangle, text: `${inactiveCount} inactive tax rate${inactiveCount === 1 ? "" : "s"} configured` });
-    }
-    const jurisdictionCount = coveredJurisdictions;
-    if (jurisdictionCount > 0) {
-      items.push({ tone: "neutral", icon: Globe, text: `${jurisdictionCount} jurisdiction${jurisdictionCount === 1 ? "" : "s"} covered by configured tax rates` });
-    }
-    if (!items.length) {
-      items.push({ tone: "neutral", icon: CheckCircle, text: "No tax invoiced in this period" });
-    }
-    return items;
-  }, [totalTax, baseCurrency, taxRates.length, activeRates.length, coveredJurisdictions]);
+  const insightItems = [
+    monthChange(monthlyTax, { field: "tax", words: "of tax invoiced", format: (v) => formatDisplayCurrency(v, baseCurrency), href: "/billing/tax" }),
+  ].filter(Boolean);
 
   const taxQuickActions = useMemo(() => [
     { label: "Tax Rates", hint: "View and manage configured rates", href: "/billing/tax", icon: Receipt },

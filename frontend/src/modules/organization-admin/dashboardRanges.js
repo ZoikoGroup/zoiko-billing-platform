@@ -36,6 +36,10 @@ export function resolvePreset(id, now = new Date()) {
       return { date_from: toIsoDay(new Date(y, m - 1, 1)), date_to: toIsoDay(new Date(y, m, 0)) };
     case "this_quarter":
       return { date_from: toIsoDay(new Date(y, Math.floor(m / 3) * 3, 1)), date_to: toIsoDay(today) };
+    case "last_quarter": {
+      const start = Math.floor(m / 3) * 3 - 3;
+      return { date_from: toIsoDay(new Date(y, start, 1)), date_to: toIsoDay(new Date(y, start + 3, 0)) };
+    }
     case "this_year":
       return { date_from: toIsoDay(new Date(y, 0, 1)), date_to: toIsoDay(today) };
     case "last_30_days":

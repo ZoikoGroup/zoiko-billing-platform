@@ -1,9 +1,8 @@
 import SmartReason from "../../components/SmartReason";
 import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import {
-  AlertCircle, AlertTriangle, Archive, BadgeCheck, CheckCircle2, Circle, Clock, FileEdit, HelpCircle, Info, KeyRound, Lock, MinusCircle, ShieldCheck, X, XCircle,
+  AlertCircle, AlertTriangle, Archive, BadgeCheck, CheckCircle2, Circle, Clock, FileEdit, HelpCircle, Info, KeyRound, Lock, MinusCircle, ShieldCheck, XCircle,
 } from "lucide-react";
 
 import RoleAccessNotice from "../../components/RoleAccessNotice";
@@ -943,33 +942,7 @@ export function NoAccess() {
 
 // ── Success toast ────────────────────────────────────────────────────────
 
-const TOAST_MS = 8000;
-/** `show("Approved. Next: Publish.", { to, label })` (the link is optional) and the element to render. The live region is always there, so it is announced; render
- *  it inside the open dialog, because assistive technology ignores what is outside one. */
-export function useSuccessToast(testId = "success-toast") {
-  const [toast, setToast] = useState(null);
-  useEffect(() => {
-    if (!toast) return undefined;
-    const t = setTimeout(() => setToast(null), TOAST_MS);
-    return () => clearTimeout(t);
-  }, [toast]);
-  const element = (
-    <div role="status" aria-live="polite" data-testid={testId}
-      className="pointer-events-none fixed inset-x-0 bottom-28 z-[120] flex justify-center px-4 lg:left-auto lg:right-0 lg:w-[1040px]">
-      {toast && (
-        <div className={`pointer-events-auto flex items-center gap-2 rounded-xl py-2 ${toast.link?.tone === "amber" ? "bg-amber-900" : "bg-emerald-800"} pl-4 pr-2 text-sm font-semibold text-white shadow-lg`}>
-          {toast.link?.tone === "amber" ? <AlertTriangle size={18} className="shrink-0" aria-hidden="true" /> : <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" />}
-          <span>{toast.text}{toast.link?.to && <>{" "}<Link to={toast.link.to} className="whitespace-nowrap underline underline-offset-2">{toast.link.label}</Link></>}</span>
-          <button type="button" aria-label="Dismiss message" onClick={() => setToast(null)}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-  return { show: useCallback((text, link) => setToast({ text, link }), []), element };
-}
+export { default as useSuccessToast } from "../../components/useSuccessToast";
 
 // Beside the menu, a 1024 to 1279px window leaves 630 to 890px for a list: too little for eight columns.
 const BELOW_XL = "(max-width: 1279.98px)";

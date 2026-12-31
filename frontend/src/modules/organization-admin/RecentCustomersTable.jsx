@@ -4,10 +4,10 @@ import { ArrowDown, ArrowUp, ArrowRight, ChevronDown, ChevronLeft, ChevronUp, Ch
 import { customerApi } from "../../service/billingService";
 import useLatestRequest from "../billing/utils/useLatestRequest";
 
-const LINE = "#E5E7EB";
-const INK = "#0F172A";
-const INK_SOFT = "#374151";
-const INK_FAINT = "#6B7280";
+const LINE = "var(--saas-line, #E5E7EB)";
+const INK = "var(--saas-ink, #0F172A)";
+const INK_SOFT = "var(--saas-ink-soft, #374151)";
+const INK_FAINT = "var(--saas-ink-faint, #5B6B80)";
 const PAGE_SIZE = 10;
 // Collapsed preview size; "View more" expands to the paginated PAGE_SIZE view.
 const PREVIEW_SIZE = 5;
@@ -91,7 +91,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight" style={{ color: INK }}>Recent Customers</h2>
-          <p className="mt-0.5 text-[12px]" style={{ color: "#94A3B8" }}>Newest active customers first. Sort by any column or search.</p>
+          <p className="mt-0.5 text-[12px]" style={{ color: "var(--saas-ink-faint, #5B6B80)" }}>Newest active customers first. Sort by any column or search.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="relative">

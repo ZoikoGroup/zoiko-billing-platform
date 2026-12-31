@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { DollarSign, TrendingUp, Package, Box, Boxes, Layers, Award, Flame, AlertCircle, RefreshCw, PlusCircle, Gauge, PauseCircle, CheckCircle, Tags, ChevronRight } from "lucide-react";
+import { DollarSign, TrendingUp, Package, Box, Boxes, Layers, Award, Flame, AlertCircle, RefreshCw, PlusCircle, Gauge, PauseCircle, Tags, ChevronRight } from "lucide-react";
 import { PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from "recharts";
+import { monthChange } from "../utils/insights";
 import { productApi, dashboardApi } from "../../../service/billingService";
 import {
   DashboardHeader, DashboardChartCard,
@@ -279,37 +280,9 @@ export default function ProductsDashboard() {
     return { name: top.name, share: (top.value / totalCategorized) * 100 };
   }, [categoryChartData]);
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (topProductsByRevenue.length > 0) {
-      const top = topProductsByRevenue[0];
-      const denom = topProductsByRevenue.reduce((sum, p) => sum + p.revenue, 0) || top.revenue;
-      const share = denom > 0 ? (top.revenue / denom) * 100 : 0;
-      items.push({
-        tone: "up",
-        icon: Award,
-        text: `${top.name} leads with ${share.toFixed(0)}% of top-product revenue`,
-      });
-    }
-    if (topCategory) {
-      items.push({
-        tone: "neutral",
-        icon: Layers,
-        text: `${topCategory.name} is the largest category at ${topCategory.share.toFixed(0)}% of products`,
-      });
-    }
-    if (inactiveProductsCount > 0) {
-      items.push({
-        tone: "warning",
-        icon: PauseCircle,
-        text: `${inactiveProductsCount} product${inactiveProductsCount === 1 ? "" : "s"} inactive and not sellable`,
-      });
-    }
-    if (!items.length) {
-      items.push({ tone: "up", icon: CheckCircle, text: "Catalog is healthy — all products active" });
-    }
-    return items;
-  }, [topProductsByRevenue, topCategory, inactiveProductsCount]);
+  const insightItems = [
+    monthChange(revenueData, { field: "revenue", words: "invoiced", format: (v) => formatDisplayCurrency(v, baseCurrency), href: "/billing/reports", good: "up" }),
+  ].filter(Boolean);
 
   // Active products that have never been billed -- scoped to active
   // products so it doesn't double-count ones already flagged inactive.

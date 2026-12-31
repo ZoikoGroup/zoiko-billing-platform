@@ -16,11 +16,11 @@ import { RANGE_PRESETS, DEFAULT_PRESET, resolvePreset, validateCustomRange } fro
 import { KPI_TONES, KpiCard, KpiCardSkeleton } from "./KpiCard";
 import { parseInstant } from "../../utils/billing-helpers";
 
-const LINE = "#E2E8F0";
-const GRID = "#EEF2F7";
-const INK = "#0F172A";
-const INK_SOFT = "#475569";
-const INK_FAINT = "#5B6B80";
+const LINE = "var(--saas-line, #E2E8F0)";
+const GRID = "var(--saas-grid, #EEF2F7)";
+const INK = "var(--saas-ink, #0F172A)";
+const INK_SOFT = "var(--saas-ink-soft, #475569)";
+const INK_FAINT = "var(--saas-ink-faint, #5B6B80)";
 const STATUS_COLORS = {
   paid: "#059669", sent: "#2563EB", partially_paid: "#0EA5E9", overdue: "#DC2626", draft: "#94A3B8",
   cancelled: "#64748B", void: "#64748B", refunded: "#D97706", written_off: "#7C3AED",
@@ -53,7 +53,7 @@ const Card = ({ title, subtitle, icon: Icon, tone = KPI_TONES.blue, action, chil
 );
 
 const Empty = ({ text, icon: Icon = Activity }) => (
-  <div className="flex h-[230px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-xs" style={{ color: INK_FAINT, borderColor: LINE, background: "#FAFBFC" }}>
+  <div className="flex h-[230px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-xs" style={{ color: INK_FAINT, borderColor: LINE, background: "var(--saas-soft, #FAFBFC)" }}>
     <Icon className="h-5 w-5" />
     {text}
   </div>

@@ -1,9 +1,10 @@
+import { comingUp, monthChange } from "../utils/insights";
 import useCapabilities from "../../../hooks/useCapabilities";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { DollarSign, TrendingUp, Receipt, Users, FileSignature, UserCheck, FileText, Clock,
   BarChart3, RefreshCw, Download, AlertCircle, CheckCircle, Activity,
-  Wallet, ChevronRight, Settings2, ArrowUpRight, ArrowDownRight,
+  Wallet, ChevronRight, Settings2, 
   UserPlus, Package, CreditCard, PlusCircle, ClipboardCheck } from "lucide-react"
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area
@@ -575,29 +576,10 @@ export default function ZoikoBillingModule() {
     { label: "View Reports", hint: "Revenue and collections", href: "/billing/reports", icon: BarChart3 },
   ], [canCreate, decides]);
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (kpis.monthlyGrowth !== 0) {
-      const positive = kpis.monthlyGrowth > 0;
-      items.push({
-        icon: positive ? ArrowUpRight : ArrowDownRight,
-        tone: positive ? "up" : "down",
-        text: `Revenue ${positive ? "grew" : "declined"} ${formatPercent(Math.abs(kpis.monthlyGrowth))} versus last month`,
-      });
-    }
-    if (kpis.collectionRate >= 80) {
-      items.push({ icon: CheckCircle, tone: "up", text: `Collection is strong at ${formatPercent(kpis.collectionRate)} of billed revenue` });
-    } else if (kpis.collectionRate > 0) {
-      items.push({ icon: Activity, tone: "warning", text: `Collection rate of ${formatPercent(kpis.collectionRate)} needs attention` });
-    }
-    if (kpis.overdueAmount > 0) {
-      items.push({ icon: AlertCircle, tone: "warning", text: `${formatDisplayCurrency(kpis.overdueAmount, baseCurrency)} is overdue and awaiting payment` });
-    }
-    if (d.expiringContracts.length > 0) {
-      items.push({ icon: Clock, tone: "neutral", text: `${d.expiringContracts.length} contract${d.expiringContracts.length > 1 ? "s" : ""} renew${d.expiringContracts.length > 1 ? "" : "s"} within the next 30 days` });
-    }
-    return items.slice(0, 4);
-  }, [kpis, d.expiringContracts, baseCurrency]);
+  const insightItems = [
+    monthChange(d.revenue, { field: "revenue", words: "invoiced", format: (v) => formatDisplayCurrency(v, baseCurrency), href: "/billing/invoices", good: "up" }),
+    comingUp(d.expiringContracts.length, "contract ends", "contracts end", 30, "/billing/contracts?expiring=30&all_dates=1"),
+  ].filter(Boolean);
 
   const actionItems = useMemo(() => {
     const items = [];

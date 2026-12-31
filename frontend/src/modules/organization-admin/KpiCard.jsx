@@ -14,9 +14,9 @@ export const KPI_TONES = {
   sky:     { from: "#0284C7", to: "#38BDF8", soft: "#F0F9FF", ink: "#0369A1", glow: "rgba(2,132,199,0.22)" },
 };
 
-const INK = "#0F172A";
-const INK_SOFT = "#475569";
-const LINE = "#E2E8F0";
+const INK = "var(--saas-ink, #0F172A)";
+const INK_SOFT = "var(--saas-ink-soft, #475569)";
+const LINE = "var(--saas-line, #E2E8F0)";
 
 export function KpiCard({ label, value, supporting, icon: Icon, tone = KPI_TONES.blue, badge, progress, progressLabel, onClick, compact = false }) {
   const Tag = onClick ? "button" : "div";
@@ -72,7 +72,7 @@ export function KpiCard({ label, value, supporting, icon: Icon, tone = KPI_TONES
             />
           </div>
           {progressLabel && (
-            <p className="mt-1 text-[10.5px] font-medium" style={{ color: "#94A3B8" }}>{progressLabel} &middot; {progress}%</p>
+            <p className="mt-1 text-[10.5px] font-medium" style={{ color: "var(--saas-ink-faint, #5B6B80)" }}>{progressLabel} &middot; {progress}%</p>
           )}
         </div>
       )}

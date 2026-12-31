@@ -9,6 +9,7 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
+import { monthChange } from "../utils/insights";
 import { paymentApi, dashboardApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { sumInBaseCurrency } from "../../../utils/currency-conversion";
@@ -257,22 +258,9 @@ export default function PaymentDashboardPage() {
     { label: "Write-offs", hint: "Manage uncollectible balances", href: "/billing/write-offs", icon: AlertTriangle },
   ], []);
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (kpis.pendingCount > 0) {
-      items.push({ tone: "warning", icon: Clock, text: `${kpis.pendingCount} payment${kpis.pendingCount === 1 ? "" : "s"} pending clearance` });
-    }
-    if (kpis.failedCount > 0) {
-      items.push({ tone: "down", icon: XCircle, text: `${kpis.failedCount} payment${kpis.failedCount === 1 ? "" : "s"} failed` });
-    }
-    if (kpis.unallocatedCount > 0) {
-      items.push({ tone: "neutral", icon: Layers, text: `${kpis.unallocatedCount} payment${kpis.unallocatedCount === 1 ? "" : "s"} awaiting allocation` });
-    }
-    if (!items.length) {
-      items.push({ tone: "up", icon: CheckCircle, text: "All payments cleared and fully allocated" });
-    }
-    return items;
-  }, [kpis.pendingCount, kpis.failedCount, kpis.unallocatedCount]);
+  const insightItems = [
+    monthChange(dashboard.trend, { field: "amount", words: "received", format: (v) => formatDisplayCurrency(v, "—", baseCurrency), href: "/billing/payments", good: "up" }),
+  ].filter(Boolean);
 
   const recentPaymentColumns = useMemo(() => [
     { key: "payment_number", label: "Payment", render: (p) => (

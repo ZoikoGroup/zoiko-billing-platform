@@ -213,7 +213,7 @@ export default function CollectionsReceivablesPage() {
     return (
       <div className="space-y-8">
         <DashboardHeader
-          title="Collections & Receivables"
+          title="Receivables"
           subtitle="Combined collections and receivables management"
           icon={BarChart3}
           iconGradient={DOMAIN_ACCENTS.collections.chip}
@@ -230,7 +230,7 @@ export default function CollectionsReceivablesPage() {
   return (
     <div className="space-y-8">
       <DashboardHeader
-        title="Collections & Receivables"
+        title="Receivables"
         subtitle="Monitor and manage collections activities"
         icon={BarChart3}
         iconGradient={DOMAIN_ACCENTS.collections.chip}
@@ -274,8 +274,6 @@ export default function CollectionsReceivablesPage() {
       </div>
 
       <div className="-mt-4 flex items-center gap-2">
-        <Button variant="secondary" onClick={() => navigate("/billing/promise-to-pay")}>Promise to Pay</Button>
-        <Button variant="secondary" onClick={() => navigate("/billing/collections/dashboard")}>Dashboard</Button>
         <Button variant="ghost" onClick={fetchData} loading={refreshing} icon={RefreshCw}>Refresh</Button>
       </div>
 

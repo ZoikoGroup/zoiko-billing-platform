@@ -302,8 +302,6 @@ export default function DunningPage() {
           {hasActiveFilters && (
             <Button variant="ghost" onClick={clearFilters}>Clear</Button>
           )}
-          <Button variant="secondary" onClick={() => navigate("/billing/dunning/levels")}>Dunning Levels</Button>
-          <Button variant="secondary" onClick={() => navigate("/billing/collections/dashboard")}>Dashboard</Button>
         </ListToolbar>
       )}
 

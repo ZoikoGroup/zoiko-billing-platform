@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Users, DollarSign, FileText, TrendingUp, Clock, CheckCircle, AlertCircle, RefreshCw, CreditCard, UserPlus, Target, Inbox, Globe, Sparkles, ChevronRight, Activity, Upload } from "lucide-react";
+import { Users, DollarSign, FileText, TrendingUp, Clock, CheckCircle, AlertCircle, RefreshCw, CreditCard, UserPlus, Target, Inbox, Globe, ChevronRight, Activity, Upload } from "lucide-react";
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area } from "recharts";
+import { monthChange } from "../utils/insights";
 import { customerApi } from "../../../service/billingService";
 import { extractArray, formatRelativeTime as formatSharedRelativeTime, parseInstant } from "../../../utils/billing-helpers";
 import { formatDisplayCurrency } from "../../../utils/billing-helpers";
@@ -126,7 +127,7 @@ export default function CustomerDashboard() {
     let running = Math.max((d.total_customers || 0) - months.reduce((s, m) => s + byKey[m.key].new, 0), 0);
     return months.map((m) => {
       running += byKey[m.key].new;
-      return { month: m.month, new: byKey[m.key].new, cumulative: running };
+      return { key: m.key, month: m.month, new: byKey[m.key].new, cumulative: running };
     });
   }, [customerSample, d.total_customers]);
 
@@ -201,22 +202,9 @@ export default function CustomerDashboard() {
 
   // Built entirely from KPI/customer-sample data already fetched above —
   // no additional requests.
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (newThisMonth > 0) {
-      items.push({ tone: "up", icon: Sparkles, text: `${newThisMonth} ${(newThisMonth === 1 ? singular : plural).toLowerCase()} joined this month` });
-    }
-    if (d.customers_with_outstanding_balance > 0) {
-      items.push({ tone: "warning", icon: AlertCircle, text: `${d.customers_with_outstanding_balance} ${plural.toLowerCase()} with an outstanding balance` });
-    }
-    if (d.customers_over_credit_limit > 0) {
-      items.push({ tone: "down", icon: Target, text: `${d.customers_over_credit_limit} ${plural.toLowerCase()} over their credit limit — review before further credit` });
-    }
-    if (!items.length) {
-      items.push({ tone: "up", icon: CheckCircle, text: `All ${plural.toLowerCase()} are current with no outstanding balances` });
-    }
-    return items;
-  }, [newThisMonth, d.customers_with_outstanding_balance, d.customers_over_credit_limit, singular, plural]);
+  const insightItems = [
+    monthChange(customerGrowthData, { field: "new", words: `new ${plural.toLowerCase()}`, format: String, href: "/billing/customers", good: "up" }),
+  ].filter(Boolean);
 
   // Built entirely from KPI/customer-sample data already fetched above —
   // no additional requests.

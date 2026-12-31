@@ -6,6 +6,7 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
+import { monthChange } from "../utils/insights";
 import { writeOffApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -137,33 +138,14 @@ export default function WriteOffDashboard() {
     { label: "Write-offs" },
   ], []);
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (kpis.pendingApprovalCount > 0) {
-      items.push({ tone: "warning", icon: Clock, text: `${kpis.pendingApprovalCount} write-off${kpis.pendingApprovalCount === 1 ? "" : "s"} awaiting approval` });
-    }
-    if (kpis.totalValue > 0) {
-      items.push({ tone: "neutral", icon: Wallet, text: `${formatDisplayCurrency(kpis.totalValue, baseCurrency)} written off in total` });
-    }
-    const topType = (dashboard.typeDist || [])
-      .slice()
-      .sort((a, b) => (b.total_amount || 0) - (a.total_amount || 0))[0];
-    if (topType) {
-      items.push({ tone: "neutral", icon: ScrollText, text: `Largest category: ${(topType.write_off_type || "unspecified").replace(/_/g, " ")} (${topType.count || 0})` });
-    }
-    if (kpis.reversedCount > 0) {
-      items.push({ tone: "down", icon: Undo2, text: `${kpis.reversedCount} write-off${kpis.reversedCount === 1 ? "" : "s"} reversed` });
-    }
-    if (!items.length) {
-      items.push({ tone: "up", icon: CheckCircle, text: "No write-offs pending approval" });
-    }
-    return items;
-  }, [kpis.pendingApprovalCount, kpis.totalValue, kpis.reversedCount, dashboard.typeDist, baseCurrency]);
+  const insightItems = [
+    monthChange(dashboard.monthlyTrend, { field: "total_amount", words: "written off", format: (v) => formatDisplayCurrency(v, baseCurrency), href: "/billing/write-offs", good: "down" }),
+  ].filter(Boolean);
 
   const writeOffQuickActions = useMemo(() => [
     { label: "Write-offs", hint: "Review and manage all write-offs", href: "/billing/write-offs", icon: ScrollText },
     { label: "Payments", hint: "View recorded payments", href: "/billing/payments", icon: Wallet },
-    { label: "Collections & Receivables", hint: "Track outstanding customer balances", href: "/billing/collections-receivables", icon: Landmark },
+    { label: "Receivables", hint: "Track outstanding customer balances", href: "/billing/collections-receivables", icon: Landmark },
     { label: "Collections Dashboard", hint: "Monitor collection performance", href: "/billing/collections/dashboard", icon: BarChart3 },
   ], []);
 

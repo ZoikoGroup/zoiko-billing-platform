@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip,
   Legend, ResponsiveContainer, Area, Line, ComposedChart } from "recharts"
+import { comingUp } from "../utils/insights";
 import { quoteApi, customerApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency, parseInstant } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -207,25 +208,9 @@ export default function QuotationDashboardPage() {
     }).length;
   }, [byStatus]);
 
-  const insightItems = useMemo(() => {
-    const items = [];
-    if (sentCount > 0) {
-      items.push({ tone: "neutral", icon: Send, text: `${sentCount} quotation${sentCount === 1 ? "" : "s"} awaiting customer response` });
-    }
-    if (expiringSoonCount > 0) {
-      items.push({ tone: "warning", icon: CalendarClock, text: `${expiringSoonCount} quotation${expiringSoonCount === 1 ? "" : "s"} expiring within 7 days` });
-    }
-    if (decidedForRate > 0) {
-      items.push({ tone: conversionRate >= 50 ? "up" : "neutral", icon: TrendingUp, text: `${conversionRate.toFixed(1)}% conversion rate` });
-    }
-    if (draftCount > 0) {
-      items.push({ tone: "neutral", icon: Clock, text: `${draftCount} draft${draftCount === 1 ? "" : "s"} not yet sent` });
-    }
-    if (!items.length) {
-      items.push({ tone: "up", icon: CheckCircle, text: "No quotations need attention right now" });
-    }
-    return items;
-  }, [sentCount, expiringSoonCount, decidedForRate, conversionRate, draftCount]);
+  const insightItems = [
+    comingUp(expiringSoonCount, "quotation expires", "quotations expire", 7, "/billing/quotations"),
+  ].filter(Boolean);
 
   // Aggregate, actionable follow-ups — one row per issue type, not one per
   // record. Both counts are derived from data already fetched for this page.

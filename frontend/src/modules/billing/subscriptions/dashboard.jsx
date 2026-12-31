@@ -6,6 +6,7 @@ import {
   PlusCircle, ArrowUpCircle, CalendarClock, FileBarChart2,
 } from "lucide-react";
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
+import { comingUp, monthChange } from "../utils/insights";
 import { subscriptionApi } from "../../../service/billingService";
 import {
   DashboardHeader, DashboardStatCard, DashboardStatCardSkeleton, DashboardChartCard,
@@ -227,28 +228,10 @@ export default function SubscriptionDashboardPage() {
   // (churnRate/renewalsDueSoon/pastDue/paused), no new API calls. Renewal
   // health is called out first since it's the headline signal for this
   // dashboard, mirroring how Payments leads with clearance/allocation health.
-  const insightItems = useMemo(() => {
-    const items = [];
-    const retentionRate = 100 - churnRate;
-    if (churnRate <= 5) {
-      items.push({ tone: "up", icon: TrendingUp, text: `Renewal rate strong at ${retentionRate.toFixed(1)}%` });
-    } else {
-      items.push({ tone: "down", icon: AlertCircle, text: `Churn rate elevated at ${churnRate.toFixed(1)}%` });
-    }
-    if (renewalsDueCount > 0) {
-      items.push({ tone: "warning", icon: RotateCcw, text: `${renewalsDueCount} renewal${renewalsDueCount === 1 ? "" : "s"} due within 30 days` });
-    }
-    if (pastDueCount > 0) {
-      items.push({ tone: "down", icon: AlertTriangle, text: `${pastDueCount} subscription${pastDueCount === 1 ? "" : "s"} past due` });
-    }
-    if (pausedCount > 0) {
-      items.push({ tone: "neutral", icon: PauseCircle, text: `${pausedCount} subscription${pausedCount === 1 ? "" : "s"} paused` });
-    }
-    if (items.length === 1) {
-      items.push({ tone: "up", icon: CheckCircle, text: "All subscriptions active and in good standing" });
-    }
-    return items;
-  }, [churnRate, renewalsDueCount, pastDueCount, pausedCount]);
+  const insightItems = [
+    monthChange(reporting?.mrr_trend, { field: "mrr", words: "of monthly recurring revenue", format: (v) => formatDisplayCurrency(v, reportingCurrency), href: "/billing/subscriptions/reports", good: "up" }),
+    comingUp(renewalsDueCount, "subscription renews", "subscriptions renew", 30, "/billing/invoice-schedules"),
+  ].filter(Boolean);
 
   // Quick Actions — every href below is an existing route (see App.jsx).
   // There is no standalone "upgrade" route: plan changes happen via the
