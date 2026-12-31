@@ -36,6 +36,7 @@ from app.modules.billing.models import (
     TaxRate,
 )
 from app.modules.billing.utils.document_dates import document_date
+from app.modules.billing.services import issued_details
 from app.modules.billing.services.issuing_company import issuer_branding, issuing_config
 from app.modules.billing.services.price_resolver import PriceResolver
 from app.modules.billing.services.document_sequence import DocumentSequenceService
@@ -253,6 +254,7 @@ class InvoiceService:
         gate.apply(inv, quote)
         inv.status = InvoiceStatus.SENT
         inv.sent_at = utc_now_naive()
+        issued_details.keep(self.db, inv)                         # item 358: in this same transaction
         gate.commit(inv, quote, actor_id)
         self.db.add(InvoiceStatusHistory(organization_id=inv.organization_id, invoice_id=inv.id,
                                          from_status=old_status, to_status=InvoiceStatus.SENT.value,
@@ -1410,6 +1412,7 @@ class InvoiceService:
         self._claim_issue(inv)
         inv.status = InvoiceStatus.SENT
         inv.sent_at = utc_now_naive()
+        issued_details.keep(self.db, inv)                         # item 358: committed together with the status
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT, updated_by)
         self._record_invoice_tax_snapshots(invoice_id, organization_id, updated_by)
         from app.modules.zoikosuite import recording as zs_recording
@@ -1826,7 +1829,9 @@ class InvoiceService:
 
         if issuing:                    # again: working out the tax may have committed, which ends the first lock
             self._lock_for_issue(invoice_id, organization_id)
+            issued_details.take(self.db, inv)          # item 358: this email already shows what is saved with the status below
         old_status = inv.status.value
+        shown = issued_details.customer(self.db, inv, customer)      # the address it is sent to stays the customer's own
 
         review_url = f"{settings.FRONTEND_URL.rstrip('/')}/invoice/{self._public_invoice_token(invoice_id)}"
 
@@ -1842,7 +1847,7 @@ class InvoiceService:
         doc_currency = inv.currency or self.config_service.get_default_currency(organization_id)
         # Billing Configuration display settings (precision, show discount /
         # tax breakdown / shipping) apply to the email's amounts and rows.
-        with money_display(self.config_service.get_configuration(organization_id)):
+        with money_display(issued_details.config(self.db, inv, self.config_service.get_configuration(organization_id))):
             totals = format_document_totals(inv, doc_currency, paid_amount=inv.paid_amount or 0)
             line_items = format_line_items(self.db, organization_id, items, doc_currency, total_attr="total")
 
@@ -1861,17 +1866,19 @@ class InvoiceService:
             pdf_bytes = generate_invoice_pdf(inv, customer, items, org_config, db=self.db, status=InvoiceStatus.SENT)
         except EInvoiceQrUnreadable:
             self.db.rollback()
+            issued_details.drop(inv)
             raise                               # the message says why; never emailed without its QR code
         except Exception as e:
             logger.warning("Failed to generate PDF for invoice %d, invoice was not sent: %s", invoice_id, e)
             self.db.rollback()
+            issued_details.drop(inv)
             raise BadRequestException("Failed to generate the invoice PDF. Invoice was not marked as sent.")
 
         try:
             email_sent = send_invoice_email(
                 issuer=issuer_branding(self.db, organization_id, inv),
                 email=email,
-                customer_name=customer.display_name or customer.company_name,
+                customer_name=shown.display_name or shown.company_name,
                 recipient_first_name=customer.first_name or "",
                 invoice_number=inv.invoice_number or f"#{inv.id}",
                 issue_date=issue_date_str,
@@ -1909,6 +1916,7 @@ class InvoiceService:
 
         if not email_sent:
             self.db.rollback()
+            issued_details.drop(inv)
             failed_inv = self.repo.get_by_id(invoice_id, organization_id)
             self._notify_invoice_event(
                 failed_inv, "email_failed", f"Invoice {failed_inv.invoice_number or invoice_id} email failed",
@@ -1922,6 +1930,8 @@ class InvoiceService:
         # governed tax quote, when there is one, in the same transaction).
         inv.status = InvoiceStatus.SENT
         inv.sent_at = utc_now_naive()
+        if issuing:
+            issued_details.save(self.db, inv)
         if governed_quote is not None:
             self._governed_gate().commit(inv, governed_quote, sent_by)
         from app.modules.zoikosuite import recording as zs_recording
@@ -2162,8 +2172,8 @@ class InvoiceService:
 
         inv = self._resolve_public_invoice(token)
         branding = {**_get_org_branding(inv.organization_id, db=self.db), **issuer_branding(self.db, inv.organization_id, inv)}
-        config = self.config_service.get_configuration(inv.organization_id)
-        customer = inv.customer
+        config = issued_details.config(self.db, inv, self.config_service.get_configuration(inv.organization_id))
+        customer = issued_details.customer(self.db, inv, inv.customer)
         items = sorted(inv.items or [], key=lambda i: i.line_number or 0)
 
         currency = inv.currency or self.config_service.get_default_currency(inv.organization_id)
@@ -2321,8 +2331,9 @@ class InvoiceService:
 
             if india.governed_seller(self.db, inv.organization_id, inv) is not None:
                 payload["document_title"] = india.TITLE
-        payload["buyer_tax_lines"] = (ukdoc.buyer_lines(self.db, inv.organization_id, inv.customer, uk.seller.terms)
-                                      if uk is not None and uk.seller.au_layout and inv.customer is not None else [])
+        buyer = issued_details.customer(self.db, inv, inv.customer)
+        payload["buyer_tax_lines"] = (ukdoc.buyer_lines(self.db, inv.organization_id, buyer, uk.seller.terms)
+                                      if uk is not None and uk.seller.au_layout and buyer is not None else [])
         payload["tax_point"] = fmt_date(uk.tax_point) if uk is not None and uk.tax_point else None
         payload["total_excluding_tax"] = money(uk.total_excluding_vat) if uk is not None else None
         payload["seller_vat_number"] = uk.seller.vat_number if payload["uk_vat_layout"] else None

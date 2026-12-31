@@ -30,7 +30,7 @@ from app.modules.billing.repositories.credit import (
     CreditNoteStatusHistoryRepository,
 )
 from app.modules.billing.repositories.invoice import InvoiceRepository
-from app.modules.billing.services import credit_limit
+from app.modules.billing.services import credit_limit, issued_details
 from app.modules.billing.services.credit_note_progress import attach_progress
 from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
@@ -515,6 +515,7 @@ class CreditNoteService:
                                             to_status=CreditNoteStatus.ISSUED.value, changed_by=updated_by))
         try:
             self.db.flush()
+            issued_details.keep(self.db, cn)                       # item 358: in this same transaction
             zs_recording.record_credit_note_issued(self.db, cn)    # same transaction; off unless the rollout flag is on
             self.apply_to_invoice(cn_id, organization_id, cn.invoice_id, amount, updated_by)
         except Exception:
@@ -535,6 +536,7 @@ class CreditNoteService:
         from app.modules.zoikosuite import recording as zs_recording
 
         self.db.flush()
+        issued_details.keep(self.db, cn)                           # item 358: in this same transaction
         zs_recording.record_credit_note_issued(self.db, cn)        # same transaction; off unless the rollout flag is on
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.ISSUED.value, updated_by)
@@ -605,6 +607,7 @@ class CreditNoteService:
                 )
             return {"email_sent_to": None, "email_delivered": False}
 
+        shown = issued_details.customer(self.db, cn, customer)       # the address it is sent to stays the customer's own
         pdf_bytes = None
         try:
             from app.modules.billing.services.pdf_service import generate_credit_note_pdf
@@ -619,7 +622,7 @@ class CreditNoteService:
             email_delivered = send_credit_note_email(
                 issuer=issuer_branding(self.db, organization_id, cn),
                 email=email,
-                customer_name=customer.display_name or customer.company_name,
+                customer_name=shown.display_name or shown.company_name,
                 credit_note_number=cn.credit_note_number,
                 issue_date=document_date(self.db, organization_id, cn, cn.issue_date),
                 total_amount=format_amount(cn.total_amount or 0, cn.currency),

@@ -796,7 +796,8 @@ def test_12_the_companys_own_contact_details_are_printed_and_can_be_removed(uk):
     uid, c = uk.uk1.id, uk.as_("admin")
     out = ok(c.patch(f"{T}/legal-entities/{uid}", json={"contact_email": " billing@uk.example.com ", "contact_phone": "+44 20 7946 0000"}))
     assert (out["contact_email"], out["contact_phone"]) == ("billing@uk.example.com", "+44 20 7946 0000")
-    inv_id = sent(uk, customer(uk), [("SaaS", "100.00", "1")])
+    buyer = customer(uk)
+    inv_id = sent(uk, buyer, [("SaaS", "100.00", "1")])
     mail = uk.mails[-1]
     for content in (mail.pdf, download(uk, "invoices", inv_id)):
         seller_is_uk1(content)
@@ -807,7 +808,8 @@ def test_12_the_companys_own_contact_details_are_printed_and_can_be_removed(uk):
     c = uk.as_("admin")
     out = ok(c.patch(f"{T}/legal-entities/{uid}", json={"contact_email": None, "contact_phone": ""}))
     assert (out["contact_email"], out["contact_phone"]) == (None, None)
-    pdf = download(uk, "invoices", inv_id)
+    assert "billing@uk.example.com" in download(uk, "invoices", inv_id)      # an issued invoice keeps its details (item 358)
+    pdf = download(uk, "invoices", sent(uk, buyer, [("SaaS", "100.00", "1")]))
     seller_is_uk1(pdf)                                                      # none, not the organization's
     assert "uk.example.com" not in pdf and "7946" not in pdf
 

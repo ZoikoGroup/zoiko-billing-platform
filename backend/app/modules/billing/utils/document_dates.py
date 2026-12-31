@@ -37,11 +37,14 @@ def _seller_country(db, organization_id, document, org_config) -> Optional[str]:
 
 
 def style_for(db, organization_id: Optional[int], document, org_config) -> tuple:
+    from app.modules.billing.services import issued_details
     from app.modules.billing.services.document_prefs import prefs_from_config
     from app.modules.billing.services.issuing_company import issuing_entity
     from app.modules.billing.utils.money_display import date_pattern
 
     organization_id = organization_id or getattr(document, "organization_id", None)
+    if org_config is not None:
+        org_config = issued_details.config(db, document, org_config)
     own = org_config is not None and issuing_entity(db, organization_id, document) is None
     chosen = date_pattern(prefs_from_config(org_config).date_format) if own else None
     return chosen, _seller_country(db, organization_id, document, org_config)

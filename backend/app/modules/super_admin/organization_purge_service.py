@@ -44,6 +44,7 @@ from sqlalchemy import literal, select, text, tuple_, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ConflictException
 from app.database import Base
 from app.modules.super_admin.audit_service import PlatformAuditService
 from app.modules.super_admin.models import PlatformAuditAction
@@ -127,6 +128,32 @@ def count_financial_records(db: Session, organization_id: int) -> Dict[str, int]
     }
 
 
+def retained_document_tables() -> list:
+    """The tables whose rows are kept with an issued document (billing/issued_document_retention.json, entries only added)."""
+    import json
+    from pathlib import Path
+
+    import app.modules.billing as billing
+
+    text_ = (Path(billing.__file__).parent / "issued_document_retention.json").read_text(encoding="utf-8")
+    return sorted(json.loads(text_)["tables"])
+
+
+def issued_documents_reason(db: Session, organization_id: int):
+    """Item 358: why an organization that issued documents cannot be deleted, or None. Nobody can override it, also not for a
+    data-erasure request: the details of an issued document are kept as long as the document."""
+    from sqlalchemy import func
+
+    tables = [Base.metadata.tables[name] for name in retained_document_tables()]
+    if not any(db.execute(select(t.c.id).where(t.c.organization_id == organization_id).limit(1)).first() for t in tables):
+        return None
+    snapshots = Base.metadata.tables["document_issuer_snapshots"]
+    n = db.execute(select(func.count()).select_from(snapshots).where(snapshots.c.organization_id == organization_id)).scalar() or 0
+    what = "1 issued document" if n == 1 else f"{n} issued documents"
+    return (f"This organization has {what} (invoices, credit notes and debit notes) that must be kept, so it can't be deleted. "
+            "Deactivate it instead.")
+
+
 def describe_financial_records(counts: Dict[str, int]) -> str:
     """'12 invoices, 4 payments and 2 Zoiko plan invoices' — empty when none."""
     labels = (
@@ -153,6 +180,9 @@ class OrganizationPurgeService:
         Does NOT commit — the caller owns the transaction boundary.
         """
         org_id = int(organization.id)
+        kept = issued_documents_reason(self.db, org_id)
+        if kept:                                    # item 358: every way in ends here, whatever was confirmed
+            raise ConflictException(kept, "ISSUED_DOCUMENTS_KEPT")
         org_code = organization.organization_code
         org_name = organization.organization_name
         # Snapshot the fields the audit row needs before the row disappears.

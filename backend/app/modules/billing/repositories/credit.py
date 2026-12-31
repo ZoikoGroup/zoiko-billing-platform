@@ -115,6 +115,11 @@ class CreditNoteRepository(BaseRepository[CreditNote]):
         ]
         if protected:
             raise BadRequestException("Only draft or voided credit notes can be deleted.")
+        from app.modules.billing.document_snapshot_models import DocumentIssuerSnapshot
+
+        if self.db.query(DocumentIssuerSnapshot.id).filter(DocumentIssuerSnapshot.organization_id == organization_id,
+                                                           DocumentIssuerSnapshot.credit_note_id.in_([cn.id for cn in notes])).first():
+            raise BadRequestException("A voided credit note that had been issued is kept, so it can't be deleted. Nothing was deleted.")
 
         query = self.db.query(CreditNote).filter(
             CreditNote.id.in_(ids),

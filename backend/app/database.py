@@ -802,6 +802,7 @@ import app.modules.zoikosuite.models  # noqa: F401,E402  ZoikoSuite integration 
 import app.modules.tax.operation_models  # noqa: F401,E402  P1-3: persisted finalize operations (tenant)
 import app.modules.tax.einvoice_models  # noqa: F401,E402  P1-5: India e-invoice obligations and records (tenant)
 import app.modules.billing.debit_note_models  # noqa: F401,E402  P1-6: debit notes and document number series (tenant)
+import app.modules.billing.document_snapshot_models  # noqa: F401,E402  item 358: details kept with each issued document (tenant)
 import app.modules.billing.accounting_export_models  # noqa: F401,E402  P1-7: accounting export batches and records (tenant)
 import app.modules.billing.stripe_reconciliation_models  # noqa: F401,E402  P1-8: Account Links and payout reconciliation (tenant)
 import app.modules.tax.verification_models  # noqa: F401,E402  P1-9: authority lookup attempts (tenant rows, counts only to Super Admin)

@@ -37,6 +37,11 @@ def check_own_company(db: Session, organization_id: int, entity_id: Optional[int
 
 def issuing_entity(db: Optional[Session], organization_id: Optional[int], document):
     """The company whose details replace Billing Settings on this document, or None to keep Billing Settings."""
+    from app.modules.billing.services import issued_details
+
+    saved = issued_details.of(db, document)
+    if saved is not None:                       # item 358: the company as it was when the document was issued
+        return saved.entity if _replaces_settings(saved.entity) else None
     organization_id = organization_id or getattr(document, "organization_id", None)
     if db is None:
         try:
@@ -46,7 +51,6 @@ def issuing_entity(db: Optional[Session], organization_id: Optional[int], docume
     if db is None or not organization_id:
         return None
     from app.modules.billing.services.document_identifiers import _invoice_seller_entity_id
-    from app.modules.tax.enums import EntityTaxRegime
     from app.modules.tax.models import SellerLegalEntity
 
     entity_id = _invoice_seller_entity_id(db, organization_id, document)
@@ -54,9 +58,13 @@ def issuing_entity(db: Optional[Session], organization_id: Optional[int], docume
         return None
     entity = db.query(SellerLegalEntity).filter(SellerLegalEntity.id == entity_id,
                                                 SellerLegalEntity.organization_id == organization_id).first()
-    if entity is None or (entity.is_default and entity.tax_regime != EntityTaxRegime.GOVERNED):
-        return None
-    return entity
+    return entity if _replaces_settings(entity) else None
+
+
+def _replaces_settings(entity) -> bool:
+    from app.modules.tax.enums import EntityTaxRegime
+
+    return entity is not None and not (entity.is_default and entity.tax_regime != EntityTaxRegime.GOVERNED)
 
 
 def _country_name(code: Any) -> str:
@@ -76,11 +84,13 @@ def _heading_name(entity) -> str:
         return legal
     if not display or display == legal or not legal:
         return display or legal
-    from app.modules.organizations.models import Organization
+    row = getattr(entity, "organization_names", None)              # saved with an issued document
+    if row is None:
+        from app.modules.organizations.models import Organization
 
-    db = object_session(entity)
-    row = db.query(Organization.organization_name, Organization.display_name).filter(
-        Organization.id == entity.organization_id).first() if db is not None else None
+        db = object_session(entity)
+        row = db.query(Organization.organization_name, Organization.display_name).filter(
+            Organization.id == entity.organization_id).first() if db is not None else None
     return legal if row and display in {_clean(row[0]), _clean(row[1])} else display
 
 
@@ -128,7 +138,10 @@ def issuing_config(db: Optional[Session], document, org_config):
     """What a PDF prints in its heading, seller block and footer."""
     if isinstance(org_config, _IssuerConfig):
         return org_config
+    from app.modules.billing.services import issued_details
     from app.modules.billing.services.printed_address import tidy_config
+
+    org_config = issued_details.config(db, document, org_config)          # item 358: as they were when it was issued
 
     entity = issuing_entity(db, getattr(org_config, "organization_id", None), document)
     config = org_config if entity is None else _IssuerConfig(org_config, _details(entity))
@@ -140,9 +153,34 @@ def issuing_config(db: Optional[Session], document, org_config):
 
 def issuer_branding(db: Optional[Session], organization_id: Optional[int], document) -> dict:
     """What a customer email and the public page show: {} = the organization's own Billing Settings."""
+    from app.modules.billing.services import issued_details
+
+    saved = issued_details.of(db, document)
     entity = issuing_entity(db, organization_id, document)
-    if entity is None:
-        return {}
+    if saved is None:
+        return _entity_branding(entity) if entity is not None else {}
+    # Item 358: every line as it was at issue. Only a reply goes to the address in use today.
+    from app.services.email_service import branding_of
+
+    names = saved.organization
+    settings = issued_details.config(db, document, None)
+    return {**branding_of(settings, settings.company_name or names.organization_name or names.display_name),
+            **(_entity_branding(entity) if entity is not None else {}),
+            "reply_to_email": _reply_address_today(db, organization_id or document.organization_id, document)}
+
+
+def _reply_address_today(db: Optional[Session], organization_id: int, document) -> str:
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+    from app.modules.billing.services.uk_vat_document import _entity
+
+    db = db or object_session(document)
+    entity = _entity(db, organization_id, document, live=True)
+    own = _clean(entity.contact_email) if _replaces_settings(entity) else ""
+    settings = BillingConfigurationService(db).get_configuration(organization_id)
+    return own or settings.support_email or settings.billing_email or ""
+
+
+def _entity_branding(entity) -> dict:
     d = _details(entity)
     legal = d["legal_name"] or d["company_name"]
     numbers = [f"company registration no. {entity.registration_number}"] if _clean(entity.registration_number) else []

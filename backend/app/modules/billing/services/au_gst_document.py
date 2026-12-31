@@ -76,12 +76,18 @@ def is_gst_seller(db: Optional[Session], organization_id: Optional[int], entity,
         return True
     if entity is None:
         return False
-    from app.modules.tax.enums import EntityTaxRegime, RegistrationStatus
+    from app.modules.tax.enums import EntityTaxRegime
 
     if getattr(entity, "tax_regime", None) == EntityTaxRegime.GOVERNED:
         return True
+    saved = getattr(entity, "gst_registered", None)            # saved with an issued document (item 358)
+    return saved if isinstance(saved, bool) else registered_for_gst(db, organization_id, entity)
+
+
+def registered_for_gst(db: Optional[Session], organization_id: Optional[int], entity) -> bool:
     if db is None or not organization_id:
         return False
+    from app.modules.tax.enums import RegistrationStatus
     from app.modules.tax.models import EntityTaxRegistration as Reg
     from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
 
@@ -119,13 +125,10 @@ def buyer_lines(db: Optional[Session], organization_id: Optional[int], customer)
     keeps a neutral label (never 'GSTIN' unless it has the shape of an Indian GSTIN). Each number once."""
     values = [(getattr(customer, "gst_number", None), "GST"), (getattr(customer, "vat_number", None), "VAT No."),
               (getattr(customer, "tax_id", None), "Tax ID:")]
-    if not any(_clean(v) for v, _ in values) and db is not None and organization_id \
-            and getattr(customer, "id", None) is not None:
-        from app.modules.tax.models import CustomerTaxId
+    if not any(_clean(v) for v, _ in values):
+        from app.modules.billing.services.issued_details import registered_tax_id
 
-        row = (db.query(CustomerTaxId)
-               .filter(CustomerTaxId.organization_id == organization_id, CustomerTaxId.customer_id == customer.id,
-                       CustomerTaxId.superseded_at.is_(None)).order_by(CustomerTaxId.id.desc()).first())
+        row = registered_tax_id(db, organization_id, customer)
         values = [(getattr(row, "value_raw", None), "Tax ID:")]
     out, seen = [], set()
     for value, label in values:
@@ -151,7 +154,15 @@ def prints_reason(db: Session, organization_id: int, document) -> bool:
     from app.modules.billing.services import uk_vat_document as docs
     from app.modules.billing.services.settings_service import BillingConfigurationService
 
-    return docs.seller(db, organization_id, document, BillingConfigurationService(db).get_configuration(organization_id)).au_layout
+    return docs.seller(db, organization_id, document, BillingConfigurationService(db).get_configuration(organization_id),
+                       live=_is_invoice(document)).au_layout
+
+
+def _is_invoice(document) -> bool:
+    """The invoice stands for a note that does not exist yet: that note will say what is true today (item 358)."""
+    from app.modules.billing.models import Invoice
+
+    return isinstance(document, Invoice)
 
 
 def adjustment_check(db: Session, organization_id: int, note, org_config, *, tax_amount=None, reason=None) -> tuple:
@@ -163,7 +174,7 @@ def adjustment_check(db: Session, organization_id: int, note, org_config, *, tax
     tax = getattr(note, "tax_amount", None) if tax_amount is None else tax_amount
     if Decimal(str(tax or 0)) == 0 or is_brief_reason(getattr(note, "reason", None) if reason is None else reason):
         return None, False
-    s = docs.seller(db, organization_id, note, org_config)
+    s = docs.seller(db, organization_id, note, org_config, live=_is_invoice(note))
     if not s.is_au:
         return None, False
     entity = s.entity
