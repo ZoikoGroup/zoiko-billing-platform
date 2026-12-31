@@ -20,7 +20,7 @@ import MigrationPanel from "./MigrationPanel";
 import { regimeIs } from "./regime";
 import { AttentionColumn, CompanyCard, KpiStrip } from "./OverviewParts";
 import { useCompaniesSetup, useOpenChanges } from "./setupProgress";
-import { realName } from "../../utils/companyLabel";
+import { invoiceName } from "../../utils/companyLabel";
 import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
@@ -58,7 +58,7 @@ function useEligibility(entities) {
 // A seller entity is complete when it has a real legal name and a country. "NA", "Test" or an empty value are placeholders
 // typed to get past the form; the Overview then says "Complete this entity" instead of showing them as the name.
 export function entityIncomplete(e) {
-  return !realName(e?.legal_name) || !String(e?.country_code ?? "").trim() || String(e.country_code).trim().toLowerCase() === "na";
+  return !invoiceName(e?.legal_name) || !String(e?.country_code ?? "").trim() || String(e.country_code).trim().toLowerCase() === "na";
 }
 export function entityTitle(e) {
   const country = String(e?.country_code ?? "").trim();
@@ -70,13 +70,13 @@ export function entityTitle(e) {
 export function entityDisplayName(e) {
   const name = String(e?.legal_name ?? "").trim();
   if (!entityIncomplete(e)) return name;
-  return realName(name) || (e.is_default ? "Primary entity" : (e.entity_code || "Seller entity"));
+  return invoiceName(name) || (e.is_default ? "Primary entity" : (e.entity_code || "Seller entity"));
 }
 
 /** "<legal name or 'Primary entity'> (default)". An incomplete entity never shows its placeholder ("NA") as a name. */
 export function entityHeading(e) {
   if (!entityIncomplete(e)) return `${entityTitle(e)}${e.is_default ? " (default)" : ""}`;
-  return `${realName(e?.legal_name) || (e.is_default ? "Primary entity" : (e.entity_code || "Seller entity"))}${e.is_default ? " (default)" : ""}`;
+  return `${invoiceName(e?.legal_name) || (e.is_default ? "Primary entity" : (e.entity_code || "Seller entity"))}${e.is_default ? " (default)" : ""}`;
 }
 
 export function OverviewScreen({ user, onHowItWorks }) {

@@ -1,3 +1,5 @@
+import useCompany from "../../hooks/useCompany";
+import { Skeleton } from "../../components/saas-ui";
 import React, { useState, useEffect, useMemo } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -98,6 +100,7 @@ function WorkspaceDashboard() {
   const { user, role } = useAuth();
   const navigate = useNavigate();
   const [kpis, setKpis] = useState(null);
+  const company = useCompany();
   const [config, setConfig] = useState(null);
   const [org, setOrg] = useState(null);
   const [activeSubs, setActiveSubs] = useState([]);
@@ -227,7 +230,7 @@ function WorkspaceDashboard() {
               <Building2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-800">{companyName || "Organization"}</h2>
+              <h2 className="text-lg font-bold text-slate-800">{companyName || company.name || <Skeleton className="h-6 w-40" />}</h2>
               {config?.company_name && <p className="text-[12px] text-slate-500">Legal Business Name · {config.company_name}</p>}
             </div>
           </div>

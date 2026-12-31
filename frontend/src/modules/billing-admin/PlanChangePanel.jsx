@@ -19,6 +19,9 @@ import { formatDisplayDate } from "../../utils/billing-helpers";
 import { useCurrency } from "../billing/utils/CurrencyContext";
 import { PLAN_ORDER, PLAN_CATALOG, PLAN_ACCENTS, POPULAR_PLAN, FEATURE_META, catalogKeyFor } from "./zoikoPlanCatalog";
 
+// The server refuses with this same sentence (contract_features.py).
+export const CONTRACT_PLAN_CHANGE_MESSAGE = "Your plan is agreed in a contract. Contact your Zoiko representative to change it.";
+
 const num = (n) => Number(n).toLocaleString("en-US");
 
 // The standard plans, for display when live prices can't be loaded. Never
@@ -57,8 +60,9 @@ const moneyWithCode = (amount, currency) => {
  *             plan only changes once that payment clears.
  * Downgrade-> scheduled for the next renewal by default; immediate only when the
  *             server's compatibility checklist has no blockers.
+ * Contract -> no buttons: only Zoiko changes a contract customer's plan.
  */
-export default function PlanChangePanel({ subscription, pendingChange, onChanged, navigate, trial = false, title = null, unavailableNote = null }) {
+export default function PlanChangePanel({ subscription, pendingChange, onChanged, navigate, trial = false, contract = false, title = null, unavailableNote = null }) {
   const [plans, setPlans] = useState(null); // null = loading/unavailable
   const [plansLoading, setPlansLoading] = useState(true);
   const [selected, setSelected] = useState(null);
@@ -218,9 +222,9 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
     <section className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-5" aria-label="Change plan">
       <div className="flex items-center gap-2.5">
         <ArrowUpRight className="w-5 h-5 text-[#1A56DB]" />
-        <h3 className="font-bold text-slate-900 text-base">{title || (trial ? "Choose a Plan & Pay" : "Change Plan")}</h3>
+        <h3 className="font-bold text-slate-900 text-base">{title || (contract ? "Plans" : trial ? "Choose a Plan & Pay" : "Change Plan")}</h3>
         <span className="ml-auto hidden text-xs font-medium text-slate-500 sm:inline">
-          {!canChoose ? "Every Zoiko Billing plan at a glance" : trial ? "Pick a plan — it activates as soon as the payment clears" : "Compare plans and switch any time"}
+          {contract || !canChoose ? "Every Zoiko Billing plan at a glance" : trial ? "Pick a plan — it activates as soon as the payment clears" : "Compare plans and switch any time"}
         </span>
       </div>
 
@@ -238,7 +242,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
             <div>
               <p className="font-semibold">Downgrade scheduled</p>
               <p className="text-xs text-blue-700 mt-0.5">
-                You'll move to <strong>{pendingChange.to_plan_name}</strong> on {fmtDate(pendingChange.effective_at)}. You keep your current plan until then — or pick a different plan below to change it.
+                You'll move to <strong>{pendingChange.to_plan_name}</strong> on {fmtDate(pendingChange.effective_at)}. You keep your current plan until then{contract ? "." : " — or pick a different plan below to change it."}
               </p>
             </div>
           </div>
@@ -291,7 +295,12 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
 
       {!plansLoading && cards.length > 0 && (
         <>
-          {!canChoose && (
+          {contract && (
+            <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-700">
+              {CONTRACT_PLAN_CHANGE_MESSAGE}
+            </p>
+          )}
+          {!contract && !canChoose && (
             <p role="note" className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-600">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
               {unavailableNote || "Plan changes are available while your subscription is active."}
@@ -325,9 +334,9 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
               const purchasable = !isEnterprise && !plan.fromCatalog;
               const price = Number(plan.price_amount);
               const isUpgrade = currentPrice != null && price > currentPrice;
-              const isCurrent = plan.is_current && !trial;
+              const isCurrent = contract ? isEnterprise : plan.is_current && !trial;
               const isScheduledTarget = scheduledPlanId != null && plan.id === scheduledPlanId;
-              const popular = key === POPULAR_PLAN && !isCurrent;
+              const popular = key === POPULAR_PLAN && !isCurrent && !contract;
               const users = plan.max_users ?? cat?.maxUsers;
               const limits = [
                 users != null && `${num(users)} team members`,
@@ -408,7 +417,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                     )}
 
                     <div className="mt-auto pt-1">
-                      {isEnterprise ? (
+                      {isEnterprise || contract ? (
                         <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3.5 py-2.5 text-center text-xs font-semibold text-slate-700">
                           Contact your Zoiko representative
                         </p>
@@ -461,9 +470,11 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
               );
             })}
           </div>
-          <p className="text-[11px] text-slate-500">
-            Payments are processed securely by Stripe. Your plan switches the moment the payment clears.
-          </p>
+          {!contract && (
+            <p className="text-[11px] text-slate-500">
+              Payments are processed securely by Stripe. Your plan switches the moment the payment clears.
+            </p>
+          )}
         </>
       )}
 

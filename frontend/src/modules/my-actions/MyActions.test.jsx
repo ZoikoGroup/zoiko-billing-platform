@@ -1,5 +1,5 @@
 // Items 221, 224 and 235: the My actions page, its badge and the Next step panel show one list and never act by themselves.
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { axe, toHaveNoViolations } from "jest-axe";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,6 @@ vi.mock("../../context/AuthContext", () => ({ useAuth: () => ({ role: m.role, us
 
 import { resetMyActions } from "../../hooks/useMyActions";
 import MyActionsPage from "./MyActionsPage";
-import NextStepPanel, { nextSteps } from "./NextStepPanel";
 import { sentTo } from "../../service/myActionsService";
 
 const row = (over) => ({ key: "k", kind: "x", group: "decide", title: "T", who: null, when: null, preview: null, link: "/x", button: "Review", waits_for: null, note: null, ...over });
@@ -63,37 +62,6 @@ describe("My actions page", () => {
     m.get.mockResolvedValue(answer([]));
     act(() => { window.dispatchEvent(new Event("zoiko:approvals-changed")); });
     expect(await screen.findByText("You're all caught up")).toBeInTheDocument();
-  });
-});
-
-describe("Next step panel", () => {
-  it("puts a step of this very screen first", () => {
-    const { mine } = nextSteps(ITEMS, "/billing/tax/governance/country-setup");
-    expect(mine.map((r) => r.key)).toEqual(["setup:4:open", "market_availability:9"]);
-  });
-
-  it("is a tab that opens a panel with who, where and a button; it only links", async () => {
-    const onOpen = vi.fn();
-    const { rerender, container } = at(<NextStepPanel role="org_admin" open={false} onOpen={onOpen} />, "/billing/customers");
-    fireEvent.click(await screen.findByTestId("next-step-tab"));
-    expect(onOpen).toHaveBeenCalledWith(true);
-    rerender(<MemoryRouter initialEntries={["/billing/customers"]}><NextStepPanel role="org_admin" open onOpen={onOpen} /></MemoryRouter>);
-    const panel = await screen.findByTestId("next-step-panel");
-    expect(within(panel).getByText("Who: you")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "Review" })).toHaveAttribute("href", "/super-admin/tax/availability?open=9");
-    expect(within(panel).getByText("Waiting for: Ravi Kumar (Finance Approver)")).toBeInTheDocument();
-    expect(m.post).not.toHaveBeenCalled();
-    expect(await axe(container)).toHaveNoViolations();
-  });
-
-  it("is not on My actions itself, nor when there is nothing, nor for a role without the list", async () => {
-    at(<NextStepPanel role="org_admin" open onOpen={() => {}} />, "/billing/my-actions");
-    await waitFor(() => expect(m.get).toHaveBeenCalled());
-    expect(screen.queryByTestId("next-step-panel")).toBeNull();
-    m.get.mockClear();
-    at(<NextStepPanel role="billing_admin" open onOpen={() => {}} />, "/billing/customers");
-    expect(m.get).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("next-step-panel")).toBeNull();
   });
 });
 

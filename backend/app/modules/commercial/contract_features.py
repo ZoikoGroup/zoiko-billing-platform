@@ -23,20 +23,40 @@ CHECKED_FEATURES = frozenset({
 _SOURCE_BY_LEVEL = {1: "blocked_by_zoiko", 2: "checks_paused", 3: "change", 4: "trial"}
 
 
+# The one sentence a contract customer sees, on the page and from the server.
+CONTRACT_PLAN_CHANGE_MESSAGE = (
+    "Your plan is agreed in a contract. Contact your Zoiko representative to change it."
+)
+
+
 def _contract_rows(db: Session, organization_id: int):
     """(subscription, [(plan row, definition)]) for the features governed by the organization's contract."""
-    from app.modules.commercial.cache import get_latest_published_version_id
     from app.modules.commercial.entitlement_resolver import resolve_open_subscription
 
     subscription = resolve_open_subscription(db, organization_id)
     if subscription is None:
         return None, []
+    return subscription, _contracted_features(db, subscription)
+
+
+def is_contract_plan(db: Session, subscription) -> bool:
+    """A plan arranged with Zoiko: quote-only, or one whose features are governed by a contract."""
+    if subscription is None:
+        return False
+    if subscription.plan is not None and subscription.plan.is_quote_only:
+        return True
+    return bool(_contracted_features(db, subscription))
+
+
+def _contracted_features(db: Session, subscription) -> list:
+    from app.modules.commercial.cache import get_latest_published_version_id
+
     version_id = subscription.catalog_version_id
     if version_id is None and subscription.commercial_plan_id is not None:
         version_id = get_latest_published_version_id(db, subscription.commercial_plan_id)
     if version_id is None:
-        return subscription, []
-    rows = (
+        return []
+    return (
         db.query(PlanEntitlement, EntitlementDefinition)
         .join(EntitlementDefinition, EntitlementDefinition.id == PlanEntitlement.entitlement_definition_id)
         .filter(
@@ -47,7 +67,6 @@ def _contract_rows(db: Session, organization_id: int):
         .order_by(EntitlementDefinition.id)
         .all()
     )
-    return subscription, rows
 
 
 def _open_changes(db: Session, organization_id: int) -> dict[int, CommercialOverride]:

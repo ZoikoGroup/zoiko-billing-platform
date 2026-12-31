@@ -117,7 +117,7 @@ async function addProducts(term, names) {
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value: term } });
   for (const name of names) {
-    fireEvent.click(await screen.findByRole("option", { name: new RegExp(name, "i") }, { timeout: 2000 }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: new RegExp(name, "i") }, { timeout: 2000 }));
   }
   fireEvent.click(screen.getByRole("button", { name: /add selected/i }));
 }
@@ -161,9 +161,9 @@ const qty = (n) => Number(screen.getByLabelText(new RegExp(`quantity for item ${
 async function addViaBulkPicker(term, name, quantity) {
   fireEvent.click(screen.getByRole("button", { name: /add products \/ services/i }));
   const dialog = await screen.findByRole("dialog");
-  const search = dialog.querySelector('input[type="search"]') || within(dialog).getAllByRole("textbox")[0];
+  const search = within(dialog).getByRole("searchbox");
   fireEvent.change(search, { target: { value: term } });
-  fireEvent.click(await within(dialog).findByRole("option", { name: new RegExp(name, "i") }, { timeout: 2000 }));
+  fireEvent.click(await within(dialog).findByRole("checkbox", { name: new RegExp(name, "i") }, { timeout: 2000 }));
   if (quantity) {
     const q = within(dialog).queryByLabelText(/quantity/i);
     if (q) fireEvent.change(q, { target: { value: String(quantity) } });

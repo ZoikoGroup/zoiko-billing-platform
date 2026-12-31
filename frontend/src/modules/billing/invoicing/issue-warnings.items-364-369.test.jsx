@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { api } from "../../../service/api";
 import { getIssueWarnings } from "../../tax-governance/smartHelpService";
-import { realName } from "../../../utils/companyLabel";
+import { invoiceName } from "../../../utils/companyLabel";
 import { readyWords } from "../../tax-governance/ReadyToInvoice";
 import InvoicePDFPreview from "./invoice-pdf-preview";
 import IssueWarnings from "./issue-warnings";
@@ -31,7 +31,7 @@ describe("Before an invoice is issued (items 365 to 367)", () => {
   });
 
   it.each([["NA", ""], ["n/a", ""], ["Test", ""], ["Your company", ""], ["AB", ""], [null, ""], ["IBM", "IBM"], ["Test Kitchen", "Test Kitchen"]])(
-    "a name typed only to get past a form is missing: %s", (typed, said) => expect(realName(typed)).toBe(said));
+    "a name typed only to get past a form is missing: %s", (typed, said) => expect(invoiceName(typed)).toBe(said));
 
   it("the preview prints the organization's name instead of NA", () => {
     render(<InvoicePDFPreview form={{}} orgSettings={{ organization_name: "AMAZONS", company_name: "AMAZONS" }}

@@ -207,11 +207,11 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
 
   const WIZARD_STEPS = [
     { id: 1, label: singular, icon: User, description: `Select ${getLabel("singularLower")} & addresses` },
-    { id: 2, label: "Invoice Details", icon: FileText, description: "Dates, currency, terms" },
-    { id: 3, label: "Line Items", icon: Package, description: "Products & pricing" },
-    { id: 4, label: "Taxes & Discounts", icon: Calculator, description: "Tax rates & adjustments" },
+    { id: 2, label: "Details", icon: FileText, description: "Dates, currency, terms" },
+    { id: 3, label: "Line items", icon: Package, description: "Products & pricing" },
+    { id: 4, label: "Tax & discounts", icon: Calculator, description: "Tax rates & adjustments" },
     { id: 5, label: "Review", icon: Eye, description: "Verify all details" },
-    { id: 6, label: "PDF Preview", icon: Download, description: "Live preview" },
+    { id: 6, label: "Preview", icon: Download, description: "Live preview" },
     { id: 7, label: "Actions", icon: Send, description: "Save & send" },
   ];
   const [loading, setLoading] = useState(false);
@@ -844,14 +844,14 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     });
   };
 
-  const handleAddSelectedProducts = async () => {
-    if (selectedProducts.length === 0 || addingProducts) return;
+  const handleAddSelectedProducts = async (picked) => {
+    if (picked.length === 0 || addingProducts) return;
     setAddingProducts(true);
     try {
       const items = [];
       const failed = [];
-      for (const product of selectedProducts) {
-        const item = await buildLineItemFromProduct(product);
+      for (const product of picked) {
+        const item = await buildLineItemFromProduct(product, Number(product.quantity) || 1);
         if (item) items.push(item);
         else failed.push(product);
       }
@@ -885,8 +885,10 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         // Keep the reason the pricing step gave for the last failure.
         setExchangeRateError((why) => `Could not add ${names}. ${why || "Please try again."}`);
       }
+      return failed.length === 0;
     } catch (err) {
       setExchangeRateError("Failed to add selected products. Please try again.");
+      return false;
     } finally {
       setAddingProducts(false);
     }
@@ -1461,7 +1463,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   className="block w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
               {orgSettings?.auto_generate_invoice_number && !form.invoice_number && (
-                <p className="text-xs text-slate-500 mt-1">{invoiceHelp?.invoice_series ? `Given on save from the series ${invoiceHelp.invoice_series} (for example ${invoiceHelp.example}).` : "Will be auto-generated on save"}</p>
+                <p className="text-xs text-slate-600 mt-1">{invoiceHelp?.invoice_series ? `Given on save from the series ${invoiceHelp.invoice_series} (for example ${invoiceHelp.example}).` : "Will be auto-generated on save"}</p>
               )}
             </div>
             <div>
@@ -1543,7 +1545,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     aria-describedby="wizard-tax-date-help"
                     className="block w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 </div>
-                <p id="wizard-tax-date-help" className="mt-1 text-xs text-slate-500">
+                <p id="wizard-tax-date-help" className="mt-1 text-xs text-slate-600">
                   The date that decides which {taxWord} rate applies. For most services it is the invoice date. Ask your accountant if you are unsure.
                 </p>
               </div>
@@ -1613,13 +1615,9 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             </div>
           )}
           <ProductSelector
-            onSelect={(product) => {
-              buildLineItemFromProduct(product).then((item) => {
-                if (item) addProductLines([item]);
-              });
-            }}
             onSelectionChange={setSelectedProducts}
             onAddSelected={handleAddSelectedProducts}
+            onQuickAdd={handleBulkPickerAdd}
             fetchProducts={(params) => productApi.list(params)}
             fetchProductById={(id) => productApi.get(id)}
             fetchCategories={(params) => productApi.listCategories(params)}
@@ -1627,7 +1625,6 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             multiSelect={true}
             selectedProducts={selectedProducts}
             invoiceCurrency={form.currency}
-            orgSettings={orgSettings}
             placeholder="Search products to add..."
           />
           <BulkProductPickerModal
@@ -1789,7 +1786,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               </div>
             ))}
             <button onClick={addLineItem}
-              className="w-full py-3 border-2 border-dashed border-slate-300 rounded-xl text-sm font-medium text-slate-500 hover:border-brand-300 hover:text-brand-600 transition-colors flex items-center justify-center gap-2">
+              className="w-full py-3 border-2 border-dashed border-slate-300 rounded-xl text-sm font-medium text-slate-600 hover:border-brand-300 hover:text-brand-600 transition-colors flex items-center justify-center gap-2">
               <Plus size={16} /> Add Line Item
             </button>
           </div>
@@ -1800,10 +1797,10 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           <CreditLimitWarning customerId={form.customer_id} amount={taxEstimate.totals ? Number(taxEstimate.totals.total_amount) : totals.grandTotal} currency={form.currency} documentLabel="invoice" />
           {lineItems.length > 0 && (
             <div className="bg-brand-50/40 border border-brand-100 rounded-xl p-4 space-y-1.5" aria-live="polite" aria-label="Invoice running totals">
-              <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>
-              {Number(totals.discount) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>}
-              {!governed && Number(totals.tax) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
-              {Number(totals.shipping) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Shipping</span><span className="font-medium">{formatDisplayCurrency(totals.shipping)}</span></div>}
+              <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>
+              {Number(totals.discount) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>}
+              {!governed && Number(totals.tax) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-600">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
+              {Number(totals.shipping) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-600">Shipping</span><span className="font-medium">{formatDisplayCurrency(totals.shipping)}</span></div>}
               {governed ? estimateTotals() : (
               <div className="flex justify-between text-base font-bold border-t border-brand-200 pt-1.5">
                 <span className="text-slate-700">Total</span>
@@ -1889,11 +1886,11 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             </div>
           </div>
           <div className="bg-slate-50 rounded-xl p-4 border border-slate-100 space-y-2">
-            <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-slate-500">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>
-            {!governed && <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
-            <div className="flex justify-between text-sm"><span className="text-slate-500">Shipping</span><span className="font-medium">{formatDisplayCurrency(totals.shipping)}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-slate-500">Round Off</span><span className="font-medium">{formatDisplayCurrency(totals.roundOff)}</span></div>
+            <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>
+            <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>
+            {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
+            <div className="flex justify-between text-sm"><span className="text-slate-600">Shipping</span><span className="font-medium">{formatDisplayCurrency(totals.shipping)}</span></div>
+            <div className="flex justify-between text-sm"><span className="text-slate-600">Round Off</span><span className="font-medium">{formatDisplayCurrency(totals.roundOff)}</span></div>
             {governed ? estimateTotals({ totalClass: "text-lg" })
               : <div className="border-t border-slate-300 pt-2 flex justify-between"><span className="font-bold text-slate-800">Grand Total</span><span className="font-bold text-lg text-brand-600">{formatDisplayCurrency(totals.grandTotal)}</span></div>}
           </div>
@@ -2013,10 +2010,10 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               </div>
             )}
             <div className="border-t border-slate-300 mt-3 pt-3 space-y-1">
-              <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span>{formatDisplayCurrency(totals.subtotal)}</span></div>
-              <div className="flex justify-between text-sm"><span className="text-slate-500">Discount</span><span className={`${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>
-              {!governed && <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span>{formatDisplayCurrency(totals.tax)}</span></div>}
-              <div className="flex justify-between text-sm"><span className="text-slate-500">Shipping</span><span>{formatDisplayCurrency(totals.shipping)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span>{formatDisplayCurrency(totals.subtotal)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>
+              {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Tax</span><span>{formatDisplayCurrency(totals.tax)}</span></div>}
+              <div className="flex justify-between text-sm"><span className="text-slate-600">Shipping</span><span>{formatDisplayCurrency(totals.shipping)}</span></div>
               {governed ? estimateTotals({ totalClass: "text-lg" })
                 : <div className="flex justify-between font-bold text-lg"><span>Grand Total</span><span className="text-brand-600">{formatDisplayCurrency(totals.grandTotal)}</span></div>}
             </div>
@@ -2064,7 +2061,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="saas-page space-y-6">
       {/* Phones: sticky back / title / step bar (the page header scrolls away). */}
       <FormPageBar
         title="Create Invoice"

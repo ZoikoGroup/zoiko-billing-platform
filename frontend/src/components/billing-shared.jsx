@@ -1,7 +1,7 @@
 import DateInput from "./DateInput";
-import { Component, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, AlertTriangle, ArrowUpRight, Check, CheckCircle, Minus, RefreshCw, Search, Star, Clock, X, ChevronDown, Calendar, Download, ChevronRight, ChevronLeft, TrendingUp, TrendingDown, FileText, Sparkles, Lock } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowUpRight, Check, CheckCircle, Minus, Plus, RefreshCw, Search, Star, Clock, X, ChevronDown, Calendar, Download, ChevronRight, TrendingUp, TrendingDown, FileText, Sparkles, Lock } from "lucide-react";
 import { errorReferenceFor, formatReference } from "../service/errorReference";
 import { formatCompactMoney, formatCompactNumber } from "../utils/billing-helpers";
 // ZB-SA-CMD-003 §17 — Domain B containment: shared export entry points are
@@ -1049,58 +1049,99 @@ function catalogPrice(product) {
   return null;
 }
 
-const ProductRow = memo(function ProductRow({ rowRef, product, selected, favorite, multiSelect, onActivate, onToggleFavorite, onArrowKey, formatPrice, showQuantityInput, quantity, onQuantityChange }) {
+const sameCurrency = (a, b) => String(a || "").toUpperCase() === String(b || "").toUpperCase();
+const quantityOf = (value) => (Number(value) > 0 ? Number(value) : 1);
+
+function ProductText({ product, price, category, currencyChip }) {
   const badge = PRODUCT_TYPE_BADGE_COLORS[product.product_type] || PRODUCT_TYPE_BADGE_COLORS.other;
+  const type = PRODUCT_TYPE_FILTER_OPTIONS.find((t) => t.value === product.product_type)?.label;
   return (
-    <button ref={rowRef} type="button"
-      className={`w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 focus-visible:ring-inset ${selected ? "bg-brand-50" : "hover:bg-slate-50"}`}
-      onClick={onActivate}
-      onKeyDown={onArrowKey}
-      role="option" aria-selected={selected}>
-      {multiSelect && (
-        <input type="checkbox" checked={selected} readOnly tabIndex={-1}
-          className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand/30 shrink-0 pointer-events-none" />
-      )}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-slate-800 truncate">{product.name || `Product #${product.id}`}</span>
-          {product.product_type && product.product_type !== "other" && (
-            <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${badge}`}>{product.product_type}</span>
-          )}
-        </div>
-        <div className="flex items-center gap-2 mt-0.5">
-          <span className="text-xs font-semibold text-slate-700">{formatPrice(product)}</span>
-          {product.code && <span className="text-[10px] text-slate-500">#{product.code}</span>}
-        </div>
-      </div>
-      {multiSelect && showQuantityInput && selected && (
-        <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <label className="text-[10px] text-slate-500" htmlFor={`qty-${product.id}`}>Qty</label>
-          <input
-            id={`qty-${product.id}`}
-            type="number"
-            min="1"
-            step="1"
-            value={quantity ?? 1}
-            onChange={(e) => onQuantityChange(Math.max(1, Number(e.target.value) || 1))}
-            onFocus={(e) => e.stopPropagation()}
-            className="w-14 px-1.5 py-1 border border-slate-200 rounded-lg text-xs text-center focus:outline-none focus:ring-2 focus:ring-brand/30"
-          />
-        </div>
-      )}
-      <span onClick={(e) => { e.stopPropagation(); onToggleFavorite(); }} tabIndex={-1}
-        className={`p-1 rounded-lg transition-colors shrink-0 ${favorite ? "text-amber-500" : "text-slate-300 hover:text-amber-400"}`}
-        aria-label={favorite ? "Remove from favorites" : "Add to favorites"} role="button">
-        <Star size={14} fill={favorite ? "currentColor" : "none"} />
+    <span className="block min-w-0 flex-1">
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 break-words text-sm font-medium text-slate-800">{product.name || `Product #${product.id}`}</span>
+        {type && product.product_type !== "other" && <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium ${badge}`}>{type}</span>}
+        {currencyChip && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">{currencyChip}</span>}
       </span>
+      <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-600">
+        <span className="font-semibold text-slate-700">{price}</span>
+        {product.code && <span>#{product.code}</span>}
+        {category && <span>{category}</span>}
+      </span>
+    </span>
+  );
+}
+
+function FavoriteButton({ product, favorite, onToggle }) {
+  return (
+    <button type="button" onClick={onToggle} aria-pressed={favorite} aria-label={`${favorite ? "Remove from" : "Add to"} favorites: ${product.name}`}
+      className={`shrink-0 rounded-lg p-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${favorite ? "text-amber-500" : "text-slate-500 hover:text-amber-600"}`}>
+      <Star size={16} fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
     </button>
   );
-});
+}
 
+/** One product to pick: tick it for later, or give a quantity and add it straight away. */
+function PickRow({ rowRef, text, product, selected, quantity, onTick, onKeyDown, onQuantity, onAdd, busy, favorite, onToggleFavorite }) {
+  return (
+    <li className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-3 py-1.5 last:border-b-0 ${selected ? "bg-brand-50" : "hover:bg-slate-50"}`}>
+      <label className="flex min-h-11 min-w-0 flex-1 basis-56 cursor-pointer items-center gap-3">
+        <input ref={rowRef} type="checkbox" checked={selected} onChange={onTick} onKeyDown={onKeyDown}
+          className="h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-2 focus:ring-brand/50" />
+        {text}
+      </label>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <label className="flex items-center gap-1.5 text-xs text-slate-600">Qty
+          <input type="number" min="0" step="any" value={quantity} aria-label={`Quantity for ${product.name}`} onChange={(e) => onQuantity(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (!selected) onTick(); } }}
+            className="h-9 w-16 rounded-lg border border-slate-300 bg-white px-1.5 text-center text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand/50" />
+        </label>
+        {onAdd && (
+          <button type="button" onClick={onAdd} disabled={busy} aria-label={`Add ${product.name}`}
+            className="inline-flex h-9 items-center gap-1 rounded-lg border border-brand-200 bg-white px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:cursor-wait disabled:text-slate-600">
+            <Plus size={14} aria-hidden="true" /> Add
+          </button>
+        )}
+        {onToggleFavorite && <FavoriteButton product={product} favorite={favorite} onToggle={onToggleFavorite} />}
+      </div>
+    </li>
+  );
+}
+
+/** One product to choose (a field that takes one product). */
+function ChooseRow({ rowRef, text, onChoose, onKeyDown }) {
+  return (
+    <button ref={rowRef} type="button" role="option" aria-selected={false} onClick={onChoose} onKeyDown={onKeyDown}
+      className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50">
+      {text}
+    </button>
+  );
+}
+
+function FilterChips({ label, all, options, value, onChange }) {
+  const chip = (on) => `shrink-0 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${on ? "bg-brand-100 text-brand-800" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`;
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-1.5 overflow-x-auto px-3 py-2 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
+      <button type="button" aria-pressed={!value} onClick={() => onChange("")} className={chip(!value)}>{all}</button>
+      {options.map((o) => (
+        <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(value === o.value ? "" : o.value)} className={chip(value === o.value)}>{o.label}</button>
+      ))}
+    </div>
+  );
+}
+
+const NO_PRODUCTS = { items: [], total: 0, page: 0, status: "idle" };
+const pageOf = (data, page) => {
+  const items = Array.isArray(data) ? data : data?.items || [];
+  return { items, total: Number(data?.total ?? items.length), page, status: "ready" };
+};
+
+/* The product picker of invoices, quotes and contracts (multiSelect), and the "choose one product" field of the pricing
+ * screens. mode "panel" is the same list inside the Add Products window. Items 359-361. */
 export function ProductSelector({
   onSelect,
   onSelectionChange,
   onAddSelected,
+  onQuickAdd,                       // adds one product straight away; without it the rows have no Add button
   fetchProducts,
   fetchProductById,
   fetchCategories,
@@ -1108,345 +1149,337 @@ export function ProductSelector({
   multiSelect = false,
   selectedProducts = [],
   invoiceCurrency = "",
-  orgSettings = null,
+  otherCurrencyNote = "The price is converted with the current exchange rate.",
   showCategoryFilter = true,
   showFavorites = true,
   showRecent = true,
-  compact = false,
   placeholder = "Search products to add...",
-  // Enterprise Bulk Selection additions (opt-in, default off — every prop
-  // below preserves the exact pre-existing dropdown behavior when unset):
-  mode = "dropdown", // "dropdown" (existing, unchanged) | "panel" (always-visible, for embedding in a modal)
+  mode = "dropdown",
   showTypeFilter = false,
-  paginated = false,
-  showQuantityInput = false,
   perPage = 20,
 }) {
+  const isPanel = mode === "panel";
   const [searchTerm, setSearchTerm] = useState("");
-  const [results, setResults] = useState([]);
-  const [searching, setSearching] = useState(false);
-  const [showDropdown, setShowDropdown] = useState(false);
+  const [found, setFound] = useState(NO_PRODUCTS);
+  const [more, setMore] = useState("");                  // "" | "loading" | "failed"
+  const [attempt, setAttempt] = useState(0);
+  const [open, setOpen] = useState(isPanel);
   const [categories, setCategories] = useState([]);
   const [activeCategory, setActiveCategory] = useState("");
   const [activeType, setActiveType] = useState("");
   const [activeTab, setActiveTab] = useState("search");
-  const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
+  const [otherCurrencies, setOtherCurrencies] = useState(false);
   const [quantities, setQuantities] = useState({});
+  const [pending, setPending] = useState(null);          // products in another currency, waiting for a yes
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   const containerRef = useRef(null);
   const inputRef = useRef(null);
+  const moreRef = useRef(null);
+  const warningRef = useRef(null);
   const rowRefs = useRef([]);
+  const focusNext = useRef(null);
+  const asked = useRef(0);
+  const resultsId = useId();
   const { favorites, toggle: toggleFavorite, isFavorite } = useProductFavorites();
-  const { recent, add: addRecent, clear: clearRecent } = useRecentProducts();
-  const isPanel = mode === "panel";
+  const { recent, add: addRecent } = useRecentProducts();
 
-  const doFetchCategories = useCallback(async () => {
-    if (!fetchCategories) return;
-    try {
-      const data = await fetchCategories({ per_page: 50 });
-      const items = Array.isArray(data) ? data : data?.items || [];
-      setCategories(items.filter((c) => c.is_active !== false && c.name));
-    } catch {}
-  }, [fetchCategories]);
+  // Callers pass these as inline functions, new on every render. Only what the person typed or chose may start a search:
+  // before, each render of the page around the picker started it again and the answer never settled.
+  const calls = useRef({});
+  calls.current = { fetchProducts, fetchProductById, fetchCategories };
+  const canFetchOne = Boolean(fetchProductById);
 
   useEffect(() => {
-    if (showCategoryFilter) doFetchCategories();
-  }, [showCategoryFilter, doFetchCategories]);
+    if (!showCategoryFilter || !calls.current.fetchCategories) return undefined;
+    let on = true;
+    Promise.resolve(calls.current.fetchCategories({ per_page: 50 }))
+      .then((data) => { if (on) setCategories((Array.isArray(data) ? data : data?.items || []).filter((c) => c.is_active !== false && c.name)); })
+      .catch(() => {});
+    return () => { on = false; };
+  }, [showCategoryFilter]);
 
-  // Panel mode (the enterprise bulk picker) is meant to be browsable even
-  // before typing a search term or picking a category/type — a dropdown
-  // instance stays search/category-gated exactly as before.
+  const term = searchTerm.trim();
+  const onlyCurrency = multiSelect && !otherCurrencies ? invoiceCurrency : "";
+  const query = useMemo(() => ({
+    per_page: perPage, is_active: true,
+    ...(term ? { search_term: term } : {}), ...(activeCategory ? { category_id: activeCategory } : {}),
+    ...(activeType ? { product_type: activeType } : {}), ...(onlyCurrency ? { currency: onlyCurrency } : {}),
+  }), [perPage, term, activeCategory, activeType, onlyCurrency]);
+  const wanted = open && Boolean(multiSelect || term || activeCategory || activeType);
+
   useEffect(() => {
+    const id = ++asked.current;                          // an answer to an older question is thrown away
+    setMore("");
+    if (!wanted || !calls.current.fetchProducts) { setFound(NO_PRODUCTS); return undefined; }
+    setFound((f) => ({ ...f, status: "loading" }));
     const timer = setTimeout(async () => {
-      const term = searchTerm.trim();
-      if (!isPanel && !term && !activeCategory && !activeType) { setResults([]); setSearching(false); return; }
-      if (!fetchProducts) return;
-      setSearching(true);
       try {
-        const params = { per_page: paginated ? perPage : 20, is_active: true };
-        if (term) params.search_term = term;
-        if (activeCategory) params.category_id = activeCategory;
-        if (activeType) params.product_type = activeType;
-        if (paginated) params.page = page;
-        const data = await fetchProducts(params);
-        const items = Array.isArray(data) ? data : data?.items || [];
-        setResults(items);
-        if (paginated) {
-          setTotalCount(Number(data?.total ?? items.length));
-          setTotalPages(Math.max(1, Number(data?.pages ?? 1)));
-        }
-      } catch { setResults([]); }
-      finally { setSearching(false); }
+        const data = await calls.current.fetchProducts({ ...query, page: 1 });
+        if (asked.current === id) setFound(pageOf(data, 1));
+      } catch {
+        if (asked.current === id) setFound({ ...NO_PRODUCTS, status: "failed" });
+      }
     }, 250);
-    return () => clearTimeout(timer);
-  }, [searchTerm, activeCategory, activeType, page, paginated, perPage, fetchProducts, isPanel]);
+    return () => { clearTimeout(timer); };
+  }, [query, wanted, attempt]);
+  useEffect(() => () => { asked.current += 1; }, []);
 
-  // Reset to page 1 whenever the search/category/type filters change so the
-  // user isn't stranded on a page number that no longer has results.
-  useEffect(() => {
-    if (paginated) setPage(1);
-  }, [searchTerm, activeCategory, activeType, paginated]);
+  const showMore = async () => {
+    const id = asked.current;
+    setMore("loading");
+    try {
+      const next = pageOf(await calls.current.fetchProducts({ ...query, page: found.page + 1 }), found.page + 1);
+      if (asked.current !== id) return;
+      const fresh = next.items.filter((p) => !found.items.some((q) => q.id === p.id));
+      focusNext.current = found.items.length;
+      setFound({ ...next, items: [...found.items, ...fresh], total: next.items.length ? next.total : found.items.length });
+      setMore("");
+    } catch {
+      if (asked.current === id) setMore("failed");
+    }
+  };
 
+  // The one-product field floats over the page, so a click elsewhere closes it. The picker is part of the page and stays
+  // open until it is closed: closing it on a click would move the page under the pointer.
   useEffect(() => {
-    const handleClickOutside = (e) => { if (containerRef.current && !containerRef.current.contains(e.target)) setShowDropdown(false); };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    if (multiSelect) return undefined;
+    const outside = (e) => { if (containerRef.current && !containerRef.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", outside);
+    return () => document.removeEventListener("mousedown", outside);
+  }, [multiSelect]);
 
   const [favoriteProducts, setFavoriteProducts] = useState([]);
   useEffect(() => {
-    if (favorites.length > 0 && showFavorites && fetchProductById) {
-      Promise.all(favorites.map((id) => fetchProductById(id).catch(() => null)))
-        .then((items) => setFavoriteProducts(items.filter(Boolean)));
-    } else { setFavoriteProducts([]); }
-  }, [favorites, showFavorites, fetchProductById]);
+    if (!favorites.length || !showFavorites || !canFetchOne) { setFavoriteProducts([]); return undefined; }
+    let on = true;
+    Promise.all(favorites.map((id) => Promise.resolve(calls.current.fetchProductById(id)).catch(() => null)))
+      .then((items) => { if (on) setFavoriteProducts(items.filter(Boolean)); });
+    return () => { on = false; };
+  }, [favorites, showFavorites, canFetchOne]);
 
-  const visibleList = useMemo(() => {
-    if (activeTab === "favorites") return favoriteProducts;
-    if (activeTab === "recent") return recent;
-    return results;
-  }, [activeTab, results, favoriteProducts, recent]);
+  const isOther = useCallback((p) => Boolean(invoiceCurrency && p.currency && !sameCurrency(p.currency, invoiceCurrency)), [invoiceCurrency]);
+  const list = useMemo(() => {
+    if (activeTab === "search") return found.items;
+    return (activeTab === "favorites" ? favoriteProducts : recent).filter((p) => !onlyCurrency || !isOther(p));
+  }, [activeTab, found.items, favoriteProducts, recent, onlyCurrency, isOther]);
+  useEffect(() => {
+    rowRefs.current.length = list.length;
+    if (focusNext.current !== null) { rowRefs.current[focusNext.current]?.focus(); focusNext.current = null; }
+  }, [list]);
+  useEffect(() => { if (pending) warningRef.current?.focus(); }, [pending]);
 
-  useEffect(() => { rowRefs.current = rowRefs.current.slice(0, visibleList.length); }, [visibleList.length]);
-
-  const handleSingleAdd = useCallback((product) => {
-    addRecent(product);
-    onSelect?.(product);
-    setSearchTerm("");
-    setShowDropdown(false);
-  }, [addRecent, onSelect]);
-
-  const handleToggleSelect = useCallback((product) => {
-    const exists = selectedProducts.some((p) => p.id === product.id);
-    const next = exists ? selectedProducts.filter((p) => p.id !== product.id) : [...selectedProducts, product];
-    onSelectionChange?.(next);
-    if (!exists) addRecent(product);
-  }, [selectedProducts, onSelectionChange, addRecent]);
-
-  const handleActivate = useCallback((product) => {
-    if (multiSelect) {
-      handleToggleSelect(product);
-      return;
-    }
-    if (activeTab === "recent" && fetchProductById) {
-      fetchProductById(product.id).then((full) => handleSingleAdd(full || product)).catch(() => handleSingleAdd(product));
-    } else {
-      handleSingleAdd(product);
-    }
-  }, [multiSelect, activeTab, fetchProductById, handleSingleAdd, handleToggleSelect]);
-
-  const handleSelectAllVisible = useCallback(() => {
-    const merged = [...selectedProducts];
-    visibleList.forEach((p) => { if (!merged.some((m) => m.id === p.id)) merged.push(p); });
-    onSelectionChange?.(merged);
-  }, [selectedProducts, visibleList, onSelectionChange]);
-
-  const handleClearSelection = useCallback(() => onSelectionChange?.([]), [onSelectionChange]);
-
-  const handleAddSelected = useCallback(() => {
-    if (selectedProducts.length === 0) return;
-    const payload = showQuantityInput
-      ? selectedProducts.map((p) => ({ ...p, quantity: quantities[p.id] || 1 }))
-      : selectedProducts;
-    onAddSelected?.(payload);
-    setSearchTerm("");
-    setShowDropdown(false);
-    if (showQuantityInput) setQuantities({});
-  }, [selectedProducts, onAddSelected, showQuantityInput, quantities]);
-
-  const formatPrice = useCallback((p) => {
+  const formatPrice = (p) => {
     if (formatPriceProp) return formatPriceProp(p);
     const price = catalogPrice(p);
-    if (price === null) return "—";
-    const currency = p.currency || invoiceCurrency;
-    return `${currency} ${price.toFixed(2)}`;
-  }, [formatPriceProp, invoiceCurrency]);
-
-  const focusRow = (index) => {
-    const el = rowRefs.current[index];
-    if (el) el.focus();
+    return price === null ? "—" : `${p.currency || invoiceCurrency} ${price.toFixed(2)}`;
   };
 
-  const handleRowArrowKey = (index) => (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); focusRow(Math.min(visibleList.length - 1, index + 1)); }
-    else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (index === 0) inputRef.current?.focus();
-      else focusRow(index - 1);
-    } else if (e.key === "Escape") { e.preventDefault(); setShowDropdown(false); inputRef.current?.focus(); }
+  // "Recent" keeps only a name and a price; read the whole product before it goes on a line.
+  const isWhole = (p) => !canFetchOne || "is_active" in p || "description" in p;
+  const whole = async (p) => {
+    if (isWhole(p)) return p;
+    const full = await Promise.resolve(calls.current.fetchProductById(p.id)).catch(() => null);
+    return full ? { ...full, ...(p.quantity ? { quantity: p.quantity } : {}) } : p;
   };
 
-  const renderRow = (p, i) => (
-    <ProductRow key={p.id} rowRef={(el) => { rowRefs.current[i] = el; }} product={p}
-      selected={selectedProducts.some((sp) => sp.id === p.id)} favorite={isFavorite(p.id)} multiSelect={multiSelect}
-      onActivate={() => handleActivate(p)} onToggleFavorite={() => toggleFavorite(p.id)}
-      onArrowKey={handleRowArrowKey(i)} formatPrice={formatPrice}
-      showQuantityInput={showQuantityInput} quantity={quantities[p.id]}
-      onQuantityChange={(q) => setQuantities((prev) => ({ ...prev, [p.id]: q }))} />
+  const chooseOne = (product) => {
+    addRecent(product);
+    setSearchTerm(""); setOpen(false);
+    if (isWhole(product)) onSelect?.(product);
+    else whole(product).then((p) => onSelect?.(p));
+  };
+
+  const isPicked = (p) => selectedProducts.some((s) => s.id === p.id);
+  const quantityFor = (p) => quantities[p.id] ?? selectedProducts.find((s) => s.id === p.id)?.quantity ?? 1;
+  const tick = (p) => {
+    setNotice("");
+    if (isPicked(p)) { onSelectionChange?.(selectedProducts.filter((s) => s.id !== p.id)); return; }
+    addRecent(p);
+    onSelectionChange?.([...selectedProducts, p]);
+  };
+
+  const add = async ({ products, single }) => {
+    setPending(null); setBusy(true);
+    try {
+      const items = await Promise.all(products.map((p) => whole({ ...p, quantity: quantityOf(quantityFor(p)) })));
+      setQuantities((q) => Object.fromEntries(Object.entries(q).filter(([id]) => !items.some((p) => String(p.id) === id))));
+      if (single) {
+        addRecent(items[0]);
+        if (isPicked(items[0])) onSelectionChange?.(selectedProducts.filter((s) => s.id !== items[0].id));
+        setNotice(`Adding ${items[0].quantity} × ${items[0].name}…`);
+        const added = await onQuickAdd(items);          // the page says why when it could not
+        setNotice(added === false ? `${items[0].name} could not be added. See the message on the page.` : `Added ${items[0].quantity} × ${items[0].name}.`);
+      } else {
+        setSearchTerm(""); setNotice("");
+        if (!isPanel) setOpen(false);
+        await onAddSelected?.(items);
+      }
+    } finally { setBusy(false); }
+  };
+  // Nothing in another currency is added without a yes.
+  const askThenAdd = (request) => { setNotice(""); if (request.products.some(isOther)) setPending(request); else add(request); };
+
+  const clearSearch = () => { setSearchTerm(""); inputRef.current?.focus(); };
+  const focusRow = (i) => rowRefs.current[i]?.focus();
+  const onRowKey = (i, enter) => (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); if (i + 1 < list.length) focusRow(i + 1); else moreRef.current?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (i) focusRow(i - 1); else inputRef.current?.focus(); }
+    else if (e.key === "Enter" && enter) { e.preventDefault(); enter(); }
+  };
+  // Esc: first the question, then the words typed, then the list itself (in the window, the window).
+  const onEscape = (e) => {
+    if (e.key !== "Escape") return;
+    if (pending) { e.preventDefault(); setPending(null); inputRef.current?.focus(); }
+    else if (searchTerm) { e.preventDefault(); clearSearch(); }
+    else if (!isPanel && open) { e.preventDefault(); inputRef.current?.focus(); setOpen(false); }
+  };
+
+  const text = (p) => (
+    <ProductText product={p} price={formatPrice(p)} category={categories.find((c) => c.id === p.category_id)?.name}
+      currencyChip={multiSelect && isOther(p) ? `Priced in ${p.currency}` : null} />
+  );
+  const rows = list.map((p, i) => (multiSelect ? (
+    <PickRow key={p.id} rowRef={(el) => { rowRefs.current[i] = el; }} product={p} text={text(p)} selected={isPicked(p)} quantity={quantityFor(p)}
+      onTick={() => tick(p)} onKeyDown={onRowKey(i, () => tick(p))} onQuantity={(q) => setQuantities((all) => ({ ...all, [p.id]: q }))}
+      onAdd={onQuickAdd ? () => askThenAdd({ products: [p], single: true }) : null} busy={busy}
+      favorite={isFavorite(p.id)} onToggleFavorite={showFavorites ? () => toggleFavorite(p.id) : null} />
+  ) : (
+    <ChooseRow key={p.id} rowRef={(el) => { rowRefs.current[i] = el; }} text={text(p)} onChoose={() => chooseOne(p)} onKeyDown={onRowKey(i)} />
+  )));
+
+  const say = "px-3 py-6 text-center text-sm text-slate-600";
+  const link = "font-semibold text-brand-700 underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50";
+  const emptyText = () => {
+    if (activeTab === "favorites") return "No favorite products yet. Star a product to keep it here.";
+    if (activeTab === "recent") return "No recently used products.";
+    if (!wanted) return "Type to search products or select a category above";
+    if (found.status === "loading") return "Searching…";
+    if (found.status === "failed") return <>The products could not be loaded. <button type="button" className={link} onClick={() => setAttempt((n) => n + 1)}>Try again</button></>;
+    return (
+      <>{term ? `No products match "${term}"` : "No products found"}{onlyCurrency ? ` in ${onlyCurrency}` : ""}.
+        {onlyCurrency ? <> <button type="button" className={link} onClick={() => setOtherCurrencies(true)}>Show other currencies</button></> : null}</>
+    );
+  };
+  const hasMore = activeTab === "search" && found.items.length > 0 && found.items.length < found.total;
+  const others = pending ? pending.products.filter(isOther) : [];
+  const small = "min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:bg-slate-100 disabled:cursor-not-allowed";
+  const tab = (key, label, Icon) => (
+    <button type="button" aria-pressed={activeTab === key} onClick={() => setActiveTab(key)}
+      className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${activeTab === key ? "bg-brand-100 text-brand-800" : "text-slate-700 hover:bg-slate-100"}`}>
+      <Icon size={12} aria-hidden="true" /> {label}
+    </button>
   );
 
-  const noQueryYet = !isPanel && !searchTerm && !activeCategory && !activeType;
-
-  const resultsInner = (
+  const body = (
     <>
-      {(showCategoryFilter && categories.length > 0) || showTypeFilter ? (
-        <div className="shrink-0 border-b border-slate-100">
-          {showCategoryFilter && categories.length > 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-2 overflow-x-auto">
-              <button type="button" onClick={() => { setActiveCategory(""); setActiveTab("search"); }}
-                className={`shrink-0 text-xs px-2.5 py-1 rounded-full font-medium transition-colors ${!activeCategory ? "bg-brand-100 text-brand-700" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`}>
-                All Categories
-              </button>
-              {categories.slice(0, 8).map((cat) => (
-                <button key={cat.id} type="button"
-                  onClick={() => { setActiveCategory(activeCategory === cat.id ? "" : cat.id); setActiveTab("search"); }}
-                  className={`shrink-0 text-xs px-2.5 py-1 rounded-full font-medium transition-colors ${activeCategory === cat.id ? "bg-brand-100 text-brand-700" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`}>
-                  {cat.name}
-                </button>
-              ))}
-            </div>
-          )}
-          {showTypeFilter && (
-            <div className="flex items-center gap-1.5 px-3 py-2 overflow-x-auto">
-              <button type="button" onClick={() => { setActiveType(""); setActiveTab("search"); }}
-                className={`shrink-0 text-xs px-2.5 py-1 rounded-full font-medium transition-colors ${!activeType ? "bg-brand-100 text-brand-700" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`}>
-                All Types
-              </button>
-              {PRODUCT_TYPE_FILTER_OPTIONS.map((t) => (
-                <button key={t.value} type="button"
-                  onClick={() => { setActiveType(activeType === t.value ? "" : t.value); setActiveTab("search"); }}
-                  className={`shrink-0 text-xs px-2.5 py-1 rounded-full font-medium transition-colors ${activeType === t.value ? "bg-brand-100 text-brand-700" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {(showFavorites || showRecent) && !searchTerm && (
-        <div className="flex items-center gap-1 px-3 py-1.5 border-b border-slate-100">
-          <button type="button" onClick={() => setActiveTab("search")}
-            className={`flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-medium transition-colors ${activeTab === "search" ? "bg-brand-100 text-brand-700" : "text-slate-500 hover:bg-slate-100"}`}>
-            <Search size={10} /> Browse
-          </button>
-          {showFavorites && (
-            <button type="button" onClick={() => setActiveTab("favorites")}
-              className={`flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-medium transition-colors ${activeTab === "favorites" ? "bg-amber-100 text-amber-700" : "text-slate-500 hover:bg-slate-100"}`}>
-              <Star size={10} fill={activeTab === "favorites" ? "currentColor" : "none"} /> Favorites
-            </button>
-          )}
-          {showRecent && (
-            <button type="button" onClick={() => setActiveTab("recent")}
-              className={`flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-medium transition-colors ${activeTab === "recent" ? "bg-blue-100 text-blue-700" : "text-slate-500 hover:bg-slate-100"}`}>
-              <Clock size={10} /> Recent
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* In the modal the list takes whatever height is left between the filters
-          and the footer, so nothing above it can push the footer out (BUG-45). */}
-      <div className={isPanel ? "min-h-0 flex-1 overflow-y-auto" : "max-h-64 overflow-y-auto"} role="listbox" aria-multiselectable={multiSelect}>
-        {activeTab === "search" && noQueryYet && (
-          <div className="px-3 py-4 text-center text-xs text-slate-500">Type to search products or select a category above</div>
+      <div className="border-b border-slate-100">
+        {showCategoryFilter && categories.length > 0 && (
+          <FilterChips label="Category" all="All Categories" value={activeCategory} options={categories.slice(0, 8).map((c) => ({ value: c.id, label: c.name }))}
+            onChange={(v) => { setActiveCategory(v); setActiveTab("search"); }} />
         )}
-        {activeTab === "search" && !noQueryYet && searching && (
-          <div className="px-3 py-4 text-center text-xs text-slate-500">Searching...</div>
+        {showTypeFilter && (
+          <FilterChips label="Type" all="All Types" value={activeType} options={PRODUCT_TYPE_FILTER_OPTIONS} onChange={(v) => { setActiveType(v); setActiveTab("search"); }} />
         )}
-        {activeTab === "search" && !noQueryYet && !searching && results.length === 0 && (
-          <div className="px-3 py-4 text-center text-xs text-slate-500">No products found</div>
+        {(((showFavorites || showRecent) && !searchTerm) || (multiSelect && invoiceCurrency)) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
+            {(showFavorites || showRecent) && !searchTerm && (
+              <div role="group" aria-label="Show" className="flex items-center gap-1">
+                {tab("search", "Browse", Search)}
+                {showFavorites && tab("favorites", "Favorites", Star)}
+                {showRecent && tab("recent", "Recent", Clock)}
+              </div>
+            )}
+            {multiSelect && invoiceCurrency && (
+              <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={otherCurrencies} onChange={(e) => setOtherCurrencies(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-2 focus:ring-brand/50" />
+                Show other currencies
+                <span className="text-xs text-slate-600">{otherCurrencies ? "(showing all)" : `(showing ${invoiceCurrency})`}</span>
+              </label>
+            )}
+          </div>
         )}
-        {activeTab === "search" && !searching && results.map((p, i) => renderRow(p, i))}
-
-        {activeTab === "favorites" && favoriteProducts.length === 0 && (
-          <div className="px-3 py-4 text-center text-xs text-slate-500">No favorite products yet. Star products to add them here.</div>
-        )}
-        {activeTab === "favorites" && favoriteProducts.map((p, i) => renderRow(p, i))}
-
-        {activeTab === "recent" && recent.length === 0 && (
-          <div className="px-3 py-4 text-center text-xs text-slate-500">No recently used products.</div>
-        )}
-        {activeTab === "recent" && recent.map((p, i) => renderRow(p, i))}
       </div>
 
-      {/* Keep Prev/Next mounted while a page is loading and when a later page
-          comes back empty, so the user is never stranded without a way back.
-          Only a genuinely empty first-page search hides the bar. */}
-      {paginated && activeTab === "search" && (results.length > 0 || page > 1 || (searching && totalPages > 1)) && (
-        <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2 border-t border-slate-100 text-xs text-slate-500">
-          <span>{totalCount} product{totalCount === 1 ? "" : "s"} · page {page} of {totalPages}</span>
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 font-medium hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">
-              <ChevronLeft size={12} /> Prev
-            </button>
-            <button type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 font-medium hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">
-              Next <ChevronRight size={12} />
-            </button>
-          </div>
+      {rows.length === 0 ? <div className={say} role={found.status === "failed" ? "alert" : undefined}>{emptyText()}</div> : multiSelect ? (
+        <ul aria-label="Products" aria-busy={found.status === "loading"}>{rows}</ul>
+      ) : (
+        <div role="listbox" aria-label="Products" className="max-h-80 overflow-y-auto">{rows}</div>
+      )}
+
+      {hasMore && (
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-slate-100 px-3 py-2 text-sm text-slate-600">
+          <span>Showing {found.items.length} of {found.total}</span>
+          <button ref={moreRef} type="button" onClick={showMore} disabled={more === "loading" || found.status === "loading"} className={small}
+            onKeyDown={(e) => { if (e.key === "ArrowUp") { e.preventDefault(); focusRow(list.length - 1); } }}>
+            {more === "loading" ? "Loading…" : "Show more"}
+          </button>
+          {more === "failed" && <span role="alert" className="text-red-700">More products could not be loaded. Try again.</span>}
         </div>
       )}
 
       {multiSelect && (
-        <div className={`px-3 py-2 border-t border-slate-100 bg-brand-50 flex items-center justify-between gap-2 flex-wrap ${isPanel ? "shrink-0" : ""}`}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span role="status" className="text-xs font-medium text-brand-700">{selectedProducts.length} selected</span>
-            <button type="button" onClick={handleSelectAllVisible} disabled={visibleList.length === 0}
-              className="px-2 py-1 rounded-lg border border-brand-200 bg-white text-xs text-brand-700 hover:bg-brand-50 font-medium disabled:opacity-40 disabled:cursor-not-allowed">
-              Select All ({visibleList.length})
-            </button>
-            {/* Disabled state uses a muted fill + readable slate text rather
-                than opacity-40, which made the button read as missing. */}
-            <button type="button" onClick={handleClearSelection} disabled={selectedProducts.length === 0}
-              className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs text-slate-700 hover:bg-slate-50 font-medium disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:bg-slate-100 disabled:cursor-not-allowed">
-              Clear Selection
-            </button>
-          </div>
-          <button type="button" onClick={handleAddSelected} disabled={selectedProducts.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-            Add Selected
-          </button>
+        <div data-testid="picker-bar" className={`sticky z-20 rounded-b-xl border-t border-slate-200 bg-white px-3 py-2 shadow-[0_-4px_12px_rgba(15,23,42,0.06)] ${isPanel ? "bottom-0" : "bottom-[var(--sticky-footer-h,0px)]"}`}>
+          {pending ? (
+            <div ref={warningRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900 focus:outline-none">
+              <AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1 basis-64">
+                {others.length === 1 ? `${others[0].name} is priced in ${others[0].currency}, not ${invoiceCurrency}.` : `${others.length} products are not priced in ${invoiceCurrency}: ${others.map((p) => `${p.name} (${p.currency})`).join(", ")}.`} {otherCurrencyNote}
+              </span>
+              <button type="button" onClick={() => add(pending)} className="min-h-9 rounded-lg bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2">Add anyway</button>
+              <button type="button" onClick={() => setPending(null)} className={small}>Don't add</button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => askThenAdd({ products: selectedProducts, single: false })} disabled={selectedProducts.length === 0 || busy}
+                className="inline-flex min-h-9 items-center rounded-lg bg-brand-700 px-3 text-sm font-semibold text-white transition-colors hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600">
+                Add Selected ({selectedProducts.length})
+              </button>
+              <button type="button" onClick={() => onSelectionChange?.([])} disabled={selectedProducts.length === 0} className={small}>Clear Selection</button>
+              <button type="button" disabled={list.length === 0} className={small}
+                onClick={() => onSelectionChange?.([...selectedProducts, ...list.filter((p) => !isPicked(p))])}>
+                Select All ({list.length})
+              </button>
+              <span role="status" className="min-w-0 break-words text-sm text-slate-600">{notice}</span>
+              {!isPanel && <button type="button" onClick={() => setOpen(false)} className={`${small} sm:ml-auto`}>Close list</button>}
+            </div>
+          )}
         </div>
       )}
     </>
   );
 
   return (
-    <div ref={containerRef} className={isPanel ? "flex min-h-80 flex-1 flex-col" : "relative"}>
-      <div className="relative shrink-0">
-        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-        <input ref={inputRef} type="search" value={searchTerm}
-          onChange={(e) => { setSearchTerm(e.target.value); setShowDropdown(true); setActiveTab("search"); }}
-          onFocus={() => setShowDropdown(true)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setShowDropdown(false);
-            else if (e.key === "ArrowDown") { e.preventDefault(); focusRow(0); }
-            else if (e.key === "Enter" && !multiSelect && results.length === 1) { e.preventDefault(); handleSingleAdd(results[0]); }
-          }}
-          placeholder={placeholder}
-          className="w-full pl-9 pr-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white"
-          aria-label="Search products by name, SKU, code, or category" aria-expanded={showDropdown} aria-controls="product-selector-results" />
-        {searching && <RefreshCw size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-500 animate-spin" />}
-        {!searching && searchTerm && (
-          <button type="button" onClick={() => { setSearchTerm(""); setResults([]); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600" aria-label="Clear search">
-            <X size={14} />
-          </button>
-        )}
-      </div>
-
-      {isPanel ? (
-        <div id="product-selector-results" className="mt-2 flex min-h-0 w-full flex-1 flex-col bg-white border border-slate-200 rounded-xl overflow-hidden">
-          {resultsInner}
+    <div ref={containerRef} className="relative" onKeyDown={onEscape}>
+      <div className={isPanel ? "sticky top-0 z-20 bg-white py-3" : ""}>
+        <div className="relative">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+          {/* type="text": a "search" box brings the browser's own × next to ours. */}
+          <input ref={inputRef} type="text" role="searchbox" inputMode="search" enterKeyHint="search" autoComplete="off" value={searchTerm}
+            onChange={(e) => { setSearchTerm(e.target.value); setOpen(true); setActiveTab("search"); }}
+            onFocus={() => { if (!multiSelect) setOpen(true); }} onClick={() => setOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); if (open) focusRow(0); else setOpen(true); }
+              else if (e.key === "Enter") {
+                e.preventDefault();
+                if (found.status === "ready" && list.length === 1) { if (multiSelect) tick(list[0]); else chooseOne(list[0]); }
+              }
+            }}
+            placeholder={placeholder} aria-label="Search products by name, SKU or category" aria-controls={open ? resultsId : undefined}
+            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-11 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand/50" />
+          {searchTerm ? (
+            <button type="button" onClick={clearSearch} aria-label="Clear search"
+              className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
+              <X size={16} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
-      ) : (
-        showDropdown && (
-          <div id="product-selector-results" className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden">
-            {resultsInner}
-          </div>
-        )
+      </div>
+      {open && (
+        <div id={resultsId} className={multiSelect ? "mt-2 rounded-xl border border-slate-200 bg-white" : "absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"}>
+          {body}
+        </div>
       )}
     </div>
   );
@@ -1466,6 +1499,7 @@ export function BulkProductPickerModal({
   onAddSelected,
   formatPrice,
   invoiceCurrency = "",
+  otherCurrencyNote,
   title = "Add Products / Services",
 }) {
   const [selectedProducts, setSelectedProducts] = useState([]);
@@ -1481,7 +1515,7 @@ export function BulkProductPickerModal({
     if (!open) return undefined;
     const trigger = document.activeElement;
     const panel = dialogRef.current;
-    const initial = panel?.querySelector('input[type="search"]')
+    const initial = panel?.querySelector('input[role="searchbox"]')
       || panel?.querySelector('input:not([disabled]), select:not([disabled]), button:not([disabled])');
     (initial || panel)?.focus();
     const onKey = (e) => {
@@ -1502,39 +1536,37 @@ export function BulkProductPickerModal({
   const handleClose = () => { setSelectedProducts([]); onClose?.(); };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="bulk-product-picker-title" className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col outline-none">
-        <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 sm:p-4">
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="bulk-product-picker-title" className="flex h-dvh w-full max-w-4xl flex-col bg-white shadow-2xl outline-none sm:h-[92dvh] sm:rounded-2xl">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-4 border-b sm:px-6 border-slate-100">
           <div>
             <h2 id="bulk-product-picker-title" className="text-lg font-bold text-slate-900">{title}</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Search the catalog, check the items you need, set quantities, then add them all as editable line items.
+              Tick the products you need, or add one straight away. You can change every line afterwards.
             </p>
           </div>
-          <button type="button" onClick={handleClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-600" aria-label="Close">
+          <button type="button" onClick={handleClose} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50" aria-label="Close">
             <X size={18} />
           </button>
         </div>
-        {/* Only the product list scrolls; the selection footer stays in view. This
-            area scrolls too, but only on screens too short for the panel's minimum. */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4">
+        {/* The whole window scrolls, with the search on top and the selection at the bottom always in view. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6">
           <ProductSelector
             mode="panel"
             multiSelect
-            paginated
             showTypeFilter
-            showQuantityInput
             showFavorites={false}
             showRecent={false}
-            perPage={20}
             selectedProducts={selectedProducts}
             onSelectionChange={setSelectedProducts}
             onAddSelected={(items) => { onAddSelected?.(items); setSelectedProducts([]); onClose?.(); }}
+            onQuickAdd={onAddSelected}
+            otherCurrencyNote={otherCurrencyNote}
             fetchProducts={fetchProducts}
             fetchCategories={fetchCategories}
             formatPrice={formatPrice}
             invoiceCurrency={invoiceCurrency}
-            placeholder="Search products or services by name, SKU, or category..."
+            placeholder="Search by name, SKU or category"
           />
         </div>
       </div>
