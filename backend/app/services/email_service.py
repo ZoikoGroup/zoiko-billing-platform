@@ -1507,10 +1507,28 @@ def _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amoun
 
 def _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, currency: str = "USD",
                                 discount_amount: str = "", discount_percentage: str = "",
-                                total_amount: str = "", shipping_amount: str = "", tax_label: str = "") -> str:
+                                total_amount: str = "", shipping_amount: str = "", tax_label: str = "",
+                                total_excluding_tax: str = "", prices_include_tax: bool = False) -> str:
     """Same order as the public invoice page: Subtotal -> Discount (%) ->
     Tax -> Invoice Total -> Amount paid -> Balance due. Values are
-    pre-formatted by the billing service; nothing is calculated here."""
+    pre-formatted by the billing service; nothing is calculated here.
+
+    total_excluding_tax (UK and Australia, item 394): the row the PDF prints, right before the tax. The Subtotal is then
+    shown only when a discount or shipping makes it a different figure."""
+    if total_excluding_tax:
+        word = tax_label or _email_tax_label()
+        rows = [_total_row("Subtotal", subtotal)] if discount_amount or shipping_amount else []
+        if discount_amount:
+            rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
+        if shipping_amount:
+            rows.append(_total_row("Shipping", shipping_amount))
+        rows += [_total_row(f"Total excluding {word}", total_excluding_tax), _total_row(word, tax_amount),
+                 _total_row("Total", total_amount), _total_row("Amount paid", amount_paid),
+                 _grand_row(f"Balance due ({currency or ''})", balance_due)]
+        if prices_include_tax:
+            rows.append('<tr><td colspan="2" class="dark-muted" style="padding:6px 0 0;font-size:12px;color:#57606a;">'
+                        f'Prices include {_html.escape(word)}</td></tr>')
+        return "".join(rows)
     rows = [_total_row("Subtotal", subtotal)]
     if discount_amount:
         rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
@@ -1572,6 +1590,9 @@ def send_invoice_email(
     discount_percentage: str = "",
     shipping_amount: str = "",
     issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
+    total_excluding_tax: str = "",    # document_lines.tax_layout_totals(): UK and Australian sellers only
+    prices_include_tax: bool = False,
+    layout_tax_label: str = "",
 ) -> bool:
     """event_id scopes the email engine's dedupe key. Without it the key falls
     back to template+recipient, which blocks every invoice email after the
@@ -1601,12 +1622,13 @@ def send_invoice_email(
         "notes": notes,
         "review_url": review_url,
         "cta_url": cta_url,
-        "line_items_html": _render_quote_items_html(line_items, currency, (issuer or {}).get("tax_name") or ""),
+        "line_items_html": _render_quote_items_html(line_items, currency, layout_tax_label or (issuer or {}).get("tax_name") or ""),
         "discount_amount": discount_amount,
         "totals_html": _render_invoice_totals_html(
             subtotal, tax_amount, amount_paid, balance_due, currency,
             discount_amount=discount_amount, discount_percentage=discount_percentage, total_amount=total_amount,
-            shipping_amount=shipping_amount, tax_label=(issuer or {}).get("tax_name") or "",
+            shipping_amount=shipping_amount, tax_label=layout_tax_label or (issuer or {}).get("tax_name") or "",
+            total_excluding_tax=total_excluding_tax, prices_include_tax=prices_include_tax,
         ),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="invoice.sent",
        event_id=event_id, target_record_id=target_record_id)

@@ -4,6 +4,8 @@ import { countryName } from "../../../utils/geo";
 import { invoiceName } from "../../../utils/companyLabel";
 import { taxWordFor } from "../tax/tax-word";
 import { EstimateTotals, estimateMessage, rateText } from "../tax/tax-estimate";
+import { calcItemNet } from "../utils/calculation-engine";
+import { allInclusive } from "./invoice-line-items";
 
 // Single source of truth for reading organization branding out of the
 // BillingConfiguration API response — the org's own address/contact fields
@@ -72,6 +74,12 @@ export default function InvoicePDFPreview({
   const invoiceFooter = orgSettings.invoice_footer || "";
   const invoiceTerms = orgSettings.invoice_terms_and_conditions || "";
   const invoiceNotes = form.notes || orgSettings.invoice_notes || "";
+  const taxWord = governed ? taxWordFor(seller) : "Tax";
+  // The columns of the PDF (item 394). A company on automatic tax gets every figure from the server's estimate.
+  const columns = [["#", "left"], ["Description", "left"], ["Qty"], ["Rate"], [`${taxWord} %`], ...(governed ? [["Net"], [taxWord]] : []), ["Amount"]];
+  const cell = "py-2.5 pl-2 sm:pl-4 text-right text-xs whitespace-nowrap text-slate-600";
+  const money = (v) => formatDisplayCurrency(v, "—", currency);
+  const wide = governed ? "hidden sm:table-cell" : "";      // on a phone the VAT is under the lines, so that Amount stays in view
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -158,18 +166,15 @@ export default function InvoicePDFPreview({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b-2 border-slate-200">
-                  <th className="text-left py-2 text-xs font-semibold text-slate-500 uppercase">#</th>
-                  <th className="text-left py-2 text-xs font-semibold text-slate-500 uppercase">Description</th>
-                  <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">Qty</th>
-                  <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">Rate</th>
-                  <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">{governed ? taxWordFor(seller) : "Tax"} %</th>
-                  <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">Amount</th>
+                  {columns.map(([label, align], i) => (
+                    <th key={label} className={`py-2 text-xs font-semibold text-slate-500 uppercase whitespace-nowrap ${align ? "text-left" : "text-right"} ${i ? "pl-2 sm:pl-4" : ""} ${i > 3 && i < columns.length - 1 ? wide : ""}`}>{label}</th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {lineItems.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-slate-500 text-xs">
+                    <td colSpan={columns.length} className="py-6 text-center text-slate-500 text-xs">
                       No line items added
                     </td>
                   </tr>
@@ -178,23 +183,26 @@ export default function InvoicePDFPreview({
                     const qty = Number(item.quantity) || 0;
                     const rate = Number(item.unit_price) || 0;
                     const taxPct = Number(item.tax_percentage) || 0;
-                    const lineTotal = Number(item.total) || 0;
+                    const line = governed ? estimate.lineAt(idx) : null;
                     return (
                       <tr key={idx} className="border-b border-slate-100">
                         <td className="py-2.5 text-slate-500 text-xs">{idx + 1}</td>
-                        <td className="py-2.5">
-                          <p className="font-medium text-slate-800">{item.description || `Item ${idx + 1}`}</p>
+                        <td className="py-2.5 pl-2 sm:pl-4">
+                          <p className="min-w-20 sm:min-w-32 font-medium text-slate-800">{item.description || `Item ${idx + 1}`}</p>
                           {item.sku && <p className="text-xs text-slate-500 mt-0.5">SKU: {item.sku}</p>}
                         </td>
-                        <td className="py-2.5 text-right text-xs text-slate-600">{qty}</td>
-                        <td className="py-2.5 text-right text-xs text-slate-600">
-                          {formatDisplayCurrency(rate, "—", currency)}
+                        <td className={cell}>{qty}</td>
+                        <td className={cell}>
+                          {money(rate)}
+                          {governed && item.is_tax_inclusive && <span className="block text-[11px]">incl. {taxWord}</span>}
                         </td>
-                        <td className="py-2.5 text-right text-xs text-slate-600">
-                          {governed ? (estimate.lineAt(idx) ? rateText(estimate.lineAt(idx).rate) : estimateMessage(estimate)) : taxPct > 0 ? `${taxPct}%` : "—"}
+                        <td className={`${line || !governed ? cell : cell.replace("whitespace-nowrap", "min-w-24")} ${wide}`}>
+                          {governed ? (line ? rateText(line.rate) : estimateMessage(estimate)) : taxPct > 0 ? `${taxPct}%` : "—"}
                         </td>
-                        <td className="py-2.5 text-right text-xs font-medium text-slate-800">
-                          {formatDisplayCurrency(lineTotal, "—", currency)}
+                        {governed && <td className={`${cell} ${wide}`}>{line ? money(line.taxable) : "—"}</td>}
+                        {governed && <td className={`${cell} ${wide}`}>{line ? money(line.tax_amount) : "—"}</td>}
+                        <td className={`${cell} font-medium text-slate-800`} data-testid={`preview-line-amount-${idx}`}>
+                          {governed ? (line ? money(line.line_total) : item.is_tax_inclusive ? money(calcItemNet({ ...item, tax_percentage: 0 })) : "—") : money(calcItemNet(item))}
                         </td>
                       </tr>
                     );
@@ -206,11 +214,11 @@ export default function InvoicePDFPreview({
 
           <div className="flex justify-end">
             <div className="w-64 space-y-1.5">
-              <div className="flex justify-between text-xs">
+              {!governed && <div className="flex justify-between text-xs">
                 <span className="text-slate-500">Subtotal</span>
                 <span className="font-medium text-slate-700">{formatDisplayCurrency(totals.subtotal || 0, "—", currency)}</span>
-              </div>
-              {(totals.discount || 0) > 0 && showDiscount && (
+              </div>}
+              {!governed && (totals.discount || 0) > 0 && showDiscount && (
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-500">Discount</span>
                   <span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount, "—", currency)}</span>
@@ -235,8 +243,8 @@ export default function InvoicePDFPreview({
                 </div>
               )}
               {governed ? (
-                <EstimateTotals estimate={estimate} taxWord={taxWordFor(seller)} rowClass="text-xs" totalClass="text-lg"
-                  format={(v) => formatDisplayCurrency(v, "—", currency)} />
+                <EstimateTotals estimate={estimate} taxWord={taxWord} rowClass="text-xs" totalClass="text-lg"
+                  format={money} entered={totals} inclusive={allInclusive(lineItems)} />
               ) : (
               <div className="border-t-2 border-slate-200 pt-2 flex justify-between">
                 <span className="font-bold text-slate-800">Total</span>

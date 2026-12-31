@@ -1853,7 +1853,7 @@ class InvoiceService:
         # Line items and totals formatted by the billing service
         # (document_lines); the email template only displays them, in the
         # same order as the public invoice page.
-        from app.modules.billing.services.document_lines import format_document_totals, format_line_items
+        from app.modules.billing.services.document_lines import format_document_totals, format_line_items, tax_layout_totals
         from app.modules.billing.utils.money_display import money_display
 
         doc_currency = inv.currency or self.config_service.get_default_currency(organization_id)
@@ -1862,6 +1862,8 @@ class InvoiceService:
         with money_display(issued_details.config(self.db, inv, self.config_service.get_configuration(organization_id))):
             totals = format_document_totals(inv, doc_currency, paid_amount=inv.paid_amount or 0)
             line_items = format_line_items(self.db, organization_id, items, doc_currency, total_attr="total")
+            own_config = issued_details.config(self.db, inv, self.config_service.get_configuration(organization_id))
+            layout = tax_layout_totals(self.db, inv, items, issuing_config(self.db, inv, own_config), doc_currency)
 
         # PDF generation must succeed before the invoice can be marked SENT —
         # a failed PDF is no longer silently downgraded to "send without
@@ -1905,6 +1907,9 @@ class InvoiceService:
                 tax_amount=totals["tax_amount"],
                 shipping_amount=totals.get("shipping_amount", ""),
                 amount_paid=totals["amount_paid"],
+                total_excluding_tax=layout.get("total_excluding_tax", ""),
+                prices_include_tax=layout.get("prices_include_tax", False),
+                layout_tax_label=layout.get("tax_label", ""),
                 reference=inv.po_number or "",
                 notes=inv.notes or "",
                 line_items=line_items,
@@ -2316,6 +2321,7 @@ class InvoiceService:
         for item, row in zip(items, payload["items"]):
             line = uk.lines.get(item.id) if uk is not None else None
             row["net_amount"] = money(line.net) if line is not None else None
+            row["price_includes_tax"] = bool(item.is_tax_inclusive)
             row["tax_rate_label"] = line.rate_label if line is not None else None
         return payload
 

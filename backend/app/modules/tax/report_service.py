@@ -47,9 +47,12 @@ def _discount_share(inv: Invoice, line_discounts: Decimal):
     outside the recalculation path) fall back to discount_percentage."""
     subtotal = Decimal(str(inv.subtotal or 0))
     doc_discount = Decimal(str(inv.discount_amount or 0)) - line_discounts
+    pct = Decimal(str(inv.discount_percentage or 0))
+    if pct > 0 and doc_discount > round_money(subtotal * pct / HUNDRED, inv.currency) + Decimal("0.01"):
+        # Item 394: the discount was taken from prices that include tax, the subtotal is without it: the share is the percentage.
+        return doc_discount, min(pct / HUNDRED, Decimal("1"))
     if doc_discount > 0 and subtotal > 0:
         return doc_discount, min(doc_discount / subtotal, Decimal("1"))
-    pct = Decimal(str(inv.discount_percentage or 0))
     if pct > 0:
         return round_money(subtotal * pct / HUNDRED, inv.currency), min(pct / HUNDRED, Decimal("1"))
     return None

@@ -55,11 +55,24 @@ export function estimateMessage(estimate) {
   return "Worked out when you save";
 }
 
-/** The tax row and the total row under Subtotal / Discount. */
-export function EstimateTotals({ estimate, taxWord, format, totalClass = "text-base", rowClass = "text-sm" }) {
+/** All total rows of a company on automatic tax: the same lines, in the same order, as the PDF (item 394). The figures are the
+ *  server's. `entered` = { subtotal, discount } as typed, for exclusive prices while the server has not answered; prices that
+ *  include tax have no figure without tax until then. */
+export function EstimateTotals({ estimate, taxWord, format, entered = {}, inclusive = false, totalClass = "text-base", rowClass = "text-sm" }) {
   const ready = estimate.status === "estimated";
+  const t = estimate.totals || {};
+  const discount = Number(ready ? t.discount_amount : entered.discount) || 0;
+  const row = (label, value, id, tone = "font-medium") => (
+    <div className={`flex justify-between gap-3 ${rowClass}`} data-testid={id}>
+      <span className="text-slate-600">{label}</span><span className={`text-right ${tone}`}>{value}</span>
+    </div>
+  );
   return (
     <>
+      {(ready ? discount > 0 : !inclusive) && row("Subtotal", format(ready ? t.subtotal : entered.subtotal), "governed-subtotal")}
+      {discount > 0 && row("Discount", `−${format(discount)}`, "governed-discount", "font-medium text-red-600")}
+      {(ready || inclusive) && row(`Total excluding ${taxWord}`, ready ? format(t.total_excluding_tax ?? t.subtotal) : estimateMessage(estimate),
+        "governed-net", ready ? "font-medium" : "text-slate-600")}
       <div className={`flex justify-between gap-3 ${rowClass}`} data-testid="governed-vat-note">
         <span className="text-slate-600">{taxWord}{ready && ` (${ESTIMATE_LABEL})`}</span>
         <span className={`text-right ${ready ? "font-medium" : "text-slate-600"}`}>
@@ -72,6 +85,7 @@ export function EstimateTotals({ estimate, taxWord, format, totalClass = "text-b
           {ready ? format(estimate.totals.total_amount) : `Known once ${taxWord} is worked out`}
         </span>
       </div>
+      {inclusive && <p className="text-xs text-slate-600" data-testid="prices-include-tax">Prices include {taxWord}</p>}
     </>
   );
 }

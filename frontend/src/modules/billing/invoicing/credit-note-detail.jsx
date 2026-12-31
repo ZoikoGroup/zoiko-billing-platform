@@ -250,7 +250,7 @@ export default function CreditNoteDetailPage() {
           <section className={cardClass} aria-labelledby="cn-amounts">
             <h3 id="cn-amounts" className="mb-4 text-lg font-semibold text-slate-900">Amounts</h3>
             <dl className="space-y-2 text-sm">
-              {[["Subtotal", money(cn.subtotal || 0)], Number(cn.discount_amount) > 0 ? ["Discount", `${deductionSign(cn.discount_amount)}${money(cn.discount_amount)}`] : null, [taxName, money(cn.tax_amount || 0)]].filter(Boolean)
+              {[[["GB", "AU"].includes(cn.seller_country) && !(Number(cn.discount_amount) > 0) ? `Total excluding ${taxName}` : "Subtotal", money(cn.subtotal || 0)], Number(cn.discount_amount) > 0 ? ["Discount", `${deductionSign(cn.discount_amount)}${money(cn.discount_amount)}`] : null, [taxName, money(cn.tax_amount || 0)]].filter(Boolean)
                 .map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="text-slate-600">{k}</dt><dd className="font-medium tabular-nums text-slate-900">{v}</dd></div>)}
               <div className="flex justify-between gap-4 border-t border-slate-200 pt-2 text-base"><dt className="font-semibold text-slate-900">Total credit</dt><dd className="font-bold tabular-nums text-slate-900">{money(cn.total_amount)}</dd></div>
               {applied.map((a, i) => (

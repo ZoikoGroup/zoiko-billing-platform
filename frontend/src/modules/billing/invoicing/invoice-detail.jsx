@@ -1,3 +1,4 @@
+import { allInclusive } from "./invoice-line-items";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, FileText, RefreshCw, AlertCircle, Loader2, Send, CheckCircle, Ban, Repeat, Printer, Copy, CreditCard, Undo2, FilePlus2, Mail, X, Receipt, Trash2, RotateCcw, Bell, ShieldAlert, Edit3 } from "lucide-react";
@@ -55,6 +56,9 @@ export default function InvoiceDetailPage() {
   const [confirmFinalize, setConfirmFinalize] = useState(false);
   const taxUndetermined = taxIsUndetermined(govSummary);
   const [items, setItems] = useState([]);
+  // Item 394: a UK or Australian invoice says the same words as its PDF. Every other invoice keeps its labels.
+  const invoiceTaxWord = { GB: "VAT", AU: "GST" }[invoice?.seller_country] || null;
+  const pricesInclude = allInclusive(items);
   const [statusHistory, setStatusHistory] = useState([]);
   const [emailHistory, setEmailHistory] = useState([]);
   const [timeline, setTimeline] = useState([]);
@@ -550,11 +554,12 @@ export default function InvoiceDetailPage() {
             </div>
             <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg bg-slate-50 p-4">
-                <p className="text-xs font-medium text-slate-500">Subtotal</p>
-                <p className="mt-1 text-lg font-bold text-slate-900 whitespace-nowrap">{formatDisplayCurrency(invoice.subtotal || 0, "\u2014", currency)}</p>
+                <p className="text-xs font-medium text-slate-500">{invoiceTaxWord ? `Total excluding ${invoiceTaxWord}` : "Subtotal"}</p>
+                <p className="mt-1 text-lg font-bold text-slate-900 whitespace-nowrap">{invoiceTaxWord && taxUndetermined && pricesInclude ? "Not determined"
+                  : formatDisplayCurrency((invoiceTaxWord ? invoice.total_excluding_tax : null) ?? invoice.subtotal ?? 0, "\u2014", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
-                <p className="text-xs font-medium text-slate-500">Tax</p>
+                <p className="text-xs font-medium text-slate-500">{invoiceTaxWord || "Tax"}</p>
                 <p className="mt-1 text-lg font-bold text-slate-900 whitespace-nowrap">{taxUndetermined ? <span title="Tax has not been determined yet. See Governed tax below.">Not determined</span> : formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
@@ -562,6 +567,7 @@ export default function InvoiceDetailPage() {
                 <p className="mt-1 text-lg font-bold text-brand-600 whitespace-nowrap">{formatDisplayCurrency(invoice.total_amount ?? invoice.amount, "\u2014", currency)}</p>
               </div>
             </div>
+            {pricesInclude && <p className="mt-2 text-xs text-slate-600" data-testid="prices-include-tax">Prices include {invoiceTaxWord || "tax"}</p>}
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg bg-emerald-50 p-4">
                 <p className="text-xs font-medium text-emerald-700">Paid</p>
@@ -886,7 +892,7 @@ export default function InvoiceDetailPage() {
                   <p className="text-slate-900 mt-0.5 font-mono">{Number(invoice.exchange_rate).toFixed(6)}</p>
                 </div>
               )}
-              {invoice.subtotal && invoice.total_amount && (
+              {!invoiceTaxWord && invoice.subtotal && invoice.total_amount && (
                 <div>
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Subtotal</p>
                   <p className="text-slate-900 mt-0.5">{formatDisplayCurrency(invoice.subtotal, "\u2014", currency)}</p>

@@ -94,6 +94,7 @@ def estimate_invoice_tax(db: Session, organization_id: int, *, customer_id: int,
     # Item 256: the heading the PDF prints ("Tax Invoice" in Australia only when GST is charged)
     title = "Tax Invoice" if seller.country_code == "AU" and totals["tax_amount"] else "Invoice"
     return {**out, "action": ESTIMATED, "document_title": title,
-            "totals": {k: totals[k] for k in ("subtotal", "discount_amount", "tax_amount", "total_amount")},
+            "totals": {**{k: totals[k] for k in ("subtotal", "discount_amount", "tax_amount", "total_amount")},
+                       "total_excluding_tax": totals["total_amount"] - totals["tax_amount"]},      # item 394
             "lines": [{"line_number": line.input.line_number, "rate": Decimal(line.rate), "taxable": base, "tax_amount": tax,
                        "line_total": base + tax, "tax_code": line.input.tax_code, "why": why(line)} for line, tax, base in rounded]}

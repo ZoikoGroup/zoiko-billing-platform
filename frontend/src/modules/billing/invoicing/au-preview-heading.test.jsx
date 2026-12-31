@@ -29,7 +29,7 @@ describe("Invoice preview of an Australian company on automatic GST", () => {
 
   it("is headed by the company that bills, with its ABN and the estimated GST", async () => {
     render(<Preview />);
-    expect(await screen.findByText(/220\.00/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/220\.00/)).length).toBe(2);      // the line's own amount and the total (item 394)
     expect(screen.getByText("Test AU Pty Ltd")).toBeInTheDocument();
     expect(screen.getByText(/^ABN no\. /)).toBeInTheDocument();
     expect(screen.queryByText("AMAZONS")).toBeNull();

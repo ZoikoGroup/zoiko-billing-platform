@@ -14,8 +14,8 @@ import { isEntitlementLimitError } from "../../../service/api";
 import { formatDisplayCurrency as fmtCurrency, parseTaxRatePercent, formatTaxRatePercent, deductionSign } from "../../../utils/billing-helpers";
 import { CurrencyPicker, OptionPicker } from "../../../components/OptionPicker";
 import { normalizeCountryCode, UNIT_RATE_STEP } from "../../../utils/currency";
-import { CalculationEngine, calcItemNet, calcItemTotal, calcItemDiscount } from "../utils/calculation-engine";
-import { withLineFinancials, mergeLineItems } from "./invoice-line-items";
+import { CalculationEngine, calcItemNet } from "../utils/calculation-engine";
+import { withLineFinancials, mergeLineItems, allInclusive, mixedPrices } from "./invoice-line-items";
 import InvoicePDFPreview from "./invoice-pdf-preview";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, SubscriptionLimitReached } from "../../../components/billing-shared";
@@ -754,7 +754,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     // product's tax_percentage apply.
     const normalizedTaxRate = selectedTaxRate?.id ? parseTaxRatePercent(selectedTaxRate.rate) : productTaxRate;
     const productDiscount = parseFloat(full.default_discount || 0);
-    const calcs = CalculationEngine.calculateLineItem(quantity, price, productDiscount, 0, normalizedTaxRate, exchangeRate);
+    const calcs = CalculationEngine.calculateLineItem(quantity, price, productDiscount, 0, normalizedTaxRate, exchangeRate, Boolean(full.tax_inclusive));
 
     return {
       product_id: full.id,
@@ -953,7 +953,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     // UK Part B, B2: preview the totals the way the server will calculate them for this tenant.
     // D2: for a governed company the preview leaves VAT out; the server works it out on save.
     const preview = (lineItems) => CalculationEngine.calculateInvoiceTotals(lineItems, form.discount_percentage, shippingAmount, roundOff,
-      { discountBeforeTax: Boolean(orgSettings && orgSettings.discount_before_tax) });
+      { discountBeforeTax: Boolean(orgSettings && orgSettings.discount_before_tax), discountOnEntered: orgSettings?.document_prefs_applied === false });
     return preview(governed ? lineItems.map((i) => ({ ...i, tax_percentage: 0 })) : lineItems);
   }, [lineItems, form.discount_percentage, shippingAmount, roundOff, orgSettings, governed]);
 
@@ -982,6 +982,9 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
   const shippingDecimalsError = amountDecimalsError(String(shippingAmount), invoiceCurrency, "Shipping amount");
   const roundOffDecimalsError = amountDecimalsError(String(roundOff), invoiceCurrency, "Round off");
 
+  // Item 394: refused by the server too (PRICING_MODE_MIXED); said here, before anyone gets to the preview.
+  const mixed = governed ? mixedPrices(lineItems, taxWord) : null;
+
   const validateStep = (s) => {
     if (s >= 4) return shippingDecimalsError || roundOffDecimalsError || null;
     if (s === 1) {
@@ -1008,7 +1011,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         const name = lineItems[unpricedIdx].product_name || lineItems[unpricedIdx].description;
         return `Item #${unpricedIdx + 1} (${name}) has no configured price. Enter a unit price greater than 0.`;
       }
-      return null;
+      return mixed;
     }
     return null;
   };
@@ -1119,7 +1122,10 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />{invoiceHelp.warning}
     </p>
   ) : null;
-  const estimateTotals = (props) => <EstimateTotals estimate={taxEstimate} taxWord={taxWord} format={formatDisplayCurrency} {...props} />;
+  const inclusive = allInclusive(lineItems);
+  const estimateTotals = (props) => <EstimateTotals estimate={taxEstimate} taxWord={taxWord} format={formatDisplayCurrency} entered={totals} inclusive={inclusive} {...props} />;
+  // What the customer pays for a line: the server's figure. Until it answers, the price as entered without a guess at the tax.
+  const lineAmount = (item, idx) => (governed ? taxEstimate.lineAt(idx)?.line_total ?? calcItemNet({ ...item, tax_percentage: 0 }) : calcItemNet(item));
 
   // The draft this wizard session has already persisted. The wizard saves in
   // two requests (invoice header, then line items); when the second fails the
@@ -1773,9 +1779,9 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   </div>
                 )}
                 <div className="text-right">
-                  <span className="text-sm font-semibold text-slate-700">Amount: {formatDisplayCurrency(calcItemNet(item))}</span>
+                  <span className="text-sm font-semibold text-slate-700">Amount: {formatDisplayCurrency(lineAmount(item, idx))}</span>
                   {!governed && Number(item.tax_percentage) > 0 && (
-                    <span className="block text-xs text-brand-600 mt-0.5">incl. {item.tax_percentage}% tax ({formatDisplayCurrency((calcItemTotal(item) - calcItemDiscount(item)) * item.tax_percentage / 100)})</span>
+                    <span className="block text-xs text-brand-600 mt-0.5">incl. {item.tax_percentage}% tax ({formatDisplayCurrency(withLineFinancials(item).tax_amount)})</span>
                   )}
                   {item.original_currency && item.invoice_currency && item.original_currency !== item.invoice_currency && item.exchange_rate && (
                     <span className="block text-xs text-amber-600 mt-1 p-1.5 bg-amber-50 rounded">
@@ -1793,12 +1799,13 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           {governed
             ? <GovernedTaxNote lines={lineItems} taxWord={taxWord} estimated={taxEstimate.status === "estimated"} />
             : manualTax && <TaxReadinessWarning currency={form.currency} lines={lineItems.filter((i) => i.description || i.product_id)} />}
-          <EstimateHeld estimate={taxEstimate} taxWord={taxWord} />
+          {mixed ? <p role="alert" data-testid="mixed-prices" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{mixed}</p>
+            : <EstimateHeld estimate={taxEstimate} taxWord={taxWord} />}
           <CreditLimitWarning customerId={form.customer_id} amount={taxEstimate.totals ? Number(taxEstimate.totals.total_amount) : totals.grandTotal} currency={form.currency} documentLabel="invoice" />
           {lineItems.length > 0 && (
             <div className="bg-brand-50/40 border border-brand-100 rounded-xl p-4 space-y-1.5" aria-live="polite" aria-label="Invoice running totals">
-              <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>
-              {Number(totals.discount) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>}
+              {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>}
+              {!governed && Number(totals.discount) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>}
               {!governed && Number(totals.tax) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-600">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
               {Number(totals.shipping) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-600">Shipping</span><span className="font-medium">{formatDisplayCurrency(totals.shipping)}</span></div>}
               {governed ? estimateTotals() : (
@@ -1886,8 +1893,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             </div>
           </div>
           <div className="bg-slate-50 rounded-xl p-4 border border-slate-100 space-y-2">
-            <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>
+            {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>}
+            {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>}
             {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
             <div className="flex justify-between text-sm"><span className="text-slate-600">Shipping</span><span className="font-medium">{formatDisplayCurrency(totals.shipping)}</span></div>
             <div className="flex justify-between text-sm"><span className="text-slate-600">Round Off</span><span className="font-medium">{formatDisplayCurrency(totals.roundOff)}</span></div>
@@ -1958,7 +1965,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                 const hasConversion = item.original_currency && item.invoice_currency &&
                                      item.original_currency !== item.invoice_currency &&
                                      item.exchange_rate;
-                const itemTax = governed ? 0 : (calcItemTotal(item) - calcItemDiscount(item)) * (item.tax_percentage || 0) / 100;
+                const itemTax = governed ? 0 : withLineFinancials(item).tax_amount;
                 return (
                   <div key={idx} className="flex items-center justify-between text-sm">
                     <div>
@@ -1969,7 +1976,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                       <span className="block text-xs text-slate-500">{Number(item.quantity)} × {formatDisplayCurrency(item.unit_price)}</span>
                     </div>
                     <div className="text-right">
-                      <span className="font-medium">{formatDisplayCurrency(calcItemNet(item))}</span>
+                      <span className="font-medium">{formatDisplayCurrency(lineAmount(item, idx))}</span>
                       {Number(itemTax) > 0 && (
                         <span className="block text-xs text-slate-500">tax: {formatDisplayCurrency(itemTax)}</span>
                       )}
@@ -2010,8 +2017,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               </div>
             )}
             <div className="border-t border-slate-300 mt-3 pt-3 space-y-1">
-              <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span>{formatDisplayCurrency(totals.subtotal)}</span></div>
-              <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>
+              {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Subtotal</span><span>{formatDisplayCurrency(totals.subtotal)}</span></div>}
+              {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Discount</span><span className={`${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>}
               {!governed && <div className="flex justify-between text-sm"><span className="text-slate-600">Tax</span><span>{formatDisplayCurrency(totals.tax)}</span></div>}
               <div className="flex justify-between text-sm"><span className="text-slate-600">Shipping</span><span>{formatDisplayCurrency(totals.shipping)}</span></div>
               {governed ? estimateTotals({ totalClass: "text-lg" })

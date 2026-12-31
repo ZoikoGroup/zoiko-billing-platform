@@ -200,6 +200,9 @@ class CalculationService:
         line_discount_total = summary["total_converted_discount"]
         tax_amount = summary["total_converted_tax"]
         grand_total = summary["total_converted_grand"]
+        # Item 394: a price that includes tax has it taken out of the subtotal, so subtotal - discount + tax = total.
+        included_tax = sum((r["converted_subtotal"] - r["converted_discount"] - r["converted_taxable_amount"]
+                            for r in line_items_data if r["is_tax_inclusive"]), Decimal("0"))
 
         # Subtotal after line discounts, then apply the document-level discount on top.
         subtotal = subtotal_before_discount - line_discount_total
@@ -208,7 +211,7 @@ class CalculationService:
         discount_amount = line_discount_total + doc_discount
 
         return {
-            "subtotal": round_money(subtotal, currency),
+            "subtotal": round_money(subtotal - included_tax, currency),
             "discount_amount": round_money(discount_amount, currency),
             "tax_amount": round_money(tax_amount, currency),
             "total_amount": round_money(total_amount, currency),
@@ -218,9 +221,10 @@ class CalculationService:
     @staticmethod
     def _discount_before_tax_totals(line_items_data, computed_items, currency) -> Dict[str, Any]:
         """Document totals when the document discount was applied before tax (B2). The subtotal keeps its meaning
-        (after line discounts, before the document discount); everything else adds up the rounded lines."""
+        (after line discounts, before the document discount, without the tax inside an inclusive price: item 394);
+        everything else adds up the rounded lines."""
         zero = Decimal("0")
-        subtotal = sum((round_money(r["converted_subtotal"] - r["converted_discount"], currency)
+        subtotal = sum((round_money(r["converted_net_before_document_discount"], currency)
                         for r in line_items_data), zero)
         line_discounts = sum((c["discount_amount"] for c in computed_items), zero)
         document_discount = sum((round_money(r["converted_net_before_document_discount"], currency)

@@ -205,3 +205,20 @@ def test_the_database_refuses_a_duplicate_number_for_a_seller(w):
     with pytest.raises(IntegrityError):
         db.flush()
     db.rollback()
+
+
+def test_a_uk_debit_note_has_the_same_total_lines_as_the_invoice(w):
+    """Item 394: Total excluding VAT, VAT, Total; the page gets the word VAT."""
+    import io
+
+    from pypdf import PdfReader
+
+    from app.modules.billing.services.pdf_service import generate_debit_note_pdf
+
+    w["entity"].country_code = "GB"
+    note = create(w, issued(w), "50.00")
+    text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(generate_debit_note_pdf(note, note.invoice.customer if hasattr(note, "invoice") else None, db=w["db"]))).pages)
+    assert text.count("Total excluding VAT") == 1 and "Subtotal" not in text and "Net amount\n" not in text
+    assert view_debit_note(w["db"], note)["tax_name"] == "VAT"
+    w["entity"].country_code = "IN"
+    assert view_debit_note(w["db"], note)["tax_name"] is None
