@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core import smart_reason
 from app.core.exceptions import BadRequestException, NotFoundException
-from app.modules.tax import reason_help_more
+from app.modules.tax import reason_help_more, reason_help_rest as rest
 
 RECENT, LOOK_BACK = 3, 300
 #: What a flag of approval_advice is called in a suggestion: never its text, which can hold a name, an address or typed words.
@@ -155,7 +155,8 @@ def _waiting(db: Session, organization_id: int, type_: str, ids: list) -> list:
 ONLY_RECENT = ("request:credit_note", "request:debit_note", "request:refund", "request:write_off")
 
 
-def for_tenant(db: Session, organization_id: int, user, action: str, type_: str, ids: list, *, dry_run: bool = False) -> dict:
+def for_tenant(db: Session, organization_id: int, user, action: str, type_: str, ids: list, *, dry_run: bool = False,
+               mode: Optional[str] = None, flag: Optional[str] = None) -> dict:
     key, text = f"{action}:{type_}", None
     if action == "approve":
         items = _waiting(db, organization_id, type_, ids)
@@ -184,6 +185,8 @@ def for_tenant(db: Session, organization_id: int, user, action: str, type_: str,
                 f"{f' in ' + (cfg.get('in_name') or cfg['name']) if cfg else ''}." if e is not None else None)
     elif key in reason_help_more.TENANT:
         text = reason_help_more.tenant(db, organization_id, key, ids)
+    elif key in rest.TENANT:
+        text = rest.tenant(key, rest.ask(db, user, ids, mode, flag, organization_id=organization_id))
     elif key not in ONLY_RECENT:
         raise NotFoundException("Reason help", key)
     return _answer(key, text, _recent_tenant(db, organization_id, user.id, key))
@@ -233,6 +236,8 @@ def for_staff(db: Session, user, action: str, type_: str, ids: list, *, mode: Op
         org, text = _rollout(db, action, ids, mode, flag)
     elif key in reason_help_more.STAFF:
         org, text = reason_help_more.staff(db, key, ids, mode, flag, roles or [])
+    elif key in rest.STAFF:
+        org, text = rest.staff(key, rest.ask(db, user, ids, mode, flag, roles))
     else:
         raise NotFoundException("Reason help", key)
     return _answer(key, text, _recent_staff(db, user.id, key, org))

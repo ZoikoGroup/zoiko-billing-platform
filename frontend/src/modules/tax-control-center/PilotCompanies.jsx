@@ -7,6 +7,7 @@ import { RELEASE_SIGNATORY, TAX_PUBLISHER, canManageCertification } from "./acce
 import { addPilot, listPilotOrganizations, removePilot, signPilot } from "./pilotService";
 import { useFocused } from "./SetupBundles";
 import { InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatShortDate, useStepUp } from "./shared";
+import SmartReason from "../../components/SmartReason";
 
 /* Item 229 (29 Dec 2026): name and remove the pilot company of a country. The existing two signatures stay: a Tax Publisher
  * and a release signatory holding G8, two different people, each with their own code. A name without both does nothing. */
@@ -95,6 +96,7 @@ export default function PilotCompanies({ pilots, scopes, place, roles, me, focus
           </FormGrid>
           <Field label="Reason (kept in the audit log)" htmlFor={`${id}-reason`} required>
             <input id={`${id}-reason`} autoComplete="off" className={FORM_CONTROL_CLASS} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} maxLength={2000} />
+            <SmartReason ask={form.org && scope ? { staff: true, action: "request", type: "pilot_company", ids: [Number(form.org), Number(scope)] } : null} value={form.reason} onPick={(reason) => setForm((f) => ({ ...f, reason }))} />
           </Field>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant="primary" size="sm" disabled={busy || Boolean(why)} aria-describedby={why ? `${id}-why` : undefined}>Name the company</Button>
@@ -110,7 +112,7 @@ export default function PilotCompanies({ pilots, scopes, place, roles, me, focus
         </ul>
       )}
       {removing && (
-        <ReasonModal open item={`${removing.organization_name} · ${removing.scope_title || place}`} title="Remove this pilot company" submitLabel="Remove" busy={busy} error={null} minLength={REMOVE_MIN}
+        <ReasonModal open help={{ staff: true, action: "revoke", type: "pilot_company", ids: [removing.id] }} item={`${removing.organization_name} · ${removing.scope_title || place}`} title="Remove this pilot company" submitLabel="Remove" busy={busy} error={null} minLength={REMOVE_MIN}
           description="It stops being a pilot at once. Naming it again needs both signatures again." onCancel={() => setRemoving(null)}
           onSubmit={(reason) => { const p = removing; setRemoving(null); act(() => removePilot(p.id, reason), `Removed ${p.organization_name}.`); }} />
       )}

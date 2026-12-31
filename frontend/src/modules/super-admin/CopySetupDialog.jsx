@@ -3,6 +3,7 @@ import { Copy } from "lucide-react";
 
 import { Field, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
 import { copySetup, listOrganizations, previewSetupCopy } from "../../service/commercialService";
+import SmartReason from "../../components/SmartReason";
 
 const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 const COUNTS = [["products", "product", "products"], ["product_plans", "product price plan", "product price plans"], ["subscription_plans", "subscription plan", "subscription plans"],
@@ -79,6 +80,7 @@ export default function CopySetupDialog({ targetId, onClose, onCopied }) {
         <div className="mt-4">
           <Field label="Reason" htmlFor="copy-reason" required hint="At least 10 characters. Kept in the audit history with both organizations.">
             <textarea id="copy-reason" rows={2} maxLength={500} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <SmartReason ask={{ staff: true, action: "request", type: "setup_copy", ids: [Number(source), Number(target)] }} value={reason} onPick={setReason} />
           </Field>
         </div>
       ) : null}

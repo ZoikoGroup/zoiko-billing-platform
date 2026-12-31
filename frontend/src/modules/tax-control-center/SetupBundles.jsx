@@ -124,7 +124,7 @@ export function PolicyApprovals({ items, focus, onReverse, error }) {
       <p className={`mb-2 text-sm ${MUTED}`}>Standard requests that passed every check. After a reversal, new invoices of that sale type are held until a person approves a new request.</p>
       <InlineError message={error} />
       <ul className="space-y-3">{items.map((i) => <PolicyRow key={i.id} item={i} focused={String(i.id) === String(focus)} onReverse={setAsking} />)}</ul>
-      <ReasonModal open={Boolean(asking)} item={asking ? `#${asking.id} · ${asking.organization_name}` : null} title="Reverse this approval" submitLabel="Reverse" busy={false} error={null}
+      <ReasonModal open={Boolean(asking)} help={asking ? { staff: true, action: "request", type: "policy_reversal", ids: [asking.id] } : null} item={asking ? `#${asking.id} · ${asking.organization_name}` : null} title="Reverse this approval" submitLabel="Reverse" busy={false} error={null}
         minLength={DECISION_REASON_MIN} description="The organization's admins see your reason. Issued invoices never change." onCancel={() => setAsking(null)}
         onSubmit={(reason) => { const i = asking; setAsking(null); onReverse(i, reason); }} />
     </section>

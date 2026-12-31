@@ -399,7 +399,7 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill, highlight 
   const step = currentStep(staged, regression.current, retro.ready);
   const stale = changedSinceValidation(staged);
   const next = nextStepText(staged) || NEXT[step];
-  const withdraw = useWithdraw({ version: staged, item: rateItem(staged), editable: EDITABLE, canWrite, user, noun: "staged rate", actions,
+  const withdraw = useWithdraw({ version: staged, kind: "staged_rate", item: rateItem(staged), editable: EDITABLE, canWrite, user, noun: "staged rate", actions,
     onWithdraw: (reason) => act("withdraw", () => stagedRateAction(staged.id, "withdraw", { reason }), reason) });
   const primary = (k) => (["edit", "validate", "regression", "preview", "submit", "approve", "publish"][step] === k ? "primary" : "secondary");
   const by = (id) => (id == null ? null : nameOf(id));

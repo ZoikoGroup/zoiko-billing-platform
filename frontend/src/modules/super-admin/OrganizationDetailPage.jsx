@@ -45,6 +45,7 @@ import {
   LifecycleStateBadge,
   ReadinessBadge,
 } from "./constants";
+import SmartReason from "../../components/SmartReason";
 
 // The API serializes naive UTC datetimes (no offset); without normalizing,
 // the browser reads them as local time and every timestamp shifts by the
@@ -79,7 +80,7 @@ const TRANSITION_HINTS = {
 
 const stateLabel = (value) => LIFECYCLE_STATE_BADGES[value]?.label || String(value || "unknown").replace(/_/g, " ");
 
-function ChangeClassificationModal({ open, onClose, currentValue, onSaved }) {
+function ChangeClassificationModal({ organizationId, open, onClose, currentValue, onSaved }) {
   const [value, setValue] = useState(currentValue || "");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -132,6 +133,7 @@ function ChangeClassificationModal({ open, onClose, currentValue, onSaved }) {
             onChange={(e) => setReason(e.target.value)}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
+          <SmartReason ask={open && value && !unchanged ? { staff: true, action: "request", type: "classification", ids: [organizationId], mode: value } : null} value={reason} onPick={setReason} />
         </Field>
         {error && (
           <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -154,7 +156,7 @@ function ChangeClassificationModal({ open, onClose, currentValue, onSaved }) {
  * human-readable reason is mandatory; the response's correlation id links
  * the platform-audit trail entry.
  */
-function LifecycleTransitionModal({ open, onClose, orgName, currentState, allowedTransitions, onSubmit }) {
+function LifecycleTransitionModal({ organizationId, open, onClose, orgName, currentState, allowedTransitions, onSubmit }) {
   const [target, setTarget] = useState("");
   const [reason, setReason] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
@@ -229,6 +231,7 @@ function LifecycleTransitionModal({ open, onClose, orgName, currentState, allowe
             onChange={(e) => setReason(e.target.value)}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
+          <SmartReason ask={open && target ? { staff: true, action: "request", type: "lifecycle", ids: [organizationId], mode: target } : null} value={reason} onPick={setReason} />
         </Field>
         {blocksAccess && (
           <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -542,12 +545,14 @@ export default function OrganizationDetailPage() {
         </div>
       )}
       <ChangeClassificationModal
+        organizationId={Number(organizationId)}
         open={classificationModalOpen}
         currentValue={org.billing_classification}
         onClose={() => setClassificationModalOpen(false)}
         onSaved={handleClassificationChange}
       />
       <LifecycleTransitionModal
+        organizationId={Number(organizationId)}
         open={transitionModalOpen}
         onClose={() => setTransitionModalOpen(false)}
         orgName={orgName}

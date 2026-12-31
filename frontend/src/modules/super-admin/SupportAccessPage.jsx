@@ -49,6 +49,7 @@ import { formatDateTime } from "./constants";
 import { useCommandCenter } from "../../context/CommandCenterContext";
 import { useAuth } from "../../context/AuthContext";
 import { TENANT_SUPPORT_ROLES, canRequestTenantSupport, canRevokeTenantSupport, canBreakGlass, canReviewBreakGlass, platformRolesOf } from "../../config/roles";
+import SmartReason from "../../components/SmartReason";
 
 // How often the page re-checks a request that is waiting on someone else.
 const PENDING_POLL_MS = 10000;
@@ -372,7 +373,7 @@ function OrgPicker({ open, selected, onSelect, initialOrgCode = "" }) {
       <div className="flex items-center justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm">
         <span className="min-w-0 truncate">
           <span className="font-semibold text-slate-800">{selected.display_name || selected.organization_name}</span>{" "}
-          <span className="font-mono text-xs text-slate-500">{selected.organization_code}</span>
+          <span className="font-mono text-xs text-slate-600">{selected.organization_code}</span>
         </span>
         <button type="button" className="shrink-0 text-xs font-semibold text-brand-600 hover:underline" onClick={() => onSelect(null)}>
           Change
@@ -495,6 +496,7 @@ function RequestAccessModal({ open, onClose, onRequested, initialOrgCode = "" })
             placeholder="e.g. Customer reports invoice INV-1042 shows the wrong total; need to compare against their subscription."
             className={INPUT_CLASS}
           />
+          <SmartReason ask={open && selectedOrg ? { staff: true, action: "request", type: "support_access", ids: [selectedOrg.id] } : null} value={reason} onPick={setReason} />
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -602,6 +604,7 @@ function BreakGlassModal({ open, onClose, onActivated, initialOrgCode = "" }) {
             placeholder="e.g. All invoice payments for this tenant are failing in production since 09:40 UTC."
             className={DANGER_INPUT_CLASS}
           />
+          <SmartReason ask={open && selectedOrg ? { staff: true, action: "request", type: "break_glass", ids: [selectedOrg.id] } : null} value={reason} onPick={setReason} />
         </Field>
 
         <Field label="Incident reference" htmlFor="bg-incident" required>

@@ -369,9 +369,9 @@ export function FixturesSection({ pack, user, review }) {
 }
 
 /** One confirmation that lists every fixture, one reason, one audit entry each (item 33). */
-export function SignAllModal({ item, open, fixtures, onCancel, onSubmit }) {
+export function SignAllModal({ packId, item, open, fixtures, onCancel, onSubmit }) {
   return (
-    <ReasonModal item={item} open={open} busy={false} error={null} minLength={DECISION_REASON_MIN}
+    <ReasonModal item={item} open={open} help={{ staff: true, action: "request", type: "fixture_signing", ids: [packId] }} busy={false} error={null} minLength={DECISION_REASON_MIN}
                  title={`Sign ${fixtures.length} pending fixture${fixtures.length === 1 ? "" : "s"}`} submitLabel="Sign all listed"
                  description="You sign every fixture listed here. Each gets its own audit entry with this reason. Signing needs MFA."
                  onCancel={onCancel} onSubmit={(reason) => onSubmit(reason, fixtures.map((f) => f.fixture_id))}>

@@ -12,6 +12,7 @@ import {
 } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
+import SmartReason from "../../components/SmartReason";
 /* Phase 8 PR 5: official source monitoring. Detection only: a change opens a
  * review; formal evidence is still captured through the source register.
  * Fetched text and diffs are untrusted: shown as escaped plain text, never
@@ -104,6 +105,7 @@ function ProposeChange({ monitor, onDone }) {
         )}
         <GuidedField label="Reason" htmlFor={`${id}-why`} required>
           <textarea autoComplete="off" id={`${id}-why`} className={FORM_CONTROL_CLASS} rows={3} required minLength={3} value={form.reason} onChange={set("reason")} />
+          <SmartReason ask={open ? { staff: true, action: "request", type: "monitor_change", ids: [monitor.id], mode: form.action } : null} value={form.reason} onPick={(reason) => setForm((f) => ({ ...f, reason }))} />
         </GuidedField>
       </FormModal>
     </>
@@ -249,7 +251,7 @@ function Reviews({ user, reviews, reload }) {
         <ButtonHelp items={[["Evidence captured", `Type the number of the new source revision first. ${ACTION_HELP.monitor.captured}`], ["Dismiss", ACTION_HELP.monitor.dismiss], ["Record check", ACTION_HELP.monitor.checked]]} />
       )}
       {toast.element}
-      <ReasonModal {...actions.dialog} busy={false} minLength={3}
+      <ReasonModal {...actions.dialog} help={asking ? { staff: true, action: "request", type: "source_review", ids: [asking.id], mode: asking.outcome } : null} busy={false} minLength={3}
                    title={asking?.outcome === "DISMISSED" ? "Dismiss this change" : "Record the check"}
                    description={asking?.outcome === "DISMISSED" ? "Say why it isn't a legal change; dismissals are counted per source." : "Note what you checked."}
                    submitLabel={asking?.outcome === "DISMISSED" ? "Dismiss" : "Record"} onCancel={actions.stopAsking}
@@ -278,7 +280,7 @@ function Dues({ user, dues, reload }) {
         ))}
       </ul>
       {!dues.length && <p className={`text-sm ${MUTED}`}>No source has to be read again yet.</p>}
-      <ReasonModal {...actions.dialog} busy={false} minLength={3} title="Record the revalidation"
+      <ReasonModal {...actions.dialog} help={actions.asking ? { staff: true, action: "request", type: "source_reviewed", ids: [Number(actions.asking.split("-")[1])] } : null} busy={false} minLength={3} title="Record the revalidation"
                    description={`What did you check? ${ACTION_HELP.monitor.reviewed}`} submitLabel="Mark reviewed" onCancel={actions.stopAsking}
                    onSubmit={(note) => { const key = actions.asking; actions.stopAsking();
                      actions.act(key, async () => (await markDueReviewed(Number(key.split("-")[1]), note)) || {}, note); }} />

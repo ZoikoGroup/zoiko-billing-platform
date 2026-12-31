@@ -73,6 +73,7 @@ import {
 } from "../../components/billing-shared";
 import { SUBSCRIPTION_STATUS_OPTIONS, ACCOUNT_STATUS_OPTIONS, formatDateTime } from "./constants";
 import { parseInstant } from "../../utils/billing-helpers";
+import SmartReason from "../../components/SmartReason";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -1953,6 +1954,7 @@ export default function Plane1BillingPage() {
                     </Field>
                     <Field label="Reason" hint="Needed for large discounts">
                       <input type="text" className={FORM_CONTROL_CLASS} value={discountForm.reason} onChange={(e) => setDiscountForm((f) => ({ ...f, reason: e.target.value }))} />
+                      <SmartReason ask={/^\d+(\.\d+)?$/.test(discountForm.discount_amount.trim()) ? { staff: true, action: "request", type: "quote_discount", ids: [quoteDetail.id], mode: discountForm.discount_amount.trim() } : null} value={discountForm.reason} onPick={(reason) => setDiscountForm((f) => ({ ...f, reason }))} />
                     </Field>
                   </div>
                   {discountError && <p role="alert" className="text-xs font-medium text-red-600">{discountError}</p>}
@@ -2185,6 +2187,7 @@ export default function Plane1BillingPage() {
       >
         <Field label="Reason" required>
           <textarea rows={3} className={FORM_CONTROL_CLASS} value={voidInvoiceReason} onChange={(e) => setVoidInvoiceReason(e.target.value)} />
+          <SmartReason ask={voidInvoiceOpen && invoiceDetail ? { staff: true, action: "request", type: "platform_invoice_void", ids: [invoiceDetail.id] } : null} value={voidInvoiceReason} onPick={setVoidInvoiceReason} />
         </Field>
       </FormModal>
 

@@ -17,6 +17,7 @@ import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
 import { orderRoles, staffIdentity } from "./staffPageText";
 import RoleChangeReviewDialog from "./RoleChangeReviewDialog";
 import { APPROVAL_ROLES, changeSummary, roleLabel, saveToast, whoCanApprove } from "./roleChangeText";
+import SmartReason from "../../components/SmartReason";
 
 /* Platform Roles (R2-1): a platform administrator sets a Super Admin's platform
  * role. Every PlatformRole value is listed with a plain-language description.
@@ -192,6 +193,7 @@ function RoleEditor({ target, onSaved, onClose }) {
         <label htmlFor="role-reason" className="mb-1 block text-sm font-medium text-slate-700">Reason (kept in the audit log)</label>
         <input id="role-reason" className="w-full rounded-lg border border-slate-300 p-2 text-sm" maxLength={500}
                value={reason} onChange={(e) => setReason(e.target.value)} />
+        <SmartReason ask={roles.length && !unchanged ? { staff: true, action: "request", type: "platform_roles", ids: [target.id], roles: [...roles].sort() } : null} value={reason} onPick={setReason} />
       </div>
       {selfBlocked ? (
         <p className="text-sm text-amber-800">You cannot give yourself a tax, release, security or administrator role; another platform administrator must do it.</p>

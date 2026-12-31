@@ -663,7 +663,7 @@ export function ReasonModal({ open, item, title, description, submitLabel, busy,
  * packs. The person who drafted it and any Tax Reviewer may do it; the backend checks both that and that the version was
  * never submitted. `onWithdraw(reason)` makes the call; `actions` (guide.jsx useActions) opens it again when that fails. Returns { action, modal }: an ActionBar action and an element.
  */
-export function useWithdraw({ version, item, editable, canWrite, user, noun, onWithdraw, actions }) {
+export function useWithdraw({ version, kind, item, editable, canWrite, user, noun, onWithdraw, actions }) {
   const [asking, setAsking] = useState(false);
   const retry = actions?.withdrawRetry;
   const close = () => { setAsking(false); if (retry) actions.stopAsking(); };
@@ -673,7 +673,7 @@ export function useWithdraw({ version, item, editable, canWrite, user, noun, onW
     action: { key: "withdraw", label: "Withdraw draft", hidden,
       help: "Closes this draft. The record is kept, but it can't be reopened.", onClick: () => setAsking(true) },
     modal: (
-      <ReasonModal item={item} open={asking || Boolean(retry)} busy={false} error={retry?.error || null} initial={retry?.initial || ""} minLength={DECISION_REASON_MIN} title={`Withdraw this ${noun}`}
+      <ReasonModal item={item} help={{ staff: true, action: "withdraw", type: kind, ids: [version.id] }} open={asking || Boolean(retry)} busy={false} error={retry?.error || null} initial={retry?.initial || ""} minLength={DECISION_REASON_MIN} title={`Withdraw this ${noun}`}
                    submitLabel="Withdraw draft"
                    description="Nothing is deleted: it stays on record as Withdrawn, with your name and reason, and leaves the list. It can't be reopened."
                    onCancel={close} onSubmit={(reason) => { close(); onWithdraw(reason); }} />

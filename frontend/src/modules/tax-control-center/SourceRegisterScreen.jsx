@@ -238,7 +238,7 @@ function SourceDetail({ source, sources, user, onChanged }) {
       )}
       <EvidenceExport noun="source" filename={`tax-evidence-source-${source.id}`}
                       fetchBundle={(format) => getEvidenceBundle("source_revision", source.id, format)} />
-      <ReasonModal {...actions.dialog} busy={false} minLength={DECISION_REASON_MIN} item={`#${source.id} · ${[source.handoff_ref, source.title].filter(Boolean).join(" · ")}`} title="Retire this source" submitLabel="Retire"
+      <ReasonModal {...actions.dialog} help={{ staff: true, action: "request", type: "source_retire", ids: [source.id] }} busy={false} minLength={DECISION_REASON_MIN} item={`#${source.id} · ${[source.handoff_ref, source.title].filter(Boolean).join(" · ")}`} title="Retire this source" submitLabel="Retire"
                    description={ACTION_HELP.source.retire} onCancel={actions.stopAsking}
                    onSubmit={(reason) => { actions.stopAsking(); actions.act("retire", () => retireSource(source.id, reason), reason); }} />
       {toast.element}

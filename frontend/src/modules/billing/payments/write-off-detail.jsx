@@ -451,6 +451,7 @@ export default function WriteOffDetailPage() {
           </p>
           <textarea value={reverseReason} onChange={(e) => setReverseReason(e.target.value)} rows={3} placeholder="Reason for reversal (required)"
             className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 mb-4" />
+          <SmartReason ask={{ action: "request", type: "write_off_reversal", ids: [writeOff.id] }} value={reverseReason} onPick={setReverseReason} />
         </Modal>
       )}
 

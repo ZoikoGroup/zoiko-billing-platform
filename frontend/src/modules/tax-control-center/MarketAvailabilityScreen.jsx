@@ -453,7 +453,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, onCopy, highligh
     3: version.approved_at && { by: by(version.checker_user_id), at: version.approved_at },
     4: version.published_at && { by: by(version.publisher_user_id), at: version.published_at },
   };
-  const withdraw = useWithdraw({ version, item: marketItem(version), editable: EDITABLE, canWrite, user, noun: "availability version", actions,
+  const withdraw = useWithdraw({ version, kind: "market_availability", item: marketItem(version), editable: EDITABLE, canWrite, user, noun: "availability version", actions,
     onWithdraw: (reason) => act("withdraw", () => availabilityAction(version.id, "withdraw", { reason }), reason) });
 
   return (
@@ -494,7 +494,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit, onCopy, highligh
         <VersionTimeline version={version} />
       </div>
       {withdraw.modal}
-      <PublishModal item={marketItem(version)} open={Boolean(publishing)} initial={publishing?.form} version={version} noun="availability version" busy={false} error={publishing?.error}
+      <PublishModal kind="market_availability" item={marketItem(version)} open={Boolean(publishing)} initial={publishing?.form} version={version} noun="availability version" busy={false} error={publishing?.error}
                     onCancel={() => setPublishing(null)}
                     onSubmit={(when, form) => { setPublishing(null);
                       act("publish", () => stepUp.run((body) => availabilityAction(version.id, "publish", { ...when, ...body }))

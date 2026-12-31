@@ -65,7 +65,7 @@ function ProviderRow({ p, user, onChanged }) {
             onClick: () => act(`resume-${p.provider}`, (body) => providerHealthAction(p.provider, "resume", body)) },
         ]} />
       </div>
-      <ReasonModal open={suspending} title={`Suspend ${p.provider}`} submitLabel="Suspend" busy={false} error={null} minLength={3}
+      <ReasonModal open={suspending} help={{ staff: true, action: "request", type: "provider_stop", flag: p.provider }} title={`Suspend ${p.provider}`} submitLabel="Suspend" busy={false} error={null} minLength={3}
                    description="Every tenant's quotes and issuing through this provider stop (PROVIDER_UNAVAILABLE) until it is resumed."
                    onCancel={() => setSuspending(false)}
                    onSubmit={(reason) => { setSuspending(false);

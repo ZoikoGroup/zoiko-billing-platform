@@ -73,12 +73,12 @@ function Enrolments({ user, entityId, onChanged, reloadKey }) {
         ))}
       </ul>
       <LoadMore list={list} noun="shadow periods" />
-      <ReasonModal open={proposing} title="Propose shadowing" submitLabel="Propose" busy={false} error={null} minLength={3}
+      <ReasonModal open={proposing} help={{ action: "request", type: "shadow", ids: [Number(entityId)] }} title="Propose shadowing" submitLabel="Propose" busy={false} error={null} minLength={3}
                    description="Invoices stay on legacy tax. Each one issued while shadowing is compared with what governed tax would have been. A different finance approver approves."
                    onCancel={() => setProposing(false)}
                    onSubmit={(reason) => { setProposing(false);
                      act("propose", () => proposeShadow({ seller_entity_id: Number(entityId), reason })); }} />
-      <ReasonModal open={Boolean(ending)} title="End shadowing" submitLabel="End" busy={false} error={null}
+      <ReasonModal open={Boolean(ending)} help={ending ? { action: "request", type: "shadow_end", ids: [ending.id] } : null} title="End shadowing" submitLabel="End" busy={false} error={null}
                    onCancel={() => setEnding(null)}
                    onSubmit={(reason) => { const e = ending; setEnding(null); act(`end-${e.id}`, () => endShadow(e.id, reason)); }} />
     </div>

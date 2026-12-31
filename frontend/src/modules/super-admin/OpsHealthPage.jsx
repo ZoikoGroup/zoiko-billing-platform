@@ -4,6 +4,7 @@ import { acceptOpsThresholds, getOpsBaseline, getOpsHealth } from "../../service
 import { useStepUp } from "../tax-control-center/shared";
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner } from "../../components/billing-shared";
+import SmartReason from "../../components/SmartReason";
 
 // Operations health: aggregate metrics per scope (platform-wide "ALL" plus one block per market). Read-only, no
 // customer data. Thresholds are provisional until set from a real workload baseline; a metric we cannot measure is
@@ -103,6 +104,7 @@ export function BaselinePanel() {
             <input aria-label="Reason" className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm" value={reason}
               onChange={(e) => setReason(e.target.value)} />
           </label>
+          <SmartReason ask={{ staff: true, action: "request", type: "thresholds", flag: String(chosen.length), mode: String(Number(factor)) }} value={reason} onPick={setReason} />
           <Button disabled={busy || reason.trim().length < 5} onClick={accept}>Accept {chosen.length} threshold(s) with MFA</Button>
         </div>
       )}

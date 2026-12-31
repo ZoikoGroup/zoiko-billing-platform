@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { InlineError, MUTED, PANEL, STRONG, useStepUp } from "./shared";
 import { backfillCertificationIdentity, listUnmatchedCertificationScopes } from "./taxComplianceService";
+import SmartReason from "../../components/SmartReason";
 
 /* Unmatched certification scopes (R3-1, D-R2-c): platform administrators only. Lists scopes that cannot match a request yet
  * (no seller legal entity, or a registration reference without its internal registration), by scope id, title and masked
@@ -81,6 +82,7 @@ function ScopeRow({ item, onDone }) {
           <Field label="Reason (at least 10 characters, recorded in the audit log)" htmlFor={`${id}-reason`}>
             <input autoComplete="off" id={`${id}-reason`} className={FORM_CONTROL_CLASS} value={reason} maxLength={2000}
                    onChange={(e) => setReason(e.target.value)} />
+            <SmartReason ask={orgId ? { staff: true, action: "request", type: "scope_identity", ids: [item.id, orgId] } : null} value={reason} onPick={setReason} />
           </Field>
         </div>
         <button type="submit" disabled={busy || !ready}

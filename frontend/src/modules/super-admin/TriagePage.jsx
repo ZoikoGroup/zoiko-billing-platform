@@ -27,6 +27,7 @@ import { Button, Field, FORM_CONTROL_CLASS, Modal, PageHeader, SectionCard } fro
 import { ErrorState, Spinner } from "../../components/billing-shared";
 import { useAuth } from "../../context/AuthContext";
 import { ATTENTION_ACTIONS, formatDateTime } from "./constants";
+import SmartReason from "../../components/SmartReason";
 
 const SEVERITY_BADGES = {
   p0: "bg-rose-100 text-rose-800 border-rose-200",
@@ -333,6 +334,7 @@ function IncidentModal({ item, currentUserId, onClose, onChanged }) {
             >
               <p className="text-xs font-semibold text-slate-700">Snooze this alert</p>
               <p className="text-[11px] text-slate-500">Suppression is time-bound — the item re-opens automatically when it expires.</p>
+              <SmartReason ask={{ staff: true, action: "request", type: "alert_snooze", ids: [item.id] }} value={suppressReason} onPick={setSuppressReason} />
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
                   aria-label="Reason for suppression"
@@ -440,6 +442,7 @@ function FailedJobsPanel({ jobs, loading, error, onReload }) {
                     </Button>
                   </form>
                 </div>
+                <SmartReason ask={{ staff: true, action: "request", type: "job_retry", flag: job.job_name }} value={reasons[job.job_name] || ""} onPick={(reason) => setReasons((prev) => ({ ...prev, [job.job_name]: reason }))} />
                 {message && (
                   <p className={`mt-2 text-xs font-semibold ${message.type === "success" ? "text-emerald-700" : "text-rose-700"}`}>
                     {message.text}

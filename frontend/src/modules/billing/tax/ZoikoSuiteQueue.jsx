@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Button } from "../../../components/billing-ui";
 import { getZoikoSuiteQueue, redriveZoikoSuiteException } from "../../../service/accountingExportService";
 import { useStepUp } from "../../tax-control-center/shared";
+import SmartReason from "../../../components/SmartReason";
 
 // Exceptions -> ZoikoSuite (ZS-INT-06). Read only: what is stuck on the way to ZoikoSuite, how serious, who owns it, why,
 // and a link to the document. Only a blocked or rejected item can be redriven, after a fresh MFA check; a conflict never.
@@ -41,6 +42,7 @@ function Row({ item, onDone, setNotice, setError }) {
           <div className="flex flex-wrap items-center justify-end gap-2">
             <label htmlFor={noteId} className="sr-only">Why you are redriving item {item.id}</label>
             <input id={noteId} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was fixed" className="rounded-lg border border-slate-300 px-2 py-1 text-sm" />
+            <SmartReason ask={{ action: "request", type: "suite_redrive", ids: [item.id] }} value={note} onPick={setNote} />
             <Button size="sm" disabled={note.trim().length < 3} onClick={go}>Confirm with MFA</Button>
           </div>
         )}

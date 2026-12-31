@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 
 import { Button, Modal } from "../../components/billing-ui";
+import SmartReason from "../../components/SmartReason";
 
 /* Owner bootstrap (22 Dec 2026): shown only to the platform owner while they are the only Platform Administrator. The server decides
  * (owner_bootstrap.py); this is the explicit confirmation it asks for. MFA is asked right after, by the caller. */
@@ -23,6 +24,7 @@ export default function OwnerSelfApprovalDialog({ open, what, busy, onConfirm, o
       <label htmlFor="owner-reason" className="mt-3 block text-sm font-medium text-slate-700">Reason (kept in the audit log)</label>
       <input id="owner-reason" className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" maxLength={500} value={reason}
              onChange={(e) => setReason(e.target.value)} />
+      <SmartReason ask={{ staff: true, action: "request", type: "owner_approval" }} value={reason} onPick={setReason} />
       <p className="mt-2 text-xs text-slate-600">You will be asked for an authenticator code next. The approval is recorded as an owner self-approval.</p>
     </Modal>
   );

@@ -337,7 +337,7 @@ function SetDetail({ set, published, user, onChanged, onCode, highlight }) {
   };
   const primary = (n) => (step === n ? "primary" : "secondary");
 
-  const withdraw = useWithdraw({ version: set, item: codesItem(set), editable: EDITABLE, canWrite, user, noun: "tax-code set", actions,
+  const withdraw = useWithdraw({ version: set, kind: "tax_code_set", item: codesItem(set), editable: EDITABLE, canWrite, user, noun: "tax-code set", actions,
     onWithdraw: (reason) => act("withdraw", () => taxCodeSetAction(set.id, "withdraw", { reason }), reason) });
 
   return (

@@ -5,6 +5,7 @@ import { Download } from "lucide-react";
 import { Button, FORM_CONTROL_CLASS, FormModal, Select, Skeleton } from "../../components/billing-ui";
 import { exportGoNoGo, getGoNoGo, signGate } from "./launchService";
 import { InlineError, MUTED, PANEL, STRONG, errorNode, formatShortDateTime, saveFile, useStepUp } from "./shared";
+import SmartReason from "../../components/SmartReason";
 
 /* Items 243 and 244: the go/no-go record. The decision line is worked out by the server from the gates and the named sign-offs;
  * nobody types it, and a gate can't be signed by somebody who made its evidence. */
@@ -40,6 +41,7 @@ function SignModal({ gate, onClose, onSigned, country }) {
         <div>
           <label htmlFor={`${id}-r`} className={`mb-1 block text-sm font-semibold ${STRONG}`}>Reason</label>
           <textarea id={`${id}-r`} autoComplete="off" rows={3} maxLength={2000} className={FORM_CONTROL_CLASS} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} />
+          <SmartReason ask={form.decision === "GO" ? { staff: true, action: "request", type: "gate_go", flag: gate.key, mode: country } : null} value={form.reason} onPick={(reason) => setForm((f) => ({ ...f, reason }))} />
         </div>
         <div>
           <label htmlFor={`${id}-l`} className={`mb-1 block text-sm font-semibold ${STRONG}`}>Evidence link</label>

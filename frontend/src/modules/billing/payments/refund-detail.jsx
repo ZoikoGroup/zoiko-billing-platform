@@ -498,6 +498,7 @@ export default function RefundDetailPage() {
         >
             <textarea value={failReason} onChange={(e) => setFailReason(e.target.value)} rows={3} placeholder="Failure reason (required)"
               className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            <SmartReason ask={{ action: "request", type: "refund_failed", ids: [refund.id] }} value={failReason} onPick={setFailReason} />
         </Modal>
       )}
 

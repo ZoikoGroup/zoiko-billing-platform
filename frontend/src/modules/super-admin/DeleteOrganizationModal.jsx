@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, Loader2, ReceiptText, Trash2 } from "lucide-react";
 import { Modal, Field, Button } from "../../components/billing-ui";
 import { getOrganizationPurgePreview, purgeOrganization } from "../../service/commercialService";
+import SmartReason from "../../components/SmartReason";
 
 // The platform's own commercial organization (backend
 // organization_purge_service.PLATFORM_ORGANIZATION_CODE). The backend refuses
@@ -185,6 +186,7 @@ export default function DeleteOrganizationModal({ organization, onClose, onDelet
             onChange={(e) => setReason(e.target.value)}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50"
           />
+          <SmartReason ask={{ staff: true, action: "request", type: "organization_delete", ids: [organization.id] }} value={reason} onPick={setReason} />
         </Field>
 
         <Field label={`Type ${code} to confirm`} htmlFor="delete-org-confirm" required hint="Must match the organization code exactly.">
