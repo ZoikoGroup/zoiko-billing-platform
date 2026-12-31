@@ -47,7 +47,7 @@ def test_340_every_open_row_says_what_to_do_and_links_there(w):  # noqa: F811
     e = company(w)
     _, item = row(w["client"], e, "details")
     assert [r["key"] for r in item["rows"]] == ["details", "registration", "tax_codes", "tax", "customer", "emails", "certificate", "date", "logo", "cards"]
-    assert [r["key"] for r in item["rows"] if r["required"]] == ["details", "registration", "tax_codes", "tax", "customer"]
+    assert [r["key"] for r in item["rows"] if r["required"]] == ["details", "registration", "tax_codes", "tax", "customer", "emails"]
     for r in item["rows"]:
         assert r["done"] or (r["detail"] and r["button"] and r["link"].startswith("/")), r
     assert item["blockers"] == sum(1 for r in item["rows"] if r["required"] and not r["done"])
@@ -58,7 +58,7 @@ def test_340_missing_details_are_named_and_a_placeholder_is_not_a_name(w):  # no
     e.legal_name, e.city = "NA", None
     w["db"].commit()
     details, _ = row(w["client"], e, "details")
-    assert not details["done"] and details["detail"] == "Missing: legal name, town or city."
+    assert not details["done"] and details["detail"] == 'Company name looks like a placeholder ("NA"). Missing: town or city.'
 
 
 def test_340_manual_tax_needs_a_rate_and_no_tax_codes(w):  # noqa: F811

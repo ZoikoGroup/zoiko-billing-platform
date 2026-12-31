@@ -1,6 +1,7 @@
 import { formatDisplayCurrency, formatDisplayDate, formatDisplayDateTime, deductionSign } from "../../../utils/billing-helpers";
 import React from "react";
 import { countryName } from "../../../utils/geo";
+import { invoiceName } from "../../../utils/companyLabel";
 import { taxWordFor } from "../tax/tax-word";
 import { EstimateTotals, estimateMessage, rateText } from "../tax/tax-estimate";
 
@@ -10,7 +11,7 @@ import { EstimateTotals, estimateMessage, rateText } from "../tax/tax-estimate";
 // billing_phone (NOT "address"/"email"/"phone", which don't exist on the
 // response and previously always rendered blank here).
 function getOrgBranding(orgSettings = {}) {
-  const name = orgSettings.company_name || orgSettings.organization_name || "Your Company";
+  const name = invoiceName(orgSettings.company_name) || invoiceName(orgSettings.organization_name) || "Your Company";
   const address = [
     orgSettings.address_line1,
     orgSettings.address_line2,
@@ -33,9 +34,9 @@ const taxNumberWord = (seller) => ["ABN", "GST", "VAT"].find((w) => String(selle
  * company, or any company on governed tax, prints its own details; the default company on manual tax prints Billing Settings. */
 function withIssuer(org, seller, governed) {
   if (!seller || (seller.is_default && !governed)) return org;
-  const ownName = seller.display_name && ![org.organization_name, org.company_name].includes(seller.display_name) ? seller.display_name : null;
+  const ownName = invoiceName(seller.display_name) && ![org.organization_name, org.company_name].includes(seller.display_name) ? seller.display_name : null;
   const taxId = seller.primary_tax_id ? `${taxNumberWord(seller)} no. ${seller.primary_tax_id}` : "";
-  const own = { ...org, company_name: ownName || seller.legal_name };
+  const own = { ...org, company_name: ownName || invoiceName(seller.legal_name) || org.organization_name || org.company_name };
   if (seller.address_line1 || !seller.is_default) {
     Object.assign(own, { address_line1: seller.address_line1, address_line2: seller.address_line2, city: seller.city, state: null,
       postal_code: seller.postal_code, country: countryName(seller.country_code) || seller.country_code });

@@ -7,7 +7,7 @@ payslip-generation precedent).
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
 from typing import Any, List, Optional, Union
-from app.modules.billing.services import issued_details
+from app.modules.billing.services import issued_details, line_codes
 from app.modules.billing.services.issuing_company import issuing_config
 from app.modules.billing.services.logo_service import for_document as logo_for_document
 from app.modules.billing.utils.document_dates import styled
@@ -21,6 +21,16 @@ def _tax_label() -> str:
     from app.modules.billing.utils.money_display import current_prefs
 
     return current_prefs()["tax_label"] or "Tax"
+
+
+def _code_cell(code, width_mm: float, style):
+    """A product or HSN/SAC code that never breaks in the middle of a word (item 365)."""
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph
+
+    lines, size = line_codes.fit(code, (width_mm - 3) * mm, size=style.fontSize)
+    return Paragraph("<br/>".join(_xml(line) for line in lines), ParagraphStyle(style.name, parent=style, fontSize=size))
 
 
 def _drop_tax_column(table_data, widths, tax_index: int = 5):
@@ -686,6 +696,22 @@ def _draw_einvoice_draft_strip(canvas, trial: bool):
     canvas.restoreState()
 
 
+POWERED_BY = "Powered by Zoiko Billing"
+
+
+def _draw_powered_by(canvas):
+    """One small grey line in the bottom margin, under the card and away from the seller's own details (item 368)."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+
+    canvas.saveState()
+    canvas.setFillColor(colors.HexColor("#4B5563"))
+    canvas.setFont("Helvetica", 7)
+    canvas.drawCentredString(A4[0] / 2, 4.5 * mm, POWERED_BY)
+    canvas.restoreState()
+
+
 def _draw_page(canvas, doc, trial: bool = False, watermark: Optional[str] = None, einvoice_draft: bool = False):
     _draw_page_background(canvas, doc)
     if watermark:
@@ -728,7 +754,8 @@ def _uk_items_table(item_rows, currency, p, header_style, cell_style, panel, bor
     for row in item_rows:
         desc = _xml(row.get("description"))
         if row.get("code"):
-            desc += f'<br/><font size="7" color="#9CA3AF">{_xml(row.get("code"))}</font>'
+            lines, size = line_codes.fit(row.get("code"), (widths[0] - 3) * mm, size=7, smallest=6)
+            desc += f'<br/><font size="{size}" color="#6B7280">{"<br/>".join(_xml(line) for line in lines)}</font>'
         unit = _xml(_fmt_inr(row.get("unit_price"), currency))
         if row.get("inclusive"):
             unit += f'<br/><font size="7" color="#6B7280">incl. {tax_word}</font>'
@@ -888,7 +915,7 @@ def _build_invoice_document(
 
     INK = colors.HexColor("#1F2937")
     MUTED = colors.HexColor("#6B7280")
-    FAINT = colors.HexColor("#9CA3AF")
+    FAINT = colors.HexColor("#6B7280")
     ACCENT = colors.HexColor("#2563EB")
     ACCENT_END = colors.HexColor("#7C3AED")
     HIGHLIGHT_BG = colors.HexColor("#F8FAFC")
@@ -899,8 +926,7 @@ def _build_invoice_document(
 
     class _HeaderBanner(Flowable):
         """Full-width blue-to-purple gradient banner mirroring the
-        "invoice issued" email's header row: org name + "via Zoiko Billing"
-        on the left."""
+        "invoice issued" email's header row: the seller's name."""
 
         def __init__(self, width, height, org_label):
             super().__init__()
@@ -914,10 +940,7 @@ def _build_invoice_document(
 
             c.setFillColor(colors.white)
             c.setFont("Helvetica-Bold", 13)
-            c.drawString(6 * mm, self.height - 9 * mm, self.org_label or "Zoiko Billing")
-            c.setFont("Helvetica", 8)
-            c.setFillColor(colors.Color(1, 1, 1, alpha=0.8))
-            c.drawString(6 * mm, self.height - 14.5 * mm, "via Zoiko Billing")
+            c.drawString(6 * mm, self.height / 2 - 1.6 * mm, self.org_label or "Zoiko Billing")     # the seller alone (item 368)
 
     buffer = BytesIO()
     doc = SimpleDocTemplate(
@@ -1076,7 +1099,8 @@ def _build_invoice_document(
         elements.append(_uk_items_table(item_rows, currency, p, table_header_style, cell_style, PANEL, BORDER, ZEBRA,
                                         uk.seller.terms.tax))
         elements.append(Spacer(1, 4 * mm))
-    code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w = 20, 44, 18, 12, 26, 20, 27
+    code_w = line_codes.code_width([] if _is_compact() else [row.get("code") for row in item_rows])      # item 365: a code stays whole
+    desc_w, hsn_w, qty_w, price_w, tax_w, total_w = 64 - code_w, 19, 12, 25, 20, 27
     item_col_widths = [code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w]
     table_data = [
         [p("Code", table_header_style), p("Description", table_header_style), p("HSN/SAC", table_header_style),
@@ -1084,9 +1108,9 @@ def _build_invoice_document(
     ]
     for row in ([] if uk is not None else item_rows):
         table_data.append([
-            p(str(row.get("code") or ""), cell_faint_style),
+            _code_cell(row.get("code"), code_w, cell_faint_style),
             p(str(row.get("description") or ""), cell_style),
-            p(str(row.get("hsn") or ""), cell_faint_style),
+            _code_cell(row.get("hsn") or line_codes.NO_CODE, hsn_w, cell_faint_style),
             p(str(row.get("qty") or "1"), cell_style),
             p(_fmt_inr(row.get("unit_price"), currency), cell_style),
             p(_fmt_inr(row.get("tax"), currency), cell_style),
@@ -1239,6 +1263,8 @@ def _build_invoice_document(
     # _draw_page_background instead. onFirstPage/onLaterPages are build()
     # parameters, not SimpleDocTemplate constructor kwargs — passing them to
     # the constructor (as this previously did) is silently a no-op.
+    if not (trial and einvoice_draft):                  # then the red draft strip is at the bottom
+        doc.afterPage = lambda: _draw_powered_by(doc.canv)          # last on the page, so it is also read last
     doc.build(
         elements,
         onFirstPage=lambda c, d: _draw_page(c, d, trial, watermark, einvoice_draft),
@@ -1286,7 +1312,7 @@ def _build_quote_document(
 
     INK = colors.HexColor("#1F2937")
     MUTED = colors.HexColor("#6B7280")
-    FAINT = colors.HexColor("#9CA3AF")
+    FAINT = colors.HexColor("#6B7280")
     ACCENT = colors.HexColor("#2563EB")
     ACCENT_END = colors.HexColor("#7C3AED")
     HIGHLIGHT_BG = colors.HexColor("#F8FAFC")
@@ -1297,8 +1323,7 @@ def _build_quote_document(
 
     class _HeaderBanner(Flowable):
         """Full-width blue-to-purple gradient banner mirroring the
-        "estimate is ready" email's header row: org name + "via Zoiko
-        Billing" on the left."""
+        "estimate is ready" email's header row: the seller's name."""
 
         def __init__(self, width, height, org_label):
             super().__init__()
@@ -1312,10 +1337,7 @@ def _build_quote_document(
 
             c.setFillColor(colors.white)
             c.setFont("Helvetica-Bold", 13)
-            c.drawString(6 * mm, self.height - 9 * mm, self.org_label or "Zoiko Billing")
-            c.setFont("Helvetica", 8)
-            c.setFillColor(colors.Color(1, 1, 1, alpha=0.8))
-            c.drawString(6 * mm, self.height - 14.5 * mm, "via Zoiko Billing")
+            c.drawString(6 * mm, self.height / 2 - 1.6 * mm, self.org_label or "Zoiko Billing")     # the seller alone (item 368)
 
     buffer = BytesIO()
     doc = SimpleDocTemplate(
@@ -1460,7 +1482,8 @@ def _build_quote_document(
     elements.append(Spacer(1, 5 * mm))
 
     # ---- Items table ----
-    code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w = 20, 44, 18, 12, 26, 20, 27
+    code_w = line_codes.code_width([] if _is_compact() else [row.get("code") for row in item_rows])      # item 365: a code stays whole
+    desc_w, hsn_w, qty_w, price_w, tax_w, total_w = 64 - code_w, 19, 12, 25, 20, 27
     item_col_widths = [code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w]
     table_data = [
         [p("Code", table_header_style), p("Description", table_header_style), p("HSN/SAC", table_header_style),
@@ -1468,9 +1491,9 @@ def _build_quote_document(
     ]
     for row in item_rows:
         table_data.append([
-            p(str(row.get("code") or ""), cell_faint_style),
+            _code_cell(row.get("code"), code_w, cell_faint_style),
             p(str(row.get("description") or ""), cell_style),
-            p(str(row.get("hsn") or ""), cell_faint_style),
+            _code_cell(row.get("hsn") or line_codes.NO_CODE, hsn_w, cell_faint_style),
             p(str(row.get("qty") or "1"), cell_style),
             p(_fmt_inr(row.get("unit_price"), currency), cell_style),
             p("Not worked out" if vat_held else _fmt_inr(row.get("tax"), currency), cell_style),
@@ -1598,6 +1621,7 @@ def _build_quote_document(
         elements.append(Spacer(1, 2.5 * mm))
         elements.append(p(notes, footer_style))
 
+    doc.afterPage = lambda: _draw_powered_by(doc.canv)
     doc.build(
         elements,
         onFirstPage=lambda c, d: _draw_page(c, d, trial),
@@ -1702,20 +1726,7 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
         payment_terms = invoice.payment_terms.replace("_", " ").title()
 
     # Product codes / HSN lookup (optional, requires db).
-    product_lookup = {}
-    if db is not None:
-        try:
-            from app.modules.billing.models import Product
-            product_ids = {getattr(i, "product_id", None) for i in items}
-            product_ids.discard(None)
-            if product_ids:
-                for prod in db.query(Product).filter(Product.id.in_(product_ids)).all():
-                    product_lookup[prod.id] = {
-                        "code": getattr(prod, "code", None),
-                        "hsn": getattr(prod, "gst_vat_group", None) or getattr(prod, "hsn_code", None),
-                    }
-        except Exception:
-            product_lookup = {}
+    product_lookup = line_codes.product_codes(db, getattr(invoice, "organization_id", None), [getattr(i, "product_id", None) for i in items])
 
     uk = ukdoc.invoice_facts(db, invoice, items, org_config, uk_seller) if uk_seller.tax_layout else None
     if uk is not None:
@@ -2447,20 +2458,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None, status=
     status_label = (status.value if hasattr(status, "value") else str(status)).replace("_", " ").title()
 
     # Product codes / HSN lookup (optional, requires db) — mirrors the invoice PDF.
-    product_lookup = {}
-    if db is not None:
-        try:
-            from app.modules.billing.models import Product
-            product_ids = {getattr(i, "product_id", None) for i in items}
-            product_ids.discard(None)
-            if product_ids:
-                for prod in db.query(Product).filter(Product.id.in_(product_ids)).all():
-                    product_lookup[prod.id] = {
-                        "code": getattr(prod, "code", None),
-                        "hsn": getattr(prod, "gst_vat_group", None) or getattr(prod, "hsn_code", None),
-                    }
-        except Exception:
-            product_lookup = {}
+    product_lookup = line_codes.product_codes(db, getattr(quote, "organization_id", None), [getattr(i, "product_id", None) for i in items])
 
     item_rows = []
     for item in items:

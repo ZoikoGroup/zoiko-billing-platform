@@ -329,6 +329,18 @@ def list_due_between(
     )
 
 
+@router.get("/issue-warnings", summary="What to look at before this company issues or emails an invoice (items 365 to 367). Read only")
+def get_issue_warnings(
+    seller_entity_id: Optional[int] = Query(None),
+    product_id: list[int] = Query([], max_length=200),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    from app.modules.billing.services import issue_warnings
+
+    return {"items": issue_warnings.before_saving(db, current_user.organization_id, seller_entity_id, product_id)}
+
+
 @router.get("/{invoice_id}", response_model=InvoiceResponse)
 def get_invoice(
     invoice_id: int,
@@ -338,6 +350,7 @@ def get_invoice(
     svc = InvoiceService(db)
     inv = svc.get_invoice(invoice_id=invoice_id, organization_id=current_user.organization_id)
     inv.tax_invoice_warning = svc.tax_invoice_warning(inv)      # plain attribute, not a column: nothing is saved
+    inv.issue_warnings = svc.issue_warnings(inv)
     attach_credits(db, current_user.organization_id, [inv])     # the same
     return inv
 

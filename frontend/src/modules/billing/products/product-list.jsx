@@ -837,7 +837,7 @@ export default function ProductListPage() {
                   </div>
                   <div>
                     <label htmlFor="product-f-gst-vat-group" className="block text-sm font-medium text-slate-700 mb-1">GST / VAT Group</label>
-                    <input id="product-f-gst-vat-group" type="text" maxLength={50} value={data.gst_vat_group || ""} placeholder="e.g. STANDARD, REDUCED, EXEMPT"
+                    <input id="product-f-gst-vat-group" type="text" maxLength={50} value={data.gst_vat_group || ""} placeholder="e.g. STANDARD, or an HSN/SAC code"
                       onChange={(e) => setData((p) => ({ ...p, gst_vat_group: e.target.value }))}
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
