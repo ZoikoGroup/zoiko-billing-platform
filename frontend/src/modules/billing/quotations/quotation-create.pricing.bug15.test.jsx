@@ -20,12 +20,12 @@ vi.mock("../../../service/billingService", () => ({
 }));
 
 // The picker itself is covered elsewhere; here it just hands back one product.
-const picked = vi.hoisted(() => ({ product: null }));
+const picked = vi.hoisted(() => ({ product: null, quantity: 2 }));
 vi.mock("../../../components/billing-shared", async (importOriginal) => ({
   ...(await importOriginal()),
   ProductSelector: () => null,
   BulkProductPickerModal: ({ onAdd, onAddSelected, onConfirm }) => (
-    <button onClick={() => (onAdd || onAddSelected || onConfirm)([{ ...picked.product, quantity: 2 }])}>pick product</button>
+    <button onClick={() => (onAdd || onAddSelected || onConfirm)([{ ...picked.product, quantity: picked.quantity }])}>pick product</button>
   ),
 }));
 
@@ -51,6 +51,7 @@ async function pickProduct(product) {
 beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
+  picked.quantity = 2;
   api.create.mockResolvedValue({ id: 42 });
   api.addItems.mockResolvedValue({});
   api.listByProduct.mockResolvedValue([]);
@@ -96,5 +97,32 @@ describe("Quotation create - adding a product (BUG-15)", () => {
     api.resolvePrice.mockRejectedValue(apiError(404, "Product with id '70' not found"));
     await pickProduct(KEYBOARD);
     expect(await screen.findByText(/Could not add 1 product: Mechanical Keyboard \(Product with id '70' not found\)/)).toBeInTheDocument();
+  });
+});
+
+// Item 394: 19.79 and 17.81 at 20%. With tax in the price the subtotal is without it; without, nothing changes.
+describe("Quotation create - the subtotal of prices that include tax (394)", () => {
+  const line = (n, price, inclusive) => ({ id: n, name: `Booster ${n}`, default_price: price, currency: "USD", tax_percentage: "20", tax_inclusive: inclusive });
+  const amountOf = (label) => screen.getByText(label).parentElement.lastElementChild.textContent.replace(/[^\d.]/g, "");
+
+  it.each([
+    [true, { subtotal: "31.33", tax: "6.27", total: "37.60" }],
+    [false, { subtotal: "37.60", tax: "7.52", total: "45.12" }],
+  ])("price includes tax: %s", async (inclusive, expected) => {
+    api.resolvePrice.mockImplementation(() => Promise.resolve({ resolved_price: picked.product.default_price, base_price: picked.product.default_price, currency: "USD", price_source: "catalog" }));
+    picked.quantity = 1;
+    await pickProduct(line(81, "19.79", inclusive));
+    await screen.findByDisplayValue("19.79");
+    picked.product = line(82, "17.81", inclusive);
+    fireEvent.click(screen.getByText("pick product"));
+    await screen.findByDisplayValue("17.81");
+    next();
+    await screen.findByText("After Discount");
+    expect(amountOf(/^Subtotal \(2 items\)$/)).toBe(expected.subtotal);
+    expect(amountOf("Tax")).toBe(expected.tax);
+    next();
+    await screen.findByText("Subtotal");
+    expect(amountOf("Subtotal")).toBe(expected.subtotal);
+    expect(document.body.textContent).toContain(expected.total);
   });
 });
