@@ -66,19 +66,27 @@ describe("348: ready to invoice", () => {
   });
 });
 
-describe("352: pages with tabs", () => {
-  const Where = () => <output>{useLocation().search}</output>;
-  const tabs = [{ key: "list", label: "Refunds", Page: () => <p>the list</p> }, { key: "dashboard", label: "Dashboard", Page: () => <p>the figures</p>, was: "/billing/refunds/dashboard" }];
-  it("opens the tab in the address, and keeps the address in step", () => {
-    at(<><PageTabs label="Refunds" tabs={tabs} /><Where /></>, "/billing/refunds?tab=dashboard");
+describe("352 and 370: pages with tabs", () => {
+  const Where = () => { const l = useLocation(); return <output>{l.pathname + l.search}</output>; };
+  const tabs = [{ key: "list", label: "Refunds", Page: () => <p>the list</p>, path: "/billing/refunds" },
+    { key: "dashboard", label: "Dashboard", Page: () => <p>the figures</p>, path: "/billing/refunds/dashboard" }];
+  const page = (list = tabs) => <><PageTabs label="Refunds" tabs={list} /><Where /></>;
+  it("every tab opens at its own address, and a click goes to the other one's", () => {
+    at(page(), "/billing/refunds/dashboard");
     expect(screen.getByText("the figures")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("/billing/refunds/dashboard");
     fireEvent.click(screen.getByRole("tab", { name: "Refunds" }));
     expect(screen.getByText("the list")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("");
+    expect(screen.getByRole("status").textContent).toBe("/billing/refunds");
   });
-  it("a tab somebody could not open before is not offered", () => {
+  it("a ?tab= link from #268 still opens the right tab, with the rest of the address kept", () => {
+    at(page(), "/billing/refunds?tab=dashboard&range=30");
+    expect(screen.getByText("the figures")).toBeInTheDocument();
+    expect(screen.getByRole("status").textContent).toBe("/billing/refunds/dashboard?range=30");
+  });
+  it("a tab somebody may not open is not offered", () => {
     m.role = "finance_approver";
-    at(<PageTabs label="Settings" tabs={[tabs[0], { ...tabs[1], was: "/billing/payments/settings" }]} />, "/billing/refunds?tab=dashboard");
+    at(page([tabs[0], { ...tabs[1], path: "/billing/payments/settings" }]), "/billing/refunds?tab=dashboard");
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.getByText("the list")).toBeInTheDocument();
   });

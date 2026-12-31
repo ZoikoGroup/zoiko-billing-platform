@@ -12,7 +12,7 @@ const SECTIONS = [
     children: [
       { label: "Payment List", href: "/billing/payments" },
       { label: "Refunds", href: "/billing/refunds" },
-      { label: "Refunds", href: "/billing/refunds" },
+      { label: "Refund Dashboard", href: "/billing/refunds/dashboard" },
     ],
   },
 ];
