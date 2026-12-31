@@ -44,7 +44,7 @@ describe("BUG-12.2 Products — Clear filters", () => {
     await new Promise((r) => setTimeout(r, 600));
     expect(m.prodList.mock.calls.length).toBe(before + 1);
     const params = lastParams();
-    for (const key of FILTER_KEYS) expect(params[key]).toBeUndefined();
+    for (const key of FILTER_KEYS) expect(params[key]).toBe(key === "status" ? "not_archived" : undefined);        // every status (item 385)
     expect(params.page).toBe(1);
     expect(search).toHaveValue("");
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();

@@ -797,6 +797,12 @@ class ProductResponse(BaseModel):
             return "archived"
         return "active" if self.is_active else "inactive"
 
+    @field_validator("tax_inclusive", "is_subscribable", "is_usage_billable", "is_active", mode="before")
+    @classmethod
+    def _empty_is_no(cls, value):
+        """The columns allow an empty value: one old row must not break the whole list (item 385)."""
+        return False if value is None else value
+
 
 class ProductListResponse(PaginatedResponse):
     items: List[ProductResponse]

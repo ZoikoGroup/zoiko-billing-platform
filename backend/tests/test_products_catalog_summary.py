@@ -9,6 +9,8 @@
 
 from datetime import date, datetime, timedelta
 
+from sqlalchemy import text
+
 from app.modules.billing.models import PricingPlan, Product, ProductType
 from app.modules.billing.services.pricing_service import PricingService
 from app.modules.billing.services.product_service import ProductService
@@ -129,3 +131,25 @@ def test_billed_revenue_by_product_matches_billed_invoices(db_session):
     rows = BillingMetrics(db_session, org.id).billed_by_product()
     assert [(r["product_id"], r["revenue"]) for r in rows] == [(a.id, 200.0), (b.id, 100.0)]  # draft excluded
     assert sum(r["revenue"] for r in rows) == BillingMetrics(db_session, org.id).billed_revenue()
+
+
+def test_385_the_list_of_every_status_matches_the_catalog_card(db_session):
+    """Item 385: with only inactive products the list was empty while the card said 25. The Product List now asks for
+    not_archived; without a status the route still returns active products only, for the pickers on invoices."""
+    from app.modules.billing.services.product_service import ProductService
+
+    org = make_organization(db_session, code="CAT385")
+    for i in range(3):
+        _product(db_session, org.id, f"OFF{i}", is_active=False)
+    _product(db_session, org.id, "ON")
+    db_session.execute(text("UPDATE products SET is_active = NULL, tax_inclusive = NULL, is_subscribable = NULL WHERE code = 'OFF0'"))          # an old row without the flag
+    db_session.expire_all()
+    svc = ProductService(db_session)
+    listed = svc.list_products(org.id, status="not_archived", active_only=True)
+    counts = svc.catalog_summary(org.id)["products"]
+    assert listed["total"] == len(listed["items"]) == counts["active"] + counts["inactive"] == 4
+    assert svc.list_products(org.id, active_only=True)["total"] == 1
+    assert svc.list_products(org.id, status="inactive")["total"] == counts["inactive"] == 3
+    from app.modules.billing.schemas import ProductResponse
+
+    assert all(ProductResponse.model_validate(i).is_active in (True, False) for i in listed["items"])        # and none breaks the answer
