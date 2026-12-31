@@ -99,7 +99,11 @@ def _resolve_target_plan_value(db: Session, organization_id: int, target_plan_id
         )
         .first()
     )
-    return row.value if row is not None else None
+    if row is None:
+        return None
+    from app.modules.commercial.entitlement_resolver import plan_entitlement_value
+
+    return plan_entitlement_value(row.value, definition.value_type, bool(row.is_contracted))
 
 
 def _check_internal_users(ctx: CompatibilityCheckContext) -> CompatibilityCheckResult:

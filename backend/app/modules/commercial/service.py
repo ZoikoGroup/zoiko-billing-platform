@@ -1636,6 +1636,8 @@ class CommercialSubscriptionService:
             PlanEntitlement,
         )
 
+        from app.modules.commercial.entitlement_resolver import plan_entitlement_value
+
         latest_published_id = get_latest_published_version_id(self.db, plan_id)
         if latest_published_id is None:
             return []
@@ -1663,7 +1665,9 @@ class CommercialSubscriptionService:
 
         snapshot = []
         for pe, ed in rows:
-            value = pe.value
+            # A contract plan's blank feature is included (item 350), so a
+            # program cap of False still switches it off below.
+            value = plan_entitlement_value(pe.value, ed.value_type, bool(pe.is_contracted))
             cap = caps_by_definition_id.get(ed.id)
             if cap is not None and cap.cap_value is not None and value is not None:
                 if ed.value_type == EntitlementValueType.INTEGER:

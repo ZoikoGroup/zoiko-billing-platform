@@ -99,6 +99,18 @@ def _allow_value(value_type) -> Any:
     }.get(vt, None)
 
 
+def plan_entitlement_value(value: Any, value_type, is_contracted: bool) -> Any:
+    """What a plan entitlement row grants (item 350).
+
+    On a contract plan a value left blank means "included": features are on
+    and limits are whatever the contract says (no cap here). A value that was
+    written down, including an explicit False, is used as it is. Rows that
+    are not governed by a contract are never changed."""
+    if value is None and is_contracted:
+        return _allow_value(value_type)
+    return value
+
+
 @dataclass
 class EntitlementResolutionContext:
     db: Session
@@ -199,7 +211,9 @@ def _resolve_L5_snapshot(ctx: EntitlementResolutionContext) -> ResolverResult:
     entry = snapshot.values.get(ctx.definition.key)
     if entry is None:
         return False, None
-    return True, entry.get("value")
+    return True, plan_entitlement_value(
+        entry.get("value"), ctx.definition.value_type, bool(entry.get("is_contracted")),
+    )
 
 
 def _resolve_L6_live_plan_entitlement(ctx: EntitlementResolutionContext) -> ResolverResult:
@@ -226,7 +240,7 @@ def _resolve_L6_live_plan_entitlement(ctx: EntitlementResolutionContext) -> Reso
     )
     if row is None:
         return False, None
-    return True, row.value
+    return True, plan_entitlement_value(row.value, ctx.definition.value_type, bool(row.is_contracted))
 
 
 def _resolve_L7_safe_default(ctx: EntitlementResolutionContext) -> ResolverResult:
