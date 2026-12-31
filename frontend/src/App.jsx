@@ -204,19 +204,20 @@ const PaymentTabs = tabbedPage("Payments", [
   { key: "list", label: "Payment list", Page: MoneyInPage, path: "/billing/payments" },
   { key: "dashboard", label: "Dashboard", Page: PaymentDashboardPage, path: "/billing/payments/dashboard" },
 ]);
+// Item 372: these three are one entry in the sidebar each.
+const listHint = (what) => `List: every ${what}, with filters`;
 const ReceivablesTabs = tabbedPage("Receivables", [
-  { key: "list", label: "Receivables", Page: CollectionsReceivablesPage, path: "/billing/collections-receivables" },
-  { key: "dashboard", label: "Dashboard", Page: CollectionsDashboardPage, path: "/billing/collections/dashboard" },
-  { key: "promises", label: "Promises to pay", Page: PromiseToPayPage, path: "/billing/promise-to-pay" },
-]);
+  { key: "dashboard", label: "Dashboard", hint: "Dashboard: totals and trends", Page: CollectionsDashboardPage, path: "/billing/collections/dashboard" },
+  { key: "list", label: "List", hint: "List: overdue invoices, ageing and collection cases", Page: CollectionsReceivablesPage, path: "/billing/collections-receivables" },
+], { entry: "/billing/collections-receivables", moved: { promises: "/billing/promise-to-pay" } });
 const RefundTabs = tabbedPage("Refunds", [
-  { key: "list", label: "Refunds", Page: RefundsPage, path: "/billing/refunds" },
-  { key: "dashboard", label: "Dashboard", Page: RefundDashboardPage, path: "/billing/refunds/dashboard" },
-]);
+  { key: "dashboard", label: "Dashboard", hint: "Dashboard: totals and trends", Page: RefundDashboardPage, path: "/billing/refunds/dashboard" },
+  { key: "list", label: "List", hint: listHint("refund"), Page: RefundsPage, path: "/billing/refunds" },
+], { entry: "/billing/refunds" });
 const WriteOffTabs = tabbedPage("Write-offs", [
-  { key: "list", label: "Write-offs", Page: WriteOffsPage, path: "/billing/write-offs" },
-  { key: "dashboard", label: "Dashboard", Page: WriteOffDashboardPage, path: "/billing/write-offs/dashboard" },
-]);
+  { key: "dashboard", label: "Dashboard", hint: "Dashboard: totals and trends", Page: WriteOffDashboardPage, path: "/billing/write-offs/dashboard" },
+  { key: "list", label: "List", hint: listHint("write-off"), Page: WriteOffsPage, path: "/billing/write-offs" },
+], { entry: "/billing/write-offs" });
 const DunningTabs = tabbedPage("Dunning", [
   { key: "list", label: "Dunning cases", Page: DunningPage, path: "/billing/dunning" },
   { key: "levels", label: "Levels", Page: DunningLevelsPage, path: "/billing/dunning/levels" },
@@ -297,7 +298,7 @@ const BILLING_ROUTES = [
   { path: "/billing/collections-receivables", element: <ReceivablesTabs /> },
   { path: "/billing/collections/dashboard", element: <ReceivablesTabs /> },
   { path: "/billing/collections/:id", element: <CollectionsCaseDetailPage /> },
-  { path: "/billing/promise-to-pay", element: <ReceivablesTabs /> },
+  { path: "/billing/promise-to-pay", element: <PromiseToPayPage /> },
   { path: "/billing/credit-notes", element: <CreditNotesPage /> },
   { path: "/billing/credit-notes/dashboard", element: <CreditNoteDashboardPage /> },
   { path: "/billing/credit-notes/:id", element: <CreditNoteDetailPage /> },

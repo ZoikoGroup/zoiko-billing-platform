@@ -4,6 +4,8 @@ import MfaOffBanner from "./MfaOffBanner";
 import { useMfaSettings } from "../service/mfaSettings";
 import { useId, useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
+import usePaymentCounts from "../service/paymentCounts";
+import { lastTabOf } from "./lastTab";
 import useApprovalCounts from "../hooks/useApprovalCounts";
 import useWaitingTitle from "../hooks/useWaitingTitle";
 import { FINANCE_APPROVER_NAV } from "./financeApproverNav";
@@ -187,17 +189,16 @@ export const NAV_SECTIONS = [
       // R3 follow-up 3: org_admin reaches the merged Stripe screen from the Payments & Integrations footer group;
       // billing_admin has no footer group, so the same screen is listed here for that role only.
       { label: "Stripe", href: "/billing/payments/stripe", icon: Link2, billingAdminOnly: true, match: ["/billing/payments/stripe-connect"] },
-      { label: "Collections Dashboard", href: "/billing/collections/dashboard", icon: LayoutDashboard },
-      { label: "Receivables & Collections", href: "/billing/collections-receivables", icon: WalletCards, match: ["/billing/collections"] },
+      // Item 372: two pages, one entry. It opens the tab used last (`tabs`, the first one to begin with).
+      { label: "Receivables", href: "/billing/collections-receivables", icon: WalletCards, match: ["/billing/collections"], count: "receivables",
+        tabs: ["/billing/collections/dashboard", "/billing/collections-receivables"] },
       { label: "Credits", href: "/billing/credits", icon: CircleDollarSign },
-      { label: "Refund Dashboard", href: "/billing/refunds/dashboard", icon: LayoutDashboard },
-      { label: "Refunds", href: "/billing/refunds", icon: Undo2 },
-      { label: "Write-off Dashboard", href: "/billing/write-offs/dashboard", icon: LayoutDashboard },
-      { label: "Write-offs", href: "/billing/write-offs", icon: ScrollText },
-      { label: "Disputes", href: "/billing/disputes", icon: ShieldAlert, notForAuditor: true },
+      { label: "Refunds", href: "/billing/refunds", icon: Undo2, count: "refunds", tabs: ["/billing/refunds/dashboard", "/billing/refunds"] },
+      { label: "Write-offs", href: "/billing/write-offs", icon: ScrollText, count: "write-offs", tabs: ["/billing/write-offs/dashboard", "/billing/write-offs"] },
+      { label: "Disputes", href: "/billing/disputes", icon: ShieldAlert, notForAuditor: true, count: "disputes" },
       { label: "Dunning", href: "/billing/dunning", icon: ClipboardList },
       { label: "Dunning Levels", href: "/billing/dunning/levels", icon: Layers },
-      { label: "Promise to Pay", href: "/billing/promise-to-pay", icon: HandCoins },
+      { label: "Promise to Pay", href: "/billing/promise-to-pay", icon: HandCoins, count: "promises" },
       { label: "Reports", href: "/billing/payments/reports", icon: FileText },
       { label: "Settings", href: "/billing/payments/settings", icon: SlidersHorizontal },
     ],
@@ -497,6 +498,7 @@ const sectionPanelId = (label) => `nav-section-${label.toLowerCase().replace(/[^
 
 function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sectionStyle = false, current, badgeCount, currentHref }) {
   // currentHref: the one link of the whole sidebar that is current (see pickCurrent); without it the item decides alone.
+  const count = usePaymentCounts()[item.count];
   const hasActiveChild = item.children
     ? item.children.some((child) => (currentHref !== undefined ? child.href === currentHref : matchSpecificity(child, pathname, search) >= 0))
     : false;
@@ -540,13 +542,16 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
     );
   }
 
-  return (
+  // Item 372: an entry with two tabs opens the one used last.
+  const to = item.tabs ? lastTabOf(item.href, item.tabs) : item.href ?? "/billing";
+  const link = (
     <Link
-      to={item.href ?? "/billing"}
+      to={to}
       data-nav-current={selfActive ? "true" : undefined}
       aria-current={selfActive ? "page" : undefined}
       onClick={onNavigate}
-      {...prefetchHandlers(item.href)}
+      {...prefetchHandlers(to)}
+      style={count ? { paddingRight: Math.round(28 + count.text.length * 5.7) } : undefined}
       className={`group flex items-center gap-3 text-sm transition duration-200 ${
         sectionStyle ? "rounded-xl border px-3.5 py-2.5 font-medium" : "rounded-lg border px-3 py-2"
       } ${
@@ -569,6 +574,17 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
         </span>
       ) : null}
     </Link>
+  );
+  if (!item.count) return link;
+  // Item 372: how many need attention. A link of its own, to those items. (Wrapped with or without one, so the entry keeps its focus.)
+  return (
+    <div className="relative">
+      {link}
+      {count ? <Link to={count.to} state={{ fromCount: true }} onClick={onNavigate} title={count.title} aria-label={`${count.title}. Show them`} data-testid={`count-${item.count}`}
+        className="group/count absolute inset-y-0 right-0 flex items-center rounded-lg px-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
+        <span className={`rounded-full px-2 text-[11px] font-bold leading-5 group-hover/count:underline ${count.tone === "red" ? "bg-red-600 text-white" : "bg-amber-400 text-slate-900"}`}>{count.text}</span>
+      </Link> : null}
+    </div>
   );
 }
 

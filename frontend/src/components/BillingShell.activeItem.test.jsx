@@ -64,8 +64,8 @@ const BILLING_EXPECTED = {
   [`${B}/tax/governance`]: [`${B}/tax/governance/entities`, `${B}/tax/dashboard`], [`${B}/tax/governance/:section`]: [`${B}/tax/governance/entities`, `${B}/tax/dashboard`],
   [`${B}/approvals`]: `${B}/approvals`, [`${B}/finance/period-close`]: `${B}/finance/period-close`,
   [`${B}/finance/approval-limits`]: [`${B}/finance/approval-limits`, `${B}/finance/period-close`],
-  [`${B}/collections-receivables`]: `${B}/collections-receivables`, [`${B}/collections/dashboard`]: `${B}/collections/dashboard`,
-  [`${B}/collections/:id`]: `${B}/collections-receivables`, [`${B}/promise-to-pay`]: `${B}/promise-to-pay`,
+  [`${B}/collections-receivables`]: [`${B}/collections/dashboard`, `${B}/collections-receivables`], [`${B}/collections/dashboard`]: `${B}/collections/dashboard`,
+  [`${B}/collections/:id`]: [`${B}/collections/dashboard`, `${B}/collections-receivables`], [`${B}/promise-to-pay`]: `${B}/promise-to-pay`,
   [`${B}/credit-notes`]: `${B}/credit-notes`, [`${B}/credit-notes/dashboard`]: `${B}/credit-notes/dashboard`, [`${B}/credit-notes/:id`]: `${B}/credit-notes`,
   [`${B}/debit-notes`]: `${B}/debit-notes`, [`${B}/debit-notes/:id`]: `${B}/debit-notes`,
   [`${B}/dunning`]: `${B}/dunning`, [`${B}/dunning/levels`]: `${B}/dunning/levels`, [`${B}/dunning/:id`]: `${B}/dunning`,
@@ -73,9 +73,9 @@ const BILLING_EXPECTED = {
   [`${B}/payments/reports`]: `${B}/payments/reports`, [`${B}/payments/settings`]: `${B}/payments/settings`,
   [`${B}/payments/stripe-connect/callback`]: [`${B}/payments/stripe`, ORG_STRIPE, `${B}/payments`], [`${B}/payments/stripe`]: [`${B}/payments/stripe`, `${B}/payments`],
   [`${B}/credits`]: `${B}/credits`,
-  [`${B}/refunds`]: `${B}/refunds`, [`${B}/refunds/dashboard`]: `${B}/refunds/dashboard`, [`${B}/refunds/:id`]: `${B}/refunds`,
+  [`${B}/refunds`]: [`${B}/refunds/dashboard`, `${B}/refunds`], [`${B}/refunds/dashboard`]: `${B}/refunds/dashboard`, [`${B}/refunds/:id`]: [`${B}/refunds/dashboard`, `${B}/refunds`],
   [`${B}/disputes`]: `${B}/disputes`, [`${B}/disputes/:id`]: `${B}/disputes`,
-  [`${B}/write-offs`]: `${B}/write-offs`, [`${B}/write-offs/dashboard`]: `${B}/write-offs/dashboard`, [`${B}/write-offs/:id`]: `${B}/write-offs`,
+  [`${B}/write-offs`]: [`${B}/write-offs/dashboard`, `${B}/write-offs`], [`${B}/write-offs/dashboard`]: `${B}/write-offs/dashboard`, [`${B}/write-offs/:id`]: [`${B}/write-offs/dashboard`, `${B}/write-offs`],
 };
 const ORG_ADMIN_EXPECTED = {
   "/organization-admin/dashboard": "/organization-admin/dashboard", "/organization-admin/organization": "/organization-admin/organization",

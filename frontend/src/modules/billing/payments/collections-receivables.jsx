@@ -16,7 +16,7 @@ export default function CollectionsReceivablesPage() {
   const navigate = useNavigate();
   const { baseCurrency } = useCurrency();
 
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => (new URLSearchParams(window.location.search).get("view") === "queue" ? "queue" : "overview"));
   const [cases, setCases] = useState([]);
   const [agingData, setAgingData] = useState(null);
   const [queueData, setQueueData] = useState(null);

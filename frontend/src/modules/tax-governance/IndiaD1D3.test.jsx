@@ -32,6 +32,8 @@ const renderAt = (section) => render(
 );
 
 beforeEach(() => {
+  // No server here. A real request fails late, even after the last test, and that breaks the whole run.
+  vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("no network in this test"))));
   current.user = { id: 1, role: "org_admin", organization_id: 5 };
   Object.values(svc).forEach((fn) => fn.mockReset());
   Object.keys(svc).filter((k) => k.startsWith("list")).forEach((k) => svc[k].mockImplementation(() => page([])));

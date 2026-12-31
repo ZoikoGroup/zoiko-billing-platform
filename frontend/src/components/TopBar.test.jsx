@@ -127,3 +127,13 @@ describe("a Finance Approver's header (item 119)", () => {
     live.state = { ...live.state, unreadCount: 0 };
   });
 });
+
+it("the AI assistant button has the assistant's own Z mark, with its dot", () => {
+  useAuth.mockReturnValue({ user: { email: "a@b.com" }, role: "org_admin", logout: vi.fn() });
+  const onOpen = vi.fn();
+  render(<MemoryRouter><TopBar onAssistantClick={onOpen} /></MemoryRouter>);
+  const button = screen.getByRole("button", { name: "Open AI Billing Assistant" });
+  expect(button.querySelector("img")).toHaveStyle({ width: "30px" });
+  fireEvent.click(button);
+  expect(onOpen).toHaveBeenCalled();
+});
