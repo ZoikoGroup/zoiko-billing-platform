@@ -6,11 +6,13 @@ import { MemoryRouter } from "react-router-dom";
 // the summary tiles filter the table, and the change-plan dialog requires a
 // plan and a reason, explains the consequence, and sends the change.
 
-const m = vi.hoisted(() => ({ list: vi.fn(), assign: vi.fn() }));
+const m = vi.hoisted(() => ({ list: vi.fn(), assign: vi.fn(), first: vi.fn() }));
 vi.mock("../../service/commercialService", () => ({
   listPlanManagementOrganizations: (...a) => m.list(...a),
   assignOrganizationPlan: (...a) => m.assign(...a),
+  getFirstPlatformInvoice: (...a) => m.first(...a),
 }));
+vi.mock("../../service/reasonHelpService", () => ({ getReasonHelp: () => Promise.resolve({}) }));
 
 import PlanManagementPage from "./PlanManagementPage";
 
@@ -37,6 +39,7 @@ const renderPage = () => render(<MemoryRouter><PlanManagementPage /></MemoryRout
 beforeEach(() => {
   vi.clearAllMocks();
   m.list.mockResolvedValue(DATA);
+  m.first.mockResolvedValue({ allowed: true, message: null, amount: "49.00", currency: "USD", interval: "monthly" });
   m.assign.mockResolvedValue({ action: "changed", status: "active", plan_id: 2 });
 });
 afterEach(() => cleanup());
@@ -126,6 +129,34 @@ describe("PlanManagementPage", () => {
     fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "Partner account" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Assign to Essentials" }));
     await waitFor(() => expect(m.assign).toHaveBeenCalledWith(4, { planId: 1, reason: "Partner account", activation: "complimentary" }));
+  });
+
+  it("chooses no start itself, and asks with the amount before the first invoice (item 378)", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /assign a plan to newco/i }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /essentials/i }));
+    fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "Signed on 2 Dec" } });
+    const go = within(dialog).getByRole("button", { name: "Assign to Essentials" });
+    expect(go).toBeDisabled();
+    await waitFor(() => expect(m.first).toHaveBeenCalledWith({ organizationId: 4, planId: 1, subscriptionId: undefined }));
+    fireEvent.click(within(dialog).getByText("Active now (billed)"));
+    await waitFor(() => expect(go).toBeEnabled());
+    fireEvent.click(go);
+    await screen.findByText("Invoice Newco $49.00?");
+    expect(m.assign).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Raise the invoice" }));
+    await waitFor(() => expect(m.assign).toHaveBeenCalledWith(4, { planId: 1, reason: "Signed on 2 Dec", activation: "active" }));
+  });
+
+  it("a test organization can't be started with an invoice (item 378)", async () => {
+    m.first.mockResolvedValue({ allowed: false, message: "This organization is classified as Sandbox, not Commercial Standalone.", amount: "49.00", currency: "USD", interval: "monthly" });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /assign a plan to newco/i }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /essentials/i }));
+    expect(await within(dialog).findByText(/classified as Sandbox/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /Active now \(billed\)/ })).toBeDisabled();
   });
 
   it("shows an error with Retry when the list fails", async () => {

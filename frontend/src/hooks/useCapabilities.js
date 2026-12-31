@@ -90,6 +90,6 @@ export default function useCapabilities() {
 
   const merged = { ...defaultCapabilities(role), ...(answer?.capabilities || {}) };
   // Legacy tax pages stay visible until the server says every seller entity is on the governed regime.
-  return { can: (name) => merged[name] === true, ready: answer !== null, capabilities: merged,
+  return { can: (name) => merged[name] === true, role, ready: answer !== null, capabilities: merged,
            usesLegacyTax: answer ? answer.uses_legacy_tax : true };
 }

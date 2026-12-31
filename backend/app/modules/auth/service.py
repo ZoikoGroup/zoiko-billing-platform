@@ -664,8 +664,6 @@ def register_enterprise(
             # here (their act of registering with start_mode="paid" is the
             # acceptance) and its public pay link goes back to the client.
             if pay_now and subscription.status == CommercialSubscriptionStatus.PENDING:
-                import secrets
-
                 from app.modules.commercial.platform_invoice_service import PlatformInvoiceService
 
                 invoice = quote_svc.convert_to_invoice(quote_id=quote.id, actor_id=admin.id, allow_draft=True)
