@@ -391,14 +391,6 @@ jobs:
             sudo systemctl is-active --quiet zoiko-billing-backend \
               || { echo "::error::zoiko-billing-backend unit not active after restart"; exit 1; }
             echo "systemd unit zoiko-billing-backend active: YES"
-            sudo systemctl restart "$WORKER_UNIT"
-            sleep 5
-            if ! sudo systemctl is-active --quiet "$WORKER_UNIT"; then
-              echo "::error::${WORKER_UNIT} not active after restart (provider issuing stays blocked)"
-              journalctl -u "$WORKER_UNIT" -n 30 --no-pager || true
-              exit 1
-            fi
-            echo "systemd unit ${WORKER_UNIT} active: YES"
             PHASE=restarted
             # ── Post-deploy smoke test ──────
             # 1) /ready returns 200 and reports the database on the revision the new code expects;
@@ -441,6 +433,15 @@ jobs:
                 exit 1
                 ;;
             esac
+            # Only now: loading the worker next to the backend slowed both (item 384).
+            sudo systemctl restart "$WORKER_UNIT"
+            sleep 5
+            if ! sudo systemctl is-active --quiet "$WORKER_UNIT"; then
+              echo "::error::${WORKER_UNIT} not active after restart (provider issuing stays blocked)"
+              journalctl -u "$WORKER_UNIT" -n 30 --no-pager || true
+              exit 1
+            fi
+            echo "systemd unit ${WORKER_UNIT} active: YES"
             PHASE=backend_done
             echo "::endgroup::"
 

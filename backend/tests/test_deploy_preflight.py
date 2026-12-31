@@ -248,7 +248,7 @@ def test_production_rollback_only_before_the_migration_commits():
 
 def test_production_smoke_test_runs_after_restart_and_checks_ready_revision_and_login():
     s = _script(_load("deploy.yml"))
-    assert s.index("PHASE=restarted") > s.index("sudo systemctl restart \"$WORKER_UNIT\"")
+    assert s.index("PHASE=restarted") > s.index("sudo systemctl restart zoiko-billing-backend")
     assert "/ready" in s and "EXPECTED_HEAD" in s and "/api/auth/login" in s and '4[0-9][0-9]' in s
     assert s.index("PHASE=backend_done") > s.index("/api/auth/login")
 
@@ -557,6 +557,16 @@ def test_smoke_login_asks_again_only_while_the_server_is_busy(answers, code, tmp
     stubs = "curl() { head -n1 answers; tail -n +2 answers > left; mv left answers; }; sleep() { SECONDS=$((SECONDS + 40)); }; export -f curl sleep; "
     r = subprocess.run([bash, "-c", stubs + "bash smoke_login.sh http://x"], cwd=tmp_path, capture_output=True, text=True, timeout=30)
     assert r.stdout == code, r.stderr
+
+
+@pytest.mark.parametrize("name", ["deploy.yml", "deploy-staging.yml"])
+def test_the_tax_worker_starts_only_when_the_backend_answers(name):
+    """Item 384: loading both at once slowed the backend while every browser waited. A worker that fails still fails the deploy."""
+    s = _script(_load(name))
+    restart = s.index("sudo systemctl restart \"$WORKER_UNIT\"")
+    assert s.count("sudo systemctl restart \"$WORKER_UNIT\"") == 1
+    assert s.index("smoke_login.sh") < restart < s.index("PHASE=backend_done")
+    assert "exit 1" in s[restart:s.index("PHASE=backend_done")]
 
 
 @pytest.mark.parametrize("name", ["deploy.yml", "deploy-staging.yml"])

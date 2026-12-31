@@ -19,6 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app.core.db_slots import slots
 from app.core.dependencies import get_current_user
 from app.database import get_db
 from app.modules.notifications import in_app
@@ -85,7 +86,8 @@ async def _events(request: Request, user_id: int, organization_id: int, after_id
     try:
         # retry: how long the browser waits before reconnecting after a drop.
         yield "retry: 3000\n\n"
-        state = await run_in_threadpool(_read_state, user_id, organization_id, after_id)
+        async with slots().slot():                          # each read queues like a request; the wait between reads holds nothing
+            state = await run_in_threadpool(_read_state, user_id, organization_id, after_id)
         # On a reconnect with after_id, items are only the ones missed meanwhile.
         yield _sse("snapshot", state)
         last_id, last_unread = state["latest_id"], state["unread_count"]
@@ -94,7 +96,8 @@ async def _events(request: Request, user_id: int, organization_id: int, after_id
             if await request.is_disconnected():
                 return
             try:
-                state = await run_in_threadpool(_read_state, user_id, organization_id, last_id)
+                async with slots().slot():
+                    state = await run_in_threadpool(_read_state, user_id, organization_id, last_id)
             except Exception:  # noqa: BLE001 - a transient DB blip keeps the stream open
                 logger.warning("[in_app] stream state read failed user=%s", user_id, exc_info=True)
                 yield ": retry\n\n"

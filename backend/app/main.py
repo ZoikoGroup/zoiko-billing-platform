@@ -168,6 +168,9 @@ async def lifespan(app: FastAPI):
         verify_rule_packs_at_startup()
     from app.core.worker_safety import warn_if_multiworker_without_redis
     warn_if_multiworker_without_redis(settings)
+    # Item 384 (b): the rollout switches are in memory before the first request; requests never read them from the database.
+    from app.core import rollout
+    rollout.start_refresher()
     if settings.ENABLE_RECURRING_BILLING_SCHEDULER and db_unreachable:
         logger.warning("Recurring billing scheduler not started: the database was unreachable at startup.")
     elif settings.ENABLE_RECURRING_BILLING_SCHEDULER:
@@ -186,6 +189,7 @@ async def lifespan(app: FastAPI):
     warm_up_routes(app)
     logger.info("Zoiko Billing Platform backend is ready.")
     yield
+    rollout.stop_refresher()
     reconciliation_runner.shutdown()
     if settings.ENABLE_RECURRING_BILLING_SCHEDULER:
         from app.core.scheduler import shutdown_scheduler
@@ -221,8 +225,10 @@ app.add_exception_handler(Exception, generic_exception_handler)
 # counter / slow-request log, as ONE pure-ASGI middleware (replaces the two
 # former BaseHTTPMiddleware @app.middleware("http") functions; same headers,
 # same ordering relative to CORS/GZip). See core/request_middleware.py.
+from app.core.db_slots import DbSlotMiddleware
 from app.core.request_middleware import RequestContextMiddleware
 
+app.add_middleware(DbSlotMiddleware)            # item 384: first added = innermost
 app.add_middleware(RequestContextMiddleware)
 # Item 328: how a reason was written (suggested, edited, typed), for the audit rows of that request.
 from app.core.smart_reason import HEADER as _REASON_HEADER, SmartReasonMiddleware
