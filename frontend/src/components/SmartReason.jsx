@@ -80,6 +80,7 @@ export default function SmartReason({ ask, value, onPick, label = "Suggested rea
     <div ref={root} data-testid="smart-reason" className="mt-2 space-y-2 text-left text-sm font-normal">
       {text ? (
         <div className="flex flex-wrap items-center gap-2">
+          {fill && raw === fill.words ? <span role="status" className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Used <span aria-hidden="true">✓</span></span> : null}
           {fill ? <button type="button" className={SMALL} onClick={undo}><Undo2 size={14} aria-hidden="true" /> Undo</button> : null}
           {fill ? <button type="button" className={SMALL} aria-label="Clear the reason" onClick={() => put("", null)}><X size={14} aria-hidden="true" /> Clear</button> : null}
           {asked ? null : <button type="button" onClick={() => setAsked(true)} className={SMALL}>Show suggestions</button>}

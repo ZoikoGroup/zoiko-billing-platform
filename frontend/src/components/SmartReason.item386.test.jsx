@@ -92,3 +92,14 @@ it("386: approving with an empty or short reason is impossible", async () => {
   type(screen.getByRole("textbox"), "long enough");
   expect(go).toBeEnabled();
 });
+
+it("395: after Use the collapsed row starts with Used, and drops it once the words are changed", async () => {
+  const box = await open();
+  use();
+  const row = screen.getByRole("status").parentElement;
+  expect(row).toHaveTextContent(/^Used ✓ ?Undo ?ClearShow suggestions$/);
+  expect(screen.queryByRole("listitem")).toBeNull();
+  type(box, `${TEXT} And called.`);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+});

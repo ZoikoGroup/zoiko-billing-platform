@@ -1,3 +1,4 @@
+import { lineDescription } from "../../../utils/lineDescription";
 import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -218,7 +219,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
 
   const buildItemBase = (p, resolved, active) => ({
     product_id: p.id, sold_by_entity_id: p.sold_by_entity_id ?? null, product_name: p.name, product_type: p.product_type || "service",
-    description: p.description || p.name,
+    description: lineDescription(p),
     unit_price: resolved.resolved_price ?? 0,
     discount_percentage: parseFloat(p.default_discount || 0),
     tax_percentage: productTax(p),
@@ -259,7 +260,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     const conv = await resolveCurrencyConversion(from, catalog);
     return {
       product_id: p.id, sold_by_entity_id: p.sold_by_entity_id ?? null, product_name: p.name, product_type: p.product_type || "service",
-      description: p.description || p.name, quantity,
+      description: lineDescription(p), quantity,
       unit_price: sameCurrency ? catalog : 0,
       discount_percentage: parseFloat(p.default_discount || 0),
       tax_percentage: productTax(p), is_tax_inclusive: p.tax_inclusive || false,
@@ -304,7 +305,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     const active = Array.isArray(plans) ? plans : plans?.items || [];
     const shared = {
       product_id: p.id, sold_by_entity_id: p.sold_by_entity_id ?? null, product_name: p.name, product_type: p.product_type || "service",
-      description: p.description || p.name,
+      description: lineDescription(p),
       quantity,
       tax_percentage: productTax(p),
       is_tax_inclusive: p.tax_inclusive || false,

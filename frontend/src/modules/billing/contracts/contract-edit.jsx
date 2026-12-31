@@ -1,3 +1,4 @@
+import { lineDescription } from "../../../utils/lineDescription";
 import DateInput from "../../../components/DateInput";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -181,7 +182,7 @@ export default function ContractEditPage() {
     let itemUpdates = {
       product_id: p.id,
       product_name: p.name,
-      description: p.description || p.name,
+      description: lineDescription(p),
       tax_percentage: parseFloat(p.tax_percentage || 0),
       is_tax_inclusive: p.tax_inclusive || false,
     };

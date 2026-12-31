@@ -1,3 +1,4 @@
+import { lineDescription } from "../../../utils/lineDescription";
 import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -382,7 +383,7 @@ export default function QuotationListPage() {
       items: [...p.items, {
         id: Date.now(), line_number: p.items.length + 1,
         product_id: product.id, product_name: product.name,
-        description: product.description || product.name,
+        description: lineDescription(product),
         quantity: 1, unit_price: unitPrice,
         discount_percentage: 0,
         tax_percentage: parseFloat(product.tax_percentage || 0),

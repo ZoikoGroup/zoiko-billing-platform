@@ -118,9 +118,21 @@ export default function CustomerFormDialog({
   const { entities: companies } = useSellerEntities();
 
   // Unsaved = differs from what the form opened with.
-  const [baseline] = useState(() => JSON.stringify(values));
+  const [baseline, setBaseline] = useState(() => JSON.stringify(values));
   const dirty = JSON.stringify(values) !== baseline;
   useUnsavedChangesGuard(dirty, `You have unsaved changes to this ${singular.toLowerCase()}. Leave and discard them?`);
+
+  // Item 392: a new customer starts in the main company's country, never the browser's. It counts as untouched.
+  const main = companies.find((c) => c.is_default) || companies[0];
+  const homeCountry = getCountrySelectOptions().find((c) => c.code === main?.country_code)?.value;
+  const countrySet = useRef(false);
+  useEffect(() => {
+    if (!isCreate || countrySet.current || !homeCountry) return;
+    countrySet.current = true;
+    const start = (p) => ({ ...p, billing_country: p.billing_country || homeCountry, shipping_country: p.shipping_country || p.billing_country || homeCountry });
+    setValues(start);
+    setBaseline((b) => JSON.stringify(start(JSON.parse(b))));
+  }, [isCreate, homeCountry, setValues]);
 
   const pendingRef = useRef(false);
   const requestClose = async () => {
@@ -187,22 +199,29 @@ export default function CustomerFormDialog({
     return p.shipping_same_as_billing ? { ...next, shipping_address: next.billing_address } : next;
   });
   const taxFields = getCustomerTaxFields(values.billing_country);
+  // Item 392: a note only, saving is still allowed.
+  const homes = [...new Set(companies.map((c) => c.country_code).filter(Boolean))];
+  const outside = isCreate && cc && homes.length && !homes.includes(cc)
+    ? homes.map((code) => getCountrySelectOptions().find((c) => c.code === code)?.value || code).join(" and ") : "";
 
   // Item 260: another country takes out what only the old one has, says so, and can be undone. Item 261: its currency is
   // filled in while nobody chose one (new customer), else offered under the field.
   const [cleared, setCleared] = useState(null);              // {country, items, before}
+  const [shippingChosen, setShippingChosen] = useState(false);   // until then the shipping country of a new customer follows the billing one
   const [currencyChosen, setCurrencyChosen] = useState(!isCreate);
   const [currencyFrom, setCurrencyFrom] = useState(null);    // the country the currency was filled in from
   const countryCurrency = getCurrencyForCountry(values.billing_country)?.code || "";
   const [towns, setTowns] = useState([]);
   useEffect(() => { let on = true; getKnownTowns().then((t) => on && setTowns(t)); return () => { on = false; }; }, []);
-  const chooseCountry = (country) => {
+  const chooseCountry = (country, how) => {
     const result = changeBillingCountry(values, country, getCustomerTaxFields);
     let next = result.customer;
     if (next.shipping_same_as_billing) next = { ...next, shipping_country: country, shipping_address: next.billing_address };
+    else if (isCreate && !shippingChosen) next = { ...next, shipping_country: country };
     const currency = getCurrencyForCountry(country)?.code;
     if (currency && !currencyChosen) { next = { ...next, currency }; setCurrencyFrom(country); }
-    setCleared(result.cleared.length ? { country, items: result.cleared, before: values } : null);
+    const swapped = Boolean(how?.filled && values.billing_country && country !== values.billing_country);   // autofill never does it silently
+    setCleared(result.cleared.length || swapped ? { country, items: result.cleared, before: values } : null);
     setValues(next);
   };
 
@@ -345,9 +364,16 @@ export default function CustomerFormDialog({
             </div>
             {cleared && cleared.country === values.billing_country && (
               <p role="status" data-testid="country-cleared" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 sm:col-span-2">
-                Taken out because {cleared.country ? `the country is now ${cleared.country}` : "the country was removed"}: {cleared.items.map(([label, value]) => `${label} (${value})`).join(", ")}.{" "}
+                {cleared.items.length
+                  ? <>Taken out because {cleared.country ? `the country is now ${cleared.country}` : "the country was removed"}: {cleared.items.map(([label, value]) => `${label} (${value})`).join(", ")}.</>
+                  : <>The country is now {cleared.country}. It was {cleared.before.billing_country}.</>}{" "}
                 <button type="button" className="font-semibold underline underline-offset-2"
                   onClick={() => { setValues(cleared.before); setCleared(null); }}>Undo</button>
+              </p>
+            )}
+            {outside && (
+              <p role="note" data-testid="outside-note" className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-800 sm:col-span-2">
+                This customer is outside {outside}. Tax may not be worked out automatically.
               </p>
             )}
             <BillingAddressFields idp={idp} cc={cc} address={address} towns={towns} required={requireBillingAddress} placeholder={isCreate ? "12 George Street" : undefined}
@@ -355,7 +381,7 @@ export default function CustomerFormDialog({
                 setAddress(patch, found);
                 if (found && !cc) {
                   const option = getCountrySelectOptions().find((c) => c.code === found);
-                  if (option) setValues((p) => ({ ...p, billing_country: option.value, currency: (!currencyChosen && getCurrencyForCountry(option.value)?.code) || p.currency }));
+                  if (option) setValues((p) => ({ ...p, billing_country: option.value, shipping_country: isCreate && !shippingChosen ? option.value : p.shipping_country, currency: (!currencyChosen && getCurrencyForCountry(option.value)?.code) || p.currency }));
                 }
               }} />
             {isCreate ? (
@@ -370,7 +396,7 @@ export default function CustomerFormDialog({
                         ...p,
                         shipping_same_as_billing: same,
                         shipping_address: same ? p.billing_address : "",
-                        shipping_country: same ? p.billing_country : "",
+                        shipping_country: same || !shippingChosen ? p.billing_country : p.shipping_country || p.billing_country,
                       }));
                     }}
                     className="h-5 w-5 rounded border-slate-300 text-brand-600 focus:ring-brand/30"
@@ -392,7 +418,9 @@ export default function CustomerFormDialog({
                     className={FORM_CONTROL_CLASS}
                   />
                 </Field>
-                {countrySelect("shipping_country", "Shipping Country")}
+                {countrySelect("shipping_country", "Shipping Country", isCreate
+                  ? (v) => { setShippingChosen(Boolean(v)); setValues((p) => ({ ...p, shipping_country: v || p.billing_country })); }
+                  : undefined)}
               </>
             )}
           </FormGrid>
