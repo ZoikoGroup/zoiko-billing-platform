@@ -1,7 +1,7 @@
 import TaxCodeDialog from "./tax-code-dialog";
 import PriceIncludesTaxDialog from "./price-includes-tax-dialog";
 import FullLabelSelect from "../../../components/FullLabelSelect";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Package, Search, Filter, X, ChevronDown, ArrowUpDown, RefreshCw, Download, Plus, AlertCircle, CheckCircle, Clock, Archive, Image, Eye, Copy, RotateCcw, CreditCard, Upload, Sparkles, Trash2, Loader2, Pencil,
@@ -39,6 +39,18 @@ const PRODUCT_STATUS_BADGE_OPTIONS = [
 ];
 
 const ITEMS_PER_PAGE = 10;
+const MOST_PER_REQUEST = 200;             // the server never returns more in one page, nor takes more tax codes in one request
+
+// A large selection goes in portions, and the answers are added up.
+async function inPortions(ids, send) {
+  const all = { updated: [], failed: [] };
+  for (let i = 0; i < ids.length; i += MOST_PER_REQUEST) {
+    const answer = await send(ids.slice(i, i + MOST_PER_REQUEST));
+    all.updated.push(...(answer?.updated || []));
+    all.failed.push(...(answer?.failed || []));
+  }
+  return all;
+}
 
 const IMAGE_FALLBACK_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.5'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='8.5' cy='8.5' r='1.5'/%3E%3Cpath d='M21 15l-5-5L5 21'/%3E%3C/svg%3E";
 
@@ -127,7 +139,8 @@ export default function ProductListPage() {
   const [currentPage, setCurrentPage] = useState(1);
 
   const [selectedIds, setSelectedIds] = useState(new Set());
-  const [selectAll, setSelectAll] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const selectAll = products.length > 0 && products.every((p) => selectedIds.has(p.id));       // this page
   const isPhone = useMediaQuery(BELOW_SM);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -209,30 +222,25 @@ export default function ProductListPage() {
   // import look like it silently did nothing.
   // Only the latest request may update the list (stale responses are dropped).
   const beginRequest = useLatestRequest();
+  // Item 385: with no status chosen the list is the "Catalog" card: active and inactive. (Without a status the server returns
+  // only active ones, which is what the product pickers on invoices need.)
+  const listFilters = useMemo(() => ({
+    search_term: debouncedSearch || undefined, product_type: typeFilter || undefined, status: statusFilter || "not_archived",
+    category_id: categoryFilter || undefined, currency: currencyFilter || undefined,
+  }), [debouncedSearch, typeFilter, statusFilter, categoryFilter, currencyFilter]);
   const fetchProducts = useCallback(async (isInitial = false, pageOverride = null, clearFilters = false) => {
     const isCurrent = beginRequest();
     try {
       setError(null);
       if (!isInitial) setRefreshing(true);
 
-      const params = {
-        page: pageOverride ?? safePage,
-        per_page: ITEMS_PER_PAGE,
-        search_term: clearFilters ? undefined : (debouncedSearch || undefined),
-        product_type: clearFilters ? undefined : (typeFilter || undefined),
-        status: clearFilters ? undefined : (statusFilter || undefined),
-        category_id: clearFilters ? undefined : (categoryFilter || undefined),
-        currency: clearFilters ? undefined : (currencyFilter || undefined),
-        sort_by: sortField,
-        sort_order: sortDir,
-      };
-      const data = await productApi.list(params);
+      const data = await productApi.list({ ...(clearFilters ? { status: "not_archived" } : listFilters), page: pageOverride ?? safePage,
+        per_page: ITEMS_PER_PAGE, sort_by: sortField, sort_order: sortDir });
       if (!isCurrent()) return;
       const items = data?.items || data?.data || data || [];
       setProducts(Array.isArray(items) ? items : []);
       setTotal(data?.total || items.length || 0);
       setSelectedIds(new Set());
-      setSelectAll(false);
     } catch (err) {
       if (!isCurrent()) return;
       setError(err.message || "Failed to load products");
@@ -244,7 +252,7 @@ export default function ProductListPage() {
         setRefreshing(false);
       }
     }
-  }, [beginRequest, safePage, debouncedSearch, statusFilter, typeFilter, categoryFilter, currencyFilter, sortField, sortDir]);
+  }, [beginRequest, safePage, listFilters, sortField, sortDir]);
 
   useEffect(() => { fetchProducts(true); }, [fetchProducts]);
   useEffect(() => { fetchCategories(); }, []);
@@ -291,7 +299,25 @@ export default function ProductListPage() {
   const handleSelectAll = (checked) => {
     if (checked) setSelectedIds(new Set(products.map((p) => p.id)));
     else setSelectedIds(new Set());
-    setSelectAll(checked);
+  };
+
+  // Every product the list is showing, on all its pages, for the bulk actions (item 385).
+  const selectEveryPage = async () => {
+    setSelectingAll(true);
+    try {
+      const ids = [];
+      for (let page = 1; ; page += 1) {
+        const data = await productApi.list({ ...listFilters, page, per_page: MOST_PER_REQUEST, sort_by: "name", sort_order: "asc" });
+        const items = data?.items || [];
+        ids.push(...items.map((p) => p.id));
+        if (!items.length || ids.length >= (data?.total || 0)) break;
+      }
+      setSelectedIds(new Set(ids));
+    } catch (err) {
+      setError(err.message || "The products could not be selected.");
+    } finally {
+      setSelectingAll(false);
+    }
   };
 
   const handleSelectOne = (id) => {
@@ -299,7 +325,6 @@ export default function ProductListPage() {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
-      setSelectAll(next.size === products.length && products.length > 0);
       return next;
     });
   };
@@ -310,13 +335,12 @@ export default function ProductListPage() {
     try {
       const ids = Array.from(selectedIds);
       const statusByAction = { activate: "active", deactivate: "inactive", archive: "archived", restore: "restored" };
-      const result = await productApi.bulkStatus(ids, statusByAction[action]);
+      const result = await inPortions(ids, (part) => productApi.bulkStatus(part, statusByAction[action]));
       const failed = result?.failed || [];
       setSelectedIds(new Set());
-      setSelectAll(false);
       fetchProducts();
-      setSuccessMessage(`${ids.length} product(s) ${action}d successfully`);
-      setTimeout(() => setSuccessMessage(null), 4000);
+      const done = ids.length - failed.length;
+      if (done) { setSuccessMessage(`${done} product(s) ${action}d successfully`); setTimeout(() => setSuccessMessage(null), 4000); }
       if (failed.length > 0) setError(`${failed.length} selected product(s) could not be updated.`);
     } catch (err) {
       setError(err.message || "Bulk action failed");
@@ -328,11 +352,10 @@ export default function ProductListPage() {
   const handleBulkIncludesTax = async (value) => {
     setBulkActionLoading(true);
     try {
-      const result = await productApi.bulkTaxInclusive(Array.from(selectedIds), value);
+      const result = await inPortions(Array.from(selectedIds), (part) => productApi.bulkTaxInclusive(part, value));
       const done = result?.updated?.length || 0, failed = result?.failed?.length || 0;
       setSettingIncludesTax(false);
       setSelectedIds(new Set());
-      setSelectAll(false);
       fetchProducts();
       if (done) { setSuccessMessage(`Price includes tax is now ${value ? "Yes" : "No"} for ${done} product(s)`); setTimeout(() => setSuccessMessage(null), 4000); }
       if (failed) setError(`${failed} selected product(s) could not be updated.`);
@@ -351,9 +374,8 @@ export default function ProductListPage() {
     setBulkActionLoading(true);
     try {
       const ids = Array.from(selectedIds);
-      await productApi.bulkDelete(ids);
+      await inPortions(ids, (part) => productApi.bulkDelete(part));
       setSelectedIds(new Set());
-      setSelectAll(false);
       fetchProducts();
       setSuccessMessage(`${ids.length} product(s) deleted`);
       setTimeout(() => setSuccessMessage(null), 4000);
@@ -954,6 +976,7 @@ export default function ProductListPage() {
   const plans = summary?.plans;
   const liveCatalog = counts ? (counts.active || 0) + (counts.inactive || 0) : 0;
   const pctOf = (part, whole) => (whole ? Math.round(((part || 0) / whole) * 100) : 0);
+  const showingGoods = typeFilter === "good" && statusFilter === "active";          // the card counts active goods
   const chooseStatus = (value) => { setStatusFilter((cur) => (cur === value ? "" : value)); setCurrentPage(1); };
   const kpiCards = counts ? [
     { key: "all", label: "Catalog", value: liveCatalog, icon: Package, tone: "indigo",
@@ -962,7 +985,7 @@ export default function ProductListPage() {
       tooltip: "Active and inactive products. Archived (deleted) products are counted separately." },
     { key: "active", label: "Active", value: counts.active || 0, icon: CheckCircle, tone: "emerald",
       hint: `${pctOf(counts.active, liveCatalog)}% of the catalog`, progress: pctOf(counts.active, liveCatalog),
-      active: statusFilter === "active", onClick: () => chooseStatus("active"), ariaLabel: "Show active products",
+      active: statusFilter === "active" && !typeFilter, onClick: () => chooseStatus("active"), ariaLabel: "Show active products",
       tooltip: "Available on new invoices, quotations and subscriptions." },
     { key: "inactive", label: "Inactive", value: counts.inactive || 0, icon: Clock, tone: "slate",
       hint: `${pctOf(counts.inactive, liveCatalog)}% of the catalog`, progress: pctOf(counts.inactive, liveCatalog),
@@ -973,8 +996,8 @@ export default function ProductListPage() {
       active: statusFilter === "archived", onClick: () => chooseStatus("archived"), ariaLabel: "Show archived products",
       tooltip: "Deleted products. Open this view to restore one." },
     { key: "goods", label: "Physical goods", value: counts.goods_active || 0, icon: Boxes, tone: "cyan",
-      hint: "Active goods for sale", active: typeFilter === "good",
-      onClick: () => { setTypeFilter((cur) => (cur === "good" ? "" : "good")); setCurrentPage(1); }, ariaLabel: "Show physical goods",
+      hint: "Active goods for sale", active: showingGoods,
+      onClick: () => { setTypeFilter(showingGoods ? "" : "good"); setStatusFilter(showingGoods ? "" : "active"); setCurrentPage(1); }, ariaLabel: "Show physical goods",
       tooltip: "Active products of type Good. Stock levels are not tracked." },
     { key: "meters", label: "Usage meters", value: meters?.total || 0, icon: Gauge, tone: "amber",
       hint: `${meters?.active || 0} active`, to: "/billing/usage-billing",
@@ -1049,13 +1072,13 @@ export default function ProductListPage() {
         <span>/</span>
         <span className="font-semibold text-brand-700">Product List</span>
         <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
-          <Package size={11} /> {total} catalog items
+          <Package size={11} /> {total} catalog {total === 1 ? "item" : "items"}
         </span>
       </nav>
       {successMessage && <SuccessMessage message={successMessage} onDismiss={() => setSuccessMessage(null)} />}
       <TaxCodeNotice notice={taxCodeNotice} onDismiss={() => setTaxCodeNotice(null)} />
       {error && products.length > 0 && (
-        <div className="mb-4 flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
+        <div role="alert" className="mb-4 flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
           <AlertCircle size={16} className="flex-shrink-0" />
           <span className="flex-1">{error}</span>
           <button onClick={() => setError(null)} aria-label="Dismiss error" className="text-red-600 hover:text-red-800"><X size={14} /></button>
@@ -1258,7 +1281,15 @@ export default function ProductListPage() {
         {settingIncludesTax && <PriceIncludesTaxDialog count={selectedIds.size} busy={bulkActionLoading} onApply={handleBulkIncludesTax} onClose={() => setSettingIncludesTax(false)} />}
         {selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center gap-3 px-6 py-3 bg-gradient-to-r from-brand-50 to-sky-50 border-b border-brand-100">
-            <span className="text-sm font-medium text-brand-700">{selectedIds.size} selected</span>
+            <span className="text-sm font-medium text-brand-700" role="status">{selectedIds.size >= total ? `All ${total} selected` : `${selectedIds.size} selected`}</span>
+            {selectAll && selectedIds.size < total && (
+              <button type="button" onClick={selectEveryPage} disabled={selectingAll}
+                className="rounded text-sm font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60">
+                {selectingAll ? "Selecting…" : `Select all ${total} products`}
+              </button>
+            )}
+            <button type="button" onClick={() => setSelectedIds(new Set())}
+              className="rounded text-sm font-medium text-slate-700 underline underline-offset-2 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand">Clear selection</button>
             <div className="h-4 w-px bg-brand-200" />
             <button onClick={() => handleBulkAction("activate")} disabled={bulkActionLoading}
               className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white rounded-lg text-xs font-medium hover:bg-green-700 disabled:opacity-50">
@@ -1278,8 +1309,9 @@ export default function ProductListPage() {
                 <RotateCcw size={14} /> Restore
               </button>
             )}
-            <button onClick={() => setTaxCodesFor(Array.from(selectedIds))}
-              className="flex items-center gap-1 px-3 py-1.5 bg-brand-700 text-white rounded-lg text-xs font-medium hover:bg-brand-800">
+            <button onClick={() => setTaxCodesFor(Array.from(selectedIds))} disabled={selectedIds.size > MOST_PER_REQUEST}
+              title={selectedIds.size > MOST_PER_REQUEST ? `Up to ${MOST_PER_REQUEST} products at a time` : undefined}
+              className="flex items-center gap-1 px-3 py-1.5 bg-brand-700 text-white rounded-lg text-xs font-medium hover:bg-brand-800 disabled:opacity-50">
               <Percent size={14} /> Suggest tax codes
             </button>
             <button onClick={() => setSettingIncludesTax(true)} disabled={bulkActionLoading}
@@ -1302,9 +1334,9 @@ export default function ProductListPage() {
               <label className="flex min-h-11 items-center gap-2 text-sm text-slate-600">
                 <input type="checkbox" checked={selectAll}
                   onChange={(e) => handleSelectAll(e.target.checked)}
-                  aria-label="Select all products"
+                  aria-label="Select all products on this page"
                   className="h-5 w-5 rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
-                Select all
+                Select this page
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-500">
                 <span>Sort</span>
@@ -1416,7 +1448,7 @@ export default function ProductListPage() {
                 <th scope="col" className="px-4 py-3 w-10">
                   <input type="checkbox" checked={selectAll}
                     onChange={(e) => handleSelectAll(e.target.checked)}
-                    aria-label="Select all products"
+                    aria-label="Select all products on this page"
                     className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
                 </th>
                 {visibleColumns.has("image") && (
@@ -1455,7 +1487,7 @@ export default function ProductListPage() {
                   onClick={() => { if (product.status !== "archived") navigate(`/billing/products/${product.id}`); }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && product.status !== "archived") { e.preventDefault(); navigate(`/billing/products/${product.id}`); }
-                    if (e.key === "Escape") { e.preventDefault(); setSelectedIds(new Set()); setSelectAll(false); }
+                    if (e.key === "Escape") { e.preventDefault(); setSelectedIds(new Set()); }
                   }}>
                   <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={selectedIds.has(product.id)}
@@ -1548,7 +1580,7 @@ export default function ProductListPage() {
         <ImportWizardModal
           onClose={() => setShowImportModal(false)}
           onImported={() => {
-            setShowImportModal(false);
+            // The wizard stays open on its result: what was imported, and the rows that were not (item 385).
             // Clear every filter/search that could hide the just-imported
             // rows -- both the visible dropdown state and (via clearFilters,
             // since these setters won't have taken effect yet on the next
@@ -1557,6 +1589,7 @@ export default function ProductListPage() {
             setStatusFilter(""); setTypeFilter(""); setCategoryFilter(""); setCurrencyFilter("");
             setCurrentPage(1);
             fetchProducts(false, 1, true);
+            loadSummary();
           }}
         />
       )}
