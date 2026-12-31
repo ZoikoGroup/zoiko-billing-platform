@@ -183,7 +183,7 @@ describe("debit note detail", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "raised in error" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Void debit note" }));
     await waitFor(() => expect(m.voidDebit).toHaveBeenCalledWith(3, "raised in error"));
-    expect(await screen.findByText(/never reused/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Voided: raised in error\. The number .* is never reused/)).toBeInTheDocument();
   });
 
   it("a Finance Approver cannot void the one they asked for, and is told why", async () => {
