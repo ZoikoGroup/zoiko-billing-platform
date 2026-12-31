@@ -694,6 +694,9 @@ class ProviderIssuanceService:
                 self._enqueue_link(row)
                 if email_row_id is not None:
                     self.send_email(email_row_id)              # outside the transaction, exactly once
+                from app.modules.billing.services import first_invoice
+
+                first_invoice.tell_once(self.db, row.invoice_id, row.organization_id)                          # item 376
                 return self.db.get(TaxProviderOutbox, row_id)
         row = self.db.get(TaxProviderOutbox, row_id)
         row.last_error, row.updated_at = error, self.now()

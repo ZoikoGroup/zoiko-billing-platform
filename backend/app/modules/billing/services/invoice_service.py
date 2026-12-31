@@ -36,6 +36,7 @@ from app.modules.billing.models import (
     TaxRate,
 )
 from app.modules.billing.utils.document_dates import document_date
+from app.modules.billing.services import first_invoice
 from app.modules.billing.services import issued_details
 from app.modules.billing.services.issuing_company import issuer_branding, issuing_config
 from app.modules.billing.services.price_resolver import PriceResolver
@@ -270,6 +271,7 @@ class InvoiceService:
         if commit:
             safe_commit_and_refresh(self.db, inv)
             self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
+            first_invoice.tell_once(self.db, inv.id, inv.organization_id)            # item 376
         else:
             self.db.flush()
         return inv
@@ -1432,6 +1434,7 @@ class InvoiceService:
         safe_commit_and_refresh(self.db, inv)
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         self._after_issue(inv, updated_by, emailed=False)
+        first_invoice.tell_once(self.db, invoice_id, organization_id)                # item 376
         return self.repo.get_by_id(invoice_id, organization_id)
 
     def _apply_period_close(self, inv: Invoice, organization_id: int) -> None:
@@ -1990,44 +1993,8 @@ class InvoiceService:
             event_metadata={"email_delivered": True, "attempt_via": "manual"},
             created_by=sent_by,
         )
-        # ── ZB-ONB-011: First invoice issued milestone ─────────────────────────
-        # Fire once when the org sends its very first invoice.  Safe: any error
-        # here is logged and swallowed — it must never block the response.
-        try:
-            sent_count = (
-                self.db.query(func.count(Invoice.id))
-                .filter(
-                    Invoice.organization_id == organization_id,
-                    Invoice.status == InvoiceStatus.SENT,
-                )
-                .scalar()
-            )
-            if sent_count == 1:
-                from app.modules.auth.models import User, UserRole
-                from app.services.email_service import send_first_invoice_milestone_email
-                admin = (
-                    self.db.query(User)
-                    .filter(
-                        User.organization_id == organization_id,
-                        User.role == UserRole.ORG_ADMIN,
-                        User.is_active.is_(True),
-                    )
-                    .first()
-                )
-                if admin and admin.email:
-                    from app.modules.organizations.models import Organization
-                    org = self.db.query(Organization).filter(Organization.id == organization_id).first()
-                    org_name = org.name if org else "your organization"
-                    send_first_invoice_milestone_email(
-                        email=admin.email,
-                        recipient_first_name=admin.first_name or "there",
-                        organization_name=org_name,
-                        organization_id=organization_id,
-                        db=self.db,
-                    )
-        except Exception as _onb011_err:
-            logger.warning("ZB-ONB-011 milestone trigger failed (non-blocking): %s", _onb011_err)
-        # ── end ZB-ONB-011 ─────────────────────────────────────────────────────
+        if old_status == InvoiceStatus.DRAFT.value:
+            first_invoice.tell_once(self.db, invoice_id, organization_id)      # item 376
 
         return response
 

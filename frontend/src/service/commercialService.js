@@ -102,6 +102,12 @@ export const createCommercialSubscription = (data) =>
 export const setCommercialSubscriptionStatus = (subscriptionId, status, extra = {}) =>
   api.patch(`/api/super-admin/commercial-subscriptions/${subscriptionId}/status`, { status, ...extra });
 
+// Item 378: {allowed, message, amount, currency, interval} of the first platform invoice. Read only.
+export const getFirstPlatformInvoice = ({ organizationId, planId, subscriptionId }) =>
+  api.get("/api/super-admin/commercial-subscriptions/first-invoice", {
+    params: { organization_id: organizationId, plan_id: planId, ...(subscriptionId ? { subscription_id: subscriptionId } : {}) },
+  });
+
 // Repair an ACTIVE subscription that has no period dates: mode "invoice"
 // (current period starts now, one invoice) or "complimentary" (reason required).
 export const backfillCommercialSubscriptionBilling = (subscriptionId, data) =>

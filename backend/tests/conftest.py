@@ -149,6 +149,7 @@ _REAL_FX_METHODS = {name: getattr(_FxService, name) for name in ("_fetch_live_ra
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "first_invoice_email: the test lets the first-invoice email go out (item 376); it is off in every other test.")
     config.addinivalue_line(
         "markers",
         "live_fx: the test may call the live exchange-rate provider (open.er-api.com). No test uses this today.",
@@ -197,6 +198,14 @@ def _build_openapi_on_a_big_stack():
 
     openapi._big_stack = True
     FastAPI.openapi = openapi
+
+
+@pytest.fixture(autouse=True)
+def _no_first_invoice_email(request, monkeypatch):
+    """Item 376: every test organization issues its "first invoice", and tests that read the last email expect their own one.
+    test_signup_and_subscription_376_379.py turns it on (marker `first_invoice_email`)."""
+    if request.node.get_closest_marker("first_invoice_email") is None:
+        monkeypatch.setattr("app.modules.billing.services.first_invoice.tell_once", lambda *a, **k: False)
 
 
 @pytest.fixture(autouse=True)

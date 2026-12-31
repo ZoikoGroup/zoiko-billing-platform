@@ -18,6 +18,8 @@ import {
 import { PageHeader, Modal, Button } from "../../components/billing-ui";
 import { listPlanManagementOrganizations, assignOrganizationPlan } from "../../service/commercialService";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import { useConfirmationDialog } from "../../components/billing-shared";
+import { confirmFirstInvoice, useFirstInvoice } from "./FirstBilling";
 import { catalogKeyFor, PLAN_ACCENTS } from "../billing-admin/zoikoPlanCatalog";
 
 // ── Presentation helpers ────────────────────────────────────────────────────
@@ -53,6 +55,7 @@ function consequence(sub, activation) {
   if (!sub) {
     if (activation === "active") return "A subscription is created and activated now. The first Zoiko invoice for the plan is raised.";
     if (activation === "complimentary") return "A subscription is created and activated now at no charge (complimentary). No invoice is raised; the reason is recorded.";
+    if (!activation) return "Choose how it should start.";
     return "A subscription is created awaiting payment. The organization activates it by paying from its Zoiko Subscription page.";
   }
   switch (sub.status) {
@@ -131,21 +134,26 @@ function ChangePlanDialog({ org, plans, onClose, onDone }) {
   const sub = org.subscription;
   const choosable = plans.filter((p) => p.status === "active" || p.id === sub?.plan_id);
   const [planId, setPlanId] = useState(null);
-  const [activation, setActivation] = useState("pending");
+  const [activation, setActivation] = useState("");              // item 378: the Super Admin chooses, nothing is chosen for them
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
   const target = plans.find((p) => p.id === planId) || null;
   const reasonOk = reason.trim().length >= 3;
-  const canSubmit = target && target.id !== sub?.plan_id && reasonOk && !saving;
+  const first = useFirstInvoice({ organizationId: sub ? null : org.organization_id, planId: target?.id });
+  const held = first.data && !first.data.allowed ? first.data.message : null;
+  const { confirm, ConfirmationDialog } = useConfirmationDialog();
+  const startOk = sub || (activation === "active" ? Boolean(first.data?.allowed) : Boolean(activation));
+  const canSubmit = target && target.id !== sub?.plan_id && startOk && reasonOk && !saving;
 
   const submit = async () => {
     if (!canSubmit) return;
+    if (!sub && activation === "active" && !(await confirmFirstInvoice(confirm, first.data, org.organization_name))) return;
     setSaving(true);
     setError(null);
     try {
-      const res = await assignOrganizationPlan(org.organization_id, { planId: target.id, reason: reason.trim(), activation });
+      const res = await assignOrganizationPlan(org.organization_id, { planId: target.id, reason: reason.trim(), activation: activation || "pending" });
       onDone(res, target);
     } catch (err) {
       setError(err?.detail || err?.message || "The plan could not be changed.");
@@ -244,13 +252,14 @@ function ChangePlanDialog({ org, plans, onClose, onDone }) {
                 ["active", "Active now (billed)", "First invoice raised"],
                 ["complimentary", "Active now (free)", "Complimentary, no invoice"],
               ].map(([value, label, hint]) => (
-                <label key={value} className={`cursor-pointer rounded-xl border-2 p-3 text-sm transition ${activation === value ? "border-blue-500 bg-blue-50/50" : "border-slate-200 hover:border-slate-300"}`}>
-                  <input type="radio" name="activation" value={value} checked={activation === value} onChange={() => setActivation(value)} className="sr-only" />
+                <label key={value} className={`rounded-xl border-2 p-3 text-sm transition focus-within:ring-2 focus-within:ring-blue-600 ${value === "active" && held ? "cursor-not-allowed opacity-60" : "cursor-pointer"} ${activation === value ? "border-blue-500 bg-blue-50/50" : "border-slate-200 hover:border-slate-300"}`}>
+                  <input type="radio" name="activation" value={value} checked={activation === value} disabled={value === "active" && Boolean(held)} onChange={() => setActivation(value)} className="sr-only" />
                   <span className="block font-semibold text-slate-900">{label}</span>
                   <span className="block text-xs text-slate-500">{hint}</span>
                 </label>
               ))}
             </div>
+            {held ? <p role="status" className="mt-2 text-xs font-medium text-amber-800">{held}</p> : first.error ? <p role="alert" className="mt-2 text-xs text-red-700">{first.error}</p> : null}
           </fieldset>
         )}
 
@@ -279,6 +288,7 @@ function ChangePlanDialog({ org, plans, onClose, onDone }) {
           <p className="mt-1 text-xs text-slate-500">Required — stored in the platform and organization audit trails.</p>
         </div>
       </div>
+      {ConfirmationDialog}
     </Modal>
   );
 }

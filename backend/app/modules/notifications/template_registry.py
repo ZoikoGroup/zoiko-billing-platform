@@ -2123,7 +2123,7 @@ TEMPLATE_REGISTRY: Dict[str, TemplateMeta] = {
     ),
     "ZB-ONB-011": TemplateMeta(
         template_id="ZB-ONB-011",
-        tier=NotificationTier.T3,
+        tier=NotificationTier.T2,
         trigger_event_name='onboarding.first_invoice_issued',
         title='First invoice issued',
         subject='Your first Zoiko Billing invoice was issued',
@@ -2136,7 +2136,7 @@ TEMPLATE_REGISTRY: Dict[str, TemplateMeta] = {
         sender_identity_kind='platform',
         control_rule_flags=frozenset(),
         active=True,
-        owner_hook='billing/services/invoice_service.py:create_invoice (first invoice issued check)',
+        owner_hook='billing/services/first_invoice.py:tell_once',
     ),
     "ZB-ONB-012": TemplateMeta(
         template_id="ZB-ONB-012",

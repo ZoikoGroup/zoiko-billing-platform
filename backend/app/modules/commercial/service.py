@@ -1031,12 +1031,26 @@ class CommercialSubscriptionService:
             .first()
         )
 
-    def _assert_may_charge_commercially(self, account_id: int) -> None:
+    def assert_invoice_allowed(self, organization_id: int) -> None:
+        """Item 378: a Super Admin starts billing with a platform invoice only for a Commercial Standalone organization. Sandbox,
+        Pilot, Internal, Demo and the rest can only be complimentary / manual."""
+        from app.modules.commercial.enums import BillingClassification
+        from app.modules.organizations.models import Organization
+
+        org = self.db.query(Organization).filter(Organization.id == organization_id).first()
+        if org is None or org.billing_classification != BillingClassification.COMMERCIAL_STANDALONE:
+            now = getattr(org.billing_classification, "value", org.billing_classification) if org is not None else "unknown"
+            raise ValueError(f"This organization is classified as {str(now).replace('_', ' ').title()}, not Commercial Standalone. "
+                             "Choose Complimentary / manual: no platform invoice can be raised for it.")
+
+    def _assert_may_charge_commercially(self, account_id: int, *, complimentary: bool = False) -> None:
         """Real, backend-enforced gate before a subscription may become
         ACTIVE (ZB-COM-BILL-001 COM-04 double-charge prevention + §30.1 kill
         switch). Called from create_subscription (status=ACTIVE) and
         transition (new_status=ACTIVE) — PENDING never reaches this check,
-        since a PENDING subscription is not live charging.
+        since a PENDING subscription is not live charging. A complimentary one
+        charges nothing, so only the kill switch holds it, whatever the
+        organization's classification is (item 378).
         """
         from app.modules.organizations.models import Organization
         from app.modules.super_admin.kill_switch_service import (
@@ -1045,6 +1059,8 @@ class CommercialSubscriptionService:
         )
 
         BillingKillSwitchService(self.db).require_enabled(COMMERCIAL_SUBSCRIPTION_CHARGING)
+        if complimentary:
+            return
 
         account = self.db.query(CommercialAccount).filter(CommercialAccount.id == account_id).first()
         if account is None:
@@ -1069,6 +1085,7 @@ class CommercialSubscriptionService:
         *,
         status: CommercialSubscriptionStatus = CommercialSubscriptionStatus.PENDING,
         catalog_version_id: int | None = None,
+        complimentary: bool = False,
     ) -> CommercialSubscription:
         """Create a subscription for an account, guarding against duplicates.
 
@@ -1085,7 +1102,8 @@ class CommercialSubscriptionService:
 
         Creating with status=ACTIVE is real charging and is gated by
         _assert_may_charge_commercially (double-charge prevention + kill
-        switch) — PENDING creation is not.
+        switch) — PENDING creation is not. `complimentary`: the caller marks it
+        complimentary / manual in the same transaction, so nothing is charged.
         """
         if plan.status == CommercialPlanStatus.ARCHIVED:
             raise ValueError(
@@ -1107,7 +1125,7 @@ class CommercialSubscriptionService:
                 "only ACTIVE plans can be newly activated."
             )
         if status == CommercialSubscriptionStatus.ACTIVE:
-            self._assert_may_charge_commercially(account_id)
+            self._assert_may_charge_commercially(account_id, complimentary=complimentary)
 
         if self.get_active_subscription(account_id) is not None:
             raise ValueError(
@@ -1391,7 +1409,7 @@ class CommercialSubscriptionService:
                     f"{subscription.plan.plan_code} is {subscription.plan.status.name}, "
                     "not ACTIVE."
                 )
-            self._assert_may_charge_commercially(subscription.commercial_account_id)
+            self._assert_may_charge_commercially(subscription.commercial_account_id, complimentary=bool(subscription.is_complimentary))
         subscription.status = new_status
         if new_status == CommercialSubscriptionStatus.ACTIVE:
             self.stamp_period_if_missing(subscription)  # never ACTIVE without period dates
@@ -1401,6 +1419,11 @@ class CommercialSubscriptionService:
         )
         self._invalidate_org_cache(self.db, subscription.commercial_account_id)
         return subscription
+
+    def trial_is_withdrawn(self) -> bool:
+        """Item 377: the Essentials plan exists, but no trial can start on it (archived, or sold by quote only)."""
+        found = self.db.query(CommercialPlan.status, CommercialPlan.is_quote_only).filter(CommercialPlan.plan_code == "essentials").all()
+        return bool(found) and all(s == CommercialPlanStatus.ARCHIVED or quote for s, quote in found)
 
     def provision_default_subscription(
         self, account_id: int, intended_plan_code: str | None = None,
@@ -1438,11 +1461,14 @@ class CommercialSubscriptionService:
 
         plan = None
         if intended_plan_code:
+            # Item 377: a trial that was promised at sign-up starts on that plan also while the plan is INACTIVE (not sold at the
+            # moment). Before, no plan was found and the company was left without any. A paid start still needs an ACTIVE plan.
+            statuses = [CommercialPlanStatus.ACTIVE] + ([CommercialPlanStatus.INACTIVE] if start_trial else [])
             plan = (
                 self.db.query(CommercialPlan)
                 .filter(
                     CommercialPlan.plan_code == intended_plan_code,
-                    CommercialPlan.status == CommercialPlanStatus.ACTIVE,
+                    CommercialPlan.status.in_(statuses),
                     CommercialPlan.is_quote_only.is_(False),
                 )
                 .first()
@@ -1762,7 +1788,7 @@ class CommercialSubscriptionService:
                 if account
                 else None
             )
-            if not CommercialAccountService(self.db).may_activate_charging(org):
+            if not subscription.is_complimentary and not CommercialAccountService(self.db).may_activate_charging(org):
                 raise ValueError(
                     "Plan change would reactivate charging, but this "
                     "organization cannot be charged by the standalone platform "
@@ -1781,7 +1807,7 @@ class CommercialSubscriptionService:
             else CommercialSubscriptionStatus.PENDING
         )
         replacement = self.create_subscription(
-            account_id, new_plan, status=replacement_status
+            account_id, new_plan, status=replacement_status, complimentary=bool(cancelled.is_complimentary)
         )
         # The replacement continues the same billing period (and any
         # complimentary arrangement) -- it must not restart or lose it.
