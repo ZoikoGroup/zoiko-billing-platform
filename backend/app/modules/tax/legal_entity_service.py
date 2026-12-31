@@ -221,6 +221,21 @@ class LegalEntityService:
 
     # ── Mutations ────────────────────────────────────────────────────────
 
+    def _check_numbers(self, organization_id: int, data: Dict[str, Any], entity: Optional[SellerLegalEntity] = None) -> None:
+        """Item 381: a new or changed VAT number, ABN, GSTIN or company number has to be right."""
+        from app.core import company_numbers
+
+        def now(key):
+            return data[key] if key in data else getattr(entity, key, None)
+
+        country = now("country_code")
+        if data.get("primary_tax_id") and company_numbers.type_is_checked(now("primary_tax_id_type"), country):
+            data["primary_tax_id"] = company_numbers.checked(self.db, organization_id, data["primary_tax_id"], country,
+                                                             old=getattr(entity, "primary_tax_id", None), state=now("subdivision_code"))
+        if data.get("registration_number"):
+            data["registration_number"] = company_numbers.checked(self.db, organization_id, data["registration_number"], country,
+                                                                  old=getattr(entity, "registration_number", None), company=True)
+
     def _guard_regime(self, data: Dict[str, Any]) -> None:
         if data.get("tax_regime") == EntityTaxRegime.GOVERNED:
             raise BadRequestException(
@@ -239,6 +254,7 @@ class LegalEntityService:
         self._guard_regime(data)
         if not data.get("entity_code") or not data.get("legal_name"):
             raise BadRequestException("entity_code and legal_name are required.")
+        self._check_numbers(organization_id, data)
         if self._query(organization_id).filter(SellerLegalEntity.entity_code == data["entity_code"]).first():
             raise AlreadyExistsException("SellerLegalEntity", "entity_code")
 
@@ -282,6 +298,7 @@ class LegalEntityService:
         if expected_version is not None and entity.version != expected_version:
             raise BadRequestException("This legal entity was modified by someone else. Reload and try again.")
 
+        self._check_numbers(organization_id, data, entity)
         if "legal_name" in data and not (data["legal_name"] or "").strip():
             raise BadRequestException("Enter the company's legal name. It is printed on every invoice.")
         changed = {k: v for k, v in data.items() if getattr(entity, k) != v}

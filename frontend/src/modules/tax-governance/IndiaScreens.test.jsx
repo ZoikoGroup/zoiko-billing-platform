@@ -77,17 +77,17 @@ describe("GSTIN on seller registrations", () => {
     expect(await within(dialog).findByRole("status")).toHaveTextContent(/valid \(state code 27\)\. Not yet verified/);
   });
 
-  it("flags a checksum failure live and still lets the backend decide on save", async () => {
+  it("flags a checksum failure live and does not send it (item 381)", async () => {
     svc.createRegistration.mockResolvedValue({ id: 31 });
     const dialog = await openRegistrationForm();
     fireEvent.change(within(dialog).getByLabelText(/^Seller entity/), { target: { value: "10" } });
     fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "IN" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "5" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: BAD } });
-    expect(await within(dialog).findByText(/check character/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/last character doesn't match/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Effective date of registration \(from the registration certificate\)/), { target: { value: "2025-01-01" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add registration" }));
-    await waitFor(() => expect(svc.createRegistration).toHaveBeenCalledWith(expect.objectContaining({ registration_number: BAD })));
+    expect(within(dialog).getByRole("button", { name: "Add registration" })).toBeDisabled();
+    expect(svc.createRegistration).not.toHaveBeenCalled();
   });
 
   it("shows the saved registration masked with the backend's NOT_VALID status", async () => {

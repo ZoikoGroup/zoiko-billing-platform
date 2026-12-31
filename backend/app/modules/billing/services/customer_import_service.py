@@ -15,6 +15,7 @@ Supports:
 """
 
 from __future__ import annotations
+from app.core.exceptions import BadRequestException
 from app.core.time_utils import utc_now_naive
 
 import csv
@@ -519,6 +520,14 @@ class CustomerImportService:
                 existing = existing_names[name_key]
                 dup_note = f"You already have a customer named '{mapped['company_name']}'"
                 matched_id, matched_code = existing.id, existing.customer_code
+
+            # Item 381: the numbers of the row, unless this customer already has them.
+            try:
+                customer_svc._check_tax_numbers(organization_id, mapped, existing)
+            except BadRequestException as exc:
+                processed.append(_row_result(row_num, raw_row, "invalid", errors=[exc.message], warnings=warnings, mapped=mapped))
+                counts["invalid"] += 1
+                continue
 
             # 2) Duplicate within the same file
             if not existing and code and code in seen_codes:

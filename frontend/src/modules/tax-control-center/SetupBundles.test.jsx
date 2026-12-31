@@ -86,7 +86,7 @@ describe("approved by policy (item 232)", () => {
     svc.reversePolicyApproval.mockResolvedValue({ id: 70 });
     render(<TenantApprovalsScreen focus={{ policy: "70" }} />);
     const row = await screen.findByTestId("policy-70");
-    expect(row).toHaveFocus();
+    await waitFor(() => expect(row).toHaveFocus());          // the focus is set just after the row is drawn
     expect(row).toHaveTextContent("Approved by policy: market #9 active");
     await userEvent.click(within(row).getByRole("button", { name: /Reverse/ }));
     const dialog = await screen.findByRole("dialog");

@@ -13,6 +13,9 @@ import {
   withCallingCode,
 } from "../../utils/addressHelp";
 import { phoneInput, phoneProblem } from "../../utils/phone-rules";
+import { numberCheck } from "../../utils/companyNumbers";
+import TestNumberNote from "../../components/TestNumberNote";
+import useCapabilities from "../../hooks/useCapabilities";
 import { countryName, suggestedTimezone, timezoneOptions } from "../../utils/geo";
 import CountryFlag from "../../components/CountryFlag";
 import { actionsChanged } from "../../service/myActionsService";
@@ -559,6 +562,8 @@ function CodeSuggestion({ code, next, entityId, onDone }) {
 
 function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
   const [number, setNumber] = useState("");
+  const { testOrganization } = useCapabilities();
+  const check = numberCheck({ value: number, country, testOrganization });          // item 381: said while typing
   const [from, setFrom] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -577,9 +582,10 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
   };
   const form = (
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }} aria-label={cfg.number_label}>
-      <Field label={cfg.number_label} htmlFor={`${id}-vrn`} required hint={cfg.number_hint}>
+      <Field label={cfg.number_label} htmlFor={`${id}-vrn`} required hint={cfg.number_hint} error={check.problem}>
         <input id={`${id}-vrn`} className={FORM_CONTROL_CLASS} required value={number} autoComplete="off"
-          onChange={(e) => setNumber(e.target.value)} />
+          aria-invalid={check.problem ? true : undefined} onChange={(e) => setNumber(e.target.value)} />
+        <TestNumberNote check={check} />
       </Field>
       {!rec && (
         <Field label={effectiveDateLabel(country)} htmlFor={`${id}-vfrom`} required hint={EFFECTIVE_DATE_HINT}>
@@ -587,7 +593,7 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
           {looksLikeCheckDay(from) && <p role="status" className="mt-1 text-xs font-medium text-amber-900">{CHECK_DAY_WARNING}</p>}
         </Field>
       )}
-      <div className="sm:col-span-2"><Button type="submit" variant="primary" loading={busy}>{rec ? "Confirm number" : "Save number"}</Button></div>
+      <div className="sm:col-span-2"><Button type="submit" variant="primary" loading={busy} disabled={Boolean(check.problem)}>{rec ? "Confirm number" : "Save number"}</Button></div>
       <div className="sm:col-span-2"><InlineError message={error} /></div>
     </form>
   );

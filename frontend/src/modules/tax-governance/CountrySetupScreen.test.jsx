@@ -117,12 +117,12 @@ describe("Set up a country", () => {
     m.reg.mockResolvedValue({ result: "created", registration_id: 1 });
     renderScreen();
     await chooseUk();
-    fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB123456789" } });
+    fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB980780684" } });
     fireEvent.change(screen.getByLabelText(/Effective date of registration \(from the VAT certificate\)/), { target: { value: "2026-01-01" } });
     m.detail.mockResolvedValue(detail({ registration: { registration_id: 1, number: "•••••6789", state: "waiting",
       waiting_for: "your Finance Approver", valid_from: "2026-01-01" } }));
     fireEvent.click(screen.getByRole("button", { name: "Save number" }));
-    await waitFor(() => expect(m.reg).toHaveBeenCalledWith("GB", { seller_entity_id: 7, registration_number: "GB123456789", valid_from: "2026-01-01" }));
+    await waitFor(() => expect(m.reg).toHaveBeenCalledWith("GB", { seller_entity_id: 7, registration_number: "GB980780684", valid_from: "2026-01-01" }));
     expect(await screen.findByText(/Not checked with HMRC/)).toBeInTheDocument();
     expect(screen.getByText(/Waiting for: your Finance Approver/)).toBeInTheDocument();
   });
@@ -353,9 +353,9 @@ describe("Set up a country: number not on the company record (D-UKD-13)", () => 
     expect(await screen.findByTestId("confirm-number")).toBeInTheDocument();
     expect(screen.getByTestId("vat-number-missing")).toBeInTheDocument();
     expect(screen.queryByTestId("migration-panel-stub")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB123456789" } });
+    fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB980780684" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm number" }));
-    await waitFor(() => expect(m.reg).toHaveBeenCalledWith("GB", { seller_entity_id: 7, registration_number: "GB123456789", valid_from: "2026-01-01" }));
+    await waitFor(() => expect(m.reg).toHaveBeenCalledWith("GB", { seller_entity_id: 7, registration_number: "GB980780684", valid_from: "2026-01-01" }));
   });
 });
 

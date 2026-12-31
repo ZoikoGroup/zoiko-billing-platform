@@ -67,9 +67,9 @@ def test_319_the_approved_number_fills_the_company_and_the_organization_and_is_r
 
 
 def test_319_a_refused_number_fills_nothing_and_the_corrected_one_does(w):
-    register(w, "GB111111111", approve=False)
+    register(w, "GB111851111", approve=False)
     assert records(w) == (None, None)
-    w["db"].get(SellerLegalEntity, w["eid"]).primary_tax_id = "GB111111111"          # filled while waiting, before this change
+    w["db"].get(SellerLegalEntity, w["eid"]).primary_tax_id = "GB111851111"          # filled while waiting, before this change
     w["db"].commit()
     register(w)
     assert records(w) == (NUMBER, NUMBER)

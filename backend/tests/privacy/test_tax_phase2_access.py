@@ -38,7 +38,7 @@ def tenant(db_session):
     customer = make_customer(db, org.id)
     BuyerEvidenceService(db).add_tax_id(org.id, admin.id, customer.id, value=SECRET_TAX_ID)
     TenantTaxService(db).create_registration(org.id, admin.id, seller_entity_id=entity.id, jurisdiction_id=gb.id,
-                                             tax_type_id=vat.id, registration_number="REG-SECRET-1",
+                                             tax_type_id=vat.id, registration_number="GB980780684",
                                              valid_from=date(2020, 1, 1))
     invoice = make_invoice(db, org.id, customer.id, invoice_number="INV-T13")
     db.commit()
@@ -73,7 +73,7 @@ def test_arch_t13_platform_staff_without_a_grant_are_refused(db_session, client_
     for url in _urls(tenant):
         response = client.get(url)
         assert response.status_code == 403, (role, url, response.status_code)
-        assert SECRET_TAX_ID not in response.text and "REG-SECRET-1" not in response.text
+        assert SECRET_TAX_ID not in response.text and "GB980780684" not in response.text
 
 
 def _support_account(db, org, expires_at):

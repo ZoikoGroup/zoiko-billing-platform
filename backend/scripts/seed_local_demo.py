@@ -161,6 +161,10 @@ def seed(db, *, domain: str = DEMO_DOMAIN, password: str = LOCAL_DEMO_PASSWORD) 
             CommercialAccountService(db).ensure_commercial_account(org.id)
         except Exception:                               # the commercial catalog may be unseeded on a fresh database
             pass
+    from app.modules.commercial.enums import BillingClassification
+
+    org.billing_classification = BillingClassification.DEMO     # it uses test tax numbers, which a real organization may not (item 381)
+    db.flush()
     oid = org.id
 
     def make_user(local, first, last, role_name=None, platform_role=None):

@@ -26,6 +26,8 @@ import { Spinner, ErrorState, EmptyState, StatusBadge as SharedStatusBadge } fro
 import { countryName } from "../../../utils/geo";
 import { nameFieldError } from "../../../utils/text-validation";
 import { phoneInput, phoneProblem } from "../../../utils/phone-rules";
+import { customerNumbers, numberProblems } from "../../../utils/companyNumbers";
+import TestNumberNote from "../../../components/TestNumberNote";
 import EditorOnly from "../../../components/EditorOnly";
 
 
@@ -157,7 +159,7 @@ function nameErrorsFor(form, fields) {
   return errors;
 }
 
-function InlineEditField({ label, value, editing, onChange, type = 'text', required, error, autoFocus = false }) {
+function InlineEditField({ label, value, editing, onChange, type = 'text', required, error, numberCheck, autoFocus = false }) {
   if (!editing) {
     return (
       <div>
@@ -180,6 +182,7 @@ function InlineEditField({ label, value, editing, onChange, type = 'text', requi
         className={`mt-1 block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${error ? 'border-red-400' : 'border-slate-300'}`}
       />
       {error && <p role="alert" className="mt-1 text-xs font-medium text-red-600">{error}</p>}
+      <TestNumberNote check={numberCheck} />
     </div>
   );
 }
@@ -268,7 +271,7 @@ export default function CustomerProfilePage() {
 
   const [editing, setEditing] = useState(false);
   // ?edit=email ("Add email" on the customers list) opens the edit form at the email field, for whoever may edit.
-  const { can } = useCapabilities();
+  const { can, testOrganization } = useCapabilities();
   const wantsEmail = new URLSearchParams(useLocation().search).get('edit') === 'email' && can('billing_document.write');
   const loadedId = customer?.id;
   useEffect(() => { if (wantsEmail && loadedId) { setActiveTab('overview'); setEditing(true); } }, [wantsEmail, loadedId]);
@@ -292,7 +295,9 @@ export default function CustomerProfilePage() {
 
   const [contactForm, setContactForm] = useState({ first_name: '', last_name: '', email: '', phone: '', job_title: '', department: '', is_primary: false });
   // BUG-14: emoji in a name field shows inline and keeps Save disabled.
-  const profileNameErrors = editing ? nameErrorsFor(editForm, PROFILE_NAME_FIELDS) : {};
+  // Item 381: a wrong VAT number, ABN or GSTIN is said while typing, and Save waits like it does for the names.
+  const numbers = editing ? customerNumbers(editForm, customer, testOrganization) : {};
+  const profileNameErrors = editing ? { ...nameErrorsFor(editForm, PROFILE_NAME_FIELDS), ...numberProblems(numbers) } : {};
   const contactNameErrors = nameErrorsFor(contactForm, CONTACT_NAME_FIELDS);
   const profilePhoneError = editing ? phoneProblem(editForm.phone) : '';
   const profileMobileError = editing ? phoneProblem(editForm.mobile) : '';
@@ -1546,6 +1551,8 @@ export default function CustomerProfilePage() {
                     label={f.label}
                     value={editing ? editForm[f.key] : (customer?.[f.key] || '—')}
                     editing={editing}
+                    error={profileNameErrors[f.key]}
+                    numberCheck={numbers[f.key]}
                     onChange={(v) => setEditForm({ ...editForm, [f.key]: v })}
                   />
                 ))}

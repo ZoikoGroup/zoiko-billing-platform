@@ -245,7 +245,7 @@ class CustomerService:
         check_own_company(self.db, organization_id, data.get("billed_by_entity_id"))
         config = BillingConfigurationService(self.db).get_configuration(organization_id)
         self._enforce_required_fields(organization_id, data)
-        self._check_uk_vat_number(data.get("vat_number"), data.get("billing_country"))
+        self._check_tax_numbers(organization_id, data)
         # Resolve empty/missing currency to organization base currency
         raw_currency = (data.get("currency") or "").strip()
         if not raw_currency:
@@ -326,6 +326,27 @@ class CustomerService:
         except ValueError as exc:
             raise BadRequestException(str(exc))
 
+    def _check_tax_numbers(self, organization_id: int, data: Dict[str, Any], customer: Optional[BillingCustomer] = None) -> None:
+        """Item 381: a new or changed VAT number, ABN or GSTIN of a customer has to be right. A number that starts with GB or XI
+        is a UK one wherever the customer is; without letters it is one when they are in the UK."""
+        from app.core import company_numbers as numbers
+
+        def now(key):
+            return data[key] if key in data else getattr(customer, key, None)
+
+        country = numbers.country_code(now("billing_country"))
+        if data.get("vat_number"):
+            text = str(data["vat_number"]).strip().upper()
+            uk = text[:2] in ("GB", "XI") or (country == "GB" and text[:1].isdigit())
+            data["vat_number"] = numbers.checked(self.db, organization_id, data["vat_number"], "GB" if uk else None,
+                                                 old=getattr(customer, "vat_number", None))
+        if data.get("gst_number"):
+            data["gst_number"] = numbers.checked(self.db, organization_id, data["gst_number"], country or "IN",
+                                                 old=getattr(customer, "gst_number", None))
+        kind = now("tax_id_type")                     # the ABN box of an Australian customer is saved here, without a type
+        if data.get("tax_id") and (numbers.type_is_checked(kind, country) if kind else country == "AU"):
+            data["tax_id"] = numbers.checked(self.db, organization_id, data["tax_id"], country, old=getattr(customer, "tax_id", None))
+
     def update_customer(
         self, customer_id: int, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingCustomer:
@@ -369,6 +390,7 @@ class CustomerService:
                     raise BadRequestException(str(exc))
         if (data.get("vat_number") or "").strip() != (customer.vat_number or "").strip():       # only a changed number, as above
             self._check_uk_vat_number(data.get("vat_number"), data.get("billing_country", customer.billing_country))
+        self._check_tax_numbers(organization_id, data, customer)
         updated = self.repo.update(customer_id, organization_id, **data)
         self.audit.log(
             organization_id, updated_by, BillingAuditAction.UPDATE,

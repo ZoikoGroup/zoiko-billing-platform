@@ -37,7 +37,7 @@ def change_everything(w, entity, buyer_id):
     for field, value in {"company_name": f"{NEW} Group", "address_line1": f"8 {NEW} Quay", "address_line2": f"{NEW} Wing", "city": f"{NEW}ville",
                          "state": f"{NEW} State", "postal_code": "ZZ8 8ZZ", "billing_email": "renamed@example.com", "support_email": "renamed@example.com",
                          "billing_phone": "+44 20 8888 8888", "website": "https://renamed.example.com", "gst_number": "29ZZZZZ9999Z9Z9",
-                         "vat_number": "GB888888888", "business_registration_number": "88888888", "invoice_footer": f"{NEW} footer",
+                         "vat_number": "GB889348888", "business_registration_number": "88888888", "invoice_footer": f"{NEW} footer",
                          "invoice_terms": f"{NEW} terms", "invoice_watermark": NEW, "tax_label": NEW, "show_discount": False,
                          "currency_symbol_position": "after", "document_prefs_applied": True, "tax_number": "RENAMED9", "tax_id_label": NEW}.items():
         setattr(cfg, field, value)

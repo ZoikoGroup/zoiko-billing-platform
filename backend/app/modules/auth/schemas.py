@@ -109,6 +109,22 @@ class RegisterRequest(BaseModel):
             validate_public_email(self.email)
         return self
 
+    @model_validator(mode="after")
+    def _check_numbers(self):
+        """Item 381: checked before anything is sent, so the answer never depends on the email. A sign-up is a real organization."""
+        from app.core import company_numbers
+
+        country = company_numbers.country_code(self.country)
+        if self.tax_no:
+            self.tax_no, problem = company_numbers.tax_number(self.tax_no, country, state=self.state)
+            if problem:
+                raise ValueError(problem)
+        if self.registration_number:
+            self.registration_number, problem = company_numbers.company_number(self.registration_number, country)
+            if problem:
+                raise ValueError(problem)
+        return self
+
     @field_validator("password")
     @classmethod
     def _check_password(cls, v):

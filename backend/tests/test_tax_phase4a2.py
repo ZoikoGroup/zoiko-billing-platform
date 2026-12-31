@@ -210,7 +210,7 @@ def test_issue_through_the_connection_with_the_registered_jurisdiction_set(w):
     assert row.provider_connection_id == w["connection"].id
     payload = w["provider"].payloads[0]
     assert payload["seller"]["registered_jurisdictions"] == [
-        {"jurisdiction_code": "GB", "tax_type": "VAT", "basis": "REGISTRATION", "registration_number": "GB-FIXTURE"}]
+        {"jurisdiction_code": "GB", "tax_type": "VAT", "basis": "REGISTRATION", "registration_number": "GB123456789"}]
     assert w["provider"].endpoint == FAKE_ENDPOINTS["SANDBOX"]
 
 

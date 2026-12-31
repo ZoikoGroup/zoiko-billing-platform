@@ -43,6 +43,9 @@ import BillingAddressFields from "./billing-address-fields";
 import { getKnownTowns } from "../../tax-governance/smartHelpService";
 import { Suggest } from "../../tax-governance/AddressAssist";
 import { phoneInput, phoneProblem, PHONE_HINT } from "../../../utils/phone-rules";
+import { customerNumbers, numberProblems } from "../../../utils/companyNumbers";
+import TestNumberNote from "../../../components/TestNumberNote";
+import useCapabilities from "../../../hooks/useCapabilities";
 
 const CUSTOMER_TYPES = [
   { value: "business", label: "Business" },
@@ -147,7 +150,9 @@ export default function CustomerFormDialog({
   };
 
   // Shown as the user types; Save stays disabled while any is present.
-  const fieldErrors = customerFieldErrors(values);
+  const { testOrganization } = useCapabilities();
+  const numbers = customerNumbers(values, JSON.parse(baseline || "{}"), testOrganization);          // item 381
+  const fieldErrors = { ...customerFieldErrors(values), ...numberProblems(numbers) };
   const hasFieldErrors = Object.keys(fieldErrors).length > 0;
 
   const textField = (field, label, { type = "text", required = false, placeholder, ariaLabel, hint } = {}) => (
@@ -164,6 +169,7 @@ export default function CustomerFormDialog({
         placeholder={placeholder}
         className={FORM_CONTROL_CLASS}
       />
+      <TestNumberNote check={numbers[field]} />
     </Field>
   );
 
@@ -397,14 +403,16 @@ export default function CustomerFormDialog({
             {!isCreate &&
               textField("tax_id", "Tax ID", { required: requireTaxId, placeholder: "GST / VAT / Tax registration number", ariaLabel: "Tax ID" })}
             {taxFields.map((f) => (
-              <Field key={f.key} label={f.label} htmlFor={`${idp}-${f.key}`}>
+              <Field key={f.key} label={f.label} htmlFor={`${idp}-${f.key}`} error={fieldErrors[f.key]}>
                 <input
                   id={`${idp}-${f.key}`}
                   value={values[f.key] || ""}
                   onChange={set(f.key)}
                   placeholder={f.placeholder}
+                  aria-invalid={fieldErrors[f.key] ? true : undefined}
                   className={FORM_CONTROL_CLASS}
                 />
+                <TestNumberNote check={numbers[f.key]} />
               </Field>
             ))}
             {!values.billing_country && (

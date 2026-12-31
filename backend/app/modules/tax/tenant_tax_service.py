@@ -215,6 +215,11 @@ class TenantTaxService:
             raise BadRequestException("valid_to must be after valid_from (the interval is end-exclusive).")
         has_approver = held = tenant_has_finance_approver(self.db, organization_id)
         country, subdivision = geo_of(self.db.get(TaxJurisdiction, jurisdiction_id))
+        from app.core import company_numbers
+
+        kind = self.db.get(TaxTypeDefinition, tax_type_id).code
+        if company_numbers.type_is_checked(kind, country):          # item 381
+            registration_number = company_numbers.checked(self.db, organization_id, registration_number, country, state=subdivision)
         row = EntityTaxRegistration(
             country_code=country, subdivision_code=subdivision, geo_review=None if country else REVIEW,
             organization_id=organization_id, seller_entity_id=seller_entity_id, jurisdiction_id=jurisdiction_id,

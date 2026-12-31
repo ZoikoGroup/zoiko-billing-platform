@@ -825,6 +825,9 @@ def record_registration(db: Session, organization_id: int, actor_id: int, countr
         raise BadRequestException(f"This company is not based in {COUNTRIES[country]['in_name']}. Choose or add a "
                                   "company in that country first.")
     number = check_number(country, registration_number)
+    from app.core import company_numbers
+
+    number = company_numbers.checked(db, organization_id, number, country)          # item 381: check digits and test numbers
     if country == "IN":
         from app.modules.tax.india_gst import STATES, state_code
 

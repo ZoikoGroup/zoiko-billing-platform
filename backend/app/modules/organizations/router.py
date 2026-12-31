@@ -132,6 +132,16 @@ def update_my_organization(
         from app.modules.tax import number_fill
 
         number_fill.refuse_change(number_fill.organization_state(db, org)["tax_no_from_registration"])
+    # Item 381: only a number that changed is checked, with the country and State this save leaves behind.
+    from app.core import company_numbers
+
+    country = updates.get("country", org.country)
+    if "tax_no" in updates:
+        updates["tax_no"] = company_numbers.checked(db, org_id, updates["tax_no"], country, old=org.tax_no,
+                                                    state=updates.get("state", org.state))
+    if "registration_number" in updates:
+        updates["registration_number"] = company_numbers.checked(db, org_id, updates["registration_number"], country,
+                                                                 old=org.registration_number, company=True)
     before = {field: getattr(org, field, None) for field in updates}
     for field, value in updates.items():
         setattr(org, field, value)
@@ -765,6 +775,10 @@ def create_organization(
     from app.modules.organizations.models import Organization
 
     require_deliverable_email(data.email)
+    from app.core import company_numbers
+
+    data.tax_no = company_numbers.checked(db, None, data.tax_no, data.country, state=data.state)       # item 381
+    data.registration_number = company_numbers.checked(db, None, data.registration_number, data.country, company=True)
     code = generate_organization_code(data.organization_name, db)
     # ZB-SA-CMD-003 v3.0: currency is ALWAYS derived from the organization's
     # country unless explicitly supplied — and an unmapped country with no

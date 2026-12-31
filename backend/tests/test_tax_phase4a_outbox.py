@@ -516,7 +516,7 @@ def second_tenant(w, code):
 
     tenant = TenantTaxService(db)
     reg = approve_registration(tenant.create_registration(org.id, t["maker"].id, seller_entity_id=entity.id, jurisdiction_id=w["gb"].id,
-                                     tax_type_id=w["vat"].id, registration_number=f"GB-{code}",
+                                     tax_type_id=w["vat"].id, registration_number="GB123456789",
                                      valid_from=date(2020, 1, 1)))
     connections = ProviderConnectionService(db)
     conn = connections.propose(org.id, t["maker"].id, seller_entity_id=entity.id, provider_name="fake-provider",
