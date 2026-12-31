@@ -12,7 +12,6 @@ from app.modules.tax import company_name, country_setup as cs, number_check
 from app.modules.tax.enums import EntityTaxRegime, RegistrationStatus, VerificationStatus
 
 ENTITIES, REGISTRATIONS = "/billing/tax/governance/entities", "/billing/tax/governance/registrations"
-_NO_NAME = company_name.PLACEHOLDERS                                            # typed only to get past a form
 CERTIFICATE = {"GB": "VAT certificate", "AU": "GST registration notice"}
 
 
@@ -47,12 +46,17 @@ def _registration(db: Session, e):
     return next((r for r in home if r.status == RegistrationStatus.ACTIVE), home[0] if home else None)
 
 
-def _details(e, automatic: bool) -> tuple:
-    needed = [("legal name", None if _text(e.legal_name).lower() in _NO_NAME else e.legal_name), ("country", e.country_code),
+def _details(e, automatic: bool, config=None) -> tuple:
+    from app.modules.billing.services.issuing_company import placeholder_name
+
+    legal = _text(e.legal_name)                                    # item 366: "NA" or "Test" is not a name
+    typed = legal if legal and not company_name.real(legal) else placeholder_name(e, config)
+    needed = [("legal name", legal), ("country", e.country_code),
               ("street address", e.address_line1), ("town or city", e.city)] + ([("postcode", e.postal_code)] if automatic else []) \
         + ([("State", e.subdivision_code)] if automatic and (cs.COUNTRIES.get(e.country_code) or {}).get("needs_state") else [])
     missing = [label for label, v in needed if not _text(v)]
-    return not missing, ("Missing: " + ", ".join(missing) + ".") if missing else "Name and address are complete."
+    said = ([f'Company name looks like a placeholder ("{typed}").'] if typed else []) + (["Missing: " + ", ".join(missing) + "."] if missing else [])
+    return not said, " ".join(said) or "Name and address are complete."
 
 
 def _number(db: Session, e, reg, automatic: bool) -> tuple:
@@ -149,13 +153,12 @@ def _customers(db: Session, e, automatic: bool, billed: dict) -> tuple:
 
 
 def _emails(e, config) -> tuple:
-    own = _text(e.contact_email)
-    billing = own or (_text(getattr(config, "billing_email", None)) if e.is_default else "")
-    reply = own or (_text(getattr(config, "support_email", None)) if e.is_default else "")
-    missing = [w for w, v in (("billing email", billing), ("reply-to email", reply)) if not v]
-    if not missing:
-        return True, "Customers can reply to you."
-    return False, f"No {' or '.join(missing)} yet." + (" A customer's reply would not reach you." if not reply else "")
+    """Item 367: a customer's reply goes to the company's billing email. Without one the company isn't ready to send by email."""
+    from app.modules.billing.services.issuing_company import billing_email
+
+    if billing_email(e, config):
+        return True, "Customers' replies reach your billing email."
+    return False, "No billing email yet. Add it before you send invoices by email, so that customers' replies reach this company."
 
 
 def _logos(db: Session, organization_id: int, config) -> list:
@@ -205,7 +208,9 @@ def _company(db: Session, e, config, organization_name=None) -> dict:
         rows.append({"key": key, "waiting": waiting, "label": label, "required": required, "done": done, "detail": detail, "link": link,
                      "button": button or "Open", **more})
 
-    add("details", "Company details", True, *_details(e, automatic), "Complete the details", ENTITIES)
+    done, detail = _details(e, automatic, config)
+    in_settings = not done and company_name.real(e.legal_name) and "placeholder" in detail         # the name in Billing Settings is the one to correct
+    add("details", "Company details", True, done, detail, "Complete the details", "/billing/settings" if in_settings and e.is_default else ENTITIES)
     required, done, detail, button = _number(db, e, reg, automatic)
     add("registration", "Tax number checked", required, done, detail, button, (_setup(e, 3) if reg is None else None) or REGISTRATIONS)
     done, detail, button = _products(db, e, automatic, billed)
@@ -217,7 +222,7 @@ def _company(db: Session, e, config, organization_name=None) -> dict:
     add("customer", "A customer to bill", True, done, detail, button,
         _setup(e, 6) or "/billing/tax/governance/customers" if button == "Confirm an address" else "/billing/customers")
 
-    add("emails", "Billing and reply-to email", False, *_emails(e, config), "Add the emails", "/billing/settings" if e.is_default else ENTITIES)
+    add("emails", "Billing email for replies", True, *_emails(e, config), "Add the billing email", "/billing/settings" if e.is_default else ENTITIES)
     filed = reg is not None and reg.evidence_file_id is not None
     add("certificate", f"{paper} uploaded", False, filed, "It is on file." if filed else f"Keep the {paper} with the registration." if reg is not None
         else "Add the tax number first, then upload it.", f"Upload the {paper}", REGISTRATIONS)

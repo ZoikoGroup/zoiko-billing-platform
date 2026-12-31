@@ -235,7 +235,9 @@ def seller(db: Optional[Session], organization_id: Optional[int], document, org_
         gst_seller = au.is_gst_seller(db, organization_id, entity, org_config, document)
 
     trading = _clean(getattr(org_config, "company_name", None))
-    legal = _clean(getattr(entity, "legal_name", None)) if entity is not None else ""
+    from app.modules.billing.services.issuing_company import _name
+
+    legal = _name(entity, getattr(entity, "legal_name", None)) if entity is not None else ""
     address: List[str] = []
     if entity is not None:
         from app.modules.billing.services import printed_address
@@ -438,7 +440,9 @@ def missing_seller_particular(db: Optional[Session], organization_id: Optional[i
     from app.modules.tax.registry_models import TaxJurisdiction
 
     config = issuing_config(db, invoice, org_config)
-    if not _clean(entity.legal_name):
+    from app.modules.tax.company_name import real
+
+    if not real(entity.legal_name):                                          # item 366: "NA" is not a legal name
         return MISSING_SELLER_NAME
     source = entity if _clean(entity.address_line1) else config             # the same choice as seller()
     if not _clean(getattr(source, "address_line1", None)) or not (

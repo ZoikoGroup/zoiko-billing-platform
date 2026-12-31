@@ -301,6 +301,11 @@ def take(db: Session, document, pictures: Optional[dict] = None) -> Issued:
         "organization": {"organization_name": org.organization_name, "display_name": org.display_name, "tax_no": org.tax_no},
         "logo": pictures["state"]["document"],
     }
+    from app.modules.tax.company_name import real
+
+    seller["settings"]["company_name"] = real(settings_.company_name) or None        # item 366: "NA" is saved as no name
+    if entity is not None:
+        seller["company"].update(legal_name=real(entity.legal_name), display_name=real(entity.display_name))
     buyer = {**_freeze(who, CUSTOMER_FIELDS),
              "registered_tax_id": {"id_type": tax_id.id_type, "country_code": tax_id.country_code, "value_raw": tax_id.value_raw} if tax_id is not None else None}
     row = DocumentIssuerSnapshot(organization_id=organization_id, format_version=FORMAT_VERSION, seller=seller, buyer=buyer,

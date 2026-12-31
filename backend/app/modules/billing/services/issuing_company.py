@@ -73,24 +73,62 @@ def _country_name(code: Any) -> str:
     return name(_clean(code).upper())
 
 
+def _name(entity, value: Any) -> str:
+    """A name a person typed for a company; "NA", "Test" and the like count as missing (item 366). The names saved with an issued
+    document are already sorted out, so they are printed as they were saved."""
+    from app.modules.tax.company_name import real
+
+    return _clean(value) if hasattr(entity, "organization_names") else real(value)
+
+
+def _organization_names(entity):
+    if hasattr(entity, "organization_names"):                      # saved with an issued document
+        return entity.organization_names
+    from app.modules.organizations.models import Organization
+
+    db = object_session(entity)
+    return db.query(Organization.organization_name, Organization.display_name).filter(
+        Organization.id == entity.organization_id).first() if db is not None else None
+
+
+def _organization_name(entity) -> str:
+    return next((_name(entity, n) for n in _organization_names(entity) or () if _name(entity, n)), "")
+
+
+def placeholder_name(entity, config) -> Optional[str]:
+    """The name that was typed for the company that issues, when it only looks like one ("NA"); None when its name is fine or empty."""
+    from app.modules.tax.company_name import real
+    from app.modules.tax.enums import EntityTaxRegime
+
+    if entity is None or not _replaces_settings(entity):
+        typed = _clean(getattr(config, "company_name", None))
+        return typed if typed and not real(typed) else None
+    legal, display = _clean(entity.legal_name), _clean(entity.display_name)
+    if real(legal) or (entity.tax_regime != EntityTaxRegime.GOVERNED and real(display)):
+        return None
+    return legal or display or None
+
+
+def billing_email(entity, config) -> str:
+    """The company's own billing email (item 367). A further company never has the organization's."""
+    own = _clean(getattr(entity, "contact_email", None)) if entity is not None else ""
+    return own or (_clean(getattr(config, "billing_email", None)) if entity is None or entity.is_default else "")
+
+
 def _heading_name(entity) -> str:
     """A company on governed tax: always its legal name, the name on its tax documents (item 100). Its display name can be
     anything typed at sign-up ("NA"). A manual-tax company: its own trading name, else its legal name. The default company's record starts with the organization's
     name as its display name; that is not a trading name once the legal name says something else."""
-    display, legal = _clean(entity.display_name), _clean(entity.legal_name)
+    display, legal = _name(entity, entity.display_name), _name(entity, entity.legal_name)
     from app.modules.tax.enums import EntityTaxRegime
 
     if legal and entity.tax_regime == EntityTaxRegime.GOVERNED:
         return legal
+    if not display and not legal:                                  # item 366: "NA" is not a name; the organization's name is used
+        return _organization_name(entity) or _clean(entity.display_name) or _clean(entity.legal_name)
     if not display or display == legal or not legal:
         return display or legal
-    row = getattr(entity, "organization_names", None)              # saved with an issued document
-    if row is None:
-        from app.modules.organizations.models import Organization
-
-        db = object_session(entity)
-        row = db.query(Organization.organization_name, Organization.display_name).filter(
-            Organization.id == entity.organization_id).first() if db is not None else None
+    row = _organization_names(entity)
     return legal if row and display in {_clean(row[0]), _clean(row[1])} else display
 
 
@@ -100,7 +138,7 @@ def _details(entity) -> dict:
     label = _clean(entity.primary_tax_id_type)
     number = _clean(entity.primary_tax_id) or None
     kind = label.upper()
-    out = {"company_name": _heading_name(entity), "legal_name": _clean(entity.legal_name)}
+    out = {"company_name": _heading_name(entity), "legal_name": _name(entity, entity.legal_name)}
     if _clean(entity.address_line1) or not entity.is_default:
         out.update(address_line1=entity.address_line1, address_line2=entity.address_line2, city=entity.city, state=None,
                    postal_code=entity.postal_code, country=_country_name(entity.country_code) or None)
@@ -138,6 +176,27 @@ def issuing_config(db: Optional[Session], document, org_config):
     """What a PDF prints in its heading, seller block and footer."""
     if isinstance(org_config, _IssuerConfig):
         return org_config
+    return _with_a_real_name(db, document, _issuing_config(db, document, org_config))
+
+
+def _with_a_real_name(db: Optional[Session], document, config):
+    """Item 366: Billing Settings with a company name such as "NA": the organization's name instead. Never for the saved details of
+    an issued document."""
+    from app.modules.billing.services import issued_details
+    from app.modules.tax.company_name import real
+
+    typed = _clean(getattr(config, "company_name", None))
+    organization_id = getattr(config, "organization_id", None)
+    if db is None or not typed or real(typed) or not organization_id or issued_details.of(db, document) is not None:
+        return config
+    from app.modules.organizations.models import Organization
+
+    row = db.query(Organization.organization_name, Organization.display_name).filter(Organization.id == organization_id).first()
+    name = next((real(n) for n in row or () if real(n)), "")
+    return _IssuerConfig(config, {"company_name": name}) if name else config
+
+
+def _issuing_config(db: Optional[Session], document, org_config):
     from app.modules.billing.services import issued_details
     from app.modules.billing.services.printed_address import tidy_config
 
@@ -177,7 +236,7 @@ def _reply_address_today(db: Optional[Session], organization_id: int, document) 
     entity = _entity(db, organization_id, document, live=True)
     own = _clean(entity.contact_email) if _replaces_settings(entity) else ""
     settings = BillingConfigurationService(db).get_configuration(organization_id)
-    return own or settings.support_email or settings.billing_email or ""
+    return own or settings.billing_email or settings.support_email or ""       # item 367: the billing email first
 
 
 def _entity_branding(entity) -> dict:
@@ -198,6 +257,8 @@ def _entity_branding(entity) -> dict:
     # Its own contact details, or none. With no email of its own nothing is printed, and a reply still goes to the
     # organization's address (email_service).
     out.update({k: _clean(d[k]) for k in ("support_email", "billing_phone", "website") if k in d})
+    if _clean(entity.contact_email):
+        out["reply_to_email"] = _clean(entity.contact_email)
     # What the tax is called in this company's emails and public page (item 88); other countries keep the Billing Settings label
     out["tax_name"] = TAX_NAMES.get(_clean(entity.country_code).upper(), "")
     return out

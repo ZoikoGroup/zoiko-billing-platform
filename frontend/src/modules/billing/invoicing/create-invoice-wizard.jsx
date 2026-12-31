@@ -21,7 +21,8 @@ import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, SubscriptionLimitReached } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
 import { useTaxEstimate, EstimateTotals, EstimateHeld, estimateMessage, rateText } from "../tax/tax-estimate";
-import { getInvoiceHelp } from "../../tax-governance/smartHelpService";
+import { getInvoiceHelp, getIssueWarnings } from "../../tax-governance/smartHelpService";
+import IssueWarnings from "./issue-warnings";
 import GovernedTaxNote from "../tax/GovernedTaxNote";
 import SellerEntityPicker, { useSellerEntities, hasChoice, useSuggestedSeller } from "../tax/seller-entity-picker";
 import { taxWordFor } from "../tax/tax-word";
@@ -1101,6 +1102,16 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     getInvoiceHelp(customer, seller).then((r) => on && setInvoiceHelp(r)).catch(() => {});      // only help: the save still checks
     return () => { on = false; };
   }, [helpFor]);
+  // Items 365 to 367: asked from the review on, with the company and the products of this invoice.
+  const [issueWarnings, setIssueWarnings] = useState([]);
+  const warnFor = step >= 5 && !sellerEntities.loading
+    ? JSON.stringify([sellerEntity?.id ?? null, [...new Set(lineItems.map((i) => Number(i.product_id) || 0))]]) : null;
+  useEffect(() => {
+    if (!warnFor) return undefined;
+    let on = true;
+    getIssueWarnings(...JSON.parse(warnFor)).then((r) => on && setIssueWarnings(r)).catch(() => on && setIssueWarnings([]));     // only help
+    return () => { on = false; };
+  }, [warnFor]);
   const marketWarning = invoiceHelp?.warning ? (
     <p role="status" data-testid="market-warning" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
       <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />{invoiceHelp.warning}
@@ -1892,6 +1903,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       }
       case 5: return (
         <div className="space-y-6">
+          <IssueWarnings items={issueWarnings} />
           {orgSettings && !hasExchangeRates && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-700 flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
@@ -2030,6 +2042,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       );
       case 7: return (
         <div className="space-y-4">
+          <IssueWarnings items={issueWarnings} />
           <div className="bg-slate-50 rounded-xl p-6 border border-slate-100 text-center">
             <Receipt size={48} className="mx-auto text-brand-300 mb-4" />
             <h3 className="text-lg font-bold text-slate-800">Ready to Save</h3>

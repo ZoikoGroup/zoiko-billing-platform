@@ -62,10 +62,16 @@ def _render_template(template: str, context: dict) -> str:
 
 
 def _html_to_text(html: str) -> str:
-    text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</li>", "\n", html)
-    text = _TAG_RE.sub("", text)
+    """The plain-text copy. A cell ends with a space, so a label never runs into its value ("Tax233.82 Invoice total1,532.82" reads as
+    if each amount belonged to the next row, item 364); style rules and Outlook-only blocks are left out."""
+    text = re.sub(r"(?s)<!--.*?-->", "", html)
+    text = re.sub(r"(?is)<(style|title|script)\b.*?</\1>", "", text)
+    text = re.sub(r"(?i)</t[dh]>", " ", text)
+    text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</li>", "\n", text)
+    text = _html.unescape(_TAG_RE.sub("", text))
+    text = re.sub("[\u200b\u200c\ufeff]", "", text).replace("\xa0", " ").replace("\r", "")
     text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n[ \t]+", "\n", text)
+    text = re.sub(r" *\n[ \t]*", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
@@ -139,6 +145,7 @@ def _branding_defaults() -> dict:
     return {
         "company_name": "Zoiko Billing",
         "support_email": "",
+        "reply_to_email": "",
         "website": "",
         "logo_url": _default_logo_url(),
         "own_logo_url": "",                                # the seller's own logo; none = its name is the heading (item 137)
@@ -175,6 +182,7 @@ def branding_of(config, company_name: str) -> dict:
     return {
         "company_name": company_name,
         "support_email": getattr(config, "support_email", None) or config.billing_email or "",
+        "reply_to_email": config.billing_email or getattr(config, "support_email", None) or "",       # item 367
         "website": config.website or "",
         "logo_url": logo or _default_logo_url(),
         "own_logo_url": logo or "",
@@ -209,11 +217,13 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
             # reported as "could not be delivered" even though SMTP is fine.
             with db.begin_nested():
                 config = BillingConfigurationService(db).get_configuration(organization_id)
-                company_name = (config.company_name or "").strip()
+                from app.modules.tax.company_name import real
+
+                company_name = real(config.company_name)               # "NA" or "Test" is not a name (item 366)
                 if not company_name:
                     from app.modules.organizations.models import Organization
                     org = db.query(Organization).filter(Organization.id == organization_id).first()
-                    company_name = (org.organization_name or org.display_name or "") if org else ""
+                    company_name = (real(org.organization_name) or real(org.display_name) or org.organization_name or "") if org else ""
                 return branding_of(config, company_name)
         finally:
             if own_session:
@@ -291,6 +301,10 @@ def _merge_context(branding: dict, context: dict, is_platform: bool) -> dict:
     if is_platform:
         for key in ("company_name", "support_email", "logo_url", "own_logo_url"):
             merged[key] = branding.get(key, "")
+    # Item 369: the footer names the company once. The line with its numbers starts with the name already.
+    name, legal = str(merged.get("company_name") or ""), str(merged.get("legal_entity") or "")
+    merged["footer_company"] = "" if legal == name or legal.startswith(f"{name} — ") else name
+    merged["footer_dot"] = "1" if merged.get("support_email") and merged.get("website") else ""
     return merged
 
 
@@ -1417,7 +1431,7 @@ def _render_quote_items_html(line_items, currency: str = "USD", tax_label: str =
     columns = [(tax_header if label == "TAX" else label, align) for label, align in _ITEM_COLUMNS
                if not (hide_tax and label == "TAX")]
     head = "".join(
-        f'<td style="{_ITEM_HEAD}text-align:{align};">{label}</td>' for label, align in columns
+        f'<td class="dark-muted" style="{_ITEM_HEAD}text-align:{align};">{label}</td>' for label, align in columns
     )
     rows = [f'<tr style="border-bottom:2px solid #E2E8F0;">{head}</tr>']
     for item in line_items or []:
@@ -1431,28 +1445,28 @@ def _render_quote_items_html(line_items, currency: str = "USD", tax_label: str =
             description = ""          # Compact template: one line per item
             sku = ""
         if description and description != name:
-            parts.append(f'<div style="color:#57606a;font-size:12px;">{description}</div>')
+            parts.append(f'<div class="dark-muted" style="color:#57606a;font-size:12px;">{description}</div>')
         if sku:
-            parts.append(f'<div style="color:#8c959f;font-size:11px;">SKU: {sku}</div>')
+            parts.append(f'<div class="dark-muted" style="color:#64748B;font-size:11px;">SKU: {sku}</div>')
         qty = esc(item.get("quantity"))
         unit = esc(item.get("unit"))
-        tax_cell = "" if hide_tax else f'<td style="{_ITEM_RIGHT}">{esc(item.get("tax")) or "&mdash;"}</td>'
+        tax_cell = "" if hide_tax else f'<td class="dark-text" style="{_ITEM_RIGHT}">{esc(item.get("tax")) or "&mdash;"}</td>'
         rows.append(
             f'<tr>'
-            f'<td style="{_ITEM_CELL}">{"".join(parts)}</td>'
-            f'<td style="{_ITEM_RIGHT}">{qty}{(" " + unit) if unit else ""}</td>'
-            f'<td style="{_ITEM_RIGHT}">{esc(item.get("unit_price"))}</td>'
-            f'<td style="{_ITEM_RIGHT}">{esc(item.get("discount")) or "&mdash;"}</td>'
+            f'<td class="dark-text" style="{_ITEM_CELL}">{"".join(parts)}</td>'
+            f'<td class="dark-text" style="{_ITEM_RIGHT}">{qty}{(" " + unit) if unit else ""}</td>'
+            f'<td class="dark-text" style="{_ITEM_RIGHT}">{esc(item.get("unit_price"))}</td>'
+            f'<td class="dark-text" style="{_ITEM_RIGHT}">{esc(item.get("discount")) or "&mdash;"}</td>'
             f'{tax_cell}'
-            f'<td style="{_ITEM_RIGHT}">{esc(item.get("total_amount"))}</td>'
+            f'<td class="dark-text" style="{_ITEM_RIGHT}">{esc(item.get("total_amount"))}</td>'
             f'</tr>'
         )
     return "".join(rows)
 
 
 _TOTAL_ROW = (
-    '<td style="padding:4px 0;font-size:13px;color:#57606a;">{label}</td>'
-    '<td style="padding:4px 0;font-size:13px;color:#57606a;text-align:right;white-space:nowrap;">{value}</td>'
+    '<td class="dark-muted" style="padding:4px 12px 4px 0;font-size:13px;color:#57606a;">{label}</td>'
+    '<td class="dark-text" style="padding:4px 0;font-size:13px;color:#57606a;text-align:right;white-space:nowrap;">{value}</td>'
 )
 _GRAND_LABEL = (
     'border-top:1px solid #E2E8F0;padding:10px 0 0;font-size:15px;font-weight:700;color:#2563EB;'
@@ -1460,13 +1474,14 @@ _GRAND_LABEL = (
 
 
 def _total_row(label, value) -> str:
-    return "<tr>" + _TOTAL_ROW.format(label=_html.escape(str(label)), value=_html.escape(str(value or ""))) + "</tr>"
+    # The colon keeps a label with its own amount where a mail program shows the table as running text (item 364).
+    return "<tr>" + _TOTAL_ROW.format(label=_html.escape(str(label)) + ":", value=_html.escape(str(value or ""))) + "</tr>"
 
 
 def _grand_row(label, value) -> str:
     return (
-        f'<tr><td style="{_GRAND_LABEL}">{_html.escape(str(label))}</td>'
-        f'<td style="{_GRAND_LABEL}text-align:right;white-space:nowrap;">{_html.escape(str(value or ""))}</td></tr>'
+        f'<tr><td class="dark-link" style="{_GRAND_LABEL}">{_html.escape(str(label))}:</td>'
+        f'<td class="dark-link" style="{_GRAND_LABEL}text-align:right;white-space:nowrap;">{_html.escape(str(value or ""))}</td></tr>'
     )
 
 

@@ -837,6 +837,15 @@ class InvoiceService:
             return message + "."
         return message + (". It can't be issued until this is fixed." if blocks else ". You can still issue it.")
 
+    def issue_warnings(self, inv: Invoice) -> List[dict]:
+        """Items 365 to 367: what to look at before a draft is issued or an invoice is emailed. It never blocks anything."""
+        from app.modules.billing.services import issue_warnings
+
+        if inv.status not in (InvoiceStatus.DRAFT, InvoiceStatus.SENT):
+            return []
+        return issue_warnings.for_document(self.db, inv.organization_id, inv, [i.product_id for i in inv.items],
+                                           issuing=inv.status == InvoiceStatus.DRAFT)
+
     def _einvoice_details_warning(self, inv: Invoice) -> Optional[str]:
         """India, only with the tenant flag india_einvoice_inv01_v12 on (default OFF)."""
         if inv.status != InvoiceStatus.DRAFT or not self._is_governed(inv):
