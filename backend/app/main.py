@@ -39,6 +39,7 @@ from app.core.exceptions import (
     ZoikoException,
     zoiko_exception_handler,
     generic_exception_handler,
+    pool_timeout_handler,
     data_error_handler,
     validation_exception_handler,
     http_exception_handler,
@@ -209,9 +210,10 @@ from starlette.exceptions import HTTPException as _StarletteHTTPException
 
 app.add_exception_handler(_RVE, validation_exception_handler)
 app.add_exception_handler(_StarletteHTTPException, http_exception_handler)
-from sqlalchemy.exc import DataError as _DataError
+from sqlalchemy.exc import DataError as _DataError, TimeoutError as _PoolTimeout
 
 app.add_exception_handler(_DataError, data_error_handler)
+app.add_exception_handler(_PoolTimeout, pool_timeout_handler)
 app.add_exception_handler(Exception, generic_exception_handler)
 
 

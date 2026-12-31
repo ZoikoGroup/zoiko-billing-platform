@@ -7,6 +7,8 @@ import importlib.util
 import os
 import re
 import runpy
+import shutil
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -542,3 +544,21 @@ def test_staging_passes_its_own_connect_webhook_secret_only_when_set():
     assert "unset STAGING_STRIPE_WEBHOOK_CONNECT_SECRET" in s
     assert not re.search(r"echo[^\n]*STAGING_STRIPE_WEBHOOK_CONNECT_SECRET", s)
     assert "secrets.STRIPE_WEBHOOK_CONNECT_SECRET" not in (WORKFLOWS / "deploy-staging.yml").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("answers,code", [("401", "401"), ("503 503 401", "401"), ("500 401", "500"), ("503 500", "500"), ("503 503 503 503 503", "503")])
+def test_smoke_login_asks_again_only_while_the_server_is_busy(answers, code, tmp_path):
+    """scripts/smoke_login.sh with a pretend curl. Only 503 is asked again, and not for ever; a 500 counts at once."""
+    bash = shutil.which("bash")
+    if not bash or "system32" in bash.lower():
+        pytest.skip("no usable bash")
+    (tmp_path / "answers").write_text("\n".join(answers.split()) + "\n", newline="\n")
+    shutil.copy(BACKEND / "scripts" / "smoke_login.sh", tmp_path / "smoke_login.sh")
+    stubs = "curl() { head -n1 answers; tail -n +2 answers > left; mv left answers; }; sleep() { SECONDS=$((SECONDS + 40)); }; export -f curl sleep; "
+    r = subprocess.run([bash, "-c", stubs + "bash smoke_login.sh http://x"], cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert r.stdout == code, r.stderr
+
+
+@pytest.mark.parametrize("name", ["deploy.yml", "deploy-staging.yml"])
+def test_both_deploys_use_the_smoke_login_script(name):
+    assert "bash scripts/smoke_login.sh" in _script(_load(name))

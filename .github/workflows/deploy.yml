@@ -433,9 +433,7 @@ jobs:
               exit 1
             fi
             echo "Smoke: /ready 200, database revision ${DB_REVISION} matches the expected head."
-            LOGIN_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "${SMOKE_URL}/api/auth/login" \
-              -H 'Content-Type: application/json' \
-              -d '{"email":"deploy-smoke@invalid.example","password":"not-a-real-password"}' || true)"
+            LOGIN_CODE="$(bash scripts/smoke_login.sh "${SMOKE_URL}/api/auth/login")"
             case "$LOGIN_CODE" in
               4[0-9][0-9]) echo "Smoke: unauthenticated login answered ${LOGIN_CODE} (expected 4xx)." ;;
               *)

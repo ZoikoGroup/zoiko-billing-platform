@@ -252,8 +252,7 @@ jobs:
               [ -n "$READY_BODY" ] || { echo "::error::Smoke test failed: /ready did not return 200. journalctl -u $BACKEND_UNIT -n 100"; exit 1; }
               DB_REVISION="$(printf '%s' "$READY_BODY" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("schema") or {}).get("current") or "")')"
               [ "$DB_REVISION" = "$EXPECTED_HEAD" ] || { echo "::error::Smoke test failed: database revision '${DB_REVISION:-unknown}' is not the expected '${EXPECTED_HEAD}'."; exit 1; }
-              LOGIN_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "http://127.0.0.1:${SMOKE_PORT}/api/auth/login" \
-                -H 'Content-Type: application/json' -d '{"email":"deploy-smoke@invalid.example","password":"not-a-real-password"}' || true)"
+              LOGIN_CODE="$(bash scripts/smoke_login.sh "http://127.0.0.1:${SMOKE_PORT}/api/auth/login")"
               case "$LOGIN_CODE" in 4[0-9][0-9]) echo "Smoke passed: revision ${DB_REVISION}, login ${LOGIN_CODE}." ;; *) echo "::error::Smoke test failed: login returned '${LOGIN_CODE:-no response}' (expected 4xx)."; exit 1 ;; esac
             fi
             PHASE=backend_done
