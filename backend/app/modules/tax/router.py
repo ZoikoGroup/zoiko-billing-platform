@@ -224,7 +224,7 @@ def use_checked_name(entity_id: int, data: CheckedNameRequest, db: Session = Dep
 
 
 @router.post("/legal-entities/{entity_id}/use-checked-address", response_model=SellerLegalEntityResponse,
-             summary="Use the address as HMRC shows it (item 342): the normal edit, with a reason and an audit row; issued invoices never change",
+             summary="Use the address as HMRC shows it (item 342): the normal edit, with a reason and an audit row; an issued invoice keeps its amounts and tax",
              dependencies=[Depends(get_current_org_admin)])
 def use_checked_address(entity_id: int, data: CheckedAddressRequest, db: Session = Depends(get_db),
                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
