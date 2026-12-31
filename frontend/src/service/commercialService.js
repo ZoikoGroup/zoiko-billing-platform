@@ -168,6 +168,14 @@ export const rejectCommercialPlanVersion = (versionId, rejectionReason) =>
 export const archiveCommercialPlanVersion = (versionId) =>
   api.post(`/api/super-admin/commercial-plan-versions/${versionId}/archive`, {});
 
+// Item 350: one organization's contract features, and asking to set one to No
+// (a different Super Admin approves it, like every other override).
+export const getContractFeatures = (organizationId) =>
+  api.get(`/api/super-admin/organizations/${organizationId}/contract-features`);
+
+export const setContractFeatureNo = (organizationId, definitionId, reason) =>
+  api.post(`/api/super-admin/organizations/${organizationId}/contract-features/${definitionId}/set-no`, { reason });
+
 // ── Commercial overrides (ZB-COM-ENT-001 Part 2 §16.1, dual-approval) ───
 // Draft -> submit -> approve/reject lifecycle, mirroring the catalog-version
 // endpoints above. At most one live APPROVED override may exist per

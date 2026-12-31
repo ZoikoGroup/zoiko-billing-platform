@@ -186,6 +186,20 @@ def test_a_trial_of_a_contract_plan_includes_blank_features(db_session):
     assert [g["value"] for g in grants] == [True]
 
 
+def test_the_features_marked_as_checked_are_the_ones_the_code_checks():
+    import re
+    from pathlib import Path
+
+    from app.modules.commercial.contract_features import CHECKED_FEATURES
+    from app.modules.commercial.entitlement_catalog_spec import ENTITLEMENT_CATALOG_SPEC
+
+    source = "".join(p.read_text(encoding="utf-8") for p in (Path(__file__).parents[1] / "app/modules").glob("*/router*/*.py"))
+    source += (Path(__file__).parents[1] / "app/modules/auth/router.py").read_text(encoding="utf-8")
+    used = set(re.findall(r'(?:require_entitlement\(|key=)"([a-z_.]+)"', source))
+    features = {s["key"] for s in ENTITLEMENT_CATALOG_SPEC if s["value_type"] == EntitlementValueType.BOOLEAN}
+    assert used & features == CHECKED_FEATURES
+
+
 # ── Super Admin ─────────────────────────────────────────────────────────────
 
 REASON = "Dunning is not part of the signed order form."

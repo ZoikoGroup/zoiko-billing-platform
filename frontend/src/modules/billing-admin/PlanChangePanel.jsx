@@ -219,7 +219,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
       <div className="flex items-center gap-2.5">
         <ArrowUpRight className="w-5 h-5 text-[#1A56DB]" />
         <h3 className="font-bold text-slate-900 text-base">{title || (trial ? "Choose a Plan & Pay" : "Change Plan")}</h3>
-        <span className="ml-auto hidden text-xs font-medium text-slate-400 sm:inline">
+        <span className="ml-auto hidden text-xs font-medium text-slate-500 sm:inline">
           {!canChoose ? "Every Zoiko Billing plan at a glance" : trial ? "Pick a plan — it activates as soon as the payment clears" : "Compare plans and switch any time"}
         </span>
       </div>
@@ -293,7 +293,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
         <>
           {!canChoose && (
             <p role="note" className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-600">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
               {unavailableNote || "Plan changes are available while your subscription is active."}
             </p>
           )}
@@ -310,9 +310,9 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
             >
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1A56DB]" />
               <span>
-                Plan prices are in <strong>{planCurrency}</strong>, and your Zoiko subscription is billed and charged in {planCurrency}.
+                These are Zoiko's prices to you, charged in <strong>{planCurrency}</strong>.
                 {orgCurrencyDiffers &&
-                  ` Your organization currency (${orgCurrency}) applies to the invoices you send your customers, not to your Zoiko plan. Your bank or card issuer may apply its own conversion.`}
+                  ` They do not change the currency your customers pay in (${orgCurrency}). Your bank may convert the amount.`}
               </span>
             </p>
           )}
@@ -350,7 +350,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                       Most popular
                     </span>
                   )}
-                  <div className="flex flex-1 flex-col gap-4 p-5" style={{ background: `linear-gradient(180deg, ${accent.soft} 0%, #fff 38%)` }}>
+                  <div className="plan-card-body flex flex-1 flex-col gap-4 p-5" style={{ background: `linear-gradient(180deg, ${accent.soft} 0%, #fff 38%)` }}>
                     <div>
                       <div className="flex items-center gap-2">
                         <h4 className="text-base font-bold text-slate-900">{plan.plan_name}</h4>
@@ -370,10 +370,10 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                       )}
                     </div>
 
-                    <p className="text-3xl font-extrabold tracking-tight text-[#0B192C]">
+                    <p className="text-3xl font-extrabold tracking-tight text-slate-900">
                       {isEnterprise ? "Custom" : money(plan.price_amount, plan.currency)}
                       {!isEnterprise && (
-                        <span className="text-xs font-medium text-slate-400">
+                        <span className="text-xs font-medium text-slate-500">
                           {" "}
                           {codeOf(plan.currency)} / {plan.billing_interval === "annual" ? "year" : "month"}
                         </span>
@@ -391,13 +391,13 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                       </ul>
                     )}
                     {isEnterprise && (
-                      <p className="text-xs text-slate-600">Limits, pricing and support terms are set in your order form.</p>
+                      <p className="text-xs text-slate-600">Price, limits and support are agreed in a contract.</p>
                     )}
 
                     {cat && Object.keys(cat.features).length > 0 && (
                       <ul className="space-y-1.5 border-t border-slate-100 pt-3 text-xs">
                         {FEATURE_META.filter((f) => f.key in cat.features).map((f) => (
-                          <li key={f.key} className={`flex items-center gap-2 ${cat.features[f.key] ? "text-slate-700" : "text-slate-400"}`}>
+                          <li key={f.key} className={`flex items-center gap-2 ${cat.features[f.key] ? "text-slate-700" : "text-slate-500"}`}>
                             {cat.features[f.key]
                               ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                               : <X className="h-3.5 w-3.5 shrink-0 text-slate-300" />}
@@ -461,7 +461,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
               );
             })}
           </div>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-500">
             Payments are processed securely by Stripe. Your plan switches the moment the payment clears.
           </p>
         </>
@@ -535,11 +535,11 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
               {direction !== "purchase" && (
               <dl className="grid grid-cols-2 gap-3 text-sm">
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Current</dt>
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Current</dt>
                   <dd className="font-semibold text-slate-800">{moneyWithCode(impact?.current_price, impact?.currency)}</dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">New</dt>
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">New</dt>
                   <dd className="font-semibold text-slate-800">{moneyWithCode(impact?.target_price, impact?.currency)}</dd>
                 </div>
               </dl>

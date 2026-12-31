@@ -20,12 +20,13 @@ import {
   Layers,
   Sparkles,
 } from "lucide-react";
-import { useAuth } from "../../context/AuthContext";
 import {
   platformSelfServiceApi,
   getZoikoSubscriptionCached,
   invalidateZoikoSubscriptionCache,
 } from "../../service/platformSelfServiceApi";
+import { PageHeader } from "../../components/billing-ui";
+import { useCurrency } from "../billing/utils/CurrencyContext";
 import { formatOrgMoney } from "./workspace-format";
 import PlanChangePanel from "./PlanChangePanel";
 import ComparePlansTable from "./ComparePlansTable";
@@ -35,6 +36,7 @@ import {
   LIMIT_META,
   FEATURE_META,
   PRICING_MODEL_KEY,
+  PRICING_MODEL_LABELS,
   pricingModelLabels,
 } from "./zoikoPlanCatalog";
 import { formatDisplayDate } from "../../utils/billing-helpers";
@@ -77,15 +79,12 @@ function Badge({ status, labelOverride }) {
   );
 }
 
-function EmptyState({ icon: Icon, title, hint }) {
+// One quiet row, not a tall empty box (item 350).
+function EmptyRow({ title, hint }) {
   return (
-    <div className="p-10 flex flex-col items-center justify-center text-center flex-1">
-      <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
-        <Icon className="w-6 h-6" />
-      </div>
-      <p className="text-sm font-medium text-slate-600">{title}</p>
-      {hint && <p className="text-xs text-slate-400 mt-1 max-w-xs">{hint}</p>}
-    </div>
+    <p className="px-5 py-3.5 text-sm text-slate-600">
+      <span className="font-medium text-slate-700">{title}</span> <span>{hint}</span>
+    </p>
   );
 }
 
@@ -97,7 +96,7 @@ function SectionCard({ icon: Icon, title, subtitle, children }) {
           <Icon className="w-5 h-5 text-[#1A56DB]" />
           <h3 className="font-bold text-slate-900 text-base">{title}</h3>
         </div>
-        {subtitle && <span className="text-xs text-slate-400 font-medium">{subtitle}</span>}
+        {subtitle && <span className="text-xs text-slate-500 font-medium">{subtitle}</span>}
       </div>
       {children}
     </section>
@@ -155,7 +154,7 @@ function catalogKeyFor(planCode) {
 
 const num = (n) => Number(n).toLocaleString("en-US");
 
-function LimitCard({ label, hint, unit, limit, used, contracted, enforcement }) {
+function LimitCard({ label, hint, unit, limit, used, enforcement }) {
   const hasLimit = limit != null && Number.isFinite(Number(limit));
   const hasUsage = used != null;
   const percent = hasLimit && hasUsage && Number(limit) > 0
@@ -180,11 +179,7 @@ function LimitCard({ label, hint, unit, limit, used, contracted, enforcement }) 
           )}
         </div>
         <div className="mt-2 flex items-baseline gap-1.5 flex-wrap">
-          {contracted ? (
-            <span className="text-lg font-extrabold text-slate-900 inline-flex items-center gap-1.5">
-              <FileSignature className="w-4 h-4 text-slate-500" /> Per contract
-            </span>
-          ) : hasLimit ? (
+          {hasLimit ? (
             <>
               {hasUsage && <span className="text-2xl font-extrabold text-slate-900">{num(used)}</span>}
               <span className={hasUsage ? "text-sm text-slate-500 font-medium" : "text-2xl font-extrabold text-slate-900"}>
@@ -198,7 +193,7 @@ function LimitCard({ label, hint, unit, limit, used, contracted, enforcement }) 
             </span>
           )}
         </div>
-        {hint && <p className="text-[11px] text-slate-400 mt-1.5">{hint}</p>}
+        {hint && <p className="text-[11px] text-slate-500 mt-1.5">{hint}</p>}
       </div>
 
       {percent != null && (
@@ -212,7 +207,7 @@ function LimitCard({ label, hint, unit, limit, used, contracted, enforcement }) 
             />
           </div>
           {enforcement && (
-            <p className="text-[10px] text-slate-400 mt-1 capitalize">
+            <p className="text-[10px] text-slate-500 mt-1 capitalize">
               When reached: {enforcement.replace(/_/g, " ")}
             </p>
           )}
@@ -223,7 +218,6 @@ function LimitCard({ label, hint, unit, limit, used, contracted, enforcement }) 
 }
 
 export default function WorkspaceZoikoSubscriptionPage() {
-  const { user } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [usageData, setUsageData] = useState(null);
@@ -383,19 +377,22 @@ export default function WorkspaceZoikoSubscriptionPage() {
         limit: counter?.limit != null && m.key !== "users" ? counter.limit : value,
         used,
         enforcement: counter?.enforcement_type || live?.[m.key]?.enforcement_type || null,
-        contracted: isContractPlan && value == null,
         known: Boolean(known),
       };
-    }).filter((r) => r.known);
+      // A contract's limit is only shown when a number was written down; the
+      // rest is one line under the title, not a box each (item 350).
+    }).filter((r) => r.known && (!isContractPlan || r.limit != null));
 
     const featRows = FEATURE_META.map((f) => {
       let enabled = null;
       if (live && f.key in live) enabled = Boolean(live[f.key].value);
       else if (fallback && f.key in fallback.features) enabled = Boolean(fallback.features[f.key]);
       return { ...f, enabled };
-    }).filter((f) => f.enabled !== null || isContractPlan);
+    }).filter((f) => f.enabled !== null);
 
-    const models = pricingModelLabels(
+    // A contract that names no pricing models allows all of them.
+    const allModels = isContractPlan && live && PRICING_MODEL_KEY in live && live[PRICING_MODEL_KEY].value == null;
+    const models = allModels ? Object.values(PRICING_MODEL_LABELS) : pricingModelLabels(
       live && PRICING_MODEL_KEY in live && Array.isArray(live[PRICING_MODEL_KEY].value)
         ? live[PRICING_MODEL_KEY].value
         : fallback?.pricingModels || null,
@@ -411,6 +408,18 @@ export default function WorkspaceZoikoSubscriptionPage() {
       limitsSource: live ? "live" : fallback ? "catalog" : "none",
     };
   }, [usageData, planLimits, seats, currentCatalogPlan, isContractPlan, subscription]);
+
+  // The comparison table must say the same about this contract as the cards do.
+  const contractTerms = useMemo(() => (isContractPlan ? {
+    limits: Object.fromEntries(limitRows.map((r) => [r.key, r.limit])),
+    features: Object.fromEntries(featureRows.map((f) => [f.key, f.enabled])),
+    pricingModels,
+  } : null), [isContractPlan, limitRows, featureRows, pricingModels]);
+
+  // The company's own invoicing currency, only to say that it isn't used here.
+  const { baseCurrency, loading: currencyLoading } = useCurrency();
+  const ownCurrency = !currencyLoading && typeof baseCurrency === "string" ? baseCurrency.toUpperCase() : "";
+  const planCurrency = String(currency).toUpperCase();
 
   const handlePayInvoice = useCallback(
     (inv) => {
@@ -499,45 +508,26 @@ export default function WorkspaceZoikoSubscriptionPage() {
     );
   }
 
-  const displayName = user?.first_name || user?.full_name || (user?.email || "").split("@")[0] || "there";
-
   return (
-    <div className="min-h-[calc(100vh-4rem)] text-[#1E293B]">
+    <div className="saas-page min-h-[calc(100vh-4rem)]">
       <div className="mx-auto w-full space-y-6">
 
-        {/* Header Banner */}
-        <div className="bg-[#1A56DB]/10 rounded-2xl p-6 border border-[#1A56DB]/20 shadow-xs flex flex-col md:flex-row items-start md:items-center gap-5 justify-between">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-[#1A56DB]/15 text-[#1A56DB] flex items-center justify-center font-bold text-xl shrink-0">
-              {displayName.slice(0, 2).toUpperCase()}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold tracking-wider text-[#1A56DB] uppercase">
-                  Organisation Admin
-                </span>
-                <span className="text-slate-300">•</span>
-                <span className="text-xs text-slate-500 font-medium">Platform Subscription</span>
-              </div>
-              <h1 className="text-2xl font-bold text-[#0B192C] mt-0.5">
-                Zoiko Subscription & Billing
-              </h1>
-              <p className="text-sm text-slate-500 mt-1 flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4 text-slate-400" />
-                Your organization's own subscription to the Zoiko Billing platform
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => load(true)}
-            disabled={refreshing}
-            className="self-end md:self-auto inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200/90 rounded-xl shadow-2xs transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-[#1A56DB]" : "text-slate-500"}`} />
-            <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
-          </button>
-        </div>
+        <PageHeader
+          title="Zoiko Subscription"
+          description="Your company's plan with Zoiko: what you pay, what is included and your invoices."
+          icon={CreditCard}
+          actions={(
+            <button
+              type="button"
+              onClick={() => load(true)}
+              disabled={refreshing}
+              className="inline-flex min-h-11 items-center gap-2 px-3.5 py-2 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition-colors cursor-pointer sm:min-h-0"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? "motion-safe:animate-spin text-[#1A56DB]" : "text-slate-500"}`} aria-hidden="true" />
+              <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
+            </button>
+          )}
+        />
 
         {convertError && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 flex items-center gap-3">
@@ -559,7 +549,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
           </div>
         ) : !subscription ? (
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-10 text-center">
-            <h3 className="text-lg font-bold text-[#0B192C] mb-2">No Active Zoiko Subscription</h3>
+            <h3 className="text-lg font-bold text-slate-900 mb-2">No Active Zoiko Subscription</h3>
             <p className="text-sm text-slate-500 max-w-md mx-auto">
               {account.intended_plan_code
                 ? `Your ${PLAN_CATALOG[catalogKeyFor(account.intended_plan_code)]?.name || account.intended_plan_code} plan wasn't set up when you registered.`
@@ -605,7 +595,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-3 flex-wrap">
-                    <h2 className="text-xl font-bold text-[#0B192C]">{subscription.plan_name || "Zoiko Billing Plan"}</h2>
+                    <h2 className="text-xl font-bold text-slate-900">{subscription.plan_name || "Zoiko Billing Plan"}</h2>
                     <Badge
                       status={subscription.status}
                       labelOverride={
@@ -641,23 +631,28 @@ export default function WorkspaceZoikoSubscriptionPage() {
                     )}
                   </p>
                   {currentCatalogPlan && (
-                    <p className="text-xs text-slate-400 mt-1">{currentCatalogPlan.tagline}</p>
+                    <p className="text-xs text-slate-500 mt-1">{currentCatalogPlan.tagline}</p>
                   )}
                 </div>
 
                 {subscription.price_amount != null ? (
                   <div className="text-right">
-                    <div className="text-3xl font-extrabold text-[#0B192C]">
+                    <div className="text-3xl font-extrabold text-slate-900">
                       {formatOrgMoney(subscription.price_amount, { default_currency: currency })}
                     </div>
-                    <div className="text-xs text-slate-400 font-medium mt-0.5">
-                      {String(currency).toUpperCase()} per {subscription.billing_interval === "annual" ? "year" : "month"}
+                    <div className="text-xs text-slate-500 font-medium mt-0.5">
+                      {planCurrency} per {subscription.billing_interval === "annual" ? "year" : "month"}
                     </div>
+                    {ownCurrency && ownCurrency !== planCurrency && (
+                      <p className="mt-1 max-w-[16rem] text-xs text-slate-600">
+                        What Zoiko charges you. Your customers still pay you in {ownCurrency}.
+                      </p>
+                    )}
                   </div>
                 ) : isContractPlan ? (
                   <div className="text-right">
-                    <div className="text-lg font-extrabold text-[#0B192C]">Custom pricing</div>
-                    <div className="text-xs text-slate-400 font-medium mt-0.5">Set in your order form</div>
+                    <div className="text-lg font-extrabold text-slate-900">Custom pricing</div>
+                    <div className="text-xs text-slate-500 font-medium mt-0.5">Agreed in your contract</div>
                   </div>
                 ) : null}
               </div>
@@ -788,29 +783,23 @@ export default function WorkspaceZoikoSubscriptionPage() {
               )}
 
               {/* Subscription Period Metadata */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-100">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100">
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Billing Cycle</span>
-                  <p className="text-sm font-semibold text-slate-800 mt-0.5 capitalize">
-                    {subscription.billing_interval || "Monthly"}
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Billed</span>
+                  <p className="text-sm font-semibold text-slate-800 mt-0.5 first-letter:uppercase">
+                    {subscription.billing_interval || (isContractPlan ? "As agreed in your contract" : "Monthly")}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Current Period Start</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Period started</span>
                   <p className="text-sm font-semibold text-slate-800 mt-0.5">
                     {fmtDate(subscription.current_period_start)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Current Period End</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Period ends</span>
                   <p className="text-sm font-semibold text-slate-800 mt-0.5">
                     {fmtDate(subscription.current_period_end)}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Status</span>
-                  <p className="text-sm font-semibold text-slate-800 mt-0.5 capitalize">
-                    {subscription.status ? subscription.status.replace(/_/g, " ") : "Active"}
                   </p>
                 </div>
               </div>
@@ -829,8 +818,8 @@ export default function WorkspaceZoikoSubscriptionPage() {
             </div>
 
             {/* Compare plans */}
-            <SectionCard icon={Layers} title="Compare Plans" subtitle="Every plan's limits and features side by side">
-              <ComparePlansTable currentKey={currentCatalogKey} trialLimits={trialLimits} />
+            <SectionCard icon={Layers} title="Compare Plans" subtitle="Limits and features side by side">
+              <ComparePlansTable currentKey={currentCatalogKey} trialLimits={trialLimits} contractTerms={contractTerms} />
             </SectionCard>
 
             {/* Plan limits */}
@@ -838,49 +827,46 @@ export default function WorkspaceZoikoSubscriptionPage() {
               icon={Gauge}
               title="Plan Limits"
               subtitle={
-                limitsSource === "live"
+                isContractPlan ? undefined : limitsSource === "live"
                   ? (trialLimits ? "Your limits during the free trial" : "Live limits for your organization")
                   : limitsSource === "catalog"
                     ? "Standard limits for your plan"
                     : undefined
               }
             >
-              {limitRows.length === 0 ? (
+              {isContractPlan && (
+                <p className="text-sm text-slate-700">
+                  Limits are agreed in your contract. Contact your Zoiko representative to change them.
+                </p>
+              )}
+              {limitRows.length === 0 ? (isContractPlan ? null : (
                 <p className="text-sm text-slate-500">
                   Your plan's limits aren't available right now. Refresh, or contact Zoiko support.
                 </p>
-              ) : (
+              )) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {limitRows.map((r) => (
                     <LimitCard key={r.key} {...r} />
                   ))}
                 </div>
               )}
-              {isContractPlan && (
-                <p className="text-xs text-slate-500">
-                  Enterprise limits are agreed in your order form. Contact your Zoiko representative to change them.
-                </p>
-              )}
             </SectionCard>
 
             {/* Included features */}
             {(featureRows.length > 0 || pricingModels) && (
-              <SectionCard icon={Sparkles} title="Included Features" subtitle="What your plan lets you do">
+              <SectionCard icon={Sparkles} title="Included Features" subtitle={isContractPlan ? "What your contract lets you do" : "What your plan lets you do"}>
                 {featureRows.length > 0 && (
                   <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
                     {featureRows.map((f) => (
                       <li key={f.key} className="flex items-center gap-2.5 text-sm">
-                        {f.enabled === null ? (
-                          <FileSignature className="w-4 h-4 text-slate-400 shrink-0" />
-                        ) : f.enabled ? (
-                          <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                        {f.enabled ? (
+                          <Check className="w-4 h-4 text-emerald-600 shrink-0" role="img" aria-label="Included" />
                         ) : (
-                          <X className="w-4 h-4 text-slate-300 shrink-0" />
+                          <X className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
                         )}
-                        <span className={f.enabled === false ? "text-slate-400" : "text-slate-700"}>
+                        <span className={f.enabled === false ? "text-slate-500" : "text-slate-700"}>
                           {f.label}
-                          {f.enabled === false && <span className="text-xs"> — not on your plan</span>}
-                          {f.enabled === null && <span className="text-xs text-slate-400"> — per contract</span>}
+                          {f.enabled === false && <span className="text-xs"> {isContractPlan ? "(not in your contract)" : "(not on your plan)"}</span>}
                         </span>
                       </li>
                     ))}
@@ -888,7 +874,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
                 )}
                 {pricingModels && (
                   <div className="pt-3 border-t border-slate-100">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
                       Pricing models you can use
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -905,7 +891,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
 
             {/* Other usage meters not covered by the catalog */}
             {otherCounters.length > 0 && (
-              <SectionCard icon={Layers} title="Other Usage Meters" subtitle="Real-time entitlement counters">
+              <SectionCard icon={Layers} title="Other Usage Meters" subtitle="Counted as you use them">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {otherCounters.map((c) => (
                     <LimitCard
@@ -948,7 +934,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
             )}
 
             {/* Invoices & Payments Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className={`grid grid-cols-1 items-start gap-6 ${invoices.length || payments.length ? "lg:grid-cols-2" : ""}`}>
 
               {/* Invoices from Zoiko */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col justify-between">
@@ -958,13 +944,13 @@ export default function WorkspaceZoikoSubscriptionPage() {
                       <Receipt className="w-5 h-5 text-[#1A56DB]" />
                       <h3 className="font-bold text-slate-900 text-base">Invoices from Zoiko</h3>
                     </div>
-                    <span className="text-xs font-semibold text-slate-400">
-                      {invoices.length === 0 ? "No invoices" : `${invoices.length} invoice${invoices.length === 1 ? "" : "s"}`}
-                    </span>
+                    {invoices.length > 0 && (
+                      <span className="text-xs font-semibold text-slate-500">{invoices.length} invoice{invoices.length === 1 ? "" : "s"}</span>
+                    )}
                   </div>
 
                   {invoices.length === 0 ? (
-                    <EmptyState icon={Receipt} title="No invoices yet" hint="Subscription and renewal invoices from Zoiko will appear here." />
+                    <EmptyRow title="No invoices yet." hint="Zoiko's invoices to you will show here." />
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
@@ -1034,7 +1020,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
                                       View
                                     </a>
                                   ) : (
-                                    <span className="text-xs text-slate-400">—</span>
+                                    <span className="text-xs text-slate-500">—</span>
                                   )}
                                 </td>
                               </tr>
@@ -1054,17 +1040,13 @@ export default function WorkspaceZoikoSubscriptionPage() {
                     <Wallet className="w-5 h-5 text-[#1A56DB]" />
                     <h3 className="font-bold text-slate-900 text-base">Payments to Zoiko</h3>
                   </div>
-                  <span className="text-xs font-semibold text-slate-400">
-                    {payments.length === 0 ? "No receipts" : `${payments.length} payment${payments.length === 1 ? "" : "s"}`}
-                  </span>
+                  {payments.length > 0 && (
+                    <span className="text-xs font-semibold text-slate-500">{payments.length} payment{payments.length === 1 ? "" : "s"}</span>
+                  )}
                 </div>
 
                 {payments.length === 0 ? (
-                  <EmptyState
-                    icon={Wallet}
-                    title="No payments yet"
-                    hint="Completed subscription and invoice transactions will display here."
-                  />
+                  <EmptyRow title="No payments yet." hint="What you pay Zoiko will show here." />
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">

@@ -14,6 +14,12 @@ from app.core.time_utils import utc_now_naive
 from app.modules.commercial.enums import CommercialOverrideStatus, EntitlementValueType
 from app.modules.commercial.models import CommercialOverride, EntitlementDefinition, PlanEntitlement
 
+# The features an access check really reads today. The others can be written
+# down, but nothing in the product stops on them yet, so the screen says so.
+CHECKED_FEATURES = frozenset({
+    "billing.recurring.manage", "billing.usage_metering", "collections.dunning", "security.custom_roles",
+})
+
 _SOURCE_BY_LEVEL = {1: "blocked_by_zoiko", 2: "checks_paused", 3: "change", 4: "trial"}
 
 
@@ -78,6 +84,7 @@ def list_contract_features(db: Session, organization_id: int, *, viewer_id: int 
             "key": definition.key,
             "label": ENTITLEMENT_DISPLAY_NAMES.get(definition.key, definition.key),
             "included": bool(resolved.value),
+            "checked": definition.key in CHECKED_FEATURES,
             "source": _SOURCE_BY_LEVEL.get(resolved.source_level, "contract"),
             "change": None if change is None else {
                 "id": change.id,

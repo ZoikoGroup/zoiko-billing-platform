@@ -430,6 +430,7 @@ class ContractFeature(BaseModel):
     key: str
     label: str
     included: bool
+    checked: bool
     source: str
     change: Optional[ContractFeatureChange] = None
 

@@ -12,8 +12,12 @@ const num = (n) => Number(n).toLocaleString("en-US");
  * caps the organization has right now. Where one differs from the plan's own
  * figure it is shown under it, so the table never promises more than the
  * trial allows (BUG-32).
+ *
+ * contractTerms ({ limits, features, pricingModels }, only on a contract) are
+ * what this organization's own contract says, so its column agrees with the
+ * rest of the page (item 350).
  */
-export default function ComparePlansTable({ currentKey = null, trialLimits = null }) {
+export default function ComparePlansTable({ currentKey = null, trialLimits = null, contractTerms = null }) {
   const trialCap = (planKey, metaKey, planValue) => {
     const cap = planKey === currentKey ? trialLimits?.[metaKey] : null;
     return cap != null && cap !== planValue ? cap : null;
@@ -30,7 +34,7 @@ export default function ComparePlansTable({ currentKey = null, trialLimits = nul
       <table className="w-full min-w-[760px] border-collapse text-left">
         <thead>
           <tr>
-            <th scope="col" className="sticky left-0 z-[1] w-[26%] bg-white px-4 pb-4 pt-5 align-bottom text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <th scope="col" className="sticky left-0 z-[1] w-[26%] bg-white px-4 pb-4 pt-5 align-bottom text-xs font-semibold uppercase tracking-wider text-slate-500">
               Compare plans
             </th>
             {PLAN_ORDER.map((k) => {
@@ -47,12 +51,12 @@ export default function ComparePlansTable({ currentKey = null, trialLimits = nul
                       <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" style={{ background: a.from }}>Most popular</span>
                     ) : null}
                   </div>
-                  <p className="mt-1.5 text-base font-bold" style={{ color: a.ink }}>{p.name}</p>
-                  <p className="mt-1 text-2xl font-extrabold tracking-tight text-[#0B192C]">
+                  <p className="plan-ink mt-1.5 text-base font-bold" style={{ color: a.ink }}>{p.name}</p>
+                  <p className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">
                     {p.price != null ? `$${p.price}` : "Custom"}
-                    {p.price != null && <span className="text-xs font-medium text-slate-400"> / mo</span>}
+                    {p.price != null && <span className="text-xs font-medium text-slate-500"> / mo</span>}
                   </p>
-                  <p className="mt-1 text-[11px] font-normal leading-4 text-slate-500">{p.tagline}</p>
+                  <p className="mt-1 text-[11px] font-normal leading-4 text-slate-600">{p.tagline}</p>
                 </th>
               );
             })}
@@ -71,14 +75,14 @@ export default function ComparePlansTable({ currentKey = null, trialLimits = nul
               </th>
               {PLAN_ORDER.map((k) => {
                 const p = PLAN_CATALOG[k];
-                const v = m.key === "users" ? p.maxUsers : p.limits[m.key];
+                const v = (k === currentKey ? contractTerms?.limits?.[m.key] : null) ?? (m.key === "users" ? p.maxUsers : p.limits[m.key]);
                 const cap = trialCap(k, m.key, v);
                 return (
                   <td key={k} className={cell(k)}>
                     {v != null ? (
                       <>{num(v)}{m.key === "audit.search_months" ? " months" : ""}</>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-xs text-slate-500"><FileSignature className="h-3.5 w-3.5" />Per contract</span>
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-600"><FileSignature className="h-3.5 w-3.5" />Per contract</span>
                     )}
                     {cap != null && (
                       <span className="mt-0.5 block text-xs font-medium text-amber-700">{num(cap)} during your trial</span>
@@ -99,15 +103,15 @@ export default function ComparePlansTable({ currentKey = null, trialLimits = nul
               <th scope="row" className="sticky left-0 z-[1] bg-white px-4 py-3 text-sm font-medium text-slate-700">{f.label}</th>
               {PLAN_ORDER.map((k) => {
                 const p = PLAN_CATALOG[k];
-                const on = k === "enterprise" ? null : Boolean(p.features[f.key]);
+                const on = k === "enterprise" ? (k === currentKey ? contractTerms?.features?.[f.key] : null) ?? null : Boolean(p.features[f.key]);
                 return (
                   <td key={k} className={cell(k)}>
                     {on === null ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-slate-500"><FileSignature className="h-3.5 w-3.5" />Per contract</span>
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-600"><FileSignature className="h-3.5 w-3.5" />Per contract</span>
                     ) : on ? (
                       <Check className="mx-auto h-4 w-4 text-emerald-600" aria-label="Included" />
                     ) : (
-                      <Minus className="mx-auto h-4 w-4 text-slate-300" aria-label="Not included" />
+                      <Minus className="mx-auto h-4 w-4 text-slate-500" aria-label="Not included" />
                     )}
                   </td>
                 );
@@ -117,7 +121,7 @@ export default function ComparePlansTable({ currentKey = null, trialLimits = nul
           <tr className="border-t border-slate-100">
             <th scope="row" className="sticky left-0 z-[1] bg-white px-4 py-3 text-sm font-medium text-slate-700">Pricing models</th>
             {PLAN_ORDER.map((k) => {
-              const labels = pricingModelLabels(PLAN_CATALOG[k].pricingModels);
+              const labels = (k === currentKey && contractTerms?.pricingModels) || pricingModelLabels(PLAN_CATALOG[k].pricingModels);
               return (
                 <td key={k} className={`${cell(k)} text-xs`}>
                   {labels ? labels.join(" · ") : "Per contract"}
@@ -132,8 +136,8 @@ export default function ComparePlansTable({ currentKey = null, trialLimits = nul
           You're on a free trial, so the trial limits shown apply for now. The full {PLAN_CATALOG[currentKey].name} limits start when you activate a paid plan.
         </p>
       )}
-      <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] text-slate-400">
-        Prices are shown in USD. Billed monthly; Enterprise limits, features and pricing are agreed in your order form.
+      <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] text-slate-500">
+        These are Zoiko's prices to you, in USD, billed monthly. They are not the currency your customers pay in. Enterprise prices and limits are agreed in a contract.
       </p>
     </div>
   );

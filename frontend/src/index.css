@@ -350,6 +350,16 @@ body {
 .dark .saas-page .bg-blue-50:not([class*="dark:bg-"]) { background: #172554; }
 .dark .saas-page :is(input, select, textarea):not([class*="dark:bg-"]):not([type="checkbox"]):not([type="radio"]) { background: #0f172a; color: #f1f5f9; border-color: #475569; }
 
+/* Item 350: the plan cards and the comparison table on the Zoiko Subscription page (their tints are inline styles). */
+.dark .saas-page [class*="bg-blue-50/"]:not([class*="dark:bg-"]) { background: #172554; }
+.dark .saas-page [class*="bg-amber-50/"]:not([class*="dark:bg-"]) { background: #451a03; }
+.dark .saas-page [class*="bg-red-50/"]:not([class*="dark:bg-"]) { background: #450a0a; }
+.dark .saas-page .text-\[\#1A56DB\] { color: #93c5fd; }
+.dark .saas-page :is(.text-blue-900, .text-blue-950):not([class*="dark:text-"]) { color: #dbeafe; }
+.dark .saas-page .text-red-900:not([class*="dark:text-"]) { color: #fecaca; }
+.dark .saas-page .plan-card-body { background: #0f172a !important; }
+.dark .saas-page .plan-ink { color: #f1f5f9 !important; }
+
 .dark .saas-page .kpi-card { border-color: #334155; }
 .recharts-pie-label-text { fill: #334155; }
 .dark .saas-page .recharts-pie-label-text { fill: #cbd5e1; }

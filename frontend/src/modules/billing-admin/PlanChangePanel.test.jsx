@@ -327,8 +327,8 @@ describe("PlanChangePanel without a subscription", () => {
     expect(within(card).getByText(/\$399\.00/)).toBeInTheDocument();
     expect(within(card).getByText(/USD \/ month/)).toBeInTheDocument();
     const note = screen.getByTestId("plan-currency-note");
-    expect(note).toHaveTextContent("Plan prices are in USD");
-    expect(note).toHaveTextContent("Your organization currency (INR) applies to the invoices you send your customers");
+    expect(note).toHaveTextContent("These are Zoiko's prices to you, charged in USD");
+    expect(note).toHaveTextContent("They do not change the currency your customers pay in (INR)");
   });
 });
 
