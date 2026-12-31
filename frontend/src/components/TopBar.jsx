@@ -28,13 +28,12 @@ const HOME = { org_admin: "/organization-admin/dashboard", billing_admin: "/bill
 
 function CompanyIdentity({ role }) {
   const { name, logo, loading } = useCompany();
-  const shown = name || "Your company";
   return (
-    <Link to={HOME[role] || "/billing"} data-testid="company-identity" aria-label={loading ? "Home" : `${shown}, ${ROLE_LABELS[role] || "member"}. Go to your home page`}
+    <Link to={HOME[role] || "/billing"} data-testid="company-identity" aria-label={loading ? "Home" : `${name}, ${ROLE_LABELS[role] || "member"}. Go to your home page`}
       className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg pr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 sm:gap-3">
-      {loading ? <Skeleton className="h-9 w-9 shrink-0" /> : <CompanyMark name={shown} logo={logo} />}
+      {loading ? <Skeleton className="h-9 w-9 shrink-0" /> : <CompanyMark name={name} logo={logo} />}
       <span className="min-w-0 leading-tight">
-        {loading ? <Skeleton className="h-4 w-20 sm:w-28" /> : <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-50" title={shown}>{shown}</span>}
+        {loading ? <Skeleton className="h-4 w-20 sm:w-28" /> : <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-50" title={name}>{name}</span>}
         <span className="block truncate text-xs text-slate-600 dark:text-slate-300">
           {role === "org_admin" ? <><span className="sm:hidden">Org Admin</span><span className="hidden sm:inline">{ROLE_LABELS[role]}</span></> : ROLE_LABELS[role] || "Member"}
         </span>

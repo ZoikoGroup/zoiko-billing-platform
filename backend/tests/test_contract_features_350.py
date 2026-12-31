@@ -186,6 +186,69 @@ def test_a_trial_of_a_contract_plan_includes_blank_features(db_session):
     assert [g["value"] for g in grants] == [True]
 
 
+CONTRACT_MESSAGE = "Your plan is agreed in a contract. Contact your Zoiko representative to change it."
+
+
+def _standard_plan(db, code):
+    from tests.test_plan_change_orchestration import _plan_with_published_version
+
+    plan, _version = _plan_with_published_version(db, code, price_amount=49)
+    db.commit()
+    return plan
+
+
+@pytest.mark.parametrize("status", ["active", "scheduled_change", "trialing", "suspended"])
+def test_a_contract_customer_cannot_change_plan_from_the_page(db_session, call, status):
+    from app.modules.commercial.enums import CommercialSubscriptionStatus
+    from app.modules.commercial.models import CommercialSubscription, PlatformInvoice, SubscriptionChange
+
+    org = _org(db_session, "LOCKED")
+    target = _standard_plan(db_session, "LOCKTARGET")
+    subscription = db_session.query(CommercialSubscription).one()
+    subscription.status = CommercialSubscriptionStatus(status)
+    if status == "trialing":
+        subscription.trial_ends_at = subscription.created_at + timedelta(days=3650)
+    db_session.commit()
+    plan_id = subscription.commercial_plan_id
+    client = call(_person(db_session, "oa@locked.example", UserRole.ORG_ADMIN, org.id))
+    for path, body in (
+        ("plan-change/preview", {"target_plan_id": target.id}),
+        ("plan-change", {"target_plan_id": target.id}),
+        ("plan-change", {"target_plan_id": target.id, "confirm_immediate": True}),
+        ("trial/convert", {"plan_id": target.id}),
+    ):
+        r = client.post(f"/billing/workspace/{path}", json=body)
+        assert r.status_code == 400 and CONTRACT_MESSAGE in r.text, (path, r.text)
+    db_session.refresh(subscription)
+    assert subscription.commercial_plan_id == plan_id
+    assert db_session.query(SubscriptionChange).count() == db_session.query(PlatformInvoice).count() == 0
+
+
+def test_a_quote_only_plan_counts_as_a_contract_and_a_normal_plan_does_not(db_session, call):
+    from app.modules.commercial.models import CommercialPlan
+
+    target = _standard_plan(db_session, "FREETARGET")
+    normal, quoted = _org(db_session, "FREE", value=True, contracted=False), _org(db_session, "QUOTED", value=True, contracted=False)
+    db_session.query(CommercialPlan).filter(CommercialPlan.plan_code == "QUOTED").one().is_quote_only = True
+    db_session.commit()
+    seen = {}
+    for org in (normal, quoted):
+        client = call(_person(db_session, f"oa{org.id}@free.example", UserRole.ORG_ADMIN, org.id))
+        page = client.get("/billing/workspace/zoiko-subscription").json()["subscription"]
+        r = client.post("/billing/workspace/plan-change/preview", json={"target_plan_id": target.id})
+        seen[org.id] = (page["is_contract"], r.status_code, CONTRACT_MESSAGE in r.text)
+    assert seen == {normal.id: (False, 200, False), quoted.id: (True, 400, True)}
+
+
+def test_the_page_and_the_server_use_the_same_sentence():
+    from pathlib import Path
+
+    from app.modules.commercial.contract_features import CONTRACT_PLAN_CHANGE_MESSAGE
+
+    page = Path(__file__).parents[2] / "frontend/src/modules/billing-admin/PlanChangePanel.jsx"
+    assert CONTRACT_PLAN_CHANGE_MESSAGE == CONTRACT_MESSAGE and CONTRACT_MESSAGE in page.read_text(encoding="utf-8")
+
+
 def test_the_features_marked_as_checked_are_the_ones_the_code_checks():
     import re
     from pathlib import Path

@@ -141,8 +141,8 @@ describe("Stepper and Field", () => {
   it("renders a compact Step X of Y on phones", () => {
     setViewport(true);
     render(<Stepper steps={steps} current={1} />);
-    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
-    expect(screen.getByText("Line items")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 3 · Line items")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Steps done" })).toHaveAttribute("aria-valuenow", "2");
   });
 
   it("keeps the full stepper on desktop", () => {

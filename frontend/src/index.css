@@ -360,6 +360,19 @@ body {
 .dark .saas-page .plan-card-body { background: #0f172a !important; }
 .dark .saas-page .plan-ink { color: #f1f5f9 !important; }
 
+/* Items 359-363: the invoice, quote and contract pages with their product picker and steps. */
+.dark .saas-page :is(.bg-brand-50, .bg-brand-100, [class*="bg-brand-50/"], .bg-blue-100, .bg-indigo-50):not([class*="dark:bg-"]) { background: #172554; }
+.dark .saas-page :is(.text-brand-500, .text-brand-600, .text-brand-700, .text-brand-800, .text-indigo-700):not([class*="dark:text-"]) { color: #93c5fd; }
+.dark .saas-page :is(.border-brand-100, .border-brand-200):not([class*="dark:border-"]) { border-color: #1d4ed8; }
+.dark .saas-page .bg-amber-100:not([class*="dark:bg-"]) { background: #451a03; }
+.dark .saas-page .bg-emerald-100:not([class*="dark:bg-"]) { background: #022c22; }
+.dark .saas-page [class*="bg-white/"]:not([class*="dark:bg-"]) { background: #0f172a; }
+.dark .saas-page .text-gray-700:not([class*="dark:text-"]) { color: #f1f5f9; }
+.dark .saas-page .hover\:bg-slate-50:hover { background: #172033; }
+.dark .saas-page .hover\:bg-slate-100:hover, .dark .saas-page .hover\:bg-slate-200:hover { background: #334155; }
+.dark .saas-page .hover\:bg-brand-50:hover, .dark .saas-page .hover\:bg-brand-100:hover { background: #1e3a8a; }
+.dark .saas-page button:disabled:is(.disabled\:bg-slate-100, .disabled\:bg-slate-200) { background: #1e293b; color: #cbd5e1; }
+
 .dark .saas-page .kpi-card { border-color: #334155; }
 .recharts-pie-label-text { fill: #334155; }
 .dark .saas-page .recharts-pie-label-text { fill: #cbd5e1; }

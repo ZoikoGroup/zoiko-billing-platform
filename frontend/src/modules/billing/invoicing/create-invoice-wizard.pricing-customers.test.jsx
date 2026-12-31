@@ -117,7 +117,7 @@ async function addProducts(term, names) {
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value: term } });
   for (const name of names) {
-    fireEvent.click(await screen.findByRole("option", { name: new RegExp(name, "i") }, { timeout: 2000 }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: new RegExp(name, "i") }, { timeout: 2000 }));
   }
   fireEvent.click(screen.getByRole("button", { name: /add selected/i }));
 }
@@ -163,7 +163,7 @@ describe("Issue A — product line-item pricing", () => {
     const input = screen.getByPlaceholderText(/search products to add/i);
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Web" } });
-    const option = await screen.findByRole("option", { name: /Website Audit/i }, { timeout: 2000 });
+    const option = (await screen.findByRole("checkbox", { name: /Website Audit/i }, { timeout: 2000 })).closest("li");
     expect(option).toHaveTextContent(/1,500\.00/);
     expect(option).not.toHaveTextContent(/\b0\.00/);
     await settle();
