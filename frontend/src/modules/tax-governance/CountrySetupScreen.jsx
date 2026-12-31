@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import SmartReason from "../../components/SmartReason";
 import DateInput from "../../components/DateInput";
 import FullLabelSelect from "../../components/FullLabelSelect";
@@ -1068,7 +1069,7 @@ function OpenRequest({ review, config, company, editable, onDone }) {
             <SmartReason ask={{ action: "request", type: "open_setup", ids: [company?.id] }} value={reason} onPick={setReason} />
           </Field>
           <div className="flex flex-wrap gap-2">
-            <ReasonButton type="submit" variant="primary" loading={busy} reason={reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Send the request</ReasonButton>
+            <ReasonButton type="submit" variant="primary" loading={busy} reason={!reasonReady(reason) ? "Type a reason of at least 10 characters." : null}>Send the request</ReasonButton>
             <Button disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
           </div>
         </form>

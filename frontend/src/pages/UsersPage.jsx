@@ -1,3 +1,4 @@
+import { reasonReady } from "../utils/reasonRules";
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { ArrowRightLeft, KeyRound, Power, RefreshCw, UserPlus, Building2, Mail, MailX, Users as UsersIcon, Trash2, X } from "lucide-react";
 
@@ -83,7 +84,7 @@ function ReasonModal({ open, onClose, title, icon, description, busy, error, sub
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" form="user-action-reason-form" variant="primary" loading={busy} disabled={submitDisabled || reason.trim().length < 3 || (Boolean(confirmText) && !confirmed)}>
+          <Button type="submit" form="user-action-reason-form" variant="primary" loading={busy} disabled={submitDisabled || !reasonReady(reason) || (Boolean(confirmText) && !confirmed)}>
             {submitLabel}
           </Button>
         </>
@@ -102,7 +103,7 @@ function ReasonModal({ open, onClose, title, icon, description, busy, error, sub
           <textarea
             id="user-action-reason"
             required
-            minLength={3}
+            minLength={10}
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}

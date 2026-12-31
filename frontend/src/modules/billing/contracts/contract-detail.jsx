@@ -1,3 +1,4 @@
+import { reasonReady } from "../../../utils/reasonRules";
 import DateInput from "../../../components/DateInput";
 import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback } from "react";
@@ -179,7 +180,7 @@ export default function ContractDetailPage() {
   }
 
   async function handleTerminate() {
-    if (!terminateReason.trim()) return;
+    if (!reasonReady(terminateReason)) return;
     try {
       setActionLoading("terminate");
       setError(null);
@@ -914,7 +915,7 @@ export default function ContractDetailPage() {
           footer={
             <>
               <Button variant="secondary" onClick={() => { setShowTerminateModal(false); setTerminateReason(""); }}>Cancel</Button>
-              <Button variant="destructive" onClick={handleTerminate} disabled={!terminateReason.trim() || isActing("terminate")}>{isActing("terminate") ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />} Terminate</Button>
+              <Button variant="destructive" onClick={handleTerminate} disabled={!reasonReady(terminateReason) || isActing("terminate")}>{isActing("terminate") ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />} Terminate</Button>
             </>
           }
         >

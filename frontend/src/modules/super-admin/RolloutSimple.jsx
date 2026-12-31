@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import { forgetReason } from "../../service/reasonNote";
 import SmartReason from "../../components/SmartReason";
 import { useEffect, useId, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { formatShortDateTime, useStepUp } from "../tax-control-center/shared";
  * Advanced tab: a switch that starts to hold or change something still waits for a second platform administrator. */
 
 const ON = ["enforce", "on"];
-export const REASON_MIN = 5;
+export const REASON_MIN = 10;
 
 /** The switches people change, in plain words and by purpose. Everything else is under Advanced. */
 export const SIMPLE_GROUPS = [
@@ -89,7 +90,7 @@ function WaitingChange({ change, me, canManage, onDone, setNotice, setError }) {
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <input aria-label={`Reason for the decision on ${plain(change)}`} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (needed to reject)" className={`${INPUT} sm:w-72`} />
           <Button size="sm" variant="primary" disabled={busy} onClick={() => run((step) => confirmRolloutChange(change.id, { reason: reason.trim() || undefined, ...step }), "Confirmed. The change is in effect.")}>Confirm</Button>
-          <Button size="sm" disabled={busy || reason.trim().length < 3} onClick={() => run((step) => { forgetReason(); return rejectRolloutChange(change.id, { reason: reason.trim(), ...step }); }, "Request rejected.")}>Reject</Button>
+          <Button size="sm" disabled={busy || !reasonReady(reason)} onClick={() => run((step) => { forgetReason(); return rejectRolloutChange(change.id, { reason: reason.trim(), ...step }); }, "Request rejected.")}>Reject</Button>
           <div className="w-full"><SmartReason label="Suggested reason to confirm" ask={{ staff: true, action: "approve", type: "rollout", ids: [change.id] }} value={reason} onPick={setReason} /></div>
         </div>
       ))}

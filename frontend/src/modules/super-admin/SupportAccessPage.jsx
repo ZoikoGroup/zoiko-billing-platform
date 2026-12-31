@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import {
@@ -467,7 +468,7 @@ function RequestAccessModal({ open, onClose, onRequested, initialOrgCode = "" })
     }
   }
 
-  const ready = selectedOrg && reason.trim() && ticket.trim();
+  const ready = selectedOrg && reasonReady(reason) && ticket.trim();
 
   return (
     <Modal open={open} onClose={onClose} title="Request tenant support access" icon={ShieldAlert} size="md">
@@ -575,7 +576,7 @@ function BreakGlassModal({ open, onClose, onActivated, initialOrgCode = "" }) {
     }
   }
 
-  const ready = selectedOrg && reason.trim() && incidentRef.trim() && acknowledged;
+  const ready = selectedOrg && reasonReady(reason) && incidentRef.trim() && acknowledged;
 
   return (
     <Modal open={open} onClose={onClose} title="Emergency (break-glass) access" icon={AlertOctagon} size="md" closeOnBackdrop={false}>

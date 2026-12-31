@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { UserCheck, Plus, Repeat, Building2, ArrowLeftRight, RefreshCw } from "lucide-react";
 import {
@@ -357,8 +358,8 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
   const handlePlanChange = async (event) => {
     event?.preventDefault();
     if (planChangeSubmitting) return;
-    if (!planChangeForm.new_plan_id || planChangeForm.reason.trim().length < 3) {
-      setPlanChangeError("Pick a target plan and give a reason (at least 3 characters).");
+    if (!planChangeForm.new_plan_id || !reasonReady(planChangeForm.reason)) {
+      setPlanChangeError("Pick a target plan and give a reason (at least 10 characters).");
       return;
     }
     if (Number(planChangeForm.new_plan_id) === planChangeSub.commercial_plan_id) {

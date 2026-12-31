@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import { useRef, useState } from "react";
 import { MailX } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -53,7 +54,7 @@ export default function EmailInUse({ use, onReleased, organizationId }) {
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand that this account can&apos;t be opened again.</label>
           {error ? <p role="alert" className="font-medium text-red-700">{error}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="primary" loading={busy} disabled={reason.trim().length < 3 || !sure} onClick={release}>Release email</Button>
+            <Button size="sm" variant="primary" loading={busy} disabled={!reasonReady(reason) || !sure} onClick={release}>Release email</Button>
             <Button size="sm" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
           </div>
         </div>

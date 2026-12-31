@@ -104,7 +104,7 @@ function ProposeChange({ monitor, onDone }) {
           <GuidedField label="New URL" htmlFor={`${id}-v`} required><input autoComplete="off" id={`${id}-v`} type="url" className={FORM_CONTROL_CLASS} required value={form.value} onChange={set("value")} /></GuidedField>
         )}
         <GuidedField label="Reason" htmlFor={`${id}-why`} required>
-          <textarea autoComplete="off" id={`${id}-why`} className={FORM_CONTROL_CLASS} rows={3} required minLength={3} value={form.reason} onChange={set("reason")} />
+          <textarea autoComplete="off" id={`${id}-why`} className={FORM_CONTROL_CLASS} rows={3} required minLength={10} value={form.reason} onChange={set("reason")} />
           <SmartReason ask={open ? { staff: true, action: "request", type: "monitor_change", ids: [monitor.id], mode: form.action } : null} value={form.reason} onPick={(reason) => setForm((f) => ({ ...f, reason }))} />
         </GuidedField>
       </FormModal>

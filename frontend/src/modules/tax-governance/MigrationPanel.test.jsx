@@ -43,7 +43,7 @@ describe("Migration panel on the Regime screen", () => {
     const ask = await screen.findByRole("button", { name: "Request the move" });
     expect(ask).toHaveAccessibleDescription("Choose an effective date first.");
     await userEvent.type(screen.getByLabelText("Effective date"), "2027-01-01");
-    expect(ask).toHaveAccessibleDescription("Type a reason of at least 5 characters.");
+    expect(ask).toHaveAccessibleDescription("Type a reason of at least 10 characters.");
     await userEvent.type(screen.getByLabelText("Reason"), "Pilot is ready");
     expect(ask).toBeEnabled();
     expect(screen.queryByTestId("disabled-reason")).not.toBeInTheDocument();

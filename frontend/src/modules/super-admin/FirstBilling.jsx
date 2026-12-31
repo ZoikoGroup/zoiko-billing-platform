@@ -5,7 +5,7 @@ import { Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { getFirstPlatformInvoice } from "../../service/commercialService";
 import { formatCurrency } from "../../utils/currency";
 
-export const REASON_MIN = 3;
+export const REASON_MIN = 10;
 
 /** Item 378: what the first platform invoice would be, asked from the server before anybody raises it. Nothing is saved. */
 export function useFirstInvoice({ organizationId, planId, subscriptionId }) {

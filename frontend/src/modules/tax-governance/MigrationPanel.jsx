@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import { forgetReason } from "../../service/reasonNote";
 import SmartReason from "../../components/SmartReason";
 import DateInput from "../../components/DateInput";
@@ -112,7 +113,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
               <div><label htmlFor={`${id}-r`} className="block text-xs font-medium">Reason</label>
                 <input id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
                 <SmartReason ask={{ action: "request", type: "regime_migration", ids: [entity.id], dryRun: Boolean(dry) }} value={reason} onPick={setReason} /></div>
-              <ReasonButton type="submit" size="sm" loading={busy} reason={!(ready.can_request ?? ready.ready) ? 'Fix the items marked "Fix first" first.' : !date ? "Choose an effective date first." : reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Request the move</ReasonButton>
+              <ReasonButton type="submit" size="sm" loading={busy} reason={!(ready.can_request ?? ready.ready) ? 'Fix the items marked "Fix first" first.' : !date ? "Choose an effective date first." : !reasonReady(reason) ? "Type a reason of at least 10 characters." : null}>Request the move</ReasonButton>
             </form>
           )}
         </>
@@ -155,7 +156,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
                 m.rollback.can ? (isAdmin && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <input aria-label="Why roll back this move" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (audited)" className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
-                    <Button size="sm" variant="secondary" disabled={busy || note.trim().length < 5} onClick={() => act(() => rollBackMigration(m.id, note), "Rolled back to legacy tax.")}>Roll back</Button>
+                    <Button size="sm" variant="secondary" disabled={busy || !reasonReady(note)} onClick={() => act(() => rollBackMigration(m.id, note), "Rolled back to legacy tax.")}>Roll back</Button>
                     <div className="w-full"><SmartReason ask={{ action: "roll_back", type: "regime_migration", ids: [m.id] }} value={note} onPick={setNote} /></div>
                   </div>)) : <p className="mt-2 text-xs text-amber-900" role="note">{m.rollback.reason}</p>
               )}

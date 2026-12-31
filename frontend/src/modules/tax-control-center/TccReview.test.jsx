@@ -143,7 +143,7 @@ describe("179: Reject in the review step", () => {
     expect(again.getByText(/^Say what is wrong/)).toBeInTheDocument();
     type(again.getByLabelText(/^Reason/), "Too short".slice(0, 5));
     click(again, "Reject");
-    expect(again.getByText(/at least 10 characters\.$/)).toBeInTheDocument();
+    expect(again.getByRole("button", { name: "Reject" })).toBeDisabled();
     expect(svc.rejectInboxItem).not.toHaveBeenCalled();
     type(again.getByLabelText(/^Reason/), WHY);
     click(again, "Reject");

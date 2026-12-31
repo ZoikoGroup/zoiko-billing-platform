@@ -89,7 +89,7 @@ function ProposeModal({ open, kind, version, onCancel, onDone }) {
         </Field>
       )}
       <Field label="Reason" htmlFor={`${id}-reason`} required>
-        <textarea autoComplete="off" id={`${id}-reason`} className={FORM_CONTROL_CLASS} rows={3} minLength={3} required value={reason}
+        <textarea autoComplete="off" id={`${id}-reason`} className={FORM_CONTROL_CLASS} rows={3} minLength={10} required value={reason}
                   onChange={(e) => setReason(e.target.value)} />
         <SmartReason ask={open ? { staff: true, action: "request", type: `rollback_${kind}`, ids: [version.id] } : null} value={reason} onPick={setReason} />
       </Field>

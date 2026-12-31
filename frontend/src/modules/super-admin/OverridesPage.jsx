@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import SmartReason from "../../components/SmartReason";
 import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -195,7 +196,7 @@ function CreateDraftModal({ open, onClose, organizations, definitions, onCreated
     const errors = {};
     if (!orgId) errors.org = "Choose an organization.";
     if (!definitionId) errors.definition = "Choose an entitlement key.";
-    if (!reason.trim()) errors.reason = "Explain why this organization needs a different value.";
+    if (!reasonReady(reason)) errors.reason = "Explain why this organization needs a different value, in at least 10 characters.";
     let parsed = { value: null };
     if (definition) {
       parsed = parseValueForType(rawValue, definition.value_type);
@@ -299,7 +300,7 @@ function ReasonModal({ open, onClose, title, description, icon, submitLabel, sub
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (busy || !reason.trim()) return;
+    if (busy || !reasonReady(reason)) return;
     setBusy(true);
     setError(null);
     try {
@@ -333,7 +334,7 @@ function ReasonModal({ open, onClose, title, description, icon, submitLabel, sub
         {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
         <div className="flex items-center justify-end gap-2">
           <Button variant="secondary" onClick={handleClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant={submitVariant} loading={busy} disabled={busy || !reason.trim()}>{submitLabel}</Button>
+          <Button type="submit" variant={submitVariant} loading={busy} disabled={busy || !reasonReady(reason)}>{submitLabel}</Button>
         </div>
       </form>
     </Modal>

@@ -2,17 +2,19 @@ import React, { useEffect, useId, useState } from "react";
 
 import { Button, Modal } from "../../components/billing-ui";
 import SmartReason from "../../components/SmartReason";
+import { REASON_MIN } from "../../utils/reasonRules";
 
 /* Zoiko staff (24 Dec 2026): one confirmation dialog for "Deactivate" and "Reject invitation", replacing window.prompt. The reason
  * is kept in the audit log; the server still applies every rule (last holder, maker != checker) and its refusal is shown here. */
 export default function StaffReasonDialog({
-  open, title, description, warning, label = "Reason (kept in the audit log)", minLength = 10, confirmLabel, tone = "danger",
+  open, title, description, warning, label = "Reason (kept in the audit log)", minLength: asked = REASON_MIN, confirmLabel, tone = "danger",
   busy = false, error = null, help = null, onConfirm, onCancel,
 }) {
   const [reason, setReason] = useState("");
   const id = useId();
   useEffect(() => { if (open) setReason(""); }, [open]);
   if (!open) return null;
+  const minLength = Math.max(asked, REASON_MIN);
   const trimmed = reason.trim();
   const short = trimmed.length < minLength;
   return (
