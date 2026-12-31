@@ -24,6 +24,7 @@ from app.modules.commercial.service import CommercialAccountService, CommercialS
 from app.modules.super_admin.router import (
     backfill_commercial_subscription_billing, create_commercial_subscription, preview_first_platform_invoice, set_commercial_subscription_status)
 from tests.conftest import make_customer, make_org_admin, make_organization
+from tests.privacy.conftest import client_for  # noqa: F401
 from tests.test_plan_change_orchestration import _plan_with_published_version
 
 STAFF = SimpleNamespace(id=1, role="super_admin")
@@ -237,3 +238,23 @@ def test_379_zoikos_own_checks_are_for_zoiko_staff(db_session, monkeypatch, role
     if not sees:
         assert not names & settings_router.ZOIKO_ONLY_CHECKS
         assert "smtp" not in report.model_dump_json().lower() and all(c.response_time_ms is None for c in report.components)
+
+
+def test_378_the_page_can_ask_for_the_amount(db_session, client_for):  # noqa: F811
+    """Over HTTP, at the address in commercialService.js: no other route may answer first (/commercial-subscriptions/{organization_id} did)."""
+    import re
+    from pathlib import Path
+
+    from tests.test_rollout_controls import _admin
+
+    js = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "service" / "commercialService.js").read_text(encoding="utf-8")
+    url = re.search(r'getFirstPlatformInvoice.*?api\.get\("([^"]+)"', js, re.S).group(1)
+    plan, _ = _plan_with_published_version(db_session, "ENT378H", price_amount=149)
+    org = make_organization(db_session, code="ORG378H")
+    staff, tenant = _admin(db_session, "p378@zoiko.example"), make_org_admin(db_session, org.id)
+    db_session.commit()
+    ask = {"organization_id": org.id, "plan_id": plan.id}
+    r = client_for(staff).get(url, params=ask)
+    assert r.status_code == 200, r.text
+    assert r.json()["allowed"] is True and float(r.json()["amount"]) == 149
+    assert client_for(tenant).get(url, params=ask).status_code == 403

@@ -3197,7 +3197,7 @@ def create_commercial_subscription(
     )
 
 
-@router.get("/commercial-subscriptions/first-invoice", summary="What the first platform invoice would be, before anybody raises it (item 378). Read only")
+@router.get("/commercial-first-invoice", summary="What the first platform invoice would be, before anybody raises it (item 378). Read only")
 def preview_first_platform_invoice(
     organization_id: int = Query(...),
     plan_id: int = Query(...),

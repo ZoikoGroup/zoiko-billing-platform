@@ -104,7 +104,7 @@ export const setCommercialSubscriptionStatus = (subscriptionId, status, extra = 
 
 // Item 378: {allowed, message, amount, currency, interval} of the first platform invoice. Read only.
 export const getFirstPlatformInvoice = ({ organizationId, planId, subscriptionId }) =>
-  api.get("/api/super-admin/commercial-subscriptions/first-invoice", {
+  api.get("/api/super-admin/commercial-first-invoice", {
     params: { organization_id: organizationId, plan_id: planId, ...(subscriptionId ? { subscription_id: subscriptionId } : {}) },
   });
 
