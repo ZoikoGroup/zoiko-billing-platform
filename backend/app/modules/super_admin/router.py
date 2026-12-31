@@ -74,6 +74,7 @@ from app.modules.super_admin.organization_purge_service import (
     PLATFORM_ORGANIZATION_CODE,
     OrganizationPurgeService,
     count_financial_records,
+    issued_documents_reason,
     describe_financial_records,
 )
 from app.modules.super_admin.models import PrivilegedAccessStatus
@@ -5256,7 +5257,7 @@ def _latest_lifecycle_correlation_id(db: Session, organization_id: int) -> str:
     return row[0] if row else ""
 
 
-def _purge_blocked_reason(org, current_user) -> Optional[str]:
+def _purge_blocked_reason(org, current_user, db: Session) -> Optional[str]:
     """Why this organization can never be purged by this actor, or None."""
     # The platform's own commercial organization anchors Super Admin AI
     # conversations and Plane-2 records; deleting it would break the platform
@@ -5270,7 +5271,7 @@ def _purge_blocked_reason(org, current_user) -> Optional[str]:
     # their own user row mid-request.
     if getattr(current_user, "organization_id", None) == org.id:
         return "You cannot delete the organization your own account belongs to."
-    return None
+    return issued_documents_reason(db, org.id)                # item 358: its issued documents must be kept
 
 
 @router.get("/organizations/{organization_id}/purge-preview", response_model=OrganizationPurgePreview)
@@ -5287,7 +5288,7 @@ def preview_super_admin_organization_purge(
     if org is None:
         raise NotFoundException("Organization", "id")
     counts = count_financial_records(db, org.id)
-    blocked = _purge_blocked_reason(org, current_user)
+    blocked = _purge_blocked_reason(org, current_user, db)
     return OrganizationPurgePreview(
         organization_id=org.id,
         organization_code=org.organization_code,
@@ -5327,7 +5328,7 @@ def purge_super_admin_organization(
     if org is None:
         raise NotFoundException("Organization", "id")
 
-    blocked = _purge_blocked_reason(org, current_user)
+    blocked = _purge_blocked_reason(org, current_user, db)
     if blocked:
         raise BadRequestException(blocked)
 

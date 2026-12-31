@@ -217,3 +217,13 @@ def seed_tenant(db, tag, name, n, currency="USD"):
         ))
     db.commit()
     return org
+
+
+@pytest.fixture(autouse=True)
+def _layout_tests_that_change_the_company_after_issuing(request, monkeypatch):
+    """test_india_documents.py lends itself a UK company, issues, and only then takes its VAT number away to print the Indian
+    layout. An issued document keeps its details since item 358 (31 Dec 2026), so those layout tests read today's."""
+    if request.module.__name__.endswith("test_india_documents"):
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "ISSUED_DOCUMENTS_READ_LIVE", True)

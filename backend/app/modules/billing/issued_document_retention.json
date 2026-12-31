@@ -1,0 +1,7 @@
+{
+  "note": "Database tables whose rows are kept with the issued invoice, credit note or debit note. Entries are only ever added: tests/test_tax_rule_pack_retention.py fails when one that is on main is missing. While an organization has a row in one of these tables, it cannot be deleted (organization_purge_service). No end date is set: how long issued documents must be kept is for the Tax Lead to decide.",
+  "tables": {
+    "document_issuer_snapshots": {"since": "2026-12-31", "keep": "as long as the issued document", "holds": "seller and customer details as issued, encrypted"},
+    "document_logo_files": {"since": "2026-12-31", "keep": "as long as the issued document", "holds": "the logo pictures of issued documents"}
+  }
+}

@@ -5,8 +5,8 @@
   * Billing Settings: printed when the company has no street address or enters its tax by hand, and on a receipt no company is known for.
 
 This compares the default company, the organization's own, with the other two. A further company may be somewhere else, so it is never
-compared. Copying is one click by an Org Admin, one place at a time, each with its own audit row. Issued invoices keep
-their amounts and tax; a PDF is drawn again each time, so it shows the address of that day."""
+compared. Copying is one click by an Org Admin, one place at a time, each with its own audit row. An issued
+invoice keeps the address it was issued with (item 358; Indian companies' documents still show the address of the day)."""
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -81,7 +81,7 @@ def view(db: Session, organization_id: int) -> dict:
     if cfg is not None:
         kept.append((SETTINGS, "Billing Settings", _shape(cfg.address_line1, cfg.address_line2, cfg.city, cfg.state, cfg.postal_code, cfg.country),
                      "Customer invoices print the company's address. A receipt that belongs to no single company prints this one." if governed else
-                     "While you enter tax by hand, customer invoices can print this one, also an issued invoice that is opened again."))
+                     "While you enter tax by hand, customer invoices can print this one."))
     places = []
     for key, label, theirs, used in kept:
         same_country = _same_country(theirs["country"], entity.country_code)

@@ -180,10 +180,10 @@ def test_a_debit_note_without_gst_or_without_an_abn_stays_a_debit_note(v3):  # n
     assert free.tax_amount == 0
     t = pdf_text(v3, free)
     assert f"Debit Note {free.debit_note_number}" in t and "Adjustment Note" not in t
+    v3["au"].primary_tax_id = None                                      # before it is issued: a note keeps its details (item 358)
+    db.commit()
     taxed = GovernedDebitService(db).create(v3["org"].id, v3["maker"].id, inv.id, reason=REASON,
                                             lines=[{"invoice_item_id": inv.items[1].id, "net_amount": "50.00"}])
-    v3["au"].primary_tax_id = None
-    db.commit()
     t = pdf_text(v3, taxed)
     assert "Debit Note" in t and "Adjustment Note" not in t
 

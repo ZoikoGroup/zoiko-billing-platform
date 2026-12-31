@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:5173"
     # Where the public reaches this API. Only needed when it is not the web app's own address: uploaded logos are loaded from it.
     PUBLIC_API_URL: str = ""
+    # Item 358: true = issued invoices, credit notes and debit notes show today's company and customer details again instead of the
+    # ones saved when they were issued (those are still saved). Only for undoing item 358 without a migration.
+    ISSUED_DOCUMENTS_READ_LIVE: bool = False
     MARKETING_SITE_URL: str = "https://zoikobilling.com"
     # Email domain for the temporary tenant logins issued on approved support
     # access. Never receives mail; it only has to be a valid address format.
