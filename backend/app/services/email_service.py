@@ -2915,25 +2915,25 @@ def send_first_invoice_milestone_email(
     organization_id=None,
     db=None,
 ) -> bool:
-    """ZB-ONB-011: Fires once when an organisation sends its first invoice (T1 lifecycle milestone)."""
+    """ZB-ONB-011: once per organisation, when its first invoice is issued (billing/services/first_invoice.py)."""
     from app.config import settings as _settings
 
-    dashboard_url = f"{_settings.FRONTEND_URL.rstrip('/')}/invoices"
+    dashboard_url = f"{_settings.FRONTEND_URL.rstrip('/')}/billing/invoices"
     return send_approval_email(email, "account_notification.html", {
-        "subject": f"Congratulations — {organization_name} just sent its first invoice",
+        "subject": f"Congratulations — {organization_name} just issued its first invoice",
         "preheader": "Your first invoice is out — here's what to watch next.",
         "recipient_first_name": recipient_first_name or "there",
         "organization_name": organization_name,
-        "notification_title": "Your first invoice has been sent 🎉",
+        "notification_title": "Your first invoice is issued 🎉",
         "notification_body": (
-            f"Great news, {recipient_first_name or 'there'}! {organization_name} has just sent its very first invoice. "
+            f"Great news, {recipient_first_name or 'there'}! {organization_name} has just issued its very first invoice. "
             "You can track payment status, send reminders, and manage all your invoices from the Invoices dashboard."
         ),
         "primary_action_url": dashboard_url,
         "primary_action_label": "View invoices",
         "template_id": "ZB-ONB-011",
     }, db=db, organization_id=organization_id, event_name="onboarding.first_invoice_issued",
-        event_id=f"first_invoice:{organization_id}")
+        event_id=f"first_invoice:{organization_id}", async_send=True)      # issuing an invoice never waits for this one
 
 
 # ─────────────────────────────────────────────────────────────────────────────

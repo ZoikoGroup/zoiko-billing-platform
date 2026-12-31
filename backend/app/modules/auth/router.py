@@ -280,9 +280,11 @@ def register(
 ):
     """The same reply, after the same work, whether or not the email has an account (item 316). A Google ticket already proves the
     email, so that sign-up is completed at once."""
-    if data.google_ticket:
-        return service.register_enterprise(db, data, background_tasks=background_tasks)
     from app.modules.auth import signup
+
+    if data.google_ticket:
+        signup.refuse_a_withdrawn_trial(db, data)
+        return service.register_enterprise(db, data, background_tasks=background_tasks)
 
     return signup.start(db, data, background_tasks)
 

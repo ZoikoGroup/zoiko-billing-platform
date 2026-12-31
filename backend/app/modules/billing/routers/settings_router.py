@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.core.dependencies import get_current_user, get_current_billing_admin
+from app.core.dependencies import ROLE_SUPER_ADMIN, _role_value, get_current_user, get_current_billing_admin
 from app.modules.billing.services import BillingAdminService, BillingConfigurationService
 from app.modules.billing.services.exchange_rate_service import ExchangeRateService
 from app.modules.billing.services.validation_service import BillingValidationService
@@ -489,6 +489,17 @@ def get_exchange_rate_diagnostics(
 # ── Billing Health Check ───────────────────────────────────────────────────
 
 
+#: Zoiko's own services. A company sees the checks of its own settings, never these (item 379).
+ZOIKO_ONLY_CHECKS = frozenset({"database", "smtp_configuration", "email_templates"})
+
+
+def own_setup_only(report: BillingHealthCheckResponse) -> BillingHealthCheckResponse:
+    own = [c.model_copy(update={"response_time_ms": None}) for c in report.components if c.name not in ZOIKO_ONLY_CHECKS]
+    seen = {c.status for c in own}
+    worst = next((s for s in ("down", "degraded") if s in seen), "healthy")
+    return report.model_copy(update={"components": own, "overall_status": worst})
+
+
 @router.get(
     "/health",
     response_model=BillingHealthCheckResponse,
@@ -504,6 +515,8 @@ def billing_health_check(
     svc = BillingAdminService(db)
     try:
         result = svc.run_billing_health_check(organization_id=current_user.organization_id, fresh=fresh)
+        if _role_value(current_user) != ROLE_SUPER_ADMIN:
+            result = own_setup_only(result)
         logger.info("GET /billing/settings/health -> 200, status=%s, score=%d", result.overall_status, result.readiness_score)
         return result
     except Exception as e:

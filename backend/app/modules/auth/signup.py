@@ -28,6 +28,7 @@ logger = logging.getLogger("zoiko_billing.auth.signup")
 CHECK_EMAIL = "Check your email to continue."
 BAD_LINK = "This link is not valid or has expired. Register again to get a new one."
 ALREADY = "You already have an account with this email. Sign in, or use Forgot password."
+NO_TRIAL = "The free trial can't be started at the moment. Choose a paid plan, or contact Zoiko support."
 LINK_SECONDS = 24 * 3600
 MAX_LINK = 6000                              # mail programs cut very long links
 
@@ -50,9 +51,19 @@ def read_token(token: str) -> Optional[tuple]:
     return RegisterRequest.model_construct(_fields_set=set(body["form"]), **body["form"]), body["password_hash"]
 
 
+def refuse_a_withdrawn_trial(db: Session, data: RegisterRequest) -> None:
+    """Item 377: no account is created on the promise of a trial that cannot start. Asked before the email is looked at, so the
+    answer is the same for every email."""
+    from app.modules.commercial.service import CommercialSubscriptionService
+
+    if data.start_mode == "trial" and CommercialSubscriptionService(db).trial_is_withdrawn():
+        raise BadRequestException(NO_TRIAL)
+
+
 def start(db: Session, data: RegisterRequest, background_tasks) -> dict:
     from app.modules.auth import service
 
+    refuse_a_withdrawn_trial(db, data)
     token = make_token(data, hash_password(data.password))
     if len(token) > MAX_LINK:
         raise BadRequestException("Some of the details are too long. Shorten the address and try again.")

@@ -10,6 +10,7 @@ from app.core.people import person_label
 from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Query, Request
@@ -3157,7 +3158,10 @@ def create_commercial_subscription(
 
     try:
         svc = CommercialSubscriptionService(db)
-        subscription = svc.create_subscription(account.id, plan, status=data.status)
+        complimentary = getattr(data, "complimentary", False)
+        if data.status == _SubStatus.ACTIVE and not complimentary:
+            svc.assert_invoice_allowed(data.organization_id)                                  # item 378
+        subscription = svc.create_subscription(account.id, plan, status=data.status, complimentary=complimentary)
         if subscription.status == _SubStatus.ACTIVE:
             # Period dates are already stamped; now the first platform invoice
             # (existing platform invoice flow) or the complimentary marker.
@@ -3193,6 +3197,38 @@ def create_commercial_subscription(
     )
 
 
+@router.get("/commercial-first-invoice", summary="What the first platform invoice would be, before anybody raises it (item 378). Read only")
+def preview_first_platform_invoice(
+    organization_id: int = Query(...),
+    plan_id: int = Query(...),
+    subscription_id: Optional[int] = Query(None),
+    current_user=Depends(get_current_super_admin),
+    db: Session = Depends(get_db),
+):
+    """{allowed, message, amount, currency, interval}. amount None: the plan has no price, so no invoice is raised."""
+    from app.core.exceptions import NotFoundException
+    from app.modules.commercial.cache import get_latest_published_version_id
+    from app.modules.commercial.models import CommercialPlan, CommercialSubscription
+    from app.modules.commercial.service import CommercialSubscriptionService
+
+    plan = db.get(CommercialPlan, plan_id)
+    if plan is None:
+        raise NotFoundException("Commercial Plan", "id")
+    svc = CommercialSubscriptionService(db)
+    message = None
+    try:
+        svc.assert_invoice_allowed(organization_id)
+    except ValueError as exc:
+        message = str(exc)
+    row = db.get(CommercialSubscription, subscription_id) if subscription_id else None
+    if row is None:                                                  # never added to the session: only its price is read
+        row = SimpleNamespace(plan=plan, commercial_plan_id=plan.id, catalog_version_id=get_latest_published_version_id(db, plan.id))
+    priced = svc.resolve_price(row)
+    amount, currency, interval = priced if priced is not None else (None, None, None)
+    return {"allowed": message is None, "message": message, "amount": str(amount) if amount is not None else None,
+            "currency": currency or ("USD" if amount is not None else None), "interval": getattr(interval, "value", interval)}
+
+
 @router.post("/commercial-subscriptions/{subscription_id}/backfill-billing", response_model=CommercialSubscriptionResponse)
 def backfill_commercial_subscription_billing(
     subscription_id: int,
@@ -3216,6 +3252,8 @@ def backfill_commercial_subscription_billing(
     if subscription is None:
         raise NotFoundException("Commercial Subscription", "id")
     try:
+        if data.mode == "invoice":
+            CommercialSubscriptionService(db).assert_invoice_allowed(subscription.account.organization_id)          # item 378
         result = CommercialSubscriptionService(db).backfill_missing_billing(
             subscription, mode=data.mode, actor_id=getattr(current_user, "id", None), reason=data.reason,
         )
@@ -3265,6 +3303,11 @@ def set_commercial_subscription_status(
     activating_from = subscription.status
     try:
         svc = CommercialSubscriptionService(db)
+        if data.status == _SubStatus.ACTIVE and activating_from == _SubStatus.PENDING:
+            if getattr(data, "complimentary", False):                 # marked first: the charging gate then knows nothing is charged
+                svc.mark_complimentary(subscription, data.complimentary_reason, getattr(current_user, "id", None))
+            elif not subscription.is_complimentary:
+                svc.assert_invoice_allowed(subscription.account.organization_id)              # item 378
         subscription = svc.transition(subscription, data.status)
         if data.status == _SubStatus.ACTIVE and activating_from == _SubStatus.PENDING:
             # PENDING -> ACTIVE by a Super Admin: period dates (stamped by the

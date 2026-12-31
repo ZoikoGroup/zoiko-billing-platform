@@ -147,7 +147,7 @@ TEMPLATE_REGISTRY: Dict[str, TemplateDefinition] = {
     "ZB-ONB-008": TemplateDefinition("ZB-ONB-008", TemplateTier.T2, "ONB", ['sender_domain_name', 'recipient_first_name'], ActivationState.STUB, 'Billing sender domain verified'),
     "ZB-ONB-009": TemplateDefinition("ZB-ONB-009", TemplateTier.T2, "ONB", ['recipient_first_name'], ActivationState.STUB, 'Data import completed'),
     "ZB-ONB-010": TemplateDefinition("ZB-ONB-010", TemplateTier.T2, "ONB", ['recipient_first_name'], ActivationState.STUB, 'Data import failed'),
-    "ZB-ONB-011": TemplateDefinition("ZB-ONB-011", TemplateTier.T3, "ONB", ['recipient_first_name', 'organization_name'], ActivationState.ACTIVE, 'First invoice issued'),
+    "ZB-ONB-011": TemplateDefinition("ZB-ONB-011", TemplateTier.T2, "ONB", ['recipient_first_name', 'organization_name'], ActivationState.ACTIVE, 'First invoice issued'),
     "ZB-ONB-012": TemplateDefinition("ZB-ONB-012", TemplateTier.T3, "ONB", ['organization_name', 'recipient_first_name'], ActivationState.STUB, 'Core onboarding completed'),
     "ZB-OPS-001": TemplateDefinition("ZB-OPS-001", TemplateTier.T0, "OPS", ['alert_title', 'alert_details'], ActivationState.ACTIVE, 'Transactional delivery degradation'),
     "ZB-OPS-002": TemplateDefinition("ZB-OPS-002", TemplateTier.T0, "OPS", ['recipient_first_name'], ActivationState.STUB, 'Complaint or bounce-rate threshold'),

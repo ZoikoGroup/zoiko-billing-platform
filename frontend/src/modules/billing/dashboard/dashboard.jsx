@@ -138,7 +138,8 @@ function ChartTooltip({ active, payload, label, format }) {
 
 
 export default function ZoikoBillingModule() {
-  const { can: canDo } = useCapabilities();
+  const { can: canDo, role } = useCapabilities();
+  const staff = role === "super_admin";
   // Items 59, 60 and 62 (28 Dec 2026): a Finance Approver decides, and cannot create billing documents (the server refuses it).
   const canCreate = canDo("billing_document.write");
   const seesApprovals = canDo("approvals.view");
@@ -345,7 +346,7 @@ export default function ZoikoBillingModule() {
   // absent, exactly like the other best-effort widgets on this page.
   useEffect(() => {
     let cancelled = false;
-    if (!canDo("settings_health.read")) return undefined;     // roles that cannot read it do not ask
+    if (!staff) return undefined;     // item 379: Zoiko's own system health is for Zoiko staff, no company role asks for it
     queueRef.current.run(() => settingsApi.getHealth(), { priority: PRIORITY_BACKGROUND })
       .then((data) => { if (!cancelled && mountedRef.current) setHealthSummary(data); })
       .catch(() => {});
@@ -623,7 +624,7 @@ export default function ZoikoBillingModule() {
         href: "/billing/payments?status=failed",
       });
     }
-    const unhealthyComponents = healthSummary?.components?.filter((c) => c.status !== "healthy") || [];
+    const unhealthyComponents = staff && healthSummary?.components?.filter((c) => c.status !== "healthy") || [];
     if (unhealthyComponents.length > 0) {
       items.push({
         icon: Activity, tone: "warning", priority: "medium",
@@ -920,7 +921,7 @@ export default function ZoikoBillingModule() {
 
           <QuickActions actions={quickActions} />
 
-          {healthSummary && (
+          {staff && healthSummary && (
             <div className={`rounded-2xl border px-5 py-3 flex flex-wrap items-center gap-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
               healthSummary.overall_status === "healthy" ? "border-emerald-100 bg-emerald-50/70 hover:border-emerald-300"
                 : healthSummary.overall_status === "warning" || healthSummary.overall_status === "degraded" ? "border-amber-100 bg-amber-50/70 hover:border-amber-300"

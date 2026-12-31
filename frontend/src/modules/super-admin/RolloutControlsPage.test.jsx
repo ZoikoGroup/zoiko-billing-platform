@@ -211,7 +211,7 @@ describe("Rollout controls: Simple tab and what waits (items 220 and 233)", () =
     confirmRolloutChange.mockResolvedValue({ state: "applied" });
     renderPage("/super-admin/rollout-controls?change=3");
     const box = await screen.findByTestId("waiting-3");
-    expect(box).toHaveFocus();                                                             // the link in My actions opens it
+    await waitFor(() => expect(box).toHaveFocus());                                                        // the link in My actions opens it
     expect(box).toHaveTextContent("Asked by Pat Admin (pat@example.com)");
     await userEvent.click(within(box).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(confirmRolloutChange).toHaveBeenCalledWith(3, expect.any(Object)));

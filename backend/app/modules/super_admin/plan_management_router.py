@@ -226,7 +226,9 @@ def assign_organization_plan(
             action = "changed"
         else:
             status = S.ACTIVE if data.activation in ("active", "complimentary") else S.PENDING
-            result = svc.create_subscription(account.id, plan, status=status)
+            if data.activation == "active":
+                svc.assert_invoice_allowed(organization_id)                                   # item 378
+            result = svc.create_subscription(account.id, plan, status=status, complimentary=data.activation == "complimentary")
             if result.status == S.ACTIVE:
                 svc.activate_billing(
                     result, actor_id=actor_id,
