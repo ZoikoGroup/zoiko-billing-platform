@@ -7,6 +7,7 @@ import { Button, EmptyState, Field, Skeleton, FORM_CONTROL_CLASS, FormGrid, Form
 import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
+import AddressCopies from "./AddressCopies";
 import CheckedAddress from "./CheckedAddress";
 import { ReadyPanel, useReadyToInvoice } from "./ReadyToInvoice";
 import AddressAssist, { Suggest } from "./AddressAssist";
@@ -351,6 +352,7 @@ export function EntitiesScreen({ user }) {
               </div>
             )}
             <CheckedAddress entity={e} admin={admin} onDone={() => setReload((n) => n + 1)} />
+            {e.is_default && <AddressCopies entityId={e.id} admin={admin} reload={reload} />}
             <DefinitionList rows={[
               ["Country", placeName(e.country_code, e.subdivision_code) || null],
               ["Timezone", e.timezone || <NoTimezone entity={e} admin={admin} busy={busy === `tz-${e.id}`} onUse={saveTimezone} />], ["Primary tax ID", e.tax_id_from_registration ? <span key="t">{e.primary_tax_id} <FromRegistration /></span> : e.primary_tax_id],

@@ -16,6 +16,7 @@ import { phoneInput, phoneProblem } from "../../utils/phone-rules";
 import { checkEmail } from "../../utils/credential-rules";
 import { organizationNameError } from "../../utils/text-validation";
 import { useUnsavedChangesGuard } from "../../components/billing-ui";
+import AddressCopies from "../tax-governance/AddressCopies";
 import EmailDeliveryStatusCard from "../../components/notifications/EmailDeliveryStatusCard";
 import {
   INDUSTRIES, OTHER_OPTION, COUNTRIES, statesFor, currencyOptions, timezoneGroups, timezoneLabel,
@@ -1094,6 +1095,9 @@ export default function OrgAdminOrganizationPage() {
             </div>
           )}
         </div>
+
+        {/* Item 346: the company record or Billing Settings has another address */}
+        <div className="mb-4 empty:hidden"><AddressCopies admin={user?.role === ROLES.ORG_ADMIN} reload={[org.address, org.city, org.postal_code, org.country].join("|")} onDone={() => fetchOrg({ silent: true })} /></div>
 
         <div className="id-card glass rise" style={{ animationDelay: ".1s", overflow: "hidden" }}>
           <div className="id-banner" aria-hidden="true" />
