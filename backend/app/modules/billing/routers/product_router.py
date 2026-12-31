@@ -412,7 +412,7 @@ def list_products(
     search_term: Optional[str] = Query(None),
     category_id: Optional[int] = Query(None),
     product_type: Optional[str] = Query(None),
-    status: Optional[str] = Query(None),
+    status: Optional[str] = Query(None, description="active, inactive, archived, not_archived (active and inactive) or all. Wins over is_active."),
     currency: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(True, description="Filter by active status. Defaults to True for product selector compatibility."),
     sort_by: Optional[str] = Query("name"),

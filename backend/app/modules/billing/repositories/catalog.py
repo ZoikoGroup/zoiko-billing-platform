@@ -248,7 +248,7 @@ class ProductRepository(BaseRepository[Product]):
         if currency:
             filters["currency"] = currency
         filters.pop("search_fields", None)
-        if not status and active_only is False:
+        if status == "not_archived" or (not status and active_only is False):      # active and inactive: the "Catalog" card (item 385)
             return self._paginated_products_query(organization_id, page, per_page, sort_by, sort_order, search_term, filters)
         if status:
             if status == "archived":
@@ -258,8 +258,12 @@ class ProductRepository(BaseRepository[Product]):
                     extra_filter=ProductModel.deleted_at.isnot(None),
                     include_deleted=True,
                 )
-            if status == "inactive":
-                filters["is_active"] = False
+            if status == "inactive":                       # an empty flag counts as inactive, as on the card
+                from app.modules.billing.models import Product as ProductModel
+                return self._paginated_products_query(
+                    organization_id, page, per_page, sort_by, sort_order, search_term, filters,
+                    extra_filter=ProductModel.is_active.isnot(True),
+                )
             elif status == "all":
                 return self._paginated_products_query(
                     organization_id, page, per_page, sort_by, sort_order, search_term, filters,
