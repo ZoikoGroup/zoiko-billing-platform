@@ -64,7 +64,11 @@ describe("Migration panel on the Regime screen", () => {
     expect(await screen.findByTestId("move-waits-for")).toHaveTextContent("Waiting for: Ravi Kumar (Finance Approver)");
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Why cancel it/)).toBeNull();                              // item 390: only after the click
     await userEvent.click(screen.getByRole("button", { name: "Cancel the request" }));
+    expect(screen.getByLabelText(/Why cancel it/)).toHaveFocus();
+    expect(svc.cancelMigration).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm cancel" }));
     await waitFor(() => expect(svc.cancelMigration).toHaveBeenCalledWith(1, "Cancelled by the requester"));
   });
 
@@ -121,8 +125,9 @@ describe("Migration panel on the Regime screen", () => {
     svc.listMigrations.mockResolvedValue({ items: [{ id: 2, status: "APPLIED", effective_date: "2026-12-01", reason: "Earlier", rollback: { can: true } }] });
     svc.rollBackMigration.mockResolvedValue({});
     show({ role: "org_admin" }, { id: 5, tax_regime: "GOVERNED" });
-    await userEvent.type(await screen.findByLabelText(/Why roll back this move/), "Paused by finance");
-    await userEvent.click(screen.getByRole("button", { name: "Roll back" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Roll back" }));
+    await userEvent.type(screen.getByLabelText(/Why roll back this move/), "Paused by finance");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm roll back" }));
     await waitFor(() => expect(svc.rollBackMigration).toHaveBeenCalledWith(2, "Paused by finance"));
   });
 });
