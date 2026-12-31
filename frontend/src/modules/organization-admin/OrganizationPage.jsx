@@ -13,6 +13,7 @@ import { phoneInput, phoneProblem } from "../../utils/phone-rules";
 import { checkEmail } from "../../utils/credential-rules";
 import { organizationNameError } from "../../utils/text-validation";
 import { useUnsavedChangesGuard } from "../../components/billing-ui";
+import AddressCopies from "../tax-governance/AddressCopies";
 import EmailDeliveryStatusCard from "../../components/notifications/EmailDeliveryStatusCard";
 import {
   INDUSTRIES, OTHER_OPTION, COUNTRIES, statesFor, currencyOptions, timezoneGroups, timezoneLabel,
@@ -860,6 +861,9 @@ export default function OrgAdminOrganizationPage() {
           )}
         </div>
 
+        {/* Item 346: the company record or Billing Settings has another address */}
+        <div className="mb-4 empty:hidden"><AddressCopies admin={user?.role === ROLES.ORG_ADMIN} reload={[org.address, org.city, org.postal_code, org.country].join("|")} onDone={() => fetchOrg({ silent: true })} /></div>
+
         <div className="id-card glass">
           <div className="id-body">
             <div className="id-left">
@@ -928,7 +932,7 @@ export default function OrgAdminOrganizationPage() {
                 <h2 className="panel-title">Organization details</h2>
                 <p className="panel-sub">Who you are</p>
               </div>
-              {editCard("name", "organization details")}
+              {editCard("name", "company details")}
             </div>
             <div className="rows">
               <DetailRow label="Organization Name" value={org.name} />

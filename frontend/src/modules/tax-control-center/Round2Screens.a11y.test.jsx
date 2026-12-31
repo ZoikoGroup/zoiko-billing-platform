@@ -152,7 +152,7 @@ describe("axe scan of the Round 2 screens (WCAG 2.2 A/AA rules jsdom can evaluat
   it("Stripe onboarding (restricted, with missing items)", async () => {
     m.stripe.getOnboardingStatus.mockResolvedValue({ state: "ONBOARDING_INCOMPLETE", ...base, missing: ["external_account"], charges_enabled: false, payouts_enabled: false });
     const { container } = render(<StripeOnboardingPage />);
-    await screen.findByText("external_account");
+    await screen.findByText("The bank account your money is paid into");
     await expectNoViolations(container);
   });
 
@@ -354,7 +354,7 @@ describe("open item 3 (screen reader): status changes are announced from live re
   it("Stripe onboarding: the state section is a polite live region so a refreshed status is announced (fixed in R2-13)", async () => {
     m.stripe.getOnboardingStatus.mockResolvedValue({ state: "COMPLETE", ...base, charges_enabled: true, payouts_enabled: true });
     render(<StripeOnboardingPage />);
-    const heading = await screen.findByRole("heading", { name: "Complete" });
+    const heading = await screen.findByRole("heading", { name: "Connected" });
     expect(heading.closest("section")).toHaveAttribute("aria-live", "polite");
   });
 

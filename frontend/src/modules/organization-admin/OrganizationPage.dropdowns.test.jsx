@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
 // Edit Organization drop-downs: industry, country -> state / timezone /
 // currency, currency, timezone and fiscal year; plus unsaved-change guards.
@@ -33,7 +34,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 const openEdit = async () => {
-  render(<OrgAdminOrganizationPage />);
+  render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("button", { name: /edit organization/i }));
   return screen.getByRole("dialog", { name: /edit organization/i });
 };
@@ -114,7 +115,7 @@ describe("unsaved changes", () => {
   });
 
   it("the overview shows readable fiscal year and timezone", async () => {
-    render(<OrgAdminOrganizationPage />);
+    render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
     expect(await screen.findByText("1 April – 31 March")).toBeInTheDocument();
     expect(screen.getByText(/Asia\/Kolkata/)).toBeInTheDocument();
     expect(formatMonthDay("02-29")).toBe("29 February");

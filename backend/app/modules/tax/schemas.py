@@ -111,6 +111,13 @@ class CheckedAddressRequest(BaseModel):
     expected_version: int
 
 
+class AddressCopyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    place: Literal["organization", "billing_settings"]
+    shown: str = Field(..., min_length=1, max_length=800, description="The company's address as the page showed it")
+    current: Optional[str] = Field(None, max_length=1500, description="The address of that place as the page showed it")
+
+
 class SellerLegalEntityListResponse(BaseModel):
     items: List[SellerLegalEntityResponse]
     next_cursor: Optional[str] = None

@@ -1,5 +1,6 @@
 ﻿import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
 // B4-11: typing in Edit Organization lost focus after every character
 // (EditField was declared inside the page body and remounted each render).
@@ -35,7 +36,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 const openEdit = async () => {
-  render(<OrgAdminOrganizationPage />);
+  render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("button", { name: /edit organization/i }));
   return screen.getByRole("dialog", { name: /edit organization/i });
 };
@@ -75,7 +76,7 @@ describe("B4-13 Edit Organization dialog", () => {
 
   it("billing admins get a read-only view (no Edit organization)", async () => {
     m.role.value = "billing_admin";
-    render(<OrgAdminOrganizationPage />);
+    render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
     expect(await screen.findByText("Organization details")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /edit organization/i })).toBeNull();
   });
@@ -84,21 +85,6 @@ describe("B4-13 Edit Organization dialog", () => {
     expect(validateOrgForm({ name: "A", currency: "US" }).currency).toBeTruthy();
     expect(validateOrgForm({ name: "A", currency: "usd" })).toEqual({});
     expect(validateOrgForm({ name: "A", currency: "" })).toEqual({});
-  });
-});
-
-describe("B4-12 Connect Stripe availability", () => {
-  it("Connect is disabled with an explanation when the platform hasn't enabled Connect", async () => {
-    m.status.mockResolvedValue({ connected: false, status: "pending_onboarding", environment: "test", connect_configured: false });
-    render(<OrgAdminOrganizationPage />);
-    expect(await screen.findByText(/Stripe Connect isn't available on this platform yet/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /connect stripe/i })).toBeDisabled();
-    expect(m.onboarding).not.toHaveBeenCalled();
-  });
-
-  it("Connect stays available when configured", async () => {
-    render(<OrgAdminOrganizationPage />);
-    await waitFor(() => expect(screen.getByRole("button", { name: /connect stripe/i })).toBeEnabled());
   });
 });
 
@@ -138,7 +124,7 @@ describe("BUG-24 reloading with unsaved organization changes", () => {
 
 describe("BUG-34 Edit Organization sits above the top bar", () => {
   it("is rendered outside the page's isolated layer, above the top bar's z-50", async () => {
-    const { container } = render(<OrgAdminOrganizationPage />);
+    const { container } = render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: /edit organization/i }));
     const dialog = screen.getByRole("dialog", { name: /edit organization/i });
     expect(container.contains(dialog)).toBe(false);
@@ -209,7 +195,7 @@ describe("BUG-39 organization email", () => {
 describe("item 333: what is missing", () => {
   it("lists each missing detail; a click opens the editor on that field, and an empty value says Not set", async () => {
     m.details.mockResolvedValue({ ...org, email: "hello@example.com" });
-    render(<OrgAdminOrganizationPage />);
+    render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
     const list = await screen.findByRole("list", { name: /details missing/ });
     expect([...list.querySelectorAll("li")].map((l) => l.textContent)).toEqual(expect.arrayContaining(["Phone", "Tax ID"]));
     expect([...list.querySelectorAll("li")].map((l) => l.textContent)).not.toContain("Email");
@@ -223,7 +209,7 @@ describe("item 333: what is missing", () => {
 
   it("someone who can't edit sees the names, without links", async () => {
     m.role.value = "billing_admin";
-    render(<OrgAdminOrganizationPage />);
+    render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
     expect(await screen.findByRole("list", { name: /details missing/ })).toHaveTextContent("Tax ID");
     expect(screen.queryByRole("button", { name: "Tax ID" })).toBeNull();
   });

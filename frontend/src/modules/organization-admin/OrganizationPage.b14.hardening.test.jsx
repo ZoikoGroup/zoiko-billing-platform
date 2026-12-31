@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
 // B14 (/organization-admin/organization): "after clicking Edit Organization
 // I must select a field every time before entering anything", "the edit form
@@ -39,7 +40,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 const openEdit = async () => {
-  render(<OrgAdminOrganizationPage />);
+  render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("button", { name: /edit organization/i }));
   return screen.getByRole("dialog", { name: /edit organization/i });
 };
@@ -84,9 +85,9 @@ describe("B14-B fields", () => {
   });
 
   it("the overview shows the same fields", async () => {
-    render(<OrgAdminOrganizationPage />);
+    render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
     for (const v of ["Acme Holdings Pvt Ltd", "billing@acme.example", "Pune", "27AAAPL1234C1ZV", "U72200MH2020PTC123456"]) {
-      expect(await screen.findByText(v)).toBeInTheDocument();
+      expect(await screen.findAllByText(v)).not.toHaveLength(0);
     }
   });
 });
@@ -150,8 +151,8 @@ describe("B14 save behaviour", () => {
 
   it("billing admins get no edit control", async () => {
     m.role.value = "billing_admin";
-    render(<OrgAdminOrganizationPage />);
-    expect(await screen.findByText("Acme Holdings Pvt Ltd")).toBeInTheDocument();
+    render(<MemoryRouter><OrgAdminOrganizationPage /></MemoryRouter>);
+    expect((await screen.findAllByText("Acme Holdings Pvt Ltd")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /edit organization/i })).toBeNull();
   });
 });

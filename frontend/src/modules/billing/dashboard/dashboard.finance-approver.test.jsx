@@ -104,11 +104,11 @@ describe("item 60", () => {
 });
 
 describe("item 61", () => {
-  it("the collection rate is rounded the same way in the message and on the card", async () => {
+  it("the collection rate has one decimal on its card", async () => {
     await mount();
-    expect(await screen.findByText("Collection rate of 58.6% needs attention")).toBeInTheDocument();
+    await screen.findAllByText(/58\.6%/);
     expect(card("Collection Rate")).toHaveTextContent("58.6%");
-    expect(document.body.textContent).not.toMatch(/59%/);
+    expect(document.body.textContent).not.toMatch(/59%|needs attention/);
   });
 
   it("each card says its period, and an abbreviated amount has the full one on hover and for a screen reader", async () => {

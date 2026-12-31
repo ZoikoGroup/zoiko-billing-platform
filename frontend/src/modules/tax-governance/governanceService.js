@@ -31,6 +31,9 @@ export const updateLegalEntity = (id, body) => api.patch(`${T}/legal-entities/${
 export const applyCheckedName = (id, name) => api.post(`${T}/legal-entities/${id}/use-checked-name`, { name });
 /** Item 342: the normal edit of the company, with a reason. */
 export const applyCheckedAddress = (id, body) => api.post(`${T}/legal-entities/${id}/use-checked-address`, body);
+/** Item 346: where My Organization or Billing Settings has another address than the default company; and copying it to one of them. */
+export const getAddressCopies = () => api.get(`${T}/address-copies`);
+export const copyCompanyAddress = (body) => api.post(`${T}/address-copies`, body);
 export const setDefaultLegalEntity = (id) => api.post(`${T}/legal-entities/${id}/set-default`);
 export const getRegimeEligibility = (id) => api.get(`${T}/legal-entities/${id}/regime-eligibility`);
 export const proposeRegimeChange = (id, body) => api.post(`${T}/legal-entities/${id}/regime`, body);

@@ -7,7 +7,7 @@ import PayoutReconciliationPage from "./PayoutReconciliationPage";
 vi.mock("../../service/stripeReconciliationService", () => ({
   getOnboardingStatus: vi.fn(), startAccountLink: vi.fn(), completeAccountLinkReturn: vi.fn(), listReconciliationMismatches: vi.fn(), getReconciliationOverview: vi.fn(),
 }));
-vi.mock("../../service/billingService", () => ({ stripeConnectApi: { disconnect: vi.fn() } }));
+vi.mock("../../service/billingService", () => ({ stripeConnectApi: { disconnect: vi.fn(), getStatus: vi.fn(async () => ({ connect_configured: true })), getOnboardingUrl: vi.fn() } }));
 vi.mock("../tax-governance/common", () => ({
   useLegalEntities: () => ({ entities: [{ id: 7, legal_name: "Acme Ltd", entity_code: "MAIN" }], error: null }),
 }));
@@ -23,31 +23,31 @@ describe("StripeOnboardingPage", () => {
     svc.getOnboardingStatus.mockResolvedValue({ state: "NOT_CONNECTED", ...base });
     render(<StripeOnboardingPage />);
     expect(await screen.findByRole("heading", { name: "Not connected" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start onboarding" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Connect Stripe" })).toBeEnabled();
   });
 
   it("incomplete: lists the missing items and offers to continue", async () => {
     svc.getOnboardingStatus.mockResolvedValue({ state: "ONBOARDING_INCOMPLETE", ...base, missing: ["external_account", "tos_acceptance.date"], charges_enabled: false, payouts_enabled: false });
     render(<StripeOnboardingPage />);
-    expect(await screen.findByRole("heading", { name: "Onboarding incomplete" })).toBeInTheDocument();
-    expect(screen.getByText("external_account")).toBeInTheDocument();
-    expect(screen.getByText("tos_acceptance.date")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue onboarding" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Not finished yet" })).toBeInTheDocument();
+    expect(screen.getByText("The bank account your money is paid into")).toBeInTheDocument();
+    expect(screen.getByText("Your agreement to Stripe's terms")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue on Stripe" })).toBeInTheDocument();
   });
 
-  it("restricted: shows Stripe's reason", async () => {
+  it("restricted: says what happened and what to do, never Stripe's code (354)", async () => {
     svc.getOnboardingStatus.mockResolvedValue({ state: "RESTRICTED", ...base, disabled_reason: "rejected.fraud", charges_enabled: false, payouts_enabled: false });
     render(<StripeOnboardingPage />);
-    expect(await screen.findByRole("heading", { name: "Restricted" })).toBeInTheDocument();
-    expect(screen.getByText(/rejected\.fraud/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Card payments are stopped" })).toBeInTheDocument();
+    expect(screen.getByText(/Stripe has closed this account/)).toBeInTheDocument();
   });
 
   it("complete: no onboarding button", async () => {
     svc.getOnboardingStatus.mockResolvedValue({ state: "COMPLETE", ...base, charges_enabled: true, payouts_enabled: true });
     render(<StripeOnboardingPage />);
-    expect(await screen.findByRole("heading", { name: "Complete" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /onboarding/i })).toBeNull();
-    expect(screen.getByText(/Charges: enabled\. Payouts: enabled\./)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Connected" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^connect stripe|continue on stripe/i })).toBeNull();
+    expect(screen.getByText(/Card payments: on\. Payouts to your bank: on\./)).toBeInTheDocument();
   });
 
   it("starts onboarding for the chosen seller with a return URL on this page", async () => {
@@ -56,7 +56,7 @@ describe("StripeOnboardingPage", () => {
     const assign = vi.fn();
     Object.defineProperty(window, "location", { value: { ...window.location, assign, origin: "https://app.example.com", pathname: "/organization-admin/stripe-onboarding", search: "" }, writable: true });
     render(<StripeOnboardingPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Start onboarding" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Stripe" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("about:blank#hosted"));
     expect(svc.startAccountLink).toHaveBeenCalledWith({ seller_entity_id: 7, return_url: "https://app.example.com/organization-admin/stripe-onboarding", refresh_url: "https://app.example.com/organization-admin/stripe-onboarding" });
   });
@@ -66,8 +66,39 @@ describe("StripeOnboardingPage", () => {
     svc.completeAccountLinkReturn.mockResolvedValue({});
     svc.getOnboardingStatus.mockResolvedValue({ state: "ACTION_REQUIRED", ...base, missing: ["individual.id_number"] });
     render(<StripeOnboardingPage />);
-    expect(await screen.findByText("individual.id_number")).toBeInTheDocument();
+    expect(await screen.findByText("The identity number of the person responsible")).toBeInTheDocument();
     expect(svc.completeAccountLinkReturn).toHaveBeenCalledWith("abc");
+  });
+});
+
+describe("354: linking an account the company already has (moved here from My Organization)", () => {
+  const open = async (path = "/organization-admin/stripe-onboarding") => {
+    const assign = vi.fn();
+    Object.defineProperty(window, "location", { value: { ...window.location, assign, origin: "https://app.example.com", pathname: path, search: "" }, writable: true });
+    svc.getOnboardingStatus.mockResolvedValue({ state: "NOT_CONNECTED", ...base });
+    render(<StripeOnboardingPage />);
+    return { assign, button: await screen.findByRole("button", { name: "Link an existing account" }) };
+  };
+  beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); });
+  it("goes to Stripe with the one registered callback address and remembers this page", async () => {
+    stripeConnectApi.getOnboardingUrl.mockResolvedValue({ url: "about:blank#oauth" });
+    const { assign, button } = await open();
+    fireEvent.click(button);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("about:blank#oauth"));
+    expect(stripeConnectApi.getOnboardingUrl).toHaveBeenCalledWith("https://app.example.com/billing/payments/stripe-connect/callback");
+    expect(sessionStorage.getItem("zoiko.stripeConnect.returnTo")).toBe("/organization-admin/stripe-onboarding");
+  });
+  it("a refusal is shown on the page", async () => {
+    stripeConnectApi.getOnboardingUrl.mockRejectedValue({ detail: "Stripe Connect is not available yet." });
+    const { button } = await open();
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Stripe Connect is not available yet.");
+  });
+  it("is off, with the reason, when Zoiko has not turned it on", async () => {
+    stripeConnectApi.getStatus.mockResolvedValueOnce({ connect_configured: false });
+    const { button } = await open();
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/isn't available yet/)).toBeInTheDocument();
   });
 });
 
@@ -78,8 +109,8 @@ describe("StripeOnboardingPage: the one merged Stripe screen (R3-7)", () => {
     svc.getOnboardingStatus.mockResolvedValue({ state: "ACTION_REQUIRED", ...base, missing: ["individual.id_number"], charges_enabled: true, payouts_enabled: false });
     render(<StripeOnboardingPage />);
     expect(await screen.findByRole("heading", { name: "Stripe" })).toBeInTheDocument();
-    expect(screen.getByText("individual.id_number")).toBeInTheDocument();
-    expect(screen.getByLabelText("Seller legal entity")).toBeInTheDocument();
+    expect(screen.getByText("The identity number of the person responsible")).toBeInTheDocument();
+    expect(screen.getByLabelText("Company")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh status from Stripe" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Disconnect Stripe account" })).toBeEnabled();
   });

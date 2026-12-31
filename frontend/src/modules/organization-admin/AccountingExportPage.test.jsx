@@ -18,7 +18,7 @@ const TARGETS = {
   ],
 };
 const CONTEXT = {
-  organization: "Acme Ltd", seller: "Acme India Pvt Ltd", destination: "File download", environment: "Production", date_format: "DD-MM-YYYY",
+  organization: "Acme Ltd", seller: "Acme India Pvt Ltd", destination: "File download", date_format: "DD-MM-YYYY",
   data_as_of: "2026-12-14T10:00:00+00:00", default_seller_id: 1,
   sellers: [{ id: 1, entity_code: "MAIN", legal_name: "Acme India Pvt Ltd", country_code: "IN", is_default: true },
             { id: 2, entity_code: "UK", legal_name: "Acme UK Ltd", country_code: "GB", is_default: false }],
@@ -63,23 +63,33 @@ describe("AccountingExportPage", () => {
     expect(screen.queryByRole("table", { name: "ZoikoSuite runs" })).toBeNull();   // no runs: no run table
   });
 
-  it("shows Production, File download and the primary seller; never 'Not recorded'", async () => {
+  it("shows the seller once, in the form, and no environment to a company (357)", async () => {
     render(<AccountingExportPage />);
     await loaded();
     const ctx = screen.getByLabelText("Export context");
-    expect(within(ctx).getByText("Production")).toBeInTheDocument();
     expect(within(ctx).getByText("File download")).toBeInTheDocument();
-    expect(within(ctx).getByText("Acme India Pvt Ltd (IN)")).toBeInTheDocument();
+    expect(within(ctx).queryByText(/Acme India/)).toBeNull();
+    expect(screen.queryByText("Environment")).toBeNull();
     expect(screen.queryByText("Not recorded")).toBeNull();
   });
 
-  it("falls back to Production and File download when an older server sends no context", async () => {
-    svc.getExportContext.mockResolvedValue({ organization: "Acme Ltd" });
+  it("Zoiko staff still see the environment, which only they are sent", async () => {
+    svc.getExportContext.mockResolvedValue({ ...CONTEXT, environment: "Production" });
     render(<AccountingExportPage />);
     await loaded();
-    const ctx = screen.getByLabelText("Export context");
-    expect(within(ctx).getByText("Production")).toBeInTheDocument();
-    expect(within(ctx).getByText("File download")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Export context")).getByText("Production")).toBeInTheDocument();
+  });
+
+  it("a quick period fills both dates; until then the button says why it is off", async () => {
+    render(<AccountingExportPage />);
+    await loaded();
+    const button = screen.getByRole("button", { name: /download csv \+ json package/i });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(/period|date/i);
+    fireEvent.click(screen.getByRole("button", { name: "Last month" }));
+    expect(screen.getByLabelText("From")).not.toHaveValue("");
+    expect(screen.getByLabelText("To")).not.toHaveValue("");
+    expect(button).toBeEnabled();
   });
 
   it("the Seller dropdown lists the organization's seller entities, primary first selected, and exports for the chosen one", async () => {

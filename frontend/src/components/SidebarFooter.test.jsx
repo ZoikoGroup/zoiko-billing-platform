@@ -54,7 +54,7 @@ describe("SidebarFooter", () => {
     expect(within(footer).getByText("Asha Rao")).toBeInTheDocument();
     expect(within(footer).getByText("Organization Admin")).toBeInTheDocument();
     expect(within(footer).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
-    expect(within(footer).getByAltText("Zoiko Billing")).toBeInTheDocument();
+    expect(within(footer).queryByRole("img")).toBeNull();                 // the logo is once, at the top (356)
     expect(footer).toHaveTextContent(/Powered by/i);
   });
 
@@ -69,16 +69,15 @@ describe("SidebarFooter", () => {
     expect(within(footer).getByRole("button", { name: "Sign out" })).toHaveTextContent("");
   });
 
-  it("BUG-27: on phones the user and Sign out share a row and the repeated logos are hidden", () => {
+  it("the user and Sign out share a row, and the Zoiko logo is shown once in the whole sidebar (BUG-27, 356)", () => {
     setRole("org_admin");
     renderAt(<SidebarContent role="org_admin" onNavigate={vi.fn()} />);
     const footer = screen.getByTestId("sidebar-footer");
-    const signOut = within(footer).getByRole("button", { name: "Sign out" });
-    expect(signOut.parentElement).toHaveClass("max-lg:flex");
-    expect(signOut.parentElement).toContainElement(within(footer).getByText("Asha Rao"));
-    expect(within(footer).getByAltText("Zoiko Billing")).toHaveClass("max-lg:hidden");
-    const top = screen.getAllByAltText("Zoiko Billing").find((img) => !footer.contains(img));
-    expect(top.closest("a")).toHaveClass("hidden", "lg:inline-flex");
+    const row = within(footer).getByRole("button", { name: "Sign out" }).parentElement;
+    expect(row).toHaveClass("flex");
+    expect(row).toContainElement(within(footer).getByText("Asha Rao"));
+    expect(screen.getAllByAltText("Zoiko Billing")).toHaveLength(1);
+    expect(footer).not.toContainElement(screen.getByAltText("Zoiko Billing"));
   });
 
   it("Sign out logs out and goes to the login page", () => {
