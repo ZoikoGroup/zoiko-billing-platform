@@ -49,6 +49,7 @@ def test_275_the_invoice_the_adjustment_note_and_the_email(v3, issued, monkeypat
     from app.modules.tax.governed_credit_service import GovernedCreditService
 
     db, org = v3["db"], v3["org"].id
+    monkeypatch.setattr("app.config.settings.ISSUED_DOCUMENTS_READ_LIVE", True)     # the address is typed after the issue (item 358)
     monkeypatch.setattr(pa, "TIDY_FROM", date(2026, 1, 1))              # so that a document made today is a new one
     _type_it_twice(v3)
     cfg = BillingConfigurationService(db).get_configuration(org)

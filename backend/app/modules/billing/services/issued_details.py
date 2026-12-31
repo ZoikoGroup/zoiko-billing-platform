@@ -197,6 +197,14 @@ def registered_tax_id(db: Optional[Session], organization_id: Optional[int], row
 
 # ── saving ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _settings_of(db: Session, organization_id: int):
+    """Billing Settings without a commit: get_configuration() commits when it makes an organization's first ones, and that would store
+    the new status before the details are saved."""
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+
+    return BillingConfigurationService(db).seed_billing_configuration(organization_id)
+
+
 def _freeze(row, fields) -> dict:
     return {f: getattr(v := getattr(row, f, None), "value", v) for f in fields}
 
@@ -259,9 +267,8 @@ def _picture(db: Session, organization_id: int, url: Optional[str]):
 def logos(db: Session, organization_id: int) -> dict:
     """Both logos of today. A linked one is fetched here (at most 5 seconds), so a caller that is about to lock something others
     wait for can do this first."""
-    from app.modules.billing.services.settings_service import BillingConfigurationService
 
-    settings_ = BillingConfigurationService(db).get_configuration(organization_id)
+    settings_ = _settings_of(db, organization_id)
     printed, company = settings_.invoice_logo_url or settings_.logo_url, settings_.logo_url
     first = _picture(db, organization_id, printed)
     return {"document": first, "company": first if company == printed else _picture(db, organization_id, company),
@@ -274,13 +281,12 @@ def take(db: Session, document, pictures: Optional[dict] = None) -> Issued:
     from app.modules.billing.document_snapshot_models import DocumentIssuerSnapshot
     from app.modules.billing.models import BillingCustomer
     from app.modules.billing.services import au_gst_document as au
-    from app.modules.billing.services.settings_service import BillingConfigurationService
     from app.modules.billing.services.uk_vat_document import _entity
     from app.modules.organizations.models import Organization
 
     drop(document)
     organization_id = document.organization_id
-    settings_ = BillingConfigurationService(db).get_configuration(organization_id)
+    settings_ = _settings_of(db, organization_id)
     pictures = pictures or logos(db, organization_id)
     entity = _entity(db, organization_id, document, live=True)
     org = db.query(Organization.organization_name, Organization.display_name, Organization.tax_no).filter(Organization.id == organization_id).first()
