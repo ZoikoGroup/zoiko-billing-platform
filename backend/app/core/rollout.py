@@ -12,7 +12,8 @@ enforcing mode ("enforce" / "on") is a request that a SECOND platform administra
 (back to audit or off) takes effect at once, so an emergency never waits for a second person. Every change is audited.
 
 Reads are cached in the process for a short time (CACHE_TTL_SECONDS), so a change reaches every worker within that time
-without a restart. A failure to read the database never changes a mode: it falls back to steps 3 and 4.
+without a restart. A failure to read the database never loosens a rule (item 384): the last known values stay in use for
+LAST_KNOWN_SECONDS, then each switch takes its strict side (WHEN_UNKNOWN). It never falls back to steps 3 and 4.
 """
 from __future__ import annotations
 
@@ -24,12 +25,18 @@ from typing import Optional
 from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException, NotFoundException
+from app.core.exceptions import (
+    BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException,
+)
 from app.database import Base
 
 logger = logging.getLogger(__name__)
 
 CACHE_TTL_SECONDS = 10
+#: Item 384 (a). After a failed read the last known switches stay in use this long; older than that they are unknown.
+LAST_KNOWN_SECONDS = 300
+#: How long after a failed read the next one is tried.
+RETRY_SECONDS = 5
 CHANGE_EXPIRY_DAYS = 7
 ENFORCING = {"enforce", "on"}
 LOOSENING_ORDER = {"off": 0, "audit": 1, "on": 2, "enforce": 2}
@@ -160,6 +167,24 @@ def _build_registry() -> dict:
 
 REGISTRY: dict = _build_registry()
 
+#: Item 384 (a): what a switch counts as when it can't be read and no recent value is known. Always the strict side, never the
+#: default. BUSY = no side is safe (it changes an amount or a financial record), so the request answers 503 and is tried again.
+#: Every registry key must be listed (tests/test_rollout_fail_closed_384.py).
+BUSY = "busy"
+WHEN_UNKNOWN: dict[str, str] = {
+    **{key: "enforce" for key in (*_ROLE_ACTIONS, *_APPROVAL_ACTIONS)},
+    "tenant_period_close": "enforce",                   # a closed period stays closed
+    "approval_threshold.apply": "off",                  # "enforce" SKIPS an approval, so off is the strict side
+    **{POLICY_APPROVAL + code: "off" for code in ("GB", "AU")},    # "on" approves without a person
+    "tenant_regime_migration": "off",                   # the move to governed tax stays shut
+    "ops_baseline.alerts": "off",                       # operations emails only
+    "billing.discount_before_tax": BUSY,
+    "billing.contract_subscription_lines": BUSY,
+    "zoikosuite.outbox_recording": BUSY,
+    "zoikosuite.allocation_effects": BUSY,
+    **{key: BUSY for key in INDIA_FLAGS},               # these screens read the database directly (effective)
+}
+
 
 def certification_flags() -> list[str]:
     from app.modules.tax.certification_models import CapabilityFlag
@@ -187,7 +212,7 @@ def ensure_registry(db: Session) -> None:
 
 
 # ── resolution (cached) ─────────────────────────────────────────────────────────────────────────────────────────
-_cache: dict = {"at": 0.0, "rows": None}
+_cache: dict = {"at": float("-inf"), "rows": None, "loaded_at": 0.0}     # at = when to count the TTL from; loaded_at = the last good read
 
 
 def session_factory():
@@ -197,31 +222,46 @@ def session_factory():
 
 
 def invalidate() -> None:
-    _cache["at"], _cache["rows"] = 0.0, None
+    """The next read goes to the database. The last known switches are kept, in case that read fails."""
+    _cache["at"] = float("-inf")
 
 
-def _rows() -> dict:
+def _rows() -> Optional[dict]:
+    """The stored switches, or None when they are unknown: the read failed and nothing was read in the last LAST_KNOWN_SECONDS."""
     now = time.monotonic()
-    if _cache["rows"] is not None and now - _cache["at"] < CACHE_TTL_SECONDS:
+    if now - _cache["at"] < CACHE_TTL_SECONDS:
         return _cache["rows"]
-    rows: dict = {}
     try:
         db = session_factory()
         try:
-            for s in db.query(RolloutSetting).all():
-                rows[(s.flag_key, s.organization_id)] = s.mode
+            rows = {(s.flag_key, s.organization_id): s.mode for s in db.query(RolloutSetting).all()}
         finally:
             db.close()
-    except Exception:                 # a missing table or a database error must never change a mode
-        logger.warning("[ROLLOUT] could not read rollout_settings; using the environment and code defaults", exc_info=True)
-        rows = {}
-    _cache["at"], _cache["rows"] = now, rows
+    except Exception:                 # a missing table or a database error must never loosen a rule: never the defaults
+        now = time.monotonic()        # the failed read may itself have waited for a connection
+        age = now - _cache["loaded_at"]
+        if _cache["rows"] is not None and age > LAST_KNOWN_SECONDS:
+            _cache["rows"] = None
+        if _cache["rows"] is None:
+            logger.error("[ROLLOUT] could not read rollout_settings and no recent values are known; the strict side applies", exc_info=True)
+        else:
+            logger.error("[ROLLOUT] could not read rollout_settings; the last known values stay in use (%.0f s old)", age, exc_info=True)
+        _cache["at"] = now - CACHE_TTL_SECONDS + RETRY_SECONDS
+        return _cache["rows"]
+    now = time.monotonic()
+    _cache["at"], _cache["loaded_at"], _cache["rows"] = now, now, rows
     return rows
 
 
 def stored_mode(key: str, organization_id: Optional[int] = None) -> Optional[str]:
-    """Steps 1 and 2: the tenant override, else the global database mode. None when nothing is stored."""
+    """Steps 1 and 2: the tenant override, else the global database mode. None when nothing is stored. When the switches are
+    unknown it is the strict side (WHEN_UNKNOWN), and a switch without one raises 503: a guess could loosen a rule or bill wrongly."""
     rows = _rows()
+    if rows is None:
+        mode = WHEN_UNKNOWN.get(key, BUSY)
+        if mode == BUSY:
+            raise ServiceUnavailableException("Your settings can't be read right now, so nothing was changed. Please try again in a moment.")
+        return mode
     if organization_id is not None and (key, organization_id) in rows:
         return rows[(key, organization_id)]
     return rows.get((key, None))

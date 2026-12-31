@@ -10,12 +10,13 @@ logger = logging.getLogger(__name__)
 
 
 def recording_is_on_anywhere(db) -> bool:
-    """True when the environment flag is on, a global database mode is on, or any tenant override is on."""
+    """True when the environment flag is on, a global database mode is on, or any tenant override is on.
+    When the switches can't be read this run is skipped: the rows wait in the outbox for the next one."""
     from app.core import rollout
 
     if settings.ZOIKOSUITE_OUTBOX_RECORDING:
         return True
-    return any(mode == "on" for (key, _org), mode in rollout._rows().items() if key == "zoikosuite.outbox_recording")
+    return any(mode == "on" for (key, _org), mode in (rollout._rows() or {}).items() if key == "zoikosuite.outbox_recording")
 
 
 def run_outbox_delivery_job() -> dict:
