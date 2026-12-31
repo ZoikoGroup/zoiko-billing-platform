@@ -29,6 +29,7 @@ import {
 } from "./governanceService";
 import CountrySummary, { OtherCountries, doneText, waitingText } from "./CountrySummary";
 import MigrationPanel from "./MigrationPanel";
+import { BulkCodeBar, TickBox, useTicks, whyNotSend } from "./bulkTaxCodes";
 import { HSN_SAC_MESSAGES, checkHsnSac } from "./indiaGst";
 import { CHECK_DAY_WARNING, EFFECTIVE_DATE_HINT, effectiveDateLabel, looksLikeCheckDay } from "./registrationDate";
 import { applyOldCountry } from "./smartHelpService";
@@ -402,7 +403,7 @@ export function CountrySetupScreen({ user }) {
             <>
               <RegistrationStep id={id} data={data} country={country} entityId={entityId} editable={admin} onDone={refresh} />
               <SaleTypesStep id={id} data={data} country={country} entityId={entityId} editable={admin} onDone={refresh} />
-              <ProductsStep key={`p-${entityId}`} id={id} step={steps.products} currency={data.config.currency} needsSac={!!data.config.needs_sac} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} editable={editable} onDone={refresh} />
+              <ProductsStep key={`p-${entityId}`} id={id} step={steps.products} currency={data.config.currency} needsSac={!!data.config.needs_sac} entityId={entityId} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} editable={editable} onDone={refresh} />
               <CustomersStep key={`c-${entityId}`} id={id} step={steps.customers} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} country={country} config={data.config} entityId={entityId} towns={data.known_towns} editable={editable} onDone={refresh} />
               <ReviewStep id={id} data={data} user={user} editable={admin} onDone={refresh} />
             </>
@@ -714,11 +715,12 @@ function OthersToggle({ noun, step, open, onToggle, tax }) {
 const BILLED_BY = { other: "Billed by another company", none: "Not billed yet" };
 const rowsOf = (step, all) => (all ? [...step.items, ...(step.others?.items || [])] : step.items);
 
-function ProductsStep({ id, step, tax, currency, needsSac, editable, onDone }) {
+function ProductsStep({ id, step, tax, currency, needsSac, entityId, editable, onDone }) {
   const [all, setAll] = useState(false);
   // Item 217: this company's own products first, then the ones in its currency nobody sells yet; the rest on request.
   const likely = (step.others?.items || []).filter((i) => i.billed_by === "none" && currency && i.currency === currency);
-  const rows = all ? rowsOf(step, true) : [...step.items, ...likely];
+  const usual = [...step.items, ...likely];
+  const rows = all ? rowsOf(step, true) : usual;
   const [codes, setCodes] = useState([]);
   const [choice, setChoice] = useState({});
   const [sacs, setSacs] = useState({});                      // India: the service code of each product
@@ -735,17 +737,26 @@ function ProductsStep({ id, step, tax, currency, needsSac, editable, onDone }) {
   const sac = (i) => (sacs[i.product_id] || "").trim();
   const isService = (i) => codes.find((c) => String(c.tax_code_id) === chosen(i))?.supply_category !== "GOODS";
   const sacBad = (i) => needsSac && sac(i) && checkHsnSac(sac(i), isService(i));
-  const ready = missing.filter((i) => chosen(i) && (!needsSac || (sac(i) && !sacBad(i))));
+  const isReady = (i) => Boolean(chosen(i) && (!needsSac || (sac(i) && !sacBad(i))));
+  // Item 388: the ticked products are sent, or else every one listed here. One that was opened with "Show all" goes along only with a code.
+  const { ticked, isTicked, tick, tickAll } = useTicks(missing);
+  const toSend = ticked.length ? ticked : missing.filter((i) => chosen(i) || usual.some((u) => u.product_id === i.product_id));
+  const coded = toSend.filter(isReady).length;
   const send = async () => {
     setBusy(true); setError(null);
-    const items = ready.map((i) => ({ product_id: i.product_id, tax_code_id: Number(chosen(i)), ...(needsSac ? { hsn_sac_code: sac(i) } : {}) }));
+    const items = toSend.map((i) => ({ product_id: i.product_id, tax_code_id: Number(chosen(i)), ...(needsSac ? { hsn_sac_code: sac(i) } : {}) }));
     try {
-      const r = await proposeSetupProducts(items);
+      const r = await proposeSetupProducts(items, entityId);
       const name = Object.fromEntries(rows.map((i) => [i.product_id, i.name]));
-      setResults(r.items.map((x) => ({ ...x, name: name[x.product_id] }))); setChoice({}); setSacs({}); onDone();
+      setResults(r.items.map((x) => ({ ...x, name: name[x.product_id] })));
+      const done = new Set(r.items.filter((x) => x.result !== "error").map((x) => String(x.product_id)));      // one that failed keeps what was chosen
+      const keep = (all_) => Object.fromEntries(Object.entries(all_).filter(([k]) => !done.has(k)));
+      setChoice(keep); setSacs(keep); tickAll(false); onDone();
     } catch (e) { setError(describeError(e, "The tax codes could not be sent.")); }
     finally { setBusy(false); }
   };
+  const picking = editable && missing.length > 1;
+  const sentNow = (results || []).filter((r) => r.result === "created").length;
   const sent = step.items.filter((i) => i.state === "waiting").length, need = Math.max(step.missing - sent, 0);
   return (
     <Step n={5} id={id} title="Products" done={step.done} waiting={!step.done && step.missing > 0 && !step.items.some((i) => i.state === "missing")}
@@ -757,15 +768,22 @@ function ProductsStep({ id, step, tax, currency, needsSac, editable, onDone }) {
       {editable && suggested.length > 1 && (
         <Button size="sm" variant="secondary" onClick={() => take(suggested)}>Use the {suggested.length} suggested tax codes</Button>
       )}
+      {editable && missing.length > 1 && codes.length > 0 && (
+        <BulkCodeBar rows={missing} ticked={ticked} codes={codes} chosen={chosen} onClear={() => tickAll(false)}
+          onSet={(list, code) => setChoice((c) => ({ ...c, ...Object.fromEntries(list.map((i) => [i.product_id, code])) }))} />
+      )}
       <OthersToggle noun="products" step={step} open={all} onToggle={() => setAll((v) => !v)} tax={tax} />
       {rows.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">Products without an approved tax code</caption>
-            <thead><tr className="text-left"><th scope="col" className="py-2 pr-3">Product</th><th scope="col" className="py-2 pr-3">Tax code</th>{needsSac && <th scope="col" className="py-2">SAC</th>}</tr></thead>
+            <thead><tr className="text-left">
+              {picking && <th scope="col" className="w-11 pr-2"><TickBox label="Select all products" checked={ticked.length === missing.length} some={ticked.length > 0} onChange={(on) => tickAll(on)} /></th>}
+              <th scope="col" className="py-2 pr-3">Product</th><th scope="col" className="py-2 pr-3">Tax code</th>{needsSac && <th scope="col" className="py-2">SAC</th>}</tr></thead>
             <tbody>
               {rows.map((p) => (
                 <tr key={p.product_id} className="border-t border-slate-200">
+                  {picking && <td className="pr-2 align-middle">{p.state === "missing" ? <TickBox label={`Select ${p.name}`} checked={isTicked(p)} onChange={(on, range) => tick(p, on, range)} /> : null}</td>}
                   <td className="py-2 pr-3">{p.name}{p.code ? <span className={`block text-xs ${MUTED}`}>{p.code}</span> : null}
                     {p.billed_by ? <span className="block text-xs font-medium text-slate-700">{BILLED_BY[p.billed_by]}</span> : null}
                     {p.currency && currency && p.currency !== currency ? <span className="block text-xs text-slate-600">Priced in {p.currency}</span> : null}</td>
@@ -796,10 +814,15 @@ function ProductsStep({ id, step, tax, currency, needsSac, editable, onDone }) {
         </div>
       )}
       {editable && missing.length > 0 && (
-        <ReasonButton onClick={send} loading={busy} reason={ready.length ? null : needsSac ? "Choose a tax code and type the SAC for at least one product first." : "Choose a tax code for at least one product first."}>Send tax codes for approval</ReasonButton>
+        <div className="space-y-2">
+          {toSend.length > 1 && <p className="text-sm font-medium text-slate-800" data-testid="code-count">{coded} of {toSend.length}{ticked.length ? " selected" : ""} products have a tax code{needsSac ? " and SAC" : ""}</p>}
+          <ReasonButton onClick={send} loading={busy} reason={whyNotSend(toSend, isReady, needsSac, ticked.length > 0)}>
+            {ticked.length ? `Send ${ticked.length} selected for approval` : "Send tax codes for approval"}</ReasonButton>
+        </div>
       )}
       <InlineError message={error} />
-      <Result items={results} label="Product" />
+      {sentNow > 1 && <p role="status" className="text-sm font-medium text-emerald-900">{sentNow} tax codes were sent as one request. Your Finance Approver decides them.</p>}
+      <Result items={sentNow > 1 ? results.filter((r) => r.result !== "created") : results} label="Product" />
     </Step>
   );
 }

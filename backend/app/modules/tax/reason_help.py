@@ -111,6 +111,15 @@ def _item_facts(db: Session, organization_id: int, item: dict) -> str:
     return ", ".join(out)
 
 
+def _chosen_lines(item: dict, lines: set) -> dict:
+    """The same request with only the ticked products (item 389), so the reason never says more than what is decided."""
+    chosen = [x for x in item["lines"] if x["id"] in lines]
+    if not chosen or len(chosen) == len(item["lines"]):
+        return item
+    return {**item, "title": f"Tax codes for {len(chosen)} of {_n(len(item['lines']), 'product')}",
+            "diff": [{"field": x["product"], "old": x["old"], "new": x["new"]} for x in chosen]}
+
+
 def _number_check(db: Session, item: dict) -> Optional[str]:
     """Item 341: the request IS a check of a tax number, so the reason says what the check showed and whether it fits the company."""
     from app.modules.tax import number_check
@@ -156,10 +165,12 @@ ONLY_RECENT = ("request:credit_note", "request:debit_note", "request:refund", "r
 
 
 def for_tenant(db: Session, organization_id: int, user, action: str, type_: str, ids: list, *, dry_run: bool = False,
-               mode: Optional[str] = None, flag: Optional[str] = None) -> dict:
+               mode: Optional[str] = None, flag: Optional[str] = None, lines: Optional[list] = None) -> dict:
     key, text = f"{action}:{type_}", None
     if action == "approve":
         items = _waiting(db, organization_id, type_, ids)
+        if lines and type_ == "product_tax_codes" and len(items) == 1:
+            items = [_chosen_lines(items[0], set(lines))]
         if len(items) == 1:
             text = _number_check(db, items[0]) or f"Checked: {_item_facts(db, organization_id, items[0])}. {_verdict(items[0])}"
         else:
