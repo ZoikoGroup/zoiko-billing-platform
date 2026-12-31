@@ -228,7 +228,7 @@ export default function CollectionsReceivablesPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader
         title="Receivables"
         subtitle="Monitor and manage collections activities"
@@ -267,7 +267,7 @@ export default function CollectionsReceivablesPage() {
           )}
         </div>
         {!loading && (
-          <p className="mt-2 text-xs text-slate-400">
+          <p className="mt-2 text-xs text-slate-600">
             Org-wide totals in {baseCurrency || "your base currency"}. A collection case is opened when an overdue invoice is escalated.
           </p>
         )}

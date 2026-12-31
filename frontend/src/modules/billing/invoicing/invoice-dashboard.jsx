@@ -26,8 +26,9 @@ import {
 import { Button, StatGroup } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
 import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
-const CHART_COLORS = ["var(--color-accent-invoicing)", "#FB923C", "#FDBA74", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899"];
+const CHART_COLORS = CHART_SERIES;
 const CARD_GRADIENTS = [
   "from-brand to-brand-hover",
   "from-emerald-500 to-green-500",
@@ -222,7 +223,7 @@ export default function InvoiceDashboard() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading invoice dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading invoice dashboard">
         <DashboardHeader title="Invoice Dashboard" subtitle="Enterprise invoicing overview" icon={FileText} iconGradient="from-[var(--color-accent-invoicing)] to-[var(--color-accent-invoicing-hover)]" crumbs={[{ label: "Billing", href: "/billing" }, { label: "Invoicing" }]} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
@@ -247,7 +248,7 @@ export default function InvoiceDashboard() {
 
   if (error && !d.stats) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader title="Invoice Dashboard" subtitle="Enterprise invoicing overview" icon={FileText} iconGradient="from-[var(--color-accent-invoicing)] to-[var(--color-accent-invoicing-hover)]" crumbs={[{ label: "Billing", href: "/billing" }, { label: "Invoicing" }]} />
         <div className="flex flex-col items-center justify-center py-20">
           <div className="h-16 w-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-4">
@@ -256,7 +257,7 @@ export default function InvoiceDashboard() {
           <h3 className="text-xl font-bold text-slate-800 mb-2">Something went wrong</h3>
           <p className="text-slate-600 mb-6 text-center max-w-md">{error}</p>
           <button onClick={handleRefresh}
-            className="px-6 py-3 bg-gradient-to-r from-[var(--color-accent-invoicing)] to-[var(--color-accent-invoicing-hover)] text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
+            className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
             <RefreshCw size={18} /> Try Again
           </button>
         </div>
@@ -265,14 +266,14 @@ export default function InvoiceDashboard() {
   }
 
   const statusData = d.statusDist.length > 0 ? d.statusDist : [
-    { name: "Draft", value: kpis.draft, color: "#6b7280" },
-    { name: "Sent", value: kpis.sent, color: "#3b82f6" },
-    { name: "Paid", value: kpis.paid, color: "#10b981" },
-    { name: "Overdue", value: kpis.overdue, color: "#ef4444" },
+    { name: "Draft", value: kpis.draft, color: "var(--color-status-idle)" },
+    { name: "Sent", value: kpis.sent, color: "var(--color-chart-1)" },
+    { name: "Paid", value: kpis.paid, color: "var(--color-status-ready)" },
+    { name: "Overdue", value: kpis.overdue, color: "var(--color-status-overdue)" },
   ].filter((s) => s.value > 0);
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader
         title="Invoice Dashboard"
         subtitle="Track invoices, payments, and collections in real-time."
@@ -301,7 +302,7 @@ export default function InvoiceDashboard() {
           set required across every Billing dashboard. */}
       <div className={DASHBOARD_KPI_GRID}>
         <EnterpriseStatCard featured title="Revenue" value={Number(kpis.totalRevenue)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[0]} href="/billing/invoicing/reports" sparkline={d.revenueTrend.map((r) => r.revenue ?? 0)} />
-        <EnterpriseStatCard title="Outstanding" value={Number(kpis.outstandingAmount)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[4]} href="/billing/invoices" />
+        <EnterpriseStatCard title="Outstanding" value={Number(kpis.outstandingAmount)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[0]} href="/billing/invoices" />
         <EnterpriseStatCard title="Paid" value={Number(kpis.collectedAmount)} currency={baseCurrency} icon={CheckCircle} color={CARD_GRADIENTS[1]} href="/billing/invoices?status=paid" />
         <EnterpriseStatCard title="Overdue" value={Number(kpis.overdueAmount)} currency={baseCurrency} icon={AlertCircle} color={CARD_GRADIENTS[4]} href="/billing/invoices?status=overdue" />
       </div>
@@ -336,15 +337,15 @@ export default function InvoiceDashboard() {
                 <AreaChart data={d.invoiceTrend}>
                   <defs>
                     <linearGradient id="invTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--color-accent-invoicing)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="var(--color-accent-invoicing)" stopOpacity={0} />
+                      <stop offset="5%" stopColor="var(--color-chart-1)" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="var(--color-chart-1)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Area type="monotone" dataKey="count" name="Invoices" stroke="var(--color-accent-invoicing)" strokeWidth={2} fill="url(#invTrendGrad)" />
+                  <Area type="monotone" dataKey="count" name="Invoices" stroke="var(--color-chart-1)" strokeWidth={2} fill="url(#invTrendGrad)" />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -360,16 +361,16 @@ export default function InvoiceDashboard() {
                 <AreaChart data={d.revenueTrend}>
                   <defs>
                     <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                      <stop offset="5%" stopColor="var(--color-status-ready)" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="var(--color-status-ready)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="period" tick={{ fontSize: 12 }} />
                   <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
                   <Tooltip formatter={(v) => formatDisplayCurrency(v, "\u2014", baseCurrency)} />
-                  <Area type="monotone" dataKey="collected" name="Collected" stroke="#10b981" strokeWidth={2} fill="url(#revGrad)" />
-                  <Line type="monotone" dataKey="revenue" name="Billed" stroke="var(--color-accent-invoicing)" strokeWidth={2} dot={false} />
+                  <Area type="monotone" dataKey="collected" name="Collected" stroke="var(--color-status-ready)" strokeWidth={2} fill="url(#revGrad)" />
+                  <Line type="monotone" dataKey="revenue" name="Billed" stroke="var(--color-chart-1)" strokeWidth={2} dot={false} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -405,11 +406,11 @@ export default function InvoiceDashboard() {
             {d.collectionTrend.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <LineChart data={d.collectionTrend} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                   <YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} />
                   <Tooltip formatter={(v) => `${v}%`} />
-                  <Line type="monotone" dataKey="rate" name="Collection Rate" stroke="#10b981" strokeWidth={3} dot={{ fill: "#10b981", strokeWidth: 2, r: 4 }} />
+                  <Line type="monotone" dataKey="rate" name="Collection Rate" stroke="var(--color-status-ready)" strokeWidth={3} dot={{ fill: "var(--color-status-ready)", strokeWidth: 2, r: 4 }} />
                 </LineChart>
               </ResponsiveContainer>
             ) : (
@@ -424,12 +425,12 @@ export default function InvoiceDashboard() {
           {d.revenueTrend.length > 0 ? (
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={d.revenueTrend} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                 <XAxis dataKey="period" tick={{ fontSize: 11 }} />
                 <YAxis tickFormatter={(v) => formatCompactCurrency(v, baseCurrency)} tick={{ fontSize: 11 }} />
                 <Tooltip formatter={(v) => formatDisplayCurrency(v, "\u2014", baseCurrency)} />
-                <Bar dataKey="revenue" name="Billed" fill="var(--color-accent-invoicing)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="collected" name="Collected" fill="#10b981" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="revenue" name="Billed" fill="var(--color-chart-1)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="collected" name="Collected" fill="var(--color-status-ready)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
@@ -460,7 +461,7 @@ export default function InvoiceDashboard() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-slate-700 truncate">{act.action}</p>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-600 mt-0.5">
                       Invoice {act.invoice_number || "—"} &middot; {act.created_at ? formatDisplayDate(act.created_at) : "—"}
                     </p>
                   </div>
@@ -484,9 +485,9 @@ export default function InvoiceDashboard() {
                   className="w-full flex items-center justify-between p-3 bg-red-50 rounded-xl hover:bg-red-100 transition-colors text-left">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-800 truncate">{inv.invoice_number || `#${inv.id}`}</p>
-                    <p className="text-xs text-slate-500 mt-0.5">Due {formatDisplayDate(inv.due_date)}</p>
+                    <p className="text-xs text-slate-600 mt-0.5">Due {formatDisplayDate(inv.due_date)}</p>
                   </div>
-                  <span className="text-sm font-bold text-red-600 shrink-0 whitespace-nowrap">{formatDisplayCurrency(inv.balance_due ?? inv.total_amount, "—", inv.currency)}</span>
+                  <span className="text-sm font-bold text-red-700 shrink-0 whitespace-nowrap">{formatDisplayCurrency(inv.balance_due ?? inv.total_amount, "—", inv.currency)}</span>
                 </button>
               ))}
             </div>
@@ -510,7 +511,7 @@ export default function InvoiceDashboard() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-800 truncate">{c.name}</p>
-                      <p className="text-xs text-slate-500 mt-0.5">{c.count} invoice{c.count === 1 ? "" : "s"}</p>
+                      <p className="text-xs text-slate-600 mt-0.5">{c.count} invoice{c.count === 1 ? "" : "s"}</p>
                     </div>
                   </div>
                   <span className="text-sm font-bold text-slate-700 shrink-0 whitespace-nowrap">{formatDisplayCurrency(c.total, "—", baseCurrency)}</span>

@@ -301,7 +301,7 @@ describe("the Super Admin sidebar", () => {
     expect(nav.className).toMatch(/min-h-0/);
     const headings = [...nav.querySelectorAll("h2")];
     expect(headings.length).toBeGreaterThan(3);
-    headings.forEach((h) => expect(h.className).toContain("text-[#CBD5E1]"));
+    headings.forEach((h) => expect(h.className).toContain("text-slate-300"));
     expect(seen).toEqual([["/super-admin/email-templates", "nearest"]]);
     cleanup();
   });

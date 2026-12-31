@@ -519,16 +519,16 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
           className={`group flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition duration-200 ${
             active
               ? "border-white/10 bg-white/10 text-white"
-              : "border-transparent text-[#CBD5E1] hover:bg-white/[0.07] hover:text-white"
+              : "border-transparent text-slate-300 hover:bg-white/[0.07] hover:text-white"
           }`}
         >
           <span className="inline-flex items-center gap-3">
-            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition duration-200 ${active ? "bg-linear-to-br from-brand-500 to-brand-700 text-white shadow-[0_6px_14px_-4px_rgba(37,99,235,0.8)]" : "bg-white/[0.06] text-[#94A3B8] group-hover:bg-white/10 group-hover:text-white"}`}>
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition duration-200 ${active ? "bg-linear-to-br from-brand-500 to-brand-700 text-white shadow-[0_6px_14px_-4px_rgba(3,170,216,0.5)]" : "bg-white/[0.06] text-slate-400 group-hover:bg-white/10 group-hover:text-white"}`}>
               <item.icon className="h-4 w-4" />
             </span>
             <span>{item.label}</span>
           </span>
-          <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${expanded ? "rotate-180 text-white" : "text-[#94A3B8]"}`} />
+          <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${expanded ? "rotate-180 text-white" : "text-slate-400"}`} />
         </button>
         {expanded ? (
           <div id={sectionPanelId(item.label)} className="mt-1.5 space-y-1 border-l border-white/10 pl-3 ml-[22px]">
@@ -556,16 +556,16 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
         sectionStyle ? "rounded-xl border px-3.5 py-2.5 font-medium" : "rounded-lg border px-3 py-2"
       } ${
         selfActive
-          ? "border-brand/40 bg-gradient-to-r from-brand-700 to-brand-500 font-semibold text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.7)]"
+          ? "border-brand-cyan/40 bg-brand-700 bg-brand-gradient-strong font-semibold text-white shadow-[0_8px_20px_-8px_rgba(3,170,216,0.45)]"
           : sectionStyle
-            ? "border-transparent text-[#CBD5E1] hover:bg-white/[0.07] hover:text-white"
-            : "border-transparent text-[#94A3B8] hover:border-white/10 hover:bg-white/5 hover:text-white"
+            ? "border-transparent text-slate-300 hover:bg-white/[0.07] hover:text-white"
+            : "border-transparent text-slate-400 hover:border-white/10 hover:bg-white/5 hover:text-white"
       }`}
     >
       <item.icon className="h-4 w-4 shrink-0" />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{item.label}</span>
-        {item.hint ? <span aria-hidden="true" className={`block truncate text-[11px] font-normal ${selfActive ? "text-white" : "text-[#94A3B8]"}`}>{item.hint}</span> : null}
+        {item.hint ? <span aria-hidden="true" className={`block truncate text-[11px] font-normal ${selfActive ? "text-white" : "text-slate-400"}`}>{item.hint}</span> : null}
       </span>
       {item.badge && typeof badgeCount === "number" && badgeCount > 0 ? (
         <span data-testid="approvals-badge" aria-label={`${badgeCount} waiting`}
@@ -594,7 +594,7 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
 // unchanged; this redesign is scoped to super_admin only, see Section 3).
 function FlatSectionLabel({ label }) {
   return (
-    <h2 className="mb-1.5 mt-5 border-t border-white/10 px-3 pt-3 text-xs font-bold uppercase tracking-[0.14em] text-[#CBD5E1]">
+    <h2 className="mb-1.5 mt-5 border-t border-white/10 px-3 pt-3 text-xs font-bold uppercase tracking-[0.14em] text-slate-300">
       {label}
     </h2>
   );
@@ -614,10 +614,10 @@ function FlatNavItem({ href, icon: Icon, label, active, onNavigate, collapsed })
       } ${
         active
           ? "border-brand-400 bg-brand-500/30 text-white"
-          : "border-transparent text-[#94A3B8] hover:bg-white/5 hover:text-[#CBD5E1]"
+          : "border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-300"
       }`}
     >
-      <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? "text-brand-400" : "text-[#94A3B8] group-hover:text-[#CBD5E1]"}`} />
+      <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? "text-brand-400" : "text-slate-400 group-hover:text-slate-300"}`} />
       {collapsed ? null : (
         <span className={`truncate ${active ? "font-semibold text-white" : ""}`}>{label}</span>
       )}
@@ -662,11 +662,11 @@ function CockpitLink({ to, icon: Icon, label, badge, badgeVariant, active, onNav
       } ${
         active
           ? "border-brand-400 bg-brand-500/30 text-white"
-          : "border-transparent text-[#94A3B8] hover:bg-white/5 hover:text-[#CBD5E1]"
+          : "border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-300"
       }`}
     >
       <span className={`inline-flex items-center gap-3 ${collapsed ? "" : "min-w-0"}`}>
-        <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? "text-brand-400" : "text-[#94A3B8] group-hover:text-[#CBD5E1]"}`} />
+        <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? "text-brand-400" : "text-slate-400 group-hover:text-slate-300"}`} />
         {collapsed ? null : <span className={`truncate ${active ? "font-semibold text-white" : ""}`}>{label}</span>}
       </span>
       {!collapsed && badgeVariant ? <CockpitBadge variant={badgeVariant} value={badge} /> : null}
@@ -773,7 +773,7 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
         {collapsed ? null : (
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-white">{name}</p>
-            {roleLabel ? <p className="truncate text-[11px] font-medium text-[#94A3B8]">{roleLabel}</p> : null}
+            {roleLabel ? <p className="truncate text-[11px] font-medium text-slate-400">{roleLabel}</p> : null}
           </div>
         )}
       </button>
@@ -786,7 +786,7 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
         onClick={handleSignOut}
         title={collapsed ? "Sign out" : undefined}
         aria-label="Sign out"
-        className={`mt-2 flex w-full items-center gap-3 rounded-xl bg-white/5 py-2.5 text-sm text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white ${
+        className={`mt-2 flex w-full items-center gap-3 rounded-xl bg-white/5 py-2.5 text-sm text-slate-300 transition-colors hover:bg-white/10 hover:text-white ${
           collapsed ? "justify-center px-2" : "px-3 max-lg:mt-0 max-lg:min-h-10 max-lg:w-auto max-lg:shrink-0 max-lg:gap-1.5 max-lg:px-2 max-lg:py-2 max-lg:text-xs"
         }`}
       >
@@ -798,9 +798,9 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
       {/* Same logo asset as the top-left brand; collapsed: the logo alone. */}
       <div data-testid="sidebar-powered-by" className="mt-4 flex flex-col items-center gap-1 max-lg:mt-1.5">
         <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40"
-          className={collapsed ? "h-6 w-auto" : "h-8 w-auto max-lg:hidden"} />
+          className={`rounded-md bg-white p-1 ${collapsed ? "h-7 w-auto" : "h-9 w-auto max-lg:hidden"}`} />
         {collapsed ? null : (
-          <p className="text-center text-[10px] font-medium uppercase tracking-[0.2em] text-[#64748B]">Powered by Zoiko Billing</p>
+          <p className="text-center text-[10px] font-medium uppercase tracking-[0.2em] text-slate-400">Powered by Zoiko Billing</p>
         )}
       </div>
     </div>
@@ -899,7 +899,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
             <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
           </span>
           {ROLE_LABELS[role] ? (
-            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#94A3B8]">{ROLE_LABELS[role]}</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">{ROLE_LABELS[role]}</p>
           ) : null}
         </div>
         <div className="mb-4 rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-100">
@@ -931,7 +931,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
             <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
           </Link>
           {ROLE_LABELS[role] ? (
-            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#94A3B8]">
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">
               {ROLE_LABELS[role]}
             </p>
           ) : null}
@@ -965,7 +965,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 
         {finance ? financeNav.map((group) => (
           <div key={group.label || "work"} role="group" aria-label={group.label || "My work and approvals"} data-testid={group.label ? undefined : "finance-nav"} className="space-y-0.5">
-            {group.label ? <p aria-hidden="true" className="px-3 pt-2 pb-1 text-[11px] font-bold uppercase tracking-[0.2em] text-[#94A3B8]">{group.label}</p> : null}
+            {group.label ? <p aria-hidden="true" className="px-3 pt-2 pb-1 text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400">{group.label}</p> : null}
             {group.children.map((item) => (
               <MenuItem key={item.href} item={item} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate}
                 sectionStyle={!group.label} badgeCount={approvalsWaiting} />
@@ -990,7 +990,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 
         {showWorkspace ? (
           <div className="mb-6">
-            <p className="mb-3 px-4 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
+            <p className="mb-3 px-4 text-[10px] font-bold uppercase tracking-[0.32em] text-slate-400">
               My Organization
             </p>
             <div className="space-y-1.5">
@@ -1010,12 +1010,12 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 
         {showOrgNav ? (
           <button type="button" onClick={toggleGroup} aria-expanded={groupOpen} aria-controls={groupOpen ? groupId : undefined} data-testid="navigation-group"
-            className="mb-1 flex min-h-9 w-full items-center justify-between rounded-lg px-4 pt-2 text-left text-[10px] font-bold uppercase tracking-[0.32em] text-[#94A3B8] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
+            className="mb-1 flex min-h-9 w-full items-center justify-between rounded-lg px-4 pt-2 text-left text-[10px] font-bold uppercase tracking-[0.32em] text-slate-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
             Navigation
             <ChevronDown className={`h-3.5 w-3.5 transition-transform ${groupOpen ? "" : "-rotate-90"}`} aria-hidden="true" />
           </button>
         ) : finance ? null : (
-          <p className="mb-1 px-4 pt-2 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
+          <p className="mb-1 px-4 pt-2 text-[10px] font-bold uppercase tracking-[0.32em] text-slate-400">
             {showWorkspace ? "Billing" : "Navigation"}
           </p>
         )}
@@ -1093,7 +1093,7 @@ export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onTog
             >
               <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
             </Link>
-            <p className="text-xs font-bold uppercase tracking-[0.3em] text-[#94A3B8]">
+            <p className="text-xs font-bold uppercase tracking-[0.3em] text-slate-400">
               {ROLE_LABELS.super_admin || "Super Admin"}
             </p>
           </div>
@@ -1103,7 +1103,7 @@ export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onTog
           onClick={onToggleCollapsed}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-[#94A3B8] transition hover:border-white/20 hover:bg-white/10 hover:text-white lg:inline-flex"
+          className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-400 transition hover:border-white/20 hover:bg-white/10 hover:text-white lg:inline-flex"
         >
           {collapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
         </button>
@@ -1279,7 +1279,7 @@ export default function BillingShell({ children }) {
   return (
     // h-dvh, not h-screen: on mobile browsers 100vh is taller than the visible
     // area (it ignores the collapsing toolbar), which hid the bottom of <main>.
-    <div className="h-dvh overflow-hidden bg-[#f4f6fb]">
+    <div className="h-dvh overflow-hidden app-shell bg-page">
       <div
         className={`fixed inset-0 z-30 bg-slate-950/40 transition-opacity lg:hidden ${
           sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"
@@ -1302,7 +1302,7 @@ export default function BillingShell({ children }) {
         <aside
           ref={asideRef}
           inert={!isDesktopNav && !sidebarOpen ? true : undefined}
-          className={`fixed top-0 bottom-0 left-0 z-40 overflow-hidden border-r border-white/10 bg-gradient-to-b from-[#0B1220] via-[#101B33] to-[#0A0F1F] px-4 py-6 max-lg:py-3 shadow-[4px_0_24px_-8px_rgba(2,6,23,0.35)] transition-[width,transform] lg:translate-x-0 ${
+          className={`fixed top-0 bottom-0 left-0 z-40 overflow-hidden border-r border-white/10 bg-gradient-to-b from-brand-navy to-brand-navy-deep px-4 py-6 max-lg:py-3 shadow-[4px_0_24px_-8px_rgba(2,6,23,0.35)] transition-[width,transform] lg:translate-x-0 ${
             sidebarCollapsed ? "w-[76px]" : "w-72"
           } ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
         >

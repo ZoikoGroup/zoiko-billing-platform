@@ -21,8 +21,9 @@ import { useBillingDateRange } from "../utils/DateRangeContext";
 import { planState, planStateCounts, planStatePieData } from "./planLifecycle";
 import { useCurrency } from "../utils/CurrencyContext";
 import AppliedPricingSummary from "./AppliedPricingSummary";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
-const COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4898"];
+const COLORS = CHART_SERIES;
 
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
@@ -133,11 +134,11 @@ export default function PricingDashboardPage() {
   const statusData = planStatePieData(filteredPlans);
 
   const freqData = [
-    { name: "One-Time", value: filteredPlans.filter((p) => p.billing_period === "one_time").length, color: "var(--color-accent-invoicing)" },
-    { name: "Monthly", value: filteredPlans.filter((p) => p.billing_period === "monthly").length, color: "#FF9B4D" },
-    { name: "Quarterly", value: filteredPlans.filter((p) => p.billing_period === "quarterly").length, color: "#f59e0b" },
-    { name: "Semi-Annual", value: filteredPlans.filter((p) => p.billing_period === "semi_annual").length, color: "#06b6d4" },
-    { name: "Annual", value: filteredPlans.filter((p) => p.billing_period === "annual").length, color: "#10b981" },
+    { name: "One-Time", value: filteredPlans.filter((p) => p.billing_period === "one_time").length, color: "var(--color-chart-1)" },
+    { name: "Monthly", value: filteredPlans.filter((p) => p.billing_period === "monthly").length, color: "var(--color-chart-1)" },
+    { name: "Quarterly", value: filteredPlans.filter((p) => p.billing_period === "quarterly").length, color: "var(--color-chart-2)" },
+    { name: "Semi-Annual", value: filteredPlans.filter((p) => p.billing_period === "semi_annual").length, color: "var(--color-chart-3)" },
+    { name: "Annual", value: filteredPlans.filter((p) => p.billing_period === "annual").length, color: "var(--color-chart-4)" },
   ].filter((d) => d.value > 0);
 
   const priceDistribution = filteredPlans.filter((p) => p.unit_price != null).map((p) => ({
@@ -176,11 +177,11 @@ export default function PricingDashboardPage() {
   const revenue = subRevenue;
 
   const modelDistribution = [
-    { name: "Flat Rate", value: filteredPlans.filter((p) => !(p.pricing_model || p.plan_type) || (p.pricing_model || p.plan_type) === "flat").length, color: "var(--color-accent-invoicing)" },
-    { name: "Per Unit", value: filteredPlans.filter((p) => (p.pricing_model || p.plan_type) === "per_unit").length, color: "#3b82f6" },
+    { name: "Flat Rate", value: filteredPlans.filter((p) => !(p.pricing_model || p.plan_type) || (p.pricing_model || p.plan_type) === "flat").length, color: "var(--color-chart-1)" },
+    { name: "Per Unit", value: filteredPlans.filter((p) => (p.pricing_model || p.plan_type) === "per_unit").length, color: "var(--color-chart-1)" },
     // Legacy "tiered" rows are the same calculation as Volume.
-    { name: "Volume", value: filteredPlans.filter((p) => ["volume", "tiered"].includes(p.pricing_model || p.plan_type)).length, color: "#06b6d4" },
-    { name: "Graduated", value: filteredPlans.filter((p) => (p.pricing_model || p.plan_type) === "graduated").length, color: "#ef4444" },
+    { name: "Volume", value: filteredPlans.filter((p) => ["volume", "tiered"].includes(p.pricing_model || p.plan_type)).length, color: "var(--color-chart-2)" },
+    { name: "Graduated", value: filteredPlans.filter((p) => (p.pricing_model || p.plan_type) === "graduated").length, color: "var(--color-chart-3)" },
   ].filter((d) => d.value > 0);
 
   const handleExport = useCallback((format) => {
@@ -259,7 +260,7 @@ export default function PricingDashboardPage() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading pricing dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading pricing dashboard">
         <DashboardHeader {...headerProps} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)}
@@ -281,7 +282,7 @@ export default function PricingDashboardPage() {
 
   if (error && plans.length === 0) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader {...headerProps} />
         <ErrorState message={error} onRetry={fetchData} />
       </div>
@@ -289,7 +290,7 @@ export default function PricingDashboardPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader {...headerProps} />
 
       <p className="text-sm text-slate-600">
@@ -376,7 +377,7 @@ export default function PricingDashboardPage() {
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={freqData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                   <Tooltip />
@@ -395,7 +396,7 @@ export default function PricingDashboardPage() {
           <DashboardChartErrorBoundary>
             <ResponsiveContainer width="100%" height={420}>
               <BarChart data={priceDistribution} layout="vertical" margin={{ top: 10, right: 60, left: 140, bottom: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                 <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={(v) => formatDisplayCurrency(v)} />
                 <YAxis
                   type="category"
@@ -414,7 +415,7 @@ export default function PricingDashboardPage() {
                     dataKey="price"
                     position="right"
                     formatter={(v) => formatDisplayCurrency(v)}
-                    style={{ fontSize: "11px", fontWeight: "600", fill: "#475569" }}
+                    style={{ fontSize: "11px", fontWeight: "600", fill: "var(--saas-ink-soft, var(--color-slate-600))" }}
                   />
                 </Bar>
               </BarChart>
@@ -428,7 +429,7 @@ export default function PricingDashboardPage() {
           <DashboardChartErrorBoundary>
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={productPlanCount}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                 <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={60} />
                 <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                 <Tooltip />

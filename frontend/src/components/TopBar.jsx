@@ -34,8 +34,8 @@ function CompanyIdentity({ role }) {
       className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg pr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 sm:gap-3">
       {loading ? <Skeleton className="h-9 w-9 shrink-0" /> : <CompanyMark name={name} logo={logo} />}
       <span className="min-w-0 leading-tight">
-        {loading ? <Skeleton className="h-4 w-20 sm:w-28" /> : <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-50" title={name}>{name}</span>}
-        <span className="block truncate text-xs text-slate-600 dark:text-slate-300">
+        {loading ? <Skeleton className="h-4 w-20 sm:w-28" /> : <span className="block truncate text-sm font-semibold text-brand-navy dark:text-slate-50" title={name}>{name}</span>}
+        <span className="block truncate text-xs text-brand-navy dark:text-slate-300">
           {role === "org_admin" ? <><span className="sm:hidden">Org Admin</span><span className="hidden sm:inline">{ROLE_LABELS[role]}</span></> : ROLE_LABELS[role] || "Member"}
         </span>
       </span>
@@ -117,7 +117,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
           <button
             type="button"
             onClick={onMenuClick}
-            className="lg:hidden -ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E5E0D9] bg-white text-[#6B6560] shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition hover:shadow-[0_8px_24px_rgba(0,0,0,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+            className="lg:hidden -ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-brand-navy shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition hover:shadow-[0_8px_24px_rgba(0,0,0,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
             aria-label="Toggle navigation"
             aria-expanded={menuOpen}
           >
@@ -217,13 +217,13 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
             aria-label="Open account menu"
           >
             {/* User Avatar */}
-            <div className="w-9 h-9 shrink-0 rounded-full bg-gradient-to-br from-[#1a0933] to-purple-800 text-white font-semibold text-sm flex items-center justify-center">
+            <div className="w-9 h-9 shrink-0 rounded-full bg-gradient-to-br from-brand-navy to-brand-600 text-white font-semibold text-sm flex items-center justify-center">
               {initialsOf(user)}
             </div>
 
             {/* User Details & Role Badge — collapses on narrow viewports */}
             <div className="hidden flex-col items-start text-left sm:flex">
-              <span className="text-sm font-semibold text-gray-800 dark:text-slate-50 leading-tight">
+              <span className="text-sm font-semibold text-brand-navy dark:text-slate-50 leading-tight">
                 {labelOf(user) || "User"}
               </span>
               {/* Name with the email underneath (the sidebar footer shows name + role). */}

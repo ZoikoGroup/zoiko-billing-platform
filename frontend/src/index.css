@@ -15,7 +15,7 @@
   button, a, input, select, textarea {
     transition: color .15s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
   }
-  ::selection { background: #bfdbfe; color: #0f172a; }
+  ::selection { background: var(--color-brand-200); color: var(--color-brand-navy); }
 }
 
 /* ── Surfaces ─────────────────────────────────────────────────────────────
@@ -29,12 +29,13 @@
   /* Tables: one header tint, one row hover, figures that line up. */
   main table thead th { letter-spacing: .05em; }
   main table tbody tr { transition: background-color .15s ease, box-shadow .15s ease; }
-  main table tbody tr:hover { background-color: #f8fafc; }
+  main table tbody tr:hover { background-color: color-mix(in srgb, var(--color-brand-50) 70%, transparent); }
   main table tbody tr.cursor-pointer:hover {
-    background-color: #f5f9ff;
+    background-color: var(--color-brand-50);
     box-shadow: inset 3px 0 0 var(--color-brand);
   }
   main table td { font-variant-numeric: tabular-nums; }
+  main table tbody td a:hover { text-decoration: underline; text-underline-offset: 2px; }
 }
 
 @theme {
@@ -42,27 +43,38 @@
   --radius-2xl: 0.875rem;
   --radius-3xl: 1.125rem;
 
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-200: #bfdbfe;
-  --color-brand-300: #93c5fd;
-  --color-brand-400: #60a5fa;
-  --color-brand-500: #3b82f6;
-  --color-brand-600: #2563eb;
-  --color-brand-700: #1d4ed8;
-  --color-brand-800: #1e40af;
-  --color-brand-900: #1e3a8a;
-  --color-brand: #2563eb;
-  --color-brand-hover: #1d4ed8;
+  /* Brand (item 374), from the logo: navy #08233F, blue #0D80E5, cyan #03AAD8. The scale is that one blue, lighter and darker.
+     500 is the logo's blue: 4.0:1 with white, so it is for icons, lines and large text. 600 is the first step that passes 4.5:1
+     on white (5.6) and on brand-50 (5.2) and brand-100 (4.7): buttons, links and small text use 600 or darker.
+     Cyan is 2.7:1 on white: accents, gradients and charts only. cyan-strong (5.7:1) may carry white text. */
+  --color-brand-50: #f1f8fe;
+  --color-brand-100: #ddeefd;
+  --color-brand-200: #bbddfb;
+  --color-brand-300: #8bc5f8;
+  --color-brand-400: #51a9f5;
+  --color-brand-500: #0d80e5;
+  --color-brand-600: #0b69bc;
+  --color-brand-700: #095ca4;
+  --color-brand-800: #074982;
+  --color-brand-900: #063965;
+  --color-brand: #0b69bc;
+  --color-brand-hover: #095ca4;
+  --color-brand-navy: #08233f;
+  --color-brand-navy-lift: #0d3158;
+  --color-brand-navy-deep: #051829;
+  --color-brand-cyan: #03aad8;
+  --color-brand-cyan-strong: #026f8d;
+  --color-page: #f4f7fb;
+  --color-table-head: #e9eff7;
 
   /* Per-domain accent tokens (see docs/BILLING_UI_UX_REMEDIATION_PLAN.md D1).
      Each Billing domain owns one accent pair used for icon chips, chart
      palettes, and focus accents. Never hardcode these hexes in pages — use
      the utility classes (e.g. `from-accent-refund`) or var() references. */
-  --color-accent-payments: #2563eb;      /* brand blue */
-  --color-accent-payments-hover: #1d4ed8;
-  --color-accent-refund: #0ea5e9;        /* sky */
-  --color-accent-refund-hover: #0284c7;
+  --color-accent-payments: #0b69bc;      /* brand blue */
+  --color-accent-payments-hover: #095ca4;
+  --color-accent-refund: #03aad8;        /* brand cyan */
+  --color-accent-refund-hover: #026f8d;
   --color-accent-writeoff: #d97706;      /* amber */
   --color-accent-writeoff-hover: #b45309;
   --color-accent-invoicing: #ff7a00;     /* orange (legacy identity preserved) */
@@ -72,6 +84,65 @@
   --color-accent-tax: #7c3aed;           /* violet */
   --color-accent-tax-hover: #6d28d9;
 }
+
+/* Read from JavaScript (utils/chartColors.js), so always written out. */
+@theme static {
+  /* Series, in this order: brand blue, cyan, navy, then domain accents. The blue is brand-600: the logo's own blue is too close
+     to the cyan beside it (checked for normal and colour-blind sight). Every chart also has a legend or labels. */
+  --color-chart-1: #0b69bc;
+  --color-chart-2: #03aad8;
+  --color-chart-3: #08233f;
+  --color-chart-4: #d97706;
+  --color-chart-5: #7c3aed;
+  --color-chart-6: #0d9488;
+  --color-chart-7: #db2777;
+  --color-chart-8: #ea580c;
+  --color-chart-grid: #e8eef6;
+  /* Statuses, as they were: green ready, amber something to do, red overdue or blocked, grey optional. */
+  --color-status-ready: #10b981;
+  --color-status-watch: #eab308;
+  --color-status-action: #f59e0b;
+  --color-status-late: #f97316;
+  --color-status-overdue: #ef4444;
+  --color-status-idle: #6b7280;
+  --color-status-muted: #94a3b8;
+}
+
+/* Inside the signed-in app the plain blues are the brand's too, so one screen never shows two blues. */
+body:has(.app-shell) {
+  --color-blue-50: var(--color-brand-50);
+  --color-blue-100: var(--color-brand-100);
+  --color-blue-200: var(--color-brand-200);
+  --color-blue-300: var(--color-brand-300);
+  --color-blue-400: var(--color-brand-400);
+  --color-blue-500: var(--color-brand-500);
+  --color-blue-600: var(--color-brand-600);
+  --color-blue-700: var(--color-brand-700);
+  --color-blue-800: var(--color-brand-800);
+  --color-blue-900: var(--color-brand-900);
+  --color-blue-950: var(--color-brand-navy);
+}
+/* Dark mode: navy surfaces instead of grey ones; the chart colours step up so they stay readable on them. */
+.dark body:has(.app-shell) {
+  --color-slate-700: #274766;
+  --color-slate-800: #14324f;
+  --color-slate-900: #0b2440;
+  --color-slate-950: var(--color-brand-navy-deep);
+}
+.dark {
+  --color-chart-1: #2d86e0;
+  --color-chart-2: #3ccdf0;
+  --color-chart-3: #6f86ad;
+  --color-chart-5: #8b5cf6;
+  --color-chart-grid: #1c3b5a;
+}
+:root {
+  --brand-gradient: linear-gradient(90deg, var(--color-brand-500), var(--color-brand-cyan));
+  /* The same two hues, dark enough for white text along the whole way (6.8:1 to 5.7:1). */
+  --brand-gradient-strong: linear-gradient(90deg, var(--color-brand-700), var(--color-brand-cyan-strong));
+}
+@utility bg-brand-gradient { background-image: var(--brand-gradient); }
+@utility bg-brand-gradient-strong { background-image: var(--brand-gradient-strong); }
 
 /* Height of the fixed StickyFooter bar while one is mounted (0 otherwise).
    StickyFooter publishes it so other fixed chrome — the AI assistant
@@ -146,7 +217,7 @@
    Rates draw a ring (KpiRing) and trends a chart inside the same card.
    `is-link` cards lift on hover; all cards light up their accent line. */
 .kpi-card {
-  --kpi: #2563eb;
+  --kpi: var(--color-brand-600);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -155,7 +226,7 @@
   border-radius: 1rem;
   background: #fff;
   box-shadow: var(--surface-shadow);
-  transition: transform .22s cubic-bezier(.2, .7, .3, 1), box-shadow .22s ease, border-color .22s ease;
+  transition: transform .15s ease-out, box-shadow .15s ease-out, border-color .15s ease-out;
   animation: kpi-in .38s ease-out backwards;
 }
 .kpi-card:nth-child(2) { animation-delay: 40ms; }
@@ -192,14 +263,14 @@
   pointer-events: none;
 }
 .kpi-card:hover {
-  border-color: color-mix(in srgb, var(--kpi) 38%, #e2e8f0);
+  border-color: color-mix(in srgb, var(--color-brand-500) 45%, var(--color-slate-200));
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 14px 28px -14px color-mix(in srgb, var(--kpi) 42%, transparent);
 }
 .kpi-card:hover::before { transform: scaleX(1); }
 .kpi-card:hover::after { opacity: .65; }
 .kpi-card.is-link { cursor: pointer; }
-.kpi-card.is-link:hover { transform: translateY(-3px); }
-.kpi-card.is-link:active { transform: translateY(-1px); }
+.kpi-card.is-link:hover { transform: translateY(-2px); }
+.kpi-card.is-link:active { transform: none; }
 .kpi-card.is-link:focus-visible { outline: 2px solid var(--kpi); outline-offset: 2px; }
 .kpi-card.is-active {
   border-color: var(--kpi);
@@ -239,7 +310,6 @@
   color: #fff;
   background: var(--kpi);
   box-shadow: 0 8px 16px -8px var(--kpi);
-  transform: scale(1.06) rotate(-4deg);
 }
 .kpi-label, .kpi-sub { color: #475569; } /* slate-600: keeps the contrast fix on the tinted tiles */
 .kpi-value { color: #0f172a; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
@@ -247,16 +317,16 @@
 .kpi-solid {
   border-color: transparent;
   background:
-    radial-gradient(120% 120% at 100% 0, rgba(96, 165, 250, .55), transparent 52%),
-    linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+    radial-gradient(90% 120% at 100% 0, color-mix(in srgb, var(--color-brand-cyan) 38%, transparent), transparent 52%),
+    linear-gradient(135deg, var(--color-brand-navy) 0%, var(--color-brand-700) 100%);
   color: #fff;
-  box-shadow: 0 14px 30px -14px rgba(29, 78, 216, .6);
+  box-shadow: 0 14px 30px -14px color-mix(in srgb, var(--color-brand-700) 60%, transparent);
 }
 .kpi-solid::after {
   background-image: radial-gradient(rgba(255, 255, 255, .55) 1px, transparent 1.2px);
 }
 .kpi-solid::before { background: rgba(255, 255, 255, .7); }
-.kpi-solid:hover { border-color: transparent; box-shadow: 0 22px 40px -16px rgba(29, 78, 216, .75); }
+.kpi-solid:hover { border-color: transparent; box-shadow: 0 22px 40px -16px color-mix(in srgb, var(--color-brand-700) 75%, transparent); }
 .kpi-solid .kpi-label, .kpi-solid .kpi-sub { color: #dbeafe; }
 .kpi-solid .kpi-value { color: #fff; }
 .kpi-solid .kpi-icon, .kpi-solid:hover .kpi-icon {
@@ -278,8 +348,8 @@
 /* Tiles that don't name an accent take the next calm hue in their row. */
 @layer components {
   .kpi-card:not([style*="--kpi"]):nth-child(4n+2) { --kpi: #0d9488; }
-  .kpi-card:not([style*="--kpi"]):nth-child(4n+3) { --kpi: #4f46e5; }
-  .kpi-card:not([style*="--kpi"]):nth-child(4n+4) { --kpi: #0284c7; }
+  .kpi-card:not([style*="--kpi"]):nth-child(4n+3) { --kpi: var(--color-brand-navy-lift); }
+  .kpi-card:not([style*="--kpi"]):nth-child(4n+4) { --kpi: var(--color-brand-cyan-strong); }
   /* ...unless the figure itself is coloured: then the accent agrees with it. */
   .kpi-card:not([style*="--kpi"]):has(> .text-emerald-700) { --kpi: #059669; }
   .kpi-card:not([style*="--kpi"]):has(> :is(.text-amber-600, .text-orange-600)) { --kpi: #d97706; }
@@ -311,72 +381,140 @@
 .page-hero {
   background-image:
     linear-gradient(to right, #fff 55%, rgba(255, 255, 255, .35)),
-    radial-gradient(50% 160% at 100% 0, rgba(37, 99, 235, .16), transparent 70%),
-    radial-gradient(rgba(37, 99, 235, .28) 1px, transparent 1.2px);
+    radial-gradient(50% 160% at 100% 0, color-mix(in srgb, var(--color-brand-cyan) 20%, transparent), transparent 70%),
+    radial-gradient(color-mix(in srgb, var(--color-brand-500) 30%, transparent) 1px, transparent 1.2px);
   background-size: auto, auto, 14px 14px;
 }
 
 body {
-  background-color: #f4f6fb;
+  background-color: var(--color-page);
   color: #111827;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 :where(.dark) body {
-  background-color: #0f172a;
+  background-color: var(--color-brand-navy-deep);
   color: #f1f5f9;
 }
 
 /* Dark mode for the redone pages (item 355). Elements with their own dark: class keep it. */
-.dark main:has(.saas-page) { background: #0f172a; }
+.dark main:has(.saas-page) { background: var(--color-brand-navy-deep); }
 .dark .saas-page {
   --saas-ink: #f1f5f9; --saas-ink-soft: #cbd5e1; --saas-ink-faint: #a9b6c8;
-  --saas-line: #334155; --saas-grid: #26334a; --saas-soft: #172033; --saas-card: #0f172a; --saas-link: #93c5fd;
+  --saas-line: var(--color-slate-700); --saas-grid: var(--color-chart-grid); --saas-soft: #10304e; --saas-card: var(--color-slate-900); --saas-link: var(--color-brand-300); --ink-mix: white;
   color: #f1f5f9; color-scheme: dark;
 }
-.dark .saas-page :is(.bg-white, .kpi-card, .card-shadow):not([class*="dark:bg-"]) { background: #0f172a; }
-.dark .saas-page :is(.bg-slate-50, [class*="bg-slate-50/"], .bg-gray-50):not([class*="dark:bg-"]) { background: #172033; }
-.dark .saas-page :is(.bg-slate-100, .bg-slate-200, .bg-gray-100):not([class*="dark:bg-"]) { background: #334155; }
+.dark .saas-page :is(.bg-white, .kpi-card:not(.kpi-solid, .kpi-wash), .card-shadow):not([class*="dark:bg-"]) { background: var(--color-slate-900); }
+.dark .saas-page :is(.bg-slate-50, [class*="bg-slate-50/"], .bg-gray-50):not([class*="dark:bg-"]) { background: var(--saas-soft); }
+.dark .saas-page :is(.bg-slate-100, .bg-slate-200, .bg-gray-100):not([class*="dark:bg-"]) { background: var(--color-slate-700); }
 .dark .saas-page :is(.text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800):not([class*="dark:text-"]) { color: #f1f5f9; }
 .dark .saas-page :is(.text-slate-600, .text-slate-500, .text-slate-400, .text-gray-600, .text-gray-500):not([class*="dark:text-"]) { color: #b6c2d2; }
-.dark .saas-page :is(.border, .border-b, .border-t, .divide-y > *):not([class*="dark:border-"]):not([class*="border-transparent"]) { border-color: #334155; }
-.dark .saas-page :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-brand):not([class*="dark:text-"]) { color: #93c5fd; }
+.dark .saas-page :is(.border, .border-b, .border-t, .divide-y > *):not([class*="dark:border-"]):not([class*="border-transparent"]) { border-color: var(--color-slate-700); }
+.dark .saas-page :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-brand):not([class*="dark:text-"]) { color: var(--color-brand-300); }
 .dark .saas-page :is(.bg-red-50, .bg-rose-50):not([class*="dark:bg-"]) { background: #450a0a; }
 .dark .saas-page :is(.text-red-600, .text-red-700, .text-red-800, .text-rose-700):not([class*="dark:text-"]) { color: #fecaca; }
 .dark .saas-page .bg-amber-50:not([class*="dark:bg-"]) { background: #451a03; }
 .dark .saas-page :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900):not([class*="dark:text-"]) { color: #fde68a; }
 .dark .saas-page .bg-emerald-50:not([class*="dark:bg-"]) { background: #022c22; }
 .dark .saas-page :is(.text-emerald-600, .text-emerald-700, .text-emerald-800):not([class*="dark:text-"]) { color: #a7f3d0; }
-.dark .saas-page .bg-blue-50:not([class*="dark:bg-"]) { background: #172554; }
-.dark .saas-page :is(input, select, textarea):not([class*="dark:bg-"]):not([type="checkbox"]):not([type="radio"]) { background: #0f172a; color: #f1f5f9; border-color: #475569; }
+.dark .saas-page .bg-blue-50:not([class*="dark:bg-"]) { background: var(--color-slate-800); }
+.dark .saas-page :is(input, select, textarea):not([class*="dark:bg-"]):not([type="checkbox"]):not([type="radio"]) { background: var(--color-slate-900); color: #f1f5f9; border-color: #475569; }
 
 /* Item 350: the plan cards and the comparison table on the Zoiko Subscription page (their tints are inline styles). */
-.dark .saas-page [class*="bg-blue-50/"]:not([class*="dark:bg-"]) { background: #172554; }
+.dark .saas-page [class*="bg-blue-50/"]:not([class*="dark:bg-"]) { background: var(--color-slate-800); }
 .dark .saas-page [class*="bg-amber-50/"]:not([class*="dark:bg-"]) { background: #451a03; }
 .dark .saas-page [class*="bg-red-50/"]:not([class*="dark:bg-"]) { background: #450a0a; }
-.dark .saas-page .text-\[\#1A56DB\] { color: #93c5fd; }
+.dark .saas-page .text-\[\#1A56DB\] { color: var(--color-brand-300); }
 .dark .saas-page :is(.text-blue-900, .text-blue-950):not([class*="dark:text-"]) { color: #dbeafe; }
 .dark .saas-page .text-red-900:not([class*="dark:text-"]) { color: #fecaca; }
-.dark .saas-page .plan-card-body { background: #0f172a !important; }
+.dark .saas-page .plan-card-body { background: var(--color-slate-900) !important; }
 .dark .saas-page .plan-ink { color: #f1f5f9 !important; }
 
 /* Items 359-363: the invoice, quote and contract pages with their product picker and steps. */
-.dark .saas-page :is(.bg-brand-50, .bg-brand-100, [class*="bg-brand-50/"], .bg-blue-100, .bg-indigo-50):not([class*="dark:bg-"]) { background: #172554; }
-.dark .saas-page :is(.text-brand-500, .text-brand-600, .text-brand-700, .text-brand-800, .text-indigo-700):not([class*="dark:text-"]) { color: #93c5fd; }
-.dark .saas-page :is(.border-brand-100, .border-brand-200):not([class*="dark:border-"]) { border-color: #1d4ed8; }
+.dark .saas-page :is(.bg-brand-50, .bg-brand-100, [class*="bg-brand-50/"], .bg-blue-100, .bg-indigo-50):not([class*="dark:bg-"]) { background: var(--color-slate-800); }
+/* Icon chips drawn in their accent: a lighter mark of the same colour on navy. */
+.dark .tone-chip > svg { color: color-mix(in srgb, currentColor 50%, #fff); }
+.dark .saas-page :is(.text-brand-500, .text-brand-600, .text-brand-700, .text-brand-800, .text-indigo-700):not([class*="dark:text-"]) { color: var(--color-brand-300); }
+.dark .saas-page :is(.border-brand-100, .border-brand-200):not([class*="dark:border-"]) { border-color: var(--color-brand-700); }
 .dark .saas-page .bg-amber-100:not([class*="dark:bg-"]) { background: #451a03; }
 .dark .saas-page .bg-emerald-100:not([class*="dark:bg-"]) { background: #022c22; }
-.dark .saas-page [class*="bg-white/"]:not([class*="dark:bg-"]) { background: #0f172a; }
+.dark .saas-page [class*="bg-white/"]:not([class*="dark:bg-"]) { background: var(--color-slate-900); }
 .dark .saas-page .text-gray-700:not([class*="dark:text-"]) { color: #f1f5f9; }
-.dark .saas-page .hover\:bg-slate-50:hover { background: #172033; }
-.dark .saas-page .hover\:bg-slate-100:hover, .dark .saas-page .hover\:bg-slate-200:hover { background: #334155; }
-.dark .saas-page .hover\:bg-brand-50:hover, .dark .saas-page .hover\:bg-brand-100:hover { background: #1e3a8a; }
-.dark .saas-page button:disabled:is(.disabled\:bg-slate-100, .disabled\:bg-slate-200) { background: #1e293b; color: #cbd5e1; }
+.dark .saas-page .hover\:bg-slate-50:hover { background: var(--saas-soft); }
+.dark .saas-page .hover\:bg-slate-100:hover, .dark .saas-page .hover\:bg-slate-200:hover { background: var(--color-slate-700); }
+.dark .saas-page .hover\:bg-brand-50:hover, .dark .saas-page .hover\:bg-brand-100:hover { background: var(--color-brand-900); }
+.dark .saas-page button:disabled:is(.disabled\:bg-slate-100, .disabled\:bg-slate-200) { background: var(--color-slate-800); color: #cbd5e1; }
 
-.dark .saas-page .kpi-card { border-color: #334155; }
-.recharts-pie-label-text { fill: #334155; }
+.dark .saas-page .kpi-card { border-color: var(--color-slate-700); }
+.recharts-pie-label-text { fill: var(--color-slate-700); }
 .dark .saas-page .recharts-pie-label-text { fill: #cbd5e1; }
-.saas-page .recharts-legend-item-text { color: var(--saas-ink-soft, #334155) !important; }
+.saas-page .recharts-legend-item-text { color: var(--saas-ink-soft, var(--color-slate-700)) !important; }
+/* Dashboards in dark mode (item 374). */
+.dark .saas-page :is(.bg-violet-50, .bg-violet-100, [class*="bg-violet-50/"], .bg-indigo-50, .bg-indigo-100, [class*="bg-indigo-50/"]):not([class*="dark:bg-"]) { background: #2e1f5e; }
+.dark .saas-page :is(.text-violet-600, .text-violet-700, .text-violet-800, .text-violet-900, .text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900):not([class*="dark:text-"]) { color: #d8ccff; }
+.dark .saas-page :is(.bg-sky-50, .bg-sky-100, [class*="bg-sky-50/"], .bg-cyan-50, .bg-cyan-100, [class*="bg-cyan-50/"], .bg-teal-50, .bg-teal-100, [class*="bg-teal-50/"]):not([class*="dark:bg-"]) { background: #0a3a52; }
+.dark .saas-page :is(.text-sky-600, .text-sky-700, .text-sky-800, .text-sky-900, .text-cyan-600, .text-cyan-700, .text-cyan-800, .text-cyan-900, .text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900):not([class*="dark:text-"]) { color: #a5e3f7; }
+.dark .saas-page :is(.bg-rose-50, .bg-rose-100, [class*="bg-rose-50/"], .bg-pink-50, .bg-pink-100, [class*="bg-pink-50/"]):not([class*="dark:bg-"]) { background: #4a1026; }
+.dark .saas-page :is(.text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900, .text-pink-600, .text-pink-700, .text-pink-800, .text-pink-900):not([class*="dark:text-"]) { color: #fecdd3; }
+.dark .saas-page :is(.bg-orange-50, .bg-orange-100, [class*="bg-orange-50/"]):not([class*="dark:bg-"]) { background: #451a03; }
+.dark .saas-page :is(.text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900):not([class*="dark:text-"]) { color: #fed7aa; }
+.dark .saas-page :is(.bg-emerald-50, .bg-emerald-100, [class*="bg-emerald-50/"], .bg-green-50, .bg-green-100, [class*="bg-green-50/"]):not([class*="dark:bg-"]) { background: #022c22; }
+.dark .saas-page :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-green-600, .text-green-700, .text-green-800, .text-green-900):not([class*="dark:text-"]) { color: #a7f3d0; }
+.dark .saas-page .bg-red-100:not([class*="dark:bg-"]) { background: #450a0a; }
+.dark .saas-page [class*="bg-slate-200/"]:not([class*="dark:bg-"]) { background: var(--color-slate-700); }
+.dark .saas-page .kpi-wash { background: linear-gradient(150deg, color-mix(in srgb, var(--kpi) 26%, var(--color-slate-900)) 0%, var(--color-slate-900) 62%); }
+.dark .saas-page .kpi-card:not(.kpi-solid) :is(.kpi-label, .kpi-sub) { color: #cbd5e1; }
+.dark .saas-page .kpi-card:not(.kpi-solid) .kpi-value { color: #f1f5f9; }
+.dark .saas-page .kpi-card:not(.kpi-solid) .kpi-icon { color: color-mix(in srgb, var(--kpi) 45%, white); background: color-mix(in srgb, var(--kpi) 30%, var(--color-slate-900)); }
+.dark .saas-page .kpi-card:not(.kpi-solid):hover { border-color: var(--color-brand-400); }
+.dark .saas-page .page-hero.page-hero.bg-white {
+  background-color: var(--color-slate-900);
+  background-size: auto, auto, 14px 14px;
+  background-image:
+    linear-gradient(to right, var(--color-slate-900) 55%, transparent),
+    radial-gradient(50% 160% at 100% 0, color-mix(in srgb, var(--color-brand-cyan) 28%, transparent), transparent 70%),
+    radial-gradient(color-mix(in srgb, var(--color-brand-400) 40%, transparent) 1px, transparent 1.2px);
+}
+.dark .saas-page table tbody tr:hover { background-color: var(--color-slate-800); }
+.dark .saas-page .bg-table-head { background: var(--color-slate-800); }
+.dark main:has(.saas-page) [role="tablist"].bg-white { background: var(--color-slate-900); border-color: var(--color-slate-700); }
+.dark main:has(.saas-page) [role="tablist"].bg-white [role="tab"][aria-selected="false"] { color: #cbd5e1; }
+.dark main:has(.saas-page) [role="tablist"].bg-white [role="tab"][aria-selected="false"]:hover { background: var(--color-slate-800); color: #f1f5f9; }
+.dark main:has(.saas-page) [role="tablist"].bg-white [role="tab"][aria-selected="true"] { background: var(--color-slate-800); color: var(--color-brand-300); border-color: var(--color-brand-400); }
+
+/* Chart tooltips: one card for every chart. */
+.recharts-default-tooltip {
+  border: 1px solid var(--color-brand-200) !important;
+  border-radius: .625rem;
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--color-brand-navy) 40%, transparent);
+  font-size: 12px;
+}
+.recharts-default-tooltip .recharts-tooltip-label { color: var(--color-brand-navy); font-weight: 700; }
+.dark .saas-page .recharts-default-tooltip { background: var(--color-slate-800) !important; border-color: var(--color-slate-700) !important; }
+.dark .saas-page .recharts-default-tooltip :is(.recharts-tooltip-label, .recharts-tooltip-item) { color: #f1f5f9 !important; }
+.dark .saas-page .recharts-wrapper .recharts-cartesian-axis-tick-value { fill: #b6c2d2; }
+
+/* A figure card that opens its list: the whole card is the link, and shows it. */
+.stat-link { transition: transform .15s ease-out, box-shadow .15s ease-out, border-color .15s ease-out; }
+.stat-link:hover { transform: translateY(-2px); border-color: var(--color-brand-300); box-shadow: var(--surface-shadow-hover); }
+.stat-link:focus-within:has(.stat-cover:focus-visible) { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
+.stat-cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.stat-link :is(button, summary) { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .stat-link:hover, .kpi-card.is-link:hover, .kpi-card:hover .kpi-icon { transform: none; }
+}
+
+/* The brand's one bright strip: along the top of the greeting and of each dashboard's header. */
+.brand-strip { position: relative; }
+.brand-strip::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 4rem;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--brand-gradient);
+}
 
 /* Modern minimalist sidebar scrollbar (dark nav on gradient background) */
 .sidebar-nav {

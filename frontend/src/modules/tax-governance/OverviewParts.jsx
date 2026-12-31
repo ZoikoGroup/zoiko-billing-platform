@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CheckCircle2, HelpCircle, Info, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Building2, CheckCircle2, HelpCircle, Info, PauseCircle, ReceiptText, ShieldCheck } from "lucide-react";
 
 import { Button, EmptyState, Modal, StatCard, StatusPill } from "../../components/billing-ui";
 import { mayEditBilling } from "../../components/EditorOnly";
@@ -129,22 +129,22 @@ export function KpiStrip({ entities, entitiesLoading, user }) {
   const cards = [];
 
   cards.push(
-    <StatCard key="gov" testId="kpi-governed" label="Companies on governed tax" loading={entitiesLoading && entities.length === 0}
+    <StatCard key="gov" testId="kpi-governed" icon={Building2} label="Companies on governed tax" loading={entitiesLoading && entities.length === 0}
       value={`${governed} of ${entities.length}`} helper={entities.length === 0 ? "Add a company to get started" : governed === entities.length ? "All companies use governed tax" : "The rest use manual tax"} />,
   );
   if (reports) {
     const heldCount = held.data?.total ?? 0;
     cards.push(
-      <StatCard key="held" testId="kpi-held" label="Held invoices" loading={held.loading} error={held.error} onRetry={retryHeld}
+      <StatCard key="held" testId="kpi-held" icon={PauseCircle} tone="navy" label="Held invoices" loading={held.loading} error={held.error} onRetry={retryHeld}
         value={heldCount} helper={heldCount ? "Draft invoices waiting for tax to be determined" : "No invoices waiting for tax"} />,
     );
     cards.push(
-      <StatCard key="exc" testId="kpi-exceptions" label="Open exceptions" loading={exc.loading} error={exc.error} onRetry={retryExc}
+      <StatCard key="exc" testId="kpi-exceptions" icon={AlertTriangle} tone={exc.data?.total ? "red" : "green"} label="Open exceptions" loading={exc.loading} error={exc.error} onRetry={retryExc}
         value={exc.data?.total ?? 0} helper={exc.data?.total ? "Tax calculations that could not complete" : "Nothing needs fixing"} />,
     );
     const by = Object.entries(tax.data?.by_currency || {});
     cards.push(
-      <StatCard key="tax" testId="kpi-tax-collected" label="Tax collected this month" loading={tax.loading} error={tax.error} onRetry={retryTax}
+      <StatCard key="tax" testId="kpi-tax-collected" icon={ReceiptText} tone="cyan" label="Tax collected this month" loading={tax.loading} error={tax.error} onRetry={retryTax}
         value={by.length === 0 ? "None yet" : by.map(([cur, t]) => formatMoney(t.tax_collected, cur)).join(" · ")}
         helper={by.length === 0 ? "No issued documents with tax this month" : "Owed to the tax authority, not revenue"} />,
     );
@@ -245,7 +245,7 @@ export function AttentionColumn({ missingCount, user, onHowItWorks }) {
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
             {items.map((i) => (
               <li key={i.key}>
-                <Link to={i.to} className="flex min-h-11 items-center justify-between gap-2 rounded py-2 text-sm font-medium text-slate-900 hover:text-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-100">
+                <Link to={i.to} className="-mx-2 flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm font-medium text-slate-900 transition-colors hover:bg-brand-50 hover:text-blue-800 dark:hover:bg-slate-800 dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-100">
                   <span className="min-w-0">{i.text}</span>
                   <span className="inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-blue-800 dark:text-blue-300">{i.action}<ArrowRight size={15} aria-hidden="true" /></span>
                 </Link>

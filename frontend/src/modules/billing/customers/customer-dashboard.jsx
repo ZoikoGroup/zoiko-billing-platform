@@ -20,8 +20,9 @@ import { Button } from "../../../components/billing-ui";
 import { KpiGrid, KpiCard, KpiSection, KpiCardSkeleton } from "../utils/KpiGrid";
 import { formatCompactMoney } from "../../../utils/billing-helpers";
 import EditorOnly from "../../../components/EditorOnly";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
-const COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4898", "#14b8a6", "#f97316"];
+const COLORS = CHART_SERIES;
 
 function formatRelativeTime(dateStr) {
   return formatSharedRelativeTime(dateStr);
@@ -132,20 +133,20 @@ export default function CustomerDashboard() {
   }, [customerSample, d.total_customers]);
 
   const statusData = [
-    { name: "Active", value: d.active_customers || 0, color: "#10b981" },
-    { name: "Inactive", value: d.inactive_customers || 0, color: "#6b7280" },
+    { name: "Active", value: d.active_customers || 0, color: "var(--color-status-ready)" },
+    { name: "Inactive", value: d.inactive_customers || 0, color: "var(--color-status-idle)" },
   ].filter((x) => x.value > 0);
 
   const categoryData = useMemo(() => {
     const labels = { business: "Business", individual: "Individual", government: "Government", non_profit: "Non-Profit" };
-    const colors = { business: "var(--color-accent-invoicing)", individual: "#FF9B4D", government: "#FFC9A6", non_profit: "#f59e0b" };
+    const colors = { business: "var(--color-chart-1)", individual: "var(--color-chart-2)", government: "var(--color-chart-3)", non_profit: "var(--color-chart-4)" };
     const counts = {};
     customerSample.forEach((c) => {
       const type = c.customer_type || "business";
       counts[type] = (counts[type] || 0) + 1;
     });
     return Object.entries(counts)
-      .map(([type, value]) => ({ name: labels[type] || type, value, color: colors[type] || "#6b7280" }))
+      .map(([type, value]) => ({ name: labels[type] || type, value, color: colors[type] || "var(--color-status-idle)" }))
       .filter((x) => x.value > 0);
   }, [customerSample]);
 
@@ -161,7 +162,7 @@ export default function CustomerDashboard() {
     const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
     const top = sorted.slice(0, 7).map(([name, value], i) => ({ name, value, color: COLORS[i % COLORS.length] }));
     const restTotal = sorted.slice(7).reduce((sum, [, v]) => sum + v, 0);
-    if (restTotal > 0) top.push({ name: "Other", value: restTotal, color: "#94a3b8" });
+    if (restTotal > 0) top.push({ name: "Other", value: restTotal, color: "var(--color-status-muted)" });
     return top;
   }, [customerSample]);
 
@@ -282,7 +283,7 @@ export default function CustomerDashboard() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label={`Loading ${plural.toLowerCase()} dashboard`}>
+      <div className="saas-page space-y-8" aria-label={`Loading ${plural.toLowerCase()} dashboard`}>
         <DashboardHeader {...headerProps} />
         {[0, 1, 2].map((row) => (
           <KpiGrid key={row} count={4}>
@@ -300,7 +301,7 @@ export default function CustomerDashboard() {
 
   if (error && !kpiData) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader {...headerProps} />
         <ErrorState message={error} onRetry={() => fetchData(true)} title="Something went wrong" />
       </div>
@@ -308,7 +309,7 @@ export default function CustomerDashboard() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader {...headerProps} />
 
       {error && (
@@ -361,7 +362,7 @@ export default function CustomerDashboard() {
             to="/billing/payments?status=cleared&all_dates=1" />
           <KpiCard label="Outstanding Balance" value={compactMoney(d.outstanding_balance)} exact={fullMoney(d.outstanding_balance)}
             hint={`${num(d.customers_with_outstanding_balance)} ${(d.customers_with_outstanding_balance === 1 ? singular : plural).toLowerCase()} owe`}
-            icon={CreditCard} tone="amber" to="/billing/invoices" progress={owingShare} valueClassName={d.outstanding_balance > 0 ? "text-amber-700" : "text-slate-900"} />
+            icon={CreditCard} tone="brand" to="/billing/invoices" progress={owingShare} valueClassName="text-slate-900" />
           <KpiCard label="Avg Collection Period" value={`${d.avg_collection_time_days || 0} days`} hint="Average days from invoice to payment" icon={Clock} tone="cyan"
             to="/billing/payments?status=cleared" />
           <KpiCard label="Over Credit Limit" value={num(d.customers_over_credit_limit)} hint={d.customers_over_credit_limit ? "Balance above their limit" : "Everyone within limits"}
@@ -398,11 +399,11 @@ export default function CustomerDashboard() {
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <AreaChart data={customerGrowthData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
                   <Tooltip />
-                  <Area type="monotone" dataKey="cumulative" stroke="var(--color-accent-invoicing)" fill="#FFC9A6" strokeWidth={2} name={plural} />
+                  <Area type="monotone" dataKey="cumulative" stroke="var(--color-chart-1)" fill="var(--color-chart-1)" fillOpacity={0.16} strokeWidth={2} name={plural} />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -455,12 +456,12 @@ export default function CustomerDashboard() {
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={revenueChartData} margin={{ bottom: 12 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} angle={-20} textAnchor="end" height={50}
                     tickFormatter={(v) => (v.length > 12 ? `${v.slice(0, 12)}…` : v)} />
                   <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
                   <Tooltip formatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
-                  <Bar dataKey="revenue" fill="var(--color-accent-invoicing)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="revenue" fill="var(--color-chart-1)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -474,12 +475,12 @@ export default function CustomerDashboard() {
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={outstandingChartData} margin={{ bottom: 12 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} angle={-20} textAnchor="end" height={50}
                     tickFormatter={(v) => (v.length > 12 ? `${v.slice(0, 12)}…` : v)} />
                   <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
                   <Tooltip formatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
-                  <Bar dataKey="outstanding" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="outstanding" fill="var(--color-chart-1)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -503,7 +504,7 @@ export default function CustomerDashboard() {
                 <button key={x.label} type="button" onClick={() => navigate(x.to)} title={x.title}
                   className={`group flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${x.cls} ${x.wide ? "col-span-2" : ""}`}>
                   <span className="min-w-0">
-                    <span className="block truncate text-[11px] font-medium uppercase tracking-wide text-slate-500">{x.label}</span>
+                    <span className="block truncate text-[11px] font-medium uppercase tracking-wide text-slate-600">{x.label}</span>
                     <span className="block truncate text-lg font-bold tabular-nums">{x.value}</span>
                   </span>
                   <ChevronRight size={15} className="shrink-0 opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-70" />
@@ -514,19 +515,19 @@ export default function CustomerDashboard() {
         </DashboardChartCard>
 
         <DashboardChartCard title={`Top ${plural} by Revenue`}
-          action={<button onClick={() => navigate("/billing/customers")} className="text-sm font-medium text-[var(--color-accent-invoicing)] hover:text-[var(--color-accent-invoicing-hover)] flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
+          action={<button onClick={() => navigate("/billing/customers")} className="text-sm font-medium text-brand-600 hover:text-brand-700 hover:underline dark:text-brand-300 flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
           <DashboardChartErrorBoundary>
             {topCustomersChartData.length === 0 ? (
               <DashboardEmptyPanel title={`No top ${plural.toLowerCase()} data`} message={`Top ${plural.toLowerCase()} by revenue will appear here`} icon={Inbox} />
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={topCustomersChartData} layout="vertical" margin={{ left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
                   <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={90}
                     tickFormatter={(v) => (v.length > 14 ? `${v.slice(0, 14)}…` : v)} />
                   <Tooltip formatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
-                  <Bar dataKey="revenue" fill="var(--color-accent-invoicing)" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="revenue" fill="var(--color-chart-1)" radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -534,7 +535,7 @@ export default function CustomerDashboard() {
         </DashboardChartCard>
 
         <DashboardChartCard title="Recent Activity"
-          action={<button onClick={() => navigate("/billing/customers")} className="text-sm font-medium text-[var(--color-accent-invoicing)] hover:text-[var(--color-accent-invoicing-hover)] flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
+          action={<button onClick={() => navigate("/billing/customers")} className="text-sm font-medium text-brand-600 hover:text-brand-700 hover:underline dark:text-brand-300 flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
           <DashboardChartErrorBoundary>
             {recentActivity.length === 0 ? (
               <DashboardEmptyPanel title="No recent activity" message="Issued invoices, payments and accepted quotes will appear here" icon={Activity} ctaText="Create Invoice" onCtaClick={() => navigate("/billing/invoices/create")} />

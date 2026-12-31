@@ -15,15 +15,16 @@ import { ArrowUpRight, Check, TrendingDown, TrendingUp } from "lucide-react";
 // what a screen reader says.
 
 export const KPI_TONES = {
-  indigo: "#4f46e5",
-  sky: "#0284c7",
-  emerald: "#059669",
-  amber: "#d97706",
-  rose: "#e11d48",
-  violet: "#7c3aed",
-  cyan: "#0891b2",
-  orange: "#ea580c",
-  slate: "#475569",
+  brand: "var(--color-brand-600)",
+  indigo: "var(--color-brand-600)", // beside the brand's own blue a second one only clashes (item 374)
+  sky: "var(--color-brand-cyan-strong)",
+  emerald: "var(--color-emerald-600)",
+  amber: "var(--color-amber-600)",
+  rose: "var(--color-rose-600)",
+  violet: "var(--color-violet-600)",
+  cyan: "var(--color-brand-cyan-strong)",
+  orange: "var(--color-orange-600)",
+  slate: "var(--color-slate-600)",
 };
 
 // Literal class names so Tailwind keeps them. Every count fills its rows.
@@ -85,7 +86,7 @@ export function KpiCard({
   // is a share of something else and draws a bar.
   const ring = pct != null && typeof value === "string" && value.trim().endsWith("%");
   const look = featured ? "kpi-solid" : spark || ring || pct == null ? "kpi-wash" : "kpi-edge";
-  const accent = featured ? "#bfdbfe" : KPI_TONES[tone] || KPI_TONES.slate;
+  const accent = featured ? "var(--color-brand-200)" : KPI_TONES[tone] || KPI_TONES.slate;
 
   const interactiveProps = interactive ? {
     role: "button",
@@ -126,8 +127,8 @@ export function KpiCard({
 
         <div className="mt-auto pt-2">
           {pct != null && !ring && (
-            <div className="mb-2 h-1.5 w-full overflow-hidden rounded-full" style={{ background: "color-mix(in srgb, var(--kpi) 15%, #fff)" }} aria-hidden="true">
-              <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: "linear-gradient(90deg, var(--kpi), color-mix(in srgb, var(--kpi) 60%, #fff))" }} />
+            <div className="mb-2 h-1.5 w-full overflow-hidden rounded-full" style={{ background: "color-mix(in srgb, var(--kpi) 15%, var(--saas-card, white))" }} aria-hidden="true">
+              <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: "linear-gradient(90deg, var(--kpi), color-mix(in srgb, var(--kpi) 60%, white))" }} />
             </div>
           )}
           <div className="flex items-center justify-between gap-2">

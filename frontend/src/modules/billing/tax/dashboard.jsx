@@ -23,19 +23,20 @@ import {
 } from "../../../components/billing-shared";
 import { Button, DataTable, StatGroup } from "../../../components/billing-ui";
 import { mayEditBilling } from "../../../components/EditorOnly";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
 // Tax.tax_type is an enum on the backend (see TaxType in models.py); these are
 // the only values getSummary()'s breakdown_by_type can key on.
 const TAX_TYPE_META = {
   sales_tax: { label: "Sales Tax", color: "var(--color-accent-tax)" },
-  vat: { label: "VAT", color: "#FF9B4D" },
-  gst: { label: "GST", color: "#f59e0b" },
-  service_tax: { label: "Service Tax", color: "#10b981" },
-  withholding: { label: "Withholding", color: "#ef4444" },
-  customs: { label: "Customs", color: "#3b82f6" },
+  vat: { label: "VAT", color: "var(--color-chart-1)" },
+  gst: { label: "GST", color: "var(--color-chart-2)" },
+  service_tax: { label: "Service Tax", color: "var(--color-chart-3)" },
+  withholding: { label: "Withholding", color: "var(--color-chart-4)" },
+  customs: { label: "Customs", color: "var(--color-chart-5)" },
 };
 
-const CHART_COLORS = ["var(--color-accent-tax)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#f97316"];
+const CHART_COLORS = CHART_SERIES;
 
 export default function TaxDashboardPage() {
   const seesTotals = mayEditBilling();        // the server gives tax totals to billing roles only: do not ask, and say so (item 125)
@@ -160,7 +161,7 @@ export default function TaxDashboardPage() {
         type,
         name: TAX_TYPE_META[type]?.label || type,
         value: Number(amount) || 0,
-        color: TAX_TYPE_META[type]?.color || "#94a3b8",
+        color: TAX_TYPE_META[type]?.color || "var(--color-status-muted)",
       }))
       .filter((d) => d.value > 0)
       .sort((a, b) => b.value - a.value),
@@ -255,7 +256,7 @@ export default function TaxDashboardPage() {
 
   if (loading && !summary && taxRates.length === 0) {
     return (
-      <div className="space-y-8" aria-label="Loading tax dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading tax dashboard">
         <DashboardHeader {...headerProps} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)}
@@ -276,7 +277,7 @@ export default function TaxDashboardPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader {...headerProps} />
 
       <TaxSetupStatus />
@@ -370,15 +371,15 @@ export default function TaxDashboardPage() {
                 <AreaChart data={monthlyTax}>
                   <defs>
                     <linearGradient id="taxTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+                      <stop offset="5%" stopColor="var(--color-accent-tax)" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="var(--color-accent-tax)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
                   <Tooltip formatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
-                  <Area type="monotone" dataKey="tax" name="Tax Invoiced" stroke="#f59e0b" strokeWidth={3} fill="url(#taxTrendGrad)" dot={{ fill: "#f59e0b", strokeWidth: 2, r: 4 }} />
+                  <Area type="monotone" dataKey="tax" name="Tax Invoiced" stroke="var(--color-accent-tax)" strokeWidth={3} fill="url(#taxTrendGrad)" dot={{ fill: "var(--color-accent-tax)", strokeWidth: 2, r: 4 }} />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -395,7 +396,7 @@ export default function TaxDashboardPage() {
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={countryChartData} layout="vertical" margin={{ left: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                   <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={90} />
                   <Tooltip formatter={(v) => [`${v} rate(s)`, "Configured"]} />

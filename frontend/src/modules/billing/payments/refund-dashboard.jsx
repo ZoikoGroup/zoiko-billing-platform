@@ -21,10 +21,11 @@ import { Button, StatGroup } from "../../../components/billing-ui";
 import { REFUND_IN_FLIGHT_STATUSES, REFUND_FAILED_OR_CANCELLED_STATUSES } from "./refund-constants";
 import usePolling from "../../../hooks/usePolling";
 import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
 const REFUND_CRUMBS = [{ label: "Billing", href: "/billing" }, { label: "Payments", href: "/billing/payments" }, { label: "Refunds" }];
 
-const CHART_COLORS = ["#0EA5E9", "#10b981", "#f59e0b", "#ef4444", "#3b82f6", "#ec4899", "#FF9B4D", "#06b6d4"];
+const CHART_COLORS = CHART_SERIES;
 const CARD_GRADIENTS = [
   "from-sky-500 to-blue-500",
   "from-emerald-500 to-green-500",
@@ -35,14 +36,14 @@ const CARD_GRADIENTS = [
 ];
 
 const STATUS_COLORS = {
-  draft: "#6b7280",
-  pending_approval: "#f59e0b",
-  approved: "#6366f1",
-  processing: "#3b82f6",
-  completed: "#10b981",
-  failed: "#ef4444",
-  rejected: "#dc2626",
-  cancelled: "#94a3b8",
+  draft: "var(--color-status-idle)",
+  pending_approval: "var(--color-status-action)",
+  approved: "var(--color-chart-5)",
+  processing: "var(--color-chart-1)",
+  completed: "var(--color-status-ready)",
+  failed: "var(--color-status-overdue)",
+  rejected: "var(--color-status-overdue)",
+  cancelled: "var(--color-status-muted)",
 };
 
 export default function RefundDashboard() {
@@ -179,7 +180,7 @@ export default function RefundDashboard() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading refund dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading refund dashboard">
         <DashboardHeader title="Refund Dashboard" subtitle="Refund requests, approvals, and processing status" icon={Undo2} iconGradient="from-sky-500 to-cyan-500" crumbs={REFUND_CRUMBS} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
@@ -194,7 +195,7 @@ export default function RefundDashboard() {
 
   if (error && !dashboard.stats) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader title="Refund Dashboard" subtitle="Refund requests, approvals, and processing status" icon={Undo2} iconGradient="from-sky-500 to-cyan-500" crumbs={REFUND_CRUMBS} />
         <div className="flex flex-col items-center justify-center py-20">
           <div className="h-16 w-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-4">
@@ -203,7 +204,7 @@ export default function RefundDashboard() {
           <h3 className="text-xl font-bold text-slate-800 mb-2">Something went wrong</h3>
           <p className="text-slate-600 mb-6 text-center max-w-md">{error}</p>
           <button onClick={handleRefresh}
-            className="px-6 py-3 bg-gradient-to-r from-sky-600 to-blue-600 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
+            className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
             <RefreshCw size={18} /> Try Again
           </button>
         </div>
@@ -212,7 +213,7 @@ export default function RefundDashboard() {
   }
 
   const statusData = (dashboard.statusDist.length > 0
-    ? dashboard.statusDist.map((s) => ({ name: (s.status || "").replace(/_/g, " "), value: s.count, color: STATUS_COLORS[s.status] || "#0EA5E9" }))
+    ? dashboard.statusDist.map((s) => ({ name: (s.status || "").replace(/_/g, " "), value: s.count, color: STATUS_COLORS[s.status] || "var(--color-accent-refund)" }))
     : []
   ).filter((s) => s.value > 0);
 
@@ -227,7 +228,7 @@ export default function RefundDashboard() {
     .filter((m) => m.value > 0);
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader
         title="Refund Dashboard"
         subtitle="Refund requests, approvals, and processing status across every source."
@@ -256,7 +257,7 @@ export default function RefundDashboard() {
       <StatGroup title="More Metrics">
         <EnterpriseStatCard title="Total Value" value={Number(kpis.totalValue)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[0]} sparkline={dashboard.monthlyTrend.map((m) => m.total_amount)} href="/billing/refunds" />
         <EnterpriseStatCard title="Completed Value" value={Number(kpis.completedValue)} currency={baseCurrency} icon={CheckCircle} color={CARD_GRADIENTS[1]} href="/billing/refunds?status=completed" />
-        <EnterpriseStatCard title="Outstanding (In Flight)" value={Number(kpis.outstandingValue)} currency={baseCurrency} icon={Clock} color={CARD_GRADIENTS[2]} href={`/billing/refunds?status=${REFUND_IN_FLIGHT_STATUSES}`} />
+        <EnterpriseStatCard title="Outstanding (In Flight)" value={Number(kpis.outstandingValue)} currency={baseCurrency} icon={Clock} color={"from-brand to-brand-hover"} href={`/billing/refunds?status=${REFUND_IN_FLIGHT_STATUSES}`} />
         <EnterpriseStatCard title="Failed / Cancelled" value={(kpis.failedCount + kpis.cancelledCount).toLocaleString()} icon={Ban} color={CARD_GRADIENTS[4]} href={`/billing/refunds?status=${REFUND_FAILED_OR_CANCELLED_STATUSES}`} />
       </StatGroup>
 
@@ -285,11 +286,11 @@ export default function RefundDashboard() {
             {typeData.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={typeData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Bar dataKey="count" name="Count" fill="#0EA5E9" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" name="Count" fill="var(--color-accent-refund)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
@@ -324,15 +325,15 @@ export default function RefundDashboard() {
                 <AreaChart data={dashboard.monthlyTrend}>
                   <defs>
                     <linearGradient id="refundTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#0EA5E9" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#0EA5E9" stopOpacity={0} />
+                      <stop offset="5%" stopColor="var(--color-accent-refund)" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="var(--color-accent-refund)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Area type="monotone" dataKey="total_amount" name="Total Amount" stroke="#0EA5E9" strokeWidth={2} fill="url(#refundTrendGrad)" />
+                  <Area type="monotone" dataKey="total_amount" name="Total Amount" stroke="var(--color-accent-refund)" strokeWidth={2} fill="url(#refundTrendGrad)" />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (

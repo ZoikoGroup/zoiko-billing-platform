@@ -24,6 +24,7 @@ import {
 import { Button, DataTable, StatGroup } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
 import EditorOnly from "../../../components/EditorOnly";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
 // A single, wide fetch of recent payments doubles as the source for the
 // status/method/monthly charts below (pie/bar/trend visuals are inherently
@@ -54,15 +55,15 @@ const STATUS_OPTIONS = [
 ];
 
 const STATUS_COLORS = {
-  cleared: "#10b981",
-  pending: "#f59e0b",
-  processing: "#0ea5e9",
-  failed: "#ef4444",
-  refunded: "#3b82f6",
-  cancelled: "#94a3b8",
+  cleared: "var(--color-status-ready)",
+  pending: "var(--color-status-action)",
+  processing: "var(--color-chart-2)",
+  failed: "var(--color-status-overdue)",
+  refunded: "var(--color-chart-1)",
+  cancelled: "var(--color-status-muted)",
 };
 
-const CHART_COLORS = ["var(--color-accent-payments)", "#0EA5E9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#6366f1"];
+const CHART_COLORS = CHART_SERIES;
 
 export default function PaymentDashboardPage() {
   const navigate = useNavigate();
@@ -284,13 +285,13 @@ export default function PaymentDashboardPage() {
     { key: "payment_number", label: "Payment", render: (p) => <span className="font-medium text-slate-700">{p.payment_number || `#${p.id}`}</span> },
     { key: "customer", label: "Customer", render: (p) => <span className="truncate">{p.customer_name || p.customer?.name || `Customer #${p.customer_id}`}</span> },
     { key: "unallocated_amount", label: "Unallocated", align: "right", render: (p) => (
-      <span className="font-medium text-amber-600">{formatDisplayCurrency(p.unallocated_amount ?? p.amount, p.currency)}</span>
+      <span className="font-medium text-amber-700">{formatDisplayCurrency(p.unallocated_amount ?? p.amount, p.currency)}</span>
     ) },
   ], []);
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading payment dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading payment dashboard">
         <DashboardHeader title="Payment Dashboard" subtitle="Collections, allocation health, and payment activity at a glance" icon={CreditCard} iconGradient="from-brand to-brand-hover" crumbs={[{ label: "Billing", href: "/billing" }, { label: "Payments" }]} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
@@ -308,7 +309,7 @@ export default function PaymentDashboardPage() {
 
   if (error && !dashboard.totalCollected && payments.length === 0) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader title="Payment Dashboard" subtitle="Collections, allocation health, and payment activity at a glance" icon={CreditCard} iconGradient="from-brand to-brand-hover" crumbs={[{ label: "Billing", href: "/billing" }, { label: "Payments" }]} />
         <div className="flex flex-col items-center justify-center py-20">
           <div className="h-16 w-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-4">
@@ -317,7 +318,7 @@ export default function PaymentDashboardPage() {
           <h3 className="text-xl font-bold text-slate-800 mb-2">Something went wrong</h3>
           <p className="text-slate-600 mb-6 text-center max-w-md">{error}</p>
           <button onClick={handleRefresh}
-            className="px-6 py-3 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30">
+            className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30">
             <RefreshCw size={18} /> Try Again
           </button>
         </div>
@@ -326,7 +327,7 @@ export default function PaymentDashboardPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader
         title="Payment Dashboard"
         subtitle="Collections, allocation health, and payment activity at a glance."
@@ -393,7 +394,7 @@ export default function PaymentDashboardPage() {
                       <stop offset="95%" stopColor="var(--color-accent-payments)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip formatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
@@ -413,7 +414,7 @@ export default function PaymentDashboardPage() {
             {methodData.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={methodData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
                   <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
                   <Tooltip />

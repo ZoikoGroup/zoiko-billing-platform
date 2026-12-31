@@ -22,8 +22,9 @@ import {
 } from "../../../components/billing-shared";
 import { Button, StatGroup } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
-const CHART_COLORS = ["var(--color-accent-collections)", "#10b981", "#f59e0b", "#ef4444", "#3b82f6", "#ec4899", "#06b6d4"];
+const CHART_COLORS = CHART_SERIES;
 const CARD_GRADIENTS = [
   "from-brand to-brand-hover",
   "from-emerald-500 to-green-500",
@@ -32,8 +33,8 @@ const CARD_GRADIENTS = [
   "from-sky-500 to-blue-500",
 ];
 
-const DUNNING_STATUS_COLORS = { active: "#f59e0b", resolved: "#10b981", escalated: "#ef4444", closed: "#94a3b8" };
-const COLLECTIONS_STATUS_COLORS = { open: "#3b82f6", in_progress: "#f59e0b", resolved: "#10b981", closed: "#94a3b8", escalated: "#ef4444" };
+const DUNNING_STATUS_COLORS = { active: "var(--color-status-action)", resolved: "var(--color-status-ready)", escalated: "var(--color-status-overdue)", closed: "var(--color-status-muted)" };
+const COLLECTIONS_STATUS_COLORS = { open: "var(--color-chart-1)", in_progress: "var(--color-status-action)", resolved: "var(--color-status-ready)", closed: "var(--color-status-muted)", escalated: "var(--color-status-overdue)" };
 
 const COLLECTIONS_CRUMBS = [
   { label: "Billing", href: "/billing" },
@@ -129,7 +130,7 @@ export default function CollectionsDashboard() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading collections dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading collections dashboard">
         <DashboardHeader title="Collections Dashboard" subtitle="Dunning, collections, and promise-to-pay performance" icon={HandCoins} iconGradient="from-brand to-brand-hover" crumbs={COLLECTIONS_CRUMBS} />
         <div className={DASHBOARD_KPI_GRID}>{Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}</div>
         <div className={DASHBOARD_CHART_GRID}><SkeletonChart /><SkeletonChart /></div>
@@ -139,13 +140,13 @@ export default function CollectionsDashboard() {
 
   if (error && !dashboard.dunningStats && !dashboard.collectionsStats) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader title="Collections Dashboard" subtitle="Dunning, collections, and promise-to-pay performance" icon={HandCoins} iconGradient="from-brand to-brand-hover" crumbs={COLLECTIONS_CRUMBS} />
         <div className="flex flex-col items-center justify-center py-20">
           <div className="h-16 w-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-4"><AlertCircle size={32} /></div>
           <h3 className="text-xl font-bold text-slate-800 mb-2">Something went wrong</h3>
           <p className="text-slate-600 mb-6 text-center max-w-md">{error}</p>
-          <button onClick={handleRefresh} className="px-6 py-3 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
+          <button onClick={handleRefresh} className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
             <RefreshCw size={18} /> Try Again
           </button>
         </div>
@@ -223,7 +224,7 @@ export default function CollectionsDashboard() {
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader
         title="Collections Dashboard"
         subtitle="Dunning escalation, collections workload, and promise-to-pay performance across every customer."
@@ -245,13 +246,13 @@ export default function CollectionsDashboard() {
       <div className={DASHBOARD_KPI_GRID}>
         <EnterpriseStatCard title="Active Dunning Cases" value={(dunningStats.active_count || 0).toLocaleString()} icon={Bell} color={CARD_GRADIENTS[0]} href="/billing/dunning" />
         <EnterpriseStatCard title="Open Collections Cases" value={((collectionsStats.open_count || 0) + (collectionsStats.in_progress_count || 0)).toLocaleString()} icon={Users} color={CARD_GRADIENTS[1]} href="/billing/collections-receivables" />
-        <EnterpriseStatCard title="Total Overdue" value={Number(totalOverdueAmt)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[2]} href="/billing/invoices?status=overdue" />
+        <EnterpriseStatCard title="Total Overdue" value={Number(totalOverdueAmt)} currency={baseCurrency} icon={Wallet} color={"from-red-500 to-rose-500"} href="/billing/invoices?status=overdue" />
         <EnterpriseStatCard title="Promise-to-Pay Success" value={`${promiseSuccessRate.toFixed?.(1) ?? promiseSuccessRate.toFixed(1)}%`} icon={HandCoins} color={CARD_GRADIENTS[3]} href="/billing/promise-to-pay" />
       </div>
 
       <StatGroup title="More Metrics">
         <EnterpriseStatCard title="Amount Collected" value={Number(collectedAmt)} currency={baseCurrency} icon={CheckCircle} color={CARD_GRADIENTS[1]} sparkline={dashboard.recoveryTrend.map((m) => m.amount_collected)} href="/billing/payments?status=cleared" />
-        <EnterpriseStatCard title="Still Outstanding" value={Number(outstandingAmt)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[2]} href="/billing/invoices" />
+        <EnterpriseStatCard title="Still Outstanding" value={Number(outstandingAmt)} currency={baseCurrency} icon={Wallet} color={"from-brand to-brand-hover"} href="/billing/invoices" />
         <EnterpriseStatCard title="Escalated to Collections" value={(dunningStats.escalated_count || 0).toLocaleString()} icon={TrendingUp} color={CARD_GRADIENTS[4]} href="/billing/dunning?status=escalated" />
         <EnterpriseStatCard title="Pending Promises" value={((promiseStats.pending_count || 0) + (promiseStats.overdue_count || 0)).toLocaleString()} icon={HandCoins} color={CARD_GRADIENTS[3]} href="/billing/promise-to-pay" />
       </StatGroup>
@@ -264,7 +265,7 @@ export default function CollectionsDashboard() {
             {dunningLevelData.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={dunningLevelData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
@@ -303,7 +304,7 @@ export default function CollectionsDashboard() {
                       <stop offset="95%" stopColor="var(--color-accent-collections)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
@@ -319,11 +320,11 @@ export default function CollectionsDashboard() {
             {dashboard.overdueByCustomer.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={dashboard.overdueByCustomer} layout="vertical" margin={{ left: 40 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis type="number" tick={{ fontSize: 11 }} />
                   <YAxis type="category" dataKey="customer_name" tick={{ fontSize: 11 }} width={120} />
                   <Tooltip />
-                  <Bar dataKey="total_overdue" name="Overdue" fill="#ef4444" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="total_overdue" name="Overdue" fill="var(--color-status-overdue)" radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : <EmptyStateWidget message="No overdue customers" icon={Users} />}

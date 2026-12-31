@@ -16,8 +16,9 @@ import { KpiGrid, KpiCard, KpiSection, KpiCardSkeleton } from "../utils/KpiGrid"
 import { extractArray, formatDisplayCurrency, formatCompactMoney } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
-const CHART_COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#f97316"];
+const CHART_COLORS = CHART_SERIES;
 
 function filterByCreatedAt(items, dateFrom, dateTo) {
   if (!dateFrom && !dateTo) return items;
@@ -369,7 +370,7 @@ export default function ProductsDashboard() {
 
   if (loadingProducts && products.length === 0) {
     return (
-      <div className="space-y-8" aria-label="Loading products dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading products dashboard">
         <DashboardHeader {...headerProps} />
         {[0, 1].map((row) => (
           <KpiGrid key={row} count={4}>{Array.from({ length: 4 }).map((_, i) => <KpiCardSkeleton key={i} />)}</KpiGrid>
@@ -387,7 +388,7 @@ export default function ProductsDashboard() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader {...headerProps} />
 
       {errorProducts && (
@@ -474,15 +475,15 @@ export default function ProductsDashboard() {
                   <AreaChart data={revenueChartData}>
                     <defs>
                       <linearGradient id="revenueTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="var(--color-accent-invoicing)" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="var(--color-accent-invoicing)" stopOpacity={0} />
+                        <stop offset="5%" stopColor="var(--color-chart-1)" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="var(--color-chart-1)" stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                     <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatCompactMoney(v, baseCurrency)} />
                     <Tooltip formatter={(v) => [formatDisplayCurrency(v, baseCurrency), "Revenue"]} />
-                    <Area type="monotone" dataKey="revenue" stroke="var(--color-accent-invoicing)" strokeWidth={2} fill="url(#revenueTrendGrad)" name="Revenue" />
+                    <Area type="monotone" dataKey="revenue" stroke="var(--color-chart-1)" strokeWidth={2} fill="url(#revenueTrendGrad)" name="Revenue" />
                   </AreaChart>
                 </ResponsiveContainer>
               )}
@@ -504,15 +505,15 @@ export default function ProductsDashboard() {
                 <AreaChart data={productGrowthData}>
                   <defs>
                     <linearGradient id="productGrowthGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--color-accent-invoicing)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="var(--color-accent-invoicing)" stopOpacity={0} />
+                      <stop offset="5%" stopColor="var(--color-chart-1)" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="var(--color-chart-1)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                   <Tooltip formatter={(v) => [`${v} product${v === 1 ? "" : "s"}`, "Added"]} />
-                  <Area type="monotone" dataKey="products" stroke="var(--color-accent-invoicing)" strokeWidth={2} fill="url(#productGrowthGrad)" name="New Products" />
+                  <Area type="monotone" dataKey="products" stroke="var(--color-chart-1)" strokeWidth={2} fill="url(#productGrowthGrad)" name="New Products" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
