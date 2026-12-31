@@ -70,6 +70,17 @@ def test_316_the_link_creates_the_organization_once(place, mails):  # noqa: F811
     assert place.db.query(Organization).count() == 3
 
 
+@pytest.mark.parametrize("country,state,city,postcode,phone", [
+    ("United Kingdom", "Scotland", "Glasgow", "G2 1AL", "+44 7400 123456"), ("India", "Karnataka", "Bengaluru", "560001", "+91 98765 43210"),
+    ("Australia", "Victoria", "Geelong", "3220", "+61 412 345 678")])
+def test_375_the_address_of_the_form_reaches_the_organization(place, mails, country, state, city, postcode, phone):  # noqa: F811
+    register(place, "fresh@new.example", country=country, state=state, city=city, postal_code=postcode, phone=phone, address="1 High Street")
+    assert place.client.post("/api/auth/register/confirm", json={"token": link_token(mails[0])}).status_code == 200
+    admin = place.db.query(User).filter(User.email == "fresh@new.example").one()
+    org = place.db.get(Organization, admin.organization_id)
+    assert (org.country, org.state, org.city, org.postal_code, org.phone) == (country, state, city, postcode, phone)
+
+
 def test_316_a_changed_or_old_link_does_nothing(place, mails, monkeypatch):  # noqa: F811
     register(place, "fresh@new.example")
     token = link_token(mails[0])

@@ -20,8 +20,9 @@ import {
 import { Button, StatGroup } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
 import EditorOnly, { mayEditBilling } from "../../../components/EditorOnly";
+import { CHART_SERIES, CHART_GRID } from "../../../utils/chartColors";
 
-const CHART_COLORS = ["#B45309", "#10b981", "#f59e0b", "#ef4444", "#3b82f6", "#ec4899", "#FF9B4D", "#06b6d4"];
+const CHART_COLORS = CHART_SERIES;
 const CARD_GRADIENTS = [
   "from-amber-500 to-orange-500",
   "from-emerald-500 to-green-500",
@@ -32,12 +33,12 @@ const CARD_GRADIENTS = [
 ];
 
 const STATUS_COLORS = {
-  draft: "#6b7280",
-  pending_approval: "#f59e0b",
-  approved: "#6366f1",
-  executed: "#10b981",
-  reversed: "#f97316",
-  cancelled: "#94a3b8",
+  draft: "var(--color-status-idle)",
+  pending_approval: "var(--color-status-action)",
+  approved: "var(--color-chart-5)",
+  executed: "var(--color-status-ready)",
+  reversed: "var(--color-status-late)",
+  cancelled: "var(--color-status-muted)",
 };
 
 export default function WriteOffDashboard() {
@@ -181,7 +182,7 @@ export default function WriteOffDashboard() {
 
   if (loading) {
     return (
-      <div className="space-y-8" aria-label="Loading write-off dashboard">
+      <div className="saas-page space-y-8" aria-label="Loading write-off dashboard">
         <DashboardHeader title="Write-off Dashboard" subtitle="Write-offs, approvals, and financial adjustment status" icon={ScrollText} iconGradient="from-amber-500 to-orange-500" crumbs={WRITE_OFF_CRUMBS} />
         <div className={DASHBOARD_KPI_GRID}>
           {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
@@ -196,7 +197,7 @@ export default function WriteOffDashboard() {
 
   if (error && !dashboard.stats) {
     return (
-      <div className="space-y-8">
+      <div className="saas-page space-y-8">
         <DashboardHeader title="Write-off Dashboard" subtitle="Write-offs, approvals, and financial adjustment status" icon={ScrollText} iconGradient="from-amber-500 to-orange-500" crumbs={WRITE_OFF_CRUMBS} />
         <div className="flex flex-col items-center justify-center py-20">
           <div className="h-16 w-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-4">
@@ -205,7 +206,7 @@ export default function WriteOffDashboard() {
           <h3 className="text-xl font-bold text-slate-800 mb-2">Something went wrong</h3>
           <p className="text-slate-600 mb-6 text-center max-w-md">{error}</p>
           <button onClick={handleRefresh}
-            className="px-6 py-3 bg-gradient-to-r from-amber-600 to-orange-600 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
+            className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
             <RefreshCw size={18} /> Try Again
           </button>
         </div>
@@ -214,7 +215,7 @@ export default function WriteOffDashboard() {
   }
 
   const statusData = (dashboard.statusDist.length > 0
-    ? dashboard.statusDist.map((s) => ({ name: (s.status || "").replace(/_/g, " "), value: s.count, color: STATUS_COLORS[s.status] || "#B45309" }))
+    ? dashboard.statusDist.map((s) => ({ name: (s.status || "").replace(/_/g, " "), value: s.count, color: STATUS_COLORS[s.status] || "var(--color-accent-writeoff-hover)" }))
     : []
   ).filter((s) => s.value > 0);
 
@@ -229,7 +230,7 @@ export default function WriteOffDashboard() {
     .filter((s) => s.value > 0);
 
   return (
-    <div className="space-y-8">
+    <div className="saas-page space-y-8">
       <DashboardHeader
         title="Write-off Dashboard"
         subtitle="Write-offs, approvals, and financial adjustment status across every source."
@@ -258,7 +259,7 @@ export default function WriteOffDashboard() {
       <StatGroup title="More Metrics">
         <EnterpriseStatCard title="Total Value" value={Number(kpis.totalValue)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[0]} sparkline={dashboard.monthlyTrend.map((m) => m.total_amount)} />
         <EnterpriseStatCard title="Executed Value" value={Number(kpis.executedValue)} currency={baseCurrency} icon={CheckCircle} color={CARD_GRADIENTS[1]} />
-        <EnterpriseStatCard title="Outstanding (In Flight)" value={Number(kpis.outstandingValue)} currency={baseCurrency} icon={Clock} color={CARD_GRADIENTS[2]} />
+        <EnterpriseStatCard title="Outstanding (In Flight)" value={Number(kpis.outstandingValue)} currency={baseCurrency} icon={Clock} color={"from-brand to-brand-hover"} />
         <EnterpriseStatCard title="Cancelled" value={kpis.cancelledCount.toLocaleString()} icon={Ban} color={CARD_GRADIENTS[4]} href="/billing/write-offs?status=cancelled" />
       </StatGroup>
 
@@ -287,11 +288,11 @@ export default function WriteOffDashboard() {
             {typeData.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={typeData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Bar dataKey="count" name="Count" fill="#B45309" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" name="Count" fill="var(--color-accent-writeoff-hover)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
@@ -326,15 +327,15 @@ export default function WriteOffDashboard() {
                 <AreaChart data={dashboard.monthlyTrend}>
                   <defs>
                     <linearGradient id="writeOffTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#B45309" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#B45309" stopOpacity={0} />
+                      <stop offset="5%" stopColor="var(--color-accent-writeoff-hover)" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="var(--color-accent-writeoff-hover)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Area type="monotone" dataKey="total_amount" name="Total Amount" stroke="#B45309" strokeWidth={2} fill="url(#writeOffTrendGrad)" />
+                  <Area type="monotone" dataKey="total_amount" name="Total Amount" stroke="var(--color-accent-writeoff-hover)" strokeWidth={2} fill="url(#writeOffTrendGrad)" />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (

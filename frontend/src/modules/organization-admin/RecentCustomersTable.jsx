@@ -4,10 +4,10 @@ import { ArrowDown, ArrowUp, ArrowRight, ChevronDown, ChevronLeft, ChevronUp, Ch
 import { customerApi } from "../../service/billingService";
 import useLatestRequest from "../billing/utils/useLatestRequest";
 
-const LINE = "var(--saas-line, #E5E7EB)";
-const INK = "var(--saas-ink, #0F172A)";
-const INK_SOFT = "var(--saas-ink-soft, #374151)";
-const INK_FAINT = "var(--saas-ink-faint, #5B6B80)";
+const LINE = "var(--saas-line, var(--color-slate-200))";
+const INK = "var(--saas-ink, var(--color-slate-900))";
+const INK_SOFT = "var(--saas-ink-soft, var(--color-slate-700))";
+const INK_FAINT = "var(--saas-ink-faint, var(--color-slate-600))";
 const PAGE_SIZE = 10;
 // Collapsed preview size; "View more" expands to the paginated PAGE_SIZE view.
 const PREVIEW_SIZE = 5;
@@ -24,13 +24,14 @@ const COLUMNS = [
   { label: "Status", sort: "status" },
 ];
 
+const statusTone = (c) => ({ bg: `color-mix(in srgb, ${c} 10%, var(--saas-card, white))`, fg: `color-mix(in srgb, ${c} 68%, var(--ink-mix, black))`, dot: c });
 const STATUS_STYLES = {
-  active: { bg: "#ECFDF5", fg: "#047857", dot: "#10B981" },
-  inactive: { bg: "#F1F5F9", fg: "#475569", dot: "#94A3B8" },
-  suspended: { bg: "#FFF1F2", fg: "#BE123C", dot: "#F43F5E" },
-  pending: { bg: "#FFFBEB", fg: "#B45309", dot: "#F59E0B" },
+  active: statusTone("var(--color-emerald-600)"),
+  inactive: statusTone("var(--color-slate-500)"),
+  suspended: statusTone("var(--color-rose-600)"),
+  pending: statusTone("var(--color-amber-600)"),
 };
-const AVATAR_COLORS = ["#2563EB", "#7C3AED", "#047857", "#B45309", "#BE185D", "#0E7490", "#4F46E5"];
+const AVATAR_COLORS = ["brand-600", "violet-600", "emerald-700", "amber-700", "pink-700", "brand-cyan-strong", "brand-navy"].map((c) => `var(--color-${c})`);
 const avatarColor = (id) => AVATAR_COLORS[Math.abs(Number(id) || 0) % AVATAR_COLORS.length];
 const initialsOf = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 
@@ -91,7 +92,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight" style={{ color: INK }}>Recent Customers</h2>
-          <p className="mt-0.5 text-[12px]" style={{ color: "var(--saas-ink-faint, #5B6B80)" }}>Newest active customers first. Sort by any column or search.</p>
+          <p className="mt-0.5 text-[12px]" style={{ color: "var(--saas-ink-faint, var(--color-slate-600))" }}>Newest active customers first. Sort by any column or search.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="relative">
@@ -135,7 +136,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
                 <tr>
                   {COLUMNS.map((c) => (
                     <th key={c.label} scope="col" aria-sort={c.sort && sort.field === c.sort ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
-                      className="bg-slate-50/80 px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider" style={{ color: INK_SOFT, borderBottom: `1px solid ${LINE}` }}>
+                      className="bg-table-head px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider" style={{ color: INK_SOFT, borderBottom: `1px solid ${LINE}` }}>
                       {c.sort ? (
                         <button type="button" onClick={() => toggleSort(c.sort)} className="inline-flex items-center gap-1 uppercase tracking-wider transition hover:text-blue-600">
                           {c.label}
@@ -144,7 +145,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
                       ) : c.label}
                     </th>
                   ))}
-                  <th scope="col" className="bg-slate-50/80 px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wider" style={{ color: INK_SOFT, borderBottom: `1px solid ${LINE}` }}>Actions</th>
+                  <th scope="col" className="bg-table-head px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wider" style={{ color: INK_SOFT, borderBottom: `1px solid ${LINE}` }}>Actions</th>
                 </tr>
               </thead>
               <tbody>

@@ -1,5 +1,5 @@
 import { useLocation, Link, Navigate } from "react-router-dom";
-import { ArrowRight, CheckCircle2, Clock, ListChecks, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, Clock, ListChecks, SearchCheck, ShieldCheck } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { EmptyState, PageHeader, Skeleton } from "../../components/billing-ui";
 import useMyActions from "../../hooks/useMyActions";
@@ -19,10 +19,23 @@ const GROUPS = [
 /** A row made of unread notifications marks them read when it is opened, like opening them from the bell. */
 const readAlerts = (row) => (row.read || []).forEach((id) => { Promise.resolve(markNotificationRead(id)).catch(() => {}); });
 
+/** Item 374: what sort of row it is, by its own kind and group: red urgent, amber setup, violet an approval, blue a check or next step. */
+const MARKS = {
+  alert: { icon: AlertTriangle, tone: "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" },
+  setup: { icon: ClipboardList, tone: "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300" },
+  approval: { icon: ShieldCheck, tone: "bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300" },
+  check: { icon: SearchCheck, tone: "bg-brand-100 text-brand-600 dark:bg-slate-800 dark:text-brand-300" },
+};
+export const markOf = (row) => (row.kind === "alert" ? "alert" : row.group === "decide" || row.group === "policy" ? "approval" : ["setup", "ready"].includes(row.kind) ? "setup" : "check");
+
 export function ActionRow({ row, primary, onOpen }) {
+  const mark = markOf(row);
+  const { icon: Mark, tone } = MARKS[mark];
   const asked = [row.who && `Asked by ${row.who}`, row.when && formatDisplayDate(row.when)].filter(Boolean).join(" · ");
   return (
-    <li data-testid={`action-${row.key}`} className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 first:border-t-0 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700">
+    <li data-testid={`action-${row.key}`} className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 transition-colors first:rounded-t-2xl first:border-t-0 last:rounded-b-2xl hover:bg-brand-50 sm:flex-row sm:items-center dark:border-slate-700 dark:hover:bg-slate-800">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <span aria-hidden="true" data-mark={mark} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}><Mark size={17} /></span>
       <div className="min-w-0">
         <p className="break-words text-sm font-semibold text-slate-900 dark:text-slate-50">{row.title}</p>
         {row.preview ? <p className="line-clamp-2 break-words text-sm text-slate-700 dark:text-slate-200">{row.preview}</p> : null}
@@ -30,9 +43,10 @@ export function ActionRow({ row, primary, onOpen }) {
         {row.waits_for ? <p className="mt-1 break-words text-xs font-medium text-amber-900">Waiting for: {row.waits_for}</p> : null}
         {row.note ? <p className="break-words text-xs text-slate-600">{row.note}</p> : null}
       </div>
+      </div>
       <Link to={row.link} aria-label={`${row.button}: ${row.title}`} onClick={() => { readAlerts(row); onOpen?.(row); }}
         className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:min-h-9 ${
-          primary ? "bg-blue-700 text-white hover:bg-blue-800" : "border border-slate-300 bg-white text-slate-900 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-50 dark:hover:bg-slate-700"}`}>
+          primary ? "bg-brand-600 text-white hover:bg-brand-700 hover:bg-brand-gradient-strong" : "border border-brand-navy/35 bg-white text-brand-navy hover:border-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-50 dark:hover:bg-slate-700"}`}>
         {row.button} <ArrowRight size={14} aria-hidden="true" />
       </Link>
     </li>

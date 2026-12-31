@@ -28,7 +28,14 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import { useUnsavedChangesGuard } from "../components/billing-ui";
 import Footer from "../landing/Footer";
 import { checkEmail, passwordProblem } from "../utils/credential-rules";
-import { phoneInput, phoneProblem } from "../utils/phone-rules";
+import { phoneInput } from "../utils/phone-rules";
+import { DIAL_GROUPS, internationalPhone, isoCode, phoneExample, phoneHint, signupPhoneProblem, splitInternational } from "../utils/signupPhone";
+import { postcodeField, postcodeProblem, postcodeWords } from "../utils/postcode";
+import { citiesFor } from "../utils/majorCities";
+import { looksLikePerson, PERSON_HINT } from "../utils/companyNameHint";
+import { INDUSTRIES } from "../modules/organization-admin/orgFormOptions";
+import { OptionPicker } from "../components/OptionPicker";
+import SuggestInput from "../components/SuggestInput";
 import { organizationNameError } from "../utils/text-validation";
 import EmailFieldError from "../components/EmailFieldError";
 import PasswordStrength from "../components/PasswordStrength";
@@ -92,15 +99,19 @@ function Stepper({ n, title, children }) {
   );
 }
 
-function Field({ id, label, required, hint, children }) {
+/** What the first-level division is called where it isn't a state or province. */
+const STATE_WORDS = { "United Kingdom": "UK region", Australia: "State or territory", India: "State" };
+
+function Field({ id, label, required, hint, error, className, children }) {
   return (
-    <div>
+    <div className={className}>
       <label htmlFor={id} className={labelCls}>
         {label}
         {required && <span className="text-red-500"> *</span>}
       </label>
       {children}
-      {hint && <p className="mt-1 text-[11px] text-slate-500">{hint}</p>}
+      {error && <p id={`${id}-error`} role="alert" className="mt-1 text-xs font-medium text-red-600">{error}</p>}
+      {hint && !error && <p id={`${id}-hint`} className="mt-1 text-xs text-slate-600">{hint}</p>}
     </div>
   );
 }
@@ -129,9 +140,11 @@ export default function RegisterPage() {
     adminEmail: google?.email || "",
     password: "",
     phone: "",
+    phoneCountry: "",
     address: "",
     city: "",
     state: "",
+    postcode: "",
     country: "",
     timezone: "",
     industry: "",
@@ -146,14 +159,9 @@ export default function RegisterPage() {
   const [showCompare, setShowCompare] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState(null);
-  // BUG-17: format plus misspelled / impossible domains, shown on blur and on
-  // submit. A Google-verified address needs no check.
-  const [emailChecked, setEmailChecked] = useState(false);
-  const emailProblem = emailChecked && !google ? checkEmail(form.adminEmail) : null;
-  // BUG-19: spaces are flagged as typed, the other rules on submit.
-  const [passwordChecked, setPasswordChecked] = useState(false);
-  const [phoneChecked, setPhoneChecked] = useState(false);
-  const passwordError = form.password && (passwordChecked || /\s/.test(form.password)) ? passwordProblem(form.password) : null;
+  // A field shows its problem once it has been left (or on submit), and from then on as it is typed.
+  const [left, setLeft] = useState({});
+  const leave = (field) => () => setLeft((f) => (f[field] ? f : { ...f, [field]: true }));
 
   // Below lg the order summary sits under the whole form, so the submit
   // button moves into a bar pinned to the bottom of the screen; an error
@@ -217,6 +225,7 @@ export default function RegisterPage() {
       ...f,
       country: value,
       state: "",
+      phoneCountry: value,
       timezone: getDefaultTimezoneForCountry(value),
       currency: countryCurrencyMap[value] || "",
     }));
@@ -235,20 +244,47 @@ export default function RegisterPage() {
       : `Start my ${TRIAL_DAYS}-day free trial`;
   }, [submitting, startMode, selectedPlan.price]);
 
-  const orgNameError = organizationNameError("Organization name", form.orgName);
-  const phoneError = phoneProblem(form.phone, { country: form.country });
-  const showPhoneError = Boolean(phoneError) && phoneChecked;
+  const iso = isoCode(form.country);
+  const emailProblem = google || !form.adminEmail.trim() ? null : checkEmail(form.adminEmail);
+  // Why each field can't be sent yet, in the order of the form. Only the format of the email is checked here: whether it is
+  // already used is never said (item 316).
+  const problems = {
+    orgName: form.orgName.trim() ? organizationNameError("Organization name", form.orgName) : "Enter the organization name.",
+    adminName: form.adminName.trim() ? "" : "Enter the admin's name.",
+    adminEmail: form.adminEmail.trim() ? emailProblem?.message : "Enter an email address.",
+    password: form.password ? passwordProblem(form.password) : google ? "" : "Create a password.",
+    country: form.country ? "" : "Choose a country.",
+    phone: signupPhoneProblem(form.phoneCountry, form.phone),
+    address: form.address.trim() ? "" : "Enter the address.",
+    postcode: postcodeProblem(form.postcode, iso),
+    termsAccepted: form.termsAccepted ? "" : "Accept the Terms & Conditions to continue.",
+  };
+  // Symbols in the name and spaces in the password are flagged straight away (BUG-38, BUG-19).
+  const atOnce = { orgName: Boolean(form.orgName.trim()), password: /\s/.test(form.password) };
+  const shown = (field) => (left[field] || atOnce[field] ? problems[field] || "" : "");
+  const marks = (field, hinted) => {
+    const bad = Boolean(shown(field));
+    return { "aria-invalid": bad || undefined, "aria-describedby": bad ? `${field}-error` : hinted ? `${field}-hint` : undefined };
+  };
+  const cls = (field, extra = "") => `${inputCls} ${extra} ${shown(field) ? "border-red-400" : ""}`;
+  const personHint = !shown("orgName") && looksLikePerson(form.orgName, form.adminName) ? PERSON_HINT : "";
+  const postcodeText = postcodeWords(iso);
+  const tidyPostcode = postcodeField(form.postcode, iso, (v) => update("postcode", v));
+  const postcodeProps = { ...tidyPostcode, onBlur: () => { tidyPostcode.onBlur(); leave("postcode")(); } };
+
+  function leavePhone() {
+    leave("phone")();
+    const found = splitInternational(form.phone, form.phoneCountry);
+    if (found?.number) setForm((f) => ({ ...f, phoneCountry: found.country, phone: found.number }));
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setLocalError(null);
-    setEmailChecked(true);
-    setPasswordChecked(true);
-    setPhoneChecked(true);
-    const badEmail = !google && checkEmail(form.adminEmail);
-    const badPassword = form.password && passwordProblem(form.password);
-    if (orgNameError || badEmail || badPassword || phoneError) {
-      document.getElementById(orgNameError ? "orgName" : badEmail ? "adminEmail" : badPassword ? "password" : "phone")?.focus();
+    const first = Object.keys(problems).find((k) => problems[k]);
+    if (first) {
+      setLeft(Object.fromEntries(Object.keys(problems).map((k) => [k, true])));
+      document.getElementById(first)?.focus();
       return;
     }
     setSubmitting(true);
@@ -262,10 +298,11 @@ export default function RegisterPage() {
           email: form.adminEmail.trim(),
           ...(google ? { google_ticket: google.ticket } : {}),
           ...(form.password ? { password: form.password } : {}),
-          phone: form.phone,
+          phone: internationalPhone(form.phoneCountry, form.phone),
           address: form.address,
           city: form.city,
           state: form.state,
+          ...(form.postcode.trim() ? { postal_code: form.postcode.trim() } : {}),
           country: form.country,
           timezone: form.timezone,
           industry: form.industry,
@@ -328,7 +365,7 @@ export default function RegisterPage() {
             </p>
           </div>
 
-          <form id="register-form" onSubmit={handleSubmit} className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <form id="register-form" noValidate onSubmit={handleSubmit} className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-6">
               {/* 1 — how to start */}
               <Stepper n={1} title="How would you like to start?">
@@ -559,90 +596,91 @@ export default function RegisterPage() {
                 )}
 
                 <div className="grid gap-5 sm:grid-cols-2">
-                  <Field id="orgName" label="Organization name" required>
+                  <Field id="orgName" label="Organization name" required error={shown("orgName")}>
                     <input id="orgName" type="text" required autoComplete="organization" value={form.orgName}
-                      onChange={(e) => update("orgName", e.target.value)} placeholder="Acme Inc."
-                      aria-invalid={orgNameError ? true : undefined}
-                      aria-describedby={orgNameError ? "orgName-error" : undefined}
-                      className={`${inputCls} ${orgNameError ? "border-red-400" : ""}`} />
-                    {orgNameError && <p id="orgName-error" role="alert" className="mt-1 text-xs font-medium text-red-600">{orgNameError}</p>}
+                      onChange={(e) => update("orgName", e.target.value)} onBlur={leave("orgName")} placeholder="Acme Inc."
+                      {...marks("orgName", personHint)} className={cls("orgName")} />
+                    {personHint && <p id="orgName-hint" role="status" className="mt-1 text-xs font-medium text-amber-800">{personHint}</p>}
                   </Field>
                   <Field id="industry" label="Industry">
-                    <input id="industry" type="text" value={form.industry}
-                      onChange={(e) => update("industry", e.target.value)} placeholder="Technology" className={inputCls} />
+                    <SuggestInput id="industry" value={form.industry} options={INDUSTRIES} max={INDUSTRIES.length}
+                      onChange={(v) => update("industry", v)} placeholder="Search or type your own" className={inputCls} />
                   </Field>
-                  <Field id="adminName" label="Admin name" required>
+                  <Field id="adminName" label="Admin name" required error={shown("adminName")}>
                     <input id="adminName" type="text" required autoComplete="name" value={form.adminName}
-                      onChange={(e) => update("adminName", e.target.value)} placeholder="Jane Doe" className={inputCls} />
+                      onChange={(e) => update("adminName", e.target.value)} onBlur={leave("adminName")} placeholder="Jane Doe"
+                      {...marks("adminName")} className={cls("adminName")} />
                   </Field>
-                  <Field id="adminEmail" label="Admin email" required>
+                  <Field id="adminEmail" label="Admin email" required error={emailProblem ? "" : shown("adminEmail")}>
                     <input id="adminEmail" type="email" required autoComplete="email" value={form.adminEmail}
                       readOnly={!!google} title={google ? "Verified by Google" : undefined}
-                      onChange={(e) => { update("adminEmail", e.target.value); setEmailChecked(false); }}
-                      onBlur={() => { if (form.adminEmail.trim()) setEmailChecked(true); }}
-                      aria-invalid={emailProblem ? true : undefined}
-                      aria-describedby={emailProblem ? "adminEmail-error" : undefined}
-                      placeholder="admin@company.com" className={`${inputCls} ${emailProblem ? "border-red-400" : ""}`} />
-                    <EmailFieldError id="adminEmail-error" problem={emailProblem} onUse={(v) => update("adminEmail", v)} />
+                      onChange={(e) => update("adminEmail", e.target.value)} onBlur={() => { if (form.adminEmail.trim()) leave("adminEmail")(); }}
+                      {...marks("adminEmail")} placeholder="admin@company.com" className={cls("adminEmail")} />
+                    <EmailFieldError id="adminEmail-error" problem={left.adminEmail ? emailProblem : null} onUse={(v) => update("adminEmail", v)} />
                   </Field>
-                  <Field id="password" label={google ? "Password (optional)" : "Password"} required={!google}
-                    hint={google ? "Optional. Leave blank to sign in with Google only." : undefined}>
+                  <Field id="password" className="sm:col-span-2" label={google ? "Password (optional)" : "Password"} required={!google}
+                    error={shown("password")} hint={google ? "Optional. Leave blank to sign in with Google only." : undefined}>
                     <div className="relative">
                       <input id="password" type={showPassword ? "text" : "password"} required={!google} minLength={8}
                         autoComplete="new-password" value={form.password}
-                        onChange={(e) => update("password", e.target.value)} placeholder="Create a password"
-                        aria-invalid={passwordError ? true : undefined}
-                        aria-describedby={passwordError ? "password-error password-strength" : "password-strength"}
-                        className={`${inputCls} pr-11 ${passwordError ? "border-red-400" : ""}`} />
+                        onChange={(e) => update("password", e.target.value)} onBlur={leave("password")} placeholder="Create a password"
+                        aria-invalid={shown("password") ? true : undefined}
+                        aria-describedby={shown("password") ? "password-error password-strength" : "password-strength"}
+                        className={cls("password", "pr-11")} />
                       <button type="button" onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? "Hide password" : "Show password"}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700">
                         {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                       </button>
                     </div>
-                    {passwordError && <p id="password-error" role="alert" className="mt-1 text-xs font-medium text-red-600">{passwordError}</p>}
                     <PasswordStrength id="password-strength" password={form.password} />
                   </Field>
-                  <Field id="phone" label="Phone number" required>
-                    <input id="phone" type="tel" required autoComplete="tel" value={form.phone}
-                      onChange={phoneInput((e) => update("phone", e.target.value))} onBlur={() => setPhoneChecked(true)}
-                      aria-invalid={showPhoneError ? true : undefined}
-                      aria-describedby={showPhoneError ? "phone-error" : undefined}
-                      placeholder="+1 (555) 123-4567" className={`${inputCls} ${showPhoneError ? "border-red-400" : ""}`} />
-                    {showPhoneError && <p id="phone-error" role="alert" className="mt-1 text-xs font-medium text-red-600">{phoneError}</p>}
-                  </Field>
                 </div>
 
-                <div className="mt-5">
-                  <Field id="address" label="Address" required>
-                    <textarea id="address" required rows={2} value={form.address}
-                      onChange={(e) => update("address", e.target.value)} placeholder="123 Main St, Suite 100"
-                      className={`${inputCls} resize-y`} />
-                  </Field>
-                </div>
-
-                <div className="mt-5 grid gap-5 sm:grid-cols-3">
-                  <Field id="country" label="Country" required>
-                    <select id="country" required value={form.country}
-                      onChange={(e) => handleCountryChange(e.target.value)} className={inputCls}>
+                {/* The country comes first: it sets the phone code, the states, the postcode, the timezone and the currency. */}
+                <div className="mt-6 grid gap-5 border-t border-slate-200 pt-6 sm:grid-cols-2">
+                  <Field id="country" label="Country" required error={shown("country")} hint="Sets the phone code, states, timezone and currency.">
+                    <select id="country" required value={form.country} {...marks("country", true)}
+                      onChange={(e) => handleCountryChange(e.target.value)} onBlur={leave("country")} className={cls("country")}>
                       <option value="">Select country</option>
                       {REGISTRATION_COUNTRIES.map((c) => (
                         <option key={c} value={c}>{c}</option>
                       ))}
                     </select>
                   </Field>
-                  <Field id="state" label="State / Province">
+                  <Field id="phone" label="Phone number" required error={shown("phone")} hint={phoneHint(form.phoneCountry)}>
+                    <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2">
+                      <OptionPicker aria-label="Dialling code" value={form.phoneCountry} groups={DIAL_GROUPS} placeholder="Code"
+                        onChange={(v) => update("phoneCountry", v)} className={inputCls} />
+                      <input id="phone" type="tel" required autoComplete="tel" value={form.phone}
+                        onChange={phoneInput((e) => update("phone", e.target.value))} onBlur={leavePhone}
+                        {...marks("phone", true)} placeholder={phoneExample(form.phoneCountry)} className={cls("phone")} />
+                    </div>
+                  </Field>
+                  <Field id="address" className="sm:col-span-2" label="Address" required error={shown("address")}>
+                    <textarea id="address" required rows={2} value={form.address} autoComplete="street-address" {...marks("address")}
+                      onChange={(e) => update("address", e.target.value)} onBlur={leave("address")} placeholder="Building, street and area"
+                      className={cls("address", "resize-y")} />
+                  </Field>
+                </div>
+
+                <div className="mt-5 grid gap-5 sm:grid-cols-3">
+                  <Field id="state" label={STATE_WORDS[form.country] || "State / Province"}>
                     <select id="state" value={form.state} onChange={(e) => update("state", e.target.value)}
                       disabled={countryStates.length === 0} className={inputCls}>
-                      <option value="">{countryStates.length === 0 ? "Select country first" : "Select state"}</option>
+                      <option value="">{!form.country ? "Select country first" : countryStates.length === 0 ? "Not needed" : "Select"}</option>
                       {countryStates.map((s) => (
                         <option key={s} value={s}>{s}</option>
                       ))}
                     </select>
                   </Field>
                   <Field id="city" label="City">
-                    <input id="city" type="text" value={form.city}
-                      onChange={(e) => update("city", e.target.value)} placeholder="New York" className={inputCls} />
+                    <SuggestInput id="city" value={form.city} options={citiesFor(form.country, form.state)}
+                      onChange={(v) => update("city", v)} placeholder="Town or city" maxLength={100} className={inputCls} />
+                  </Field>
+                  <Field id="postcode" label={postcodeText.label} error={shown("postcode")}>
+                    <input id="postcode" type="text" autoComplete="postal-code" maxLength={20} placeholder={postcodeText.example}
+                      {...marks("postcode")} {...postcodeProps} className={cls("postcode")} />
                   </Field>
                 </div>
 
@@ -673,13 +711,14 @@ export default function RegisterPage() {
                 </div>
 
                 <div className="mt-6 flex items-start gap-2.5">
-                  <input id="termsAccepted" type="checkbox" required checked={form.termsAccepted}
+                  <input id="termsAccepted" type="checkbox" required checked={form.termsAccepted} {...marks("termsAccepted")}
                     onChange={(e) => update("termsAccepted", e.target.checked)}
                     className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-blue-600" />
                   <label htmlFor="termsAccepted" className="cursor-pointer text-sm leading-snug text-slate-700">
                     I accept the Terms &amp; Conditions
                   </label>
                 </div>
+                {shown("termsAccepted") && <p id="termsAccepted-error" role="alert" className="mt-1 text-xs font-medium text-red-600">{shown("termsAccepted")}</p>}
               </Stepper>
             </div>
 

@@ -30,13 +30,23 @@ export function StatusPill({ tone = "neutral", icon: Icon, children, title, clas
 }
 
 /** One figure. `help` explains it on hover or a tap; `to` makes the figure a link to its list. `loading` shows a skeleton, `error` a small inline message with a retry button; neither breaks the page. */
-export function StatCard({ label, value, helper, loading = false, error = null, onRetry, testId, help, to }) {
+// The chip's colour says what the figure is: brand for money, red for something overdue. Only used with an icon.
+const CHIP = {
+  brand: "bg-brand-100 text-brand-600 dark:bg-slate-800 dark:text-brand-300",
+  cyan: "bg-brand-cyan/15 text-brand-cyan-strong dark:bg-slate-800 dark:text-brand-300",
+  navy: "bg-brand-navy/10 text-brand-navy dark:bg-slate-800 dark:text-slate-200",
+  green: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  red: "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300",
+};
+
+export function StatCard({ label, value, helper, loading = false, error = null, onRetry, testId, help, to, icon: Icon, tone = "brand" }) {
   const helpId = useId();
   return (
-    <div data-testid={testId} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+    <div data-testid={testId} className={`relative rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 ${to ? "stat-link" : ""}`}>
+      {Icon ? <span aria-hidden="true" data-testid="stat-chip" className={`absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg max-sm:h-7 max-sm:w-7 ${CHIP[tone] || CHIP.brand}`}><Icon size={16} /></span> : null}
       {help ? (
-        <div className="-my-0.5 flex flex-wrap items-center gap-x-1"><p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p><HelpTip label={label} text={help} id={helpId} /></div>
-      ) : <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p>}
+        <div className={`-my-0.5 flex flex-wrap items-center gap-x-1 ${Icon ? "pr-8" : ""}`}><p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</p><HelpTip label={label} text={help} id={helpId} /></div>
+      ) : <p className={`text-[13px] font-medium text-slate-600 dark:text-slate-300 ${Icon ? "pr-8" : ""}`}>{label}</p>}
       {loading ? (
         <div role="status" aria-label={`Loading ${label}`} className="mt-2 space-y-2"><Skeleton className="h-8 w-24" /><Skeleton className="h-3 w-32" /></div>
       ) : error ? (
@@ -51,7 +61,7 @@ export function StatCard({ label, value, helper, loading = false, error = null, 
       ) : (
         <>
           <p className="mt-1 break-words text-2xl font-semibold leading-tight tabular-nums text-slate-900 sm:text-[28px] dark:text-slate-50">
-            {to ? <Link to={to} aria-label={`${label}: ${value}`} className="rounded hover:text-blue-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:hover:text-blue-200">{value}</Link> : value}
+            {to ? <Link to={to} aria-label={`${label}: ${value}`} className="stat-cover rounded focus:outline-none dark:hover:text-blue-200">{value}</Link> : value}
           </p>
           {helper ? <p className="mt-1 text-[13px] text-slate-600 dark:text-slate-300">{helper}</p> : null}
         </>

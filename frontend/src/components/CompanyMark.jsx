@@ -7,7 +7,7 @@ const lettersOf = (name) => {
 
 /** Item 356: a company's own logo, or its initials when there is none (or the picture doesn't load). The name is always written
  *  next to it, so this is decoration for a screen reader. */
-export default function CompanyMark({ name, logo, className = "h-9 w-9 text-sm" }) {
+export default function CompanyMark({ name, logo, className = "h-10 w-10 text-sm" }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [logo]);
   if (logo && !broken) {
@@ -18,7 +18,7 @@ export default function CompanyMark({ name, logo, className = "h-9 w-9 text-sm" 
     );
   }
   return (
-    <span aria-hidden="true" data-testid="company-initials" className={`flex shrink-0 items-center justify-center rounded-lg bg-blue-700 font-semibold text-white ${className}`}>
+    <span aria-hidden="true" data-testid="company-initials" className={`flex shrink-0 items-center justify-center rounded-lg bg-brand-600 font-semibold text-white ${className}`}>
       {lettersOf(name)}
     </span>
   );

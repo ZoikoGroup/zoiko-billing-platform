@@ -4,6 +4,7 @@
 import postcodes from "./postcodeReference.json";
 import { countryName, countryOptions, subdivisionOptions } from "./geo";
 import { PHONE_LENGTHS } from "./phone-rules";
+import { formatPostcode, postcodeField, postcodeLooksRight } from "./postcode";
 
 // The nations of the UK, as the tax screens store them (geoReference.json lists its counties and districts).
 export const UK_NATIONS = [["ENG", "England"], ["SCT", "Scotland"], ["WLS", "Wales"], ["NIR", "Northern Ireland"]]
@@ -55,39 +56,7 @@ export function statesOfPostcode(postcode, cc) {
   return [];
 }
 
-export const postcodeLooksRight = (postcode, cc) => {
-  const pc = String(postcode || "").trim();
-  if (!pc || !POSTCODE[cc]) return true;
-  return new RegExp(`^${{ AU: "\\d{4}", GB: "[A-Za-z]{1,2}\\d[A-Za-z\\d]?\\s*\\d[A-Za-z]{2}", IN: "[1-9]\\d{2}\\s?\\d{3}" }[cc]}$`).test(pc);
-};
-
-/** "w1w5pf" -> "W1W 5PF". Only a UK postcode has one right spacing; an unfinished one gets its capitals. */
-export function formatPostcode(value, cc) {
-  const text = String(value ?? "");
-  if (cc !== "GB") return text;
-  const m = text.toUpperCase().replace(/[\s-]+/g, "").match(/^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]{2})$/);
-  return m ? `${m[1]} ${m[2]}` : text.toUpperCase().trimStart();
-}
-/** Props of a postcode field (item 313): tidied as you type, with the cursor kept in its place, and when the field is left. */
-export const postcodeField = (value, cc, onValue) => ({
-  value,
-  onChange: (event) => {
-    const el = event.target;
-    const tidy = formatPostcode(el.value, cc);
-    if (tidy !== el.value) {
-      const before = el.value.slice(0, el.selectionStart ?? el.value.length);
-      let caret = tidy.length;
-      if (before.length < el.value.length) {
-        const letters = before.replace(/\s/g, "").length;
-        for (caret = 0; caret < tidy.length && tidy.slice(0, caret).replace(/\s/g, "").length < letters;) caret += 1;
-      }
-      el.value = tidy;
-      el.setSelectionRange?.(caret, caret);
-    }
-    onValue(tidy);
-  },
-  onBlur: () => { const tidy = formatPostcode(value, cc).trim(); if (cc === "GB" && tidy !== (value ?? "")) onValue(tidy); },
-});
+export { formatPostcode, postcodeField, postcodeLooksRight };
 /** "" or the warning about a postcode that isn't one of the country. It never stops a save. */
 export const postcodeWarning = (postcode, cc) => (postcodeLooksRight(postcode, cc) ? "" : `${String(postcode).trim()} doesn't look like a postcode of ${countryName(cc)}. Check it.`);
 

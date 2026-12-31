@@ -106,8 +106,9 @@ function GovernanceShell({ user }) {
   const onOverview = current.key === "overview";
   const role = ROLE_LABELS[user?.role];
   const context = [user?.organization_name, role].filter(Boolean).join(" · ");
+  // Item 374: the overview is one of the dashboards that follow dark mode.
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 ${section === "overview" ? "saas-page" : ""}`}>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           {context ? <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300" data-testid="tax-context">{context}</p> : null}

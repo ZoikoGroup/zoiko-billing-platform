@@ -184,27 +184,27 @@ export function statusMeta(status) {
 export const DOMAIN_ACCENTS = {
   payments: {
     chip: "from-accent-payments to-accent-payments-hover",
-    chart: ["var(--color-accent-payments)", "#10b981", "#f59e0b", "#6366f1"],
+    chart: ["var(--color-accent-payments)", "var(--color-status-ready)", "var(--color-chart-4)", "var(--color-chart-5)"],
   },
   refunds: {
     chip: "from-accent-refund to-accent-refund-hover",
-    chart: ["var(--color-accent-refund)", "#06b6d4", "#8b5cf6", "#f59e0b"],
+    chart: ["var(--color-accent-refund)", "var(--color-chart-1)", "var(--color-chart-5)", "var(--color-chart-4)"],
   },
   writeoffs: {
     chip: "from-accent-writeoff to-accent-writeoff-hover",
-    chart: ["var(--color-accent-writeoff)", "#f97316", "#64748b", "#0ea5e9"],
+    chart: ["var(--color-accent-writeoff)", "var(--color-chart-8)", "var(--color-chart-3)", "var(--color-chart-2)"],
   },
   invoicing: {
     chip: "from-accent-invoicing to-accent-invoicing-hover",
-    chart: ["var(--color-accent-invoicing)", "var(--color-accent-invoicing-hover)", "#facc15", "#94a3b8"],
+    chart: ["var(--color-accent-invoicing)", "var(--color-accent-invoicing-hover)", "var(--color-chart-4)", "var(--color-status-muted)"],
   },
   collections: {
     chip: "from-accent-collections to-accent-collections-hover",
-    chart: ["var(--color-accent-collections)", "#14b8a6", "#f59e0b", "#ef4444"],
+    chart: ["var(--color-accent-collections)", "var(--color-chart-2)", "var(--color-chart-4)", "var(--color-status-overdue)"],
   },
   tax: {
     chip: "from-accent-tax to-accent-tax-hover",
-    chart: ["var(--color-accent-tax)", "#a78bfa", "#22d3ee", "#fbbf24"],
+    chart: ["var(--color-accent-tax)", "var(--color-chart-1)", "var(--color-chart-2)", "var(--color-chart-4)"],
   },
 };
 
@@ -455,7 +455,7 @@ export function DashboardHeader({
   title,
   subtitle,
   icon: Icon,
-  iconGradient = "from-[#2563EB] to-[#1D4ED8]",
+  iconGradient = "from-brand-500 to-brand-700",
   crumbs = [],
   primaryAction,
   lastUpdated,
@@ -604,7 +604,7 @@ export function BusinessInsights({ items = [], title = "Business Insights" }) {
 const ACTION_TONES = {
   danger: { icon: "text-red-600 bg-red-50 border-red-200", ring: "hover:border-red-300" },
   warning: { icon: "text-amber-600 bg-amber-50 border-amber-200", ring: "hover:border-amber-300" },
-  neutral: { icon: "text-slate-500 bg-slate-100 border-slate-200", ring: "hover:border-slate-300" },
+  neutral: { icon: "text-slate-500 bg-slate-100 border-slate-200", ring: "hover:border-brand-200" },
 };
 
 const PRIORITY_BADGES = {
@@ -620,7 +620,7 @@ const ActionCenterRow = memo(function ActionCenterRow({ icon: Icon = AlertTriang
   const handleClick = onClick || (href && mayFollowLink(getStoredUser()?.role, href) ? () => navigate(href) : undefined);
   const toneClasses = ACTION_TONES[tone] || ACTION_TONES.neutral;
   return (
-    <div className={`flex items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 transition-colors ${toneClasses.ring} hover:bg-slate-50/70`}>
+    <div className={`flex items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 transition-colors ${toneClasses.ring} hover:bg-brand-50`}>
       <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${toneClasses.icon}`}>
         <Icon size={16} />
       </span>
@@ -778,7 +778,7 @@ export function DashboardStatCard({
   return (
     <div
       className={`kpi-card group flex h-full flex-col p-4 sm:p-5 ${look} ${interactive ? "is-link" : ""} ${active ? "is-active" : ""}`}
-      style={{ "--kpi": featured ? "#bfdbfe" : accentOf(color) }}
+      style={{ "--kpi": featured ? "var(--color-brand-200)" : accentOf(color) }}
       onClick={handleClick}
       aria-pressed={interactive && active !== undefined ? Boolean(active) : undefined}
       role={interactive ? "button" : undefined}
@@ -882,7 +882,7 @@ export function DashboardChartCard({ title, children, className = "", action }) 
           title on phones instead of pushing past the card. */}
       <div className="flex flex-wrap items-center justify-between mb-6 gap-3">
         <h2 className="flex min-w-0 items-center gap-2.5 text-base font-bold text-slate-900">
-          <span aria-hidden="true" className="h-4 w-1 shrink-0 rounded-full bg-linear-to-b from-brand-400 to-brand-700" />
+          <span aria-hidden="true" className="h-4 w-1 shrink-0 rounded-full bg-linear-to-b from-brand-500 to-brand-cyan" />
           <span className="truncate">{title}</span>
         </h2>
         {action}
