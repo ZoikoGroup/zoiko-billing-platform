@@ -76,8 +76,8 @@ export default function DebitNoteDetailPage() {
         <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
           <div><dt className="text-xs text-slate-500">Invoice</dt><dd className="font-medium"><Link className="underline text-brand-700" to={`/billing/invoices/${note.invoice_id}`}>{note.invoice_number || `#${note.invoice_id}`}</Link></dd></div>
           <div><dt className="text-xs text-slate-500">Customer</dt><dd className="font-medium">{note.customer_name || "Not given"}</dd></div>
-          <div><dt className="text-xs text-slate-500">Net</dt><dd className="font-medium">{money(note.subtotal)}</dd></div>
-          <div><dt className="text-xs text-slate-500">Tax</dt><dd className="font-medium">{money(note.tax_amount)}</dd></div>
+          <div><dt className="text-xs text-slate-500">{note.tax_name ? `Total excluding ${note.tax_name}` : "Net"}</dt><dd className="font-medium">{money(note.subtotal)}</dd></div>
+          <div><dt className="text-xs text-slate-500">{note.tax_name || "Tax"}</dt><dd className="font-medium">{money(note.tax_amount)}</dd></div>
           <div><dt className="text-xs text-slate-500">Total</dt><dd className="font-semibold">{money(note.total_amount)}</dd></div>
           <div className="col-span-2 sm:col-span-3"><dt className="text-xs text-slate-500">Reason</dt><dd className="font-medium">{note.reason}</dd></div>
         </dl>

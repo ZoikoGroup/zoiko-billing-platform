@@ -13,6 +13,8 @@ vi.mock("../service/billingService", () => ({
   stripeConnectApi: { getStatus: () => Promise.resolve({ connected: false, status: "pending_onboarding", connect_configured: false }),
                       getOnboardingUrl: vi.fn(), sync: vi.fn(), disconnect: vi.fn(), completeOAuth: vi.fn() },
 }));
+// The organization page also shows this card. Its own request could answer after the test page was closed ("window is not defined" in CI).
+vi.mock("./notifications/EmailDeliveryStatusCard", () => ({ default: () => null }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { role: "org_admin" } }) }));
 
 import CustomerFormDialog from "../modules/billing/customers/customer-form-dialog";

@@ -290,7 +290,11 @@ def view_debit_note(db: Session, row: DebitNote) -> dict:
     lines = (db.query(DebitNoteTaxLine).filter(DebitNoteTaxLine.debit_note_id == row.id,
                                                DebitNoteTaxLine.organization_id == row.organization_id)
              .order_by(DebitNoteTaxLine.id).all())
-    return {"id": row.id, "debit_note_number": row.debit_note_number, "invoice_id": row.invoice_id,
+    from app.modules.tax.models import SellerLegalEntity
+
+    seller = db.get(SellerLegalEntity, row.seller_entity_id) if row.seller_entity_id else None
+    word = {"GB": "VAT", "AU": "GST"}.get(((seller.country_code if seller else None) or "").upper())       # item 394: the invoice's word
+    return {"tax_name": word, "id": row.id, "debit_note_number": row.debit_note_number, "invoice_id": row.invoice_id,
             "customer_id": row.customer_id, "created_by": row.created_by,
             "status": row.status.name, "series_code": row.series_code, "period_key": row.period_key,
             "currency": row.currency, "subtotal": row.subtotal, "tax_amount": row.tax_amount,

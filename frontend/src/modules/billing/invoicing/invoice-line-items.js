@@ -11,9 +11,24 @@ export function withLineFinancials(item) {
   const taxPct = Number(item.tax_percentage) || 0;
   const subtotal = qty * price;
   const discountAmt = (subtotal * discPct) / 100;
-  const taxable = subtotal - discountAmt;
-  const taxAmt = (taxable * taxPct) / 100;
-  return { ...item, discount_amount: discountAmt, tax_amount: taxAmt, total: taxable + taxAmt };
+  const entered = subtotal - discountAmt;
+  // A price that includes tax: the tax is taken out of it, never added on top (item 394).
+  if (item.is_tax_inclusive) return { ...item, discount_amount: discountAmt, tax_amount: (entered * taxPct) / (100 + taxPct), total: entered };
+  const taxAmt = (entered * taxPct) / 100;
+  return { ...item, discount_amount: discountAmt, tax_amount: taxAmt, total: entered + taxAmt };
+}
+
+/** Item 394: every product line follows its own "Price includes tax" setting. True when all of these lines include it. */
+export const allInclusive = (lines) => lines.length > 0 && lines.every((l) => l.is_tax_inclusive === true);
+
+/** An automatic-tax invoice takes one kind of price only (PRICING_MODE_MIXED on the server). Null when the lines agree. */
+export function mixedPrices(lines, taxWord = "VAT") {
+  const names = (list) => list.map(({ l, n }) => l.product_name || l.description || `line ${n}`).join(", ");
+  const used = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => l.product_id || String(l.description || "").trim());
+  const incl = used.filter(({ l }) => l.is_tax_inclusive === true), excl = used.filter(({ l }) => l.is_tax_inclusive !== true);
+  if (!incl.length || !excl.length) return null;
+  return `Some prices include ${taxWord} and others don't, so ${taxWord} can't be worked out. Including ${taxWord}: ${names(incl)}. `
+    + `Not including ${taxWord}: ${names(excl)}. Put them on separate invoices, or change "Price includes tax" on the products so that all of them match.`;
 }
 
 const num = (v) => {
