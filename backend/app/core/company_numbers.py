@@ -118,15 +118,22 @@ def company_number(value: Optional[str], country: Optional[str]) -> tuple:
 
 # ── for the services ────────────────────────────────────────────────────────────────────────────────────────────────
 
-def is_test_organization(db, organization_id: Optional[int]) -> bool:
-    """Internal, Demo, Sandbox and QA automation organizations. A sign-up is always a real one."""
+def has_test_classification(db, organization_id: Optional[int]) -> bool:
+    """Sandbox, Demo and QA Automation organizations. Internal and Pilot ones are real companies. A sign-up is always real.
+
+    The one rule for both: who may use test numbers, and whose invoices carry the test banner."""
     from app.modules.commercial.enums import BillingClassification as C
     from app.modules.organizations.models import Organization
 
-    if organization_id is None:
+    if db is None or organization_id is None:
         return False
     found = db.query(Organization.billing_classification).filter(Organization.id == organization_id).scalar()
-    return found in (C.INTERNAL, C.DEMO, C.SANDBOX, C.QA_AUTOMATION)
+    return found in (C.SANDBOX, C.DEMO, C.QA_AUTOMATION)
+
+
+def is_test_organization(db, organization_id: Optional[int]) -> bool:
+    """May this organization save official test numbers?"""
+    return has_test_classification(db, organization_id)
 
 
 def country_code(value: Optional[str]) -> Optional[str]:

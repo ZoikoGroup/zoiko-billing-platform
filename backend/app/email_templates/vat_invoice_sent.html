@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="color-scheme" content="light dark">
+  <meta name="supported-color-schemes" content="light dark">
+  <title>Invoice {{invoice_number}} from {{company_name}}</title>
+
+  <!--[if mso]>
+  <noscript>
+    <xml>
+      <o:OfficeDocumentSettings>
+        <o:PixelsPerInch>96</o:PixelsPerInch>
+      </o:OfficeDocumentSettings>
+    </xml>
+  </noscript>
+  <style>
+    table, td { font-family: Arial, sans-serif; }
+  </style>
+  <![endif]-->
+
+  <style>
+    body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+    table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+    img { -ms-interpolation-mode: bicubic; border: 0; height: auto; line-height: 100%; outline: none; text-decoration: none; }
+    body { margin: 0; padding: 0; width: 100% !important; height: 100% !important; }
+
+    @media only screen and (max-width: 600px) {
+      .email-container { width: 100% !important; }
+      .fluid-padding { padding-left: 20px !important; padding-right: 20px !important; }
+      .cta-button { display: block !important; width: auto !important; padding-left: 16px !important; padding-right: 16px !important; text-align: center !important; }
+      .hide-mobile { display: none !important; }
+      .stack { display: block !important; width: 100% !important; box-sizing: border-box; padding-left: 0 !important; }
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .dark-bg { background-color: #0F172A !important; }
+      .dark-card { background-color: #1E293B !important; }
+      .dark-text { color: #F1F5F9 !important; }
+      .dark-muted { color: #94A3B8 !important; }
+      .dark-box { background-color: #0F172A !important; }
+      .dark-warm { color: #FDBA74 !important; }
+      .dark-link { color: #93C5FD !important; }
+      .cta-button { border-color: #94A3B8 !important; }
+      .dark-row { background-color: #0F172A !important; }
+      .dark-teal { color: #5EEAD4 !important; }
+      .dark-mint { background-color: #134E4A !important; }
+      .dark-border { border-color: #334155 !important; }
+    }
+  </style>
+</head>
+
+<body style="margin:0; padding:0; background-color:#F8FAFC; font-family: 'Inter', 'Segoe UI', Arial, sans-serif;">
+
+  <!-- Preheader -->
+  <div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">
+    Your invoice {{invoice_number}} from {{company_name}} is ready &mdash; {{currency}} {{balance_due}} due {{due_date}}.
+    &nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;
+  </div>
+
+  <center style="width:100%; background-color:#F8FAFC;" class="dark-bg">
+    <!--[if mso]>
+    <table role="presentation" width="640" align="center" cellpadding="0" cellspacing="0" border="0">
+    <tr><td>
+    <![endif]-->
+
+    <table role="presentation" class="email-container" width="100%" style="max-width:640px; margin:0 auto;" cellpadding="0" cellspacing="0" border="0" align="center">
+
+      <tr>
+        <td style="padding:32px 20px 0 20px;" class="fluid-padding">
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dark-card" style="background-color:#FFFFFF; border-radius:16px; overflow:hidden; box-shadow:0 4px 24px rgba(15, 23, 42, 0.06); border:1px solid #E2E8F0;">
+
+            <!-- HEADER -->
+            <tr>
+              <td style="background-color:#102D44; padding:28px 32px; border-radius:16px 16px 0 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td align="left" valign="middle" style="padding-right:16px;">
+                      {{#if own_logo_url}}<img src="{{own_logo_url}}" alt="{{company_name}}" width="160" style="display:block; width:160px; max-width:160px; height:auto; margin-bottom:8px;" />{{/if}}
+                      <span style="display:block; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:20px; line-height:26px; font-weight:700; color:#FFFFFF;">{{company_name}}</span>
+                    </td>
+                    <td align="right" valign="middle" class="hide-mobile">
+                      <span style="display:inline-block; background-color:rgba(255,255,255,0.18); color:#FFFFFF; font-size:11px; font-weight:700; padding:6px 14px; border-radius:20px; text-transform:uppercase; letter-spacing:0.6px;">
+                        {{status}}
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- TITLE + GREETING -->
+            <tr>
+              <td style="padding:36px 32px 0 32px;" class="fluid-padding">
+                <h1 style="margin:0 0 16px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:22px; line-height:30px; font-weight:700; color:#1E293B; letter-spacing:-0.5px;" class="dark-text">
+                  Your invoice is ready
+                </h1>
+                <p style="margin:0 0 8px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:16px; line-height:24px; font-weight:600; color:#1E293B;" class="dark-text">
+                  Hi {{recipient_first_name}},
+                </p>
+              </td>
+            </tr>
+
+            <!-- MESSAGE -->
+            <tr>
+              <td style="padding:0 32px;" class="fluid-padding">
+                <p style="margin:0 0 24px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:15px; line-height:24px; color:#475569;" class="dark-muted">
+                  {{#if sent_sentence}}{{company_name}} has sent you invoice {{invoice_number}} for {{amount_text}}{{/if}}{{#if reminder_sentence}}This is a reminder from {{company_name}}: please pay {{amount_text}} for invoice {{invoice_number}}{{/if}}{{#if due_text}}, due {{due_text}}{{/if}}.
+                  The details are below.
+                </p>
+              </td>
+            </tr>
+
+            <!-- THE INVOICE: services/vat_invoice_email.py -->
+            <tr>
+              <td style="padding:0 32px 8px 32px;" class="fluid-padding">
+                {{invoice_html}}
+              </td>
+            </tr>
+
+            {{#if notes}}
+            <tr>
+              <td style="padding:0 32px 8px 32px;" class="fluid-padding">
+                <p class="dark-muted" style="font-size:13px; color:#57606a; line-height:1.6; margin:0; border-top:1px solid #eaeef2; padding-top:12px;"><strong class="dark-text" style="color:#1E293B;">Notes:</strong> {{notes}}</p>
+              </td>
+            </tr>
+            {{/if}}
+
+            <!-- PRIMARY CTA -->
+            <tr>
+              <td align="center" style="padding:20px 32px 8px 32px;" class="fluid-padding">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                  <tr>
+                    <td align="center">
+                      <!--[if mso]>
+                      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{{cta_url}}" style="height:50px;v-text-anchor:middle;width:280px;" arcsize="16%" strokecolor="#102D44" fillcolor="#102D44">
+                      <w:anchorlock/>
+                      <center style="color:#FFFFFF;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;">View Invoice &amp; Payment Options</center>
+                      </v:roundrect>
+                      <![endif]-->
+                      <!--[if !mso]><!-->
+                      <a href="{{cta_url}}" class="cta-button" target="_blank" style="display:inline-block; max-width:100%; box-sizing:border-box; line-height:20px; text-align:center; word-break:normal; overflow-wrap:break-word; background-color:#102D44; border:1px solid #102D44; color:#FFFFFF; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:15px; font-weight:600; text-decoration:none; padding:15px 40px; border-radius:10px; ">
+                        View Invoice &amp; Payment Options
+                      </a>
+                      <!--<![endif]-->
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- FINAL INVOICE NOTE -->
+            <tr>
+              <td style="padding:20px 32px 8px 32px;" class="fluid-padding">
+                <p class="dark-muted" style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12px; line-height:18px; color:#64748B; text-align:center;">
+                  This is your final invoice. Any change will come as a separate credit note or new invoice.
+                </p>
+              </td>
+            </tr>
+
+            <!-- DIVIDER -->
+            <tr>
+              <td style="padding:20px 32px 0 32px;" class="fluid-padding">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr><td class="dark-border" style="border-top:1px solid #E2E8F0; font-size:1px; line-height:1px;">&nbsp;</td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- SUPPORT / FOOTER -->
+            <tr>
+              <td style="padding:24px 32px 32px 32px;" class="fluid-padding" align="center">
+                <p class="dark-muted" style="margin:0 0 6px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:12.5px; color:#57606a; text-align:center;">
+                  {{#if support_email}}<a href="mailto:{{support_email}}" class="dark-link" style="color:#0B7A6F; text-decoration:none; font-weight:600;">Support</a>{{/if}}
+                  {{#if footer_dot}}<span style="color:#64748B;">&nbsp;&middot;&nbsp;</span>{{/if}}
+                  {{#if website}}<a href="{{website}}" class="dark-link" style="color:#0B7A6F; text-decoration:none; font-weight:600;">Website</a>{{/if}}
+                </p>
+                {{#if footer_company}}
+                <p class="dark-muted" style="font-size:12.5px; color:#57606a; line-height:1.5; margin:0; text-align:center;">{{footer_company}}</p>
+                {{/if}}
+                {{#if legal_entity}}
+                <p class="dark-muted" style="font-size:11.5px; color:#64748B; line-height:1.5; margin:0; text-align:center;">{{legal_entity}}</p>
+                {{/if}}
+                {{#if billing_address}}
+                <p class="dark-muted" style="font-size:11.5px; color:#64748B; line-height:1.5; margin:2px 0 0; text-align:center;">{{billing_address}}</p>
+                {{/if}}
+                {{#if billing_phone}}
+                <p class="dark-muted" style="font-size:11.5px; color:#64748B; line-height:1.5; margin:2px 0 0; text-align:center;">{{billing_phone}}</p>
+                {{/if}}
+                <p class="dark-muted" style="margin:12px 0 4px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:16px; color:#64748B; text-align:center;">
+                  Mandatory transactional message &mdash; not affected by marketing preferences.
+                </p>
+                <p class="dark-muted" style="margin:0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:11px; line-height:18px; color:#64748B; text-align:center;">
+                  Sent via Zoiko Billing
+                </p>
+              </td>
+            </tr>
+
+          </table>
+          <!-- END MAIN CARD -->
+
+        </td>
+      </tr>
+
+      <tr>
+        <td style="padding:0 20px 32px 20px; font-size:1px; line-height:1px;">&nbsp;</td>
+      </tr>
+
+    </table>
+    <!--[if mso]>
+    </td></tr>
+    </table>
+    <![endif]-->
+  </center>
+
+</body>
+</html>

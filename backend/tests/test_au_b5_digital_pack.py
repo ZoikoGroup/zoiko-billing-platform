@@ -229,7 +229,7 @@ def test_an_invoice_with_taxable_and_gst_free_lines_is_a_tax_invoice_and_says_wh
     v3["db"].refresh(inv)
     cfg = BillingConfigurationService(v3["db"]).get_configuration(v3["org"].id)
     flat = " ".join(_text(generate_invoice_pdf(inv, v3["sydney"], inv.items, cfg, v3["db"])).split())
-    assert "Tax Invoice" in flat and "10%" in flat and "GST-free sales AUD 50.00" in flat and "160.00" in flat
+    assert "TAX INVOICE" in flat and "10%" in flat and "GST-free $50.00 $0.00" in flat and "160.00" in flat
 
 
 def test_an_approved_activation_alone_already_blocks_a_missing_abn(w):

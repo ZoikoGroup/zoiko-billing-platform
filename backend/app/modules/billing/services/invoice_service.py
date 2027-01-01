@@ -992,6 +992,8 @@ class InvoiceService:
                 data = {f: _value(getattr(item, f, None)) for f in self._DUPLICATE_LINE_FIELDS}
                 data = {k: v for k, v in data.items() if v is not None}
                 data.setdefault("description", "Item")
+                if data.get("pricing_details"):        # the copy does not bill the same time again (item 397)
+                    data["pricing_details"] = {k: v for k, v in data["pricing_details"].items() if k != "service_period"}
                 data = self._calculate_populate_item_financials_or_use(data, currency)
                 data["line_number"] = idx + 1
                 self.item_repo.create_no_commit(organization_id, invoice_id=copy.id, **data)
@@ -1136,6 +1138,9 @@ class InvoiceService:
         # so a failure on line N left the invoice with the old lines deleted
         # and only lines 1..N-1 saved.
         try:
+            # The time a subscription's line bills stays with the line of the same number and product (item 397).
+            periods = {(i.line_number, i.product_id): (i.pricing_details or {}).get("service_period")
+                       for i in self.item_repo.list_by_invoice(organization_id, invoice_id)}
             self.item_repo.delete_by_invoice(organization_id, invoice_id, commit=False)
             created_items = []
             for idx, it in enumerate(items):
@@ -1158,6 +1163,11 @@ class InvoiceService:
                 # Recalculate financials to be 100% correct in DB
                 item_data = self._calculate_populate_item_financials_or_use(item_data, invoice_currency)
                 item_data["line_number"] = idx + 1
+                item_data["pricing_details"] = {k: v for k, v in (item_data.get("pricing_details") or {}).items() if k != "service_period"}
+                period = periods.get((idx + 1, item_data.get("product_id")))
+                if period:
+                    item_data["pricing_details"]["service_period"] = period
+                item_data["pricing_details"] = item_data["pricing_details"] or None
                 created_items.append(self.item_repo.create_no_commit(organization_id, invoice_id=invoice_id, **item_data))
 
             # Recalculate invoice totals after items are set (commits the whole replace)
@@ -1897,6 +1907,9 @@ class InvoiceService:
             issued_details.drop(inv)
             raise BadRequestException("Failed to generate the invoice PDF. Invoice was not marked as sent.")
 
+        from app.modules.billing.services import vat_invoice
+
+        new_design = vat_invoice.view(self.db, inv, items, customer, org_config)      # item 397: the same texts as the PDF
         try:
             email_sent = send_invoice_email(
                 issuer=issuer_branding(self.db, organization_id, inv),
@@ -1922,6 +1935,7 @@ class InvoiceService:
                 reference=inv.po_number or "",
                 notes=inv.notes or "",
                 line_items=line_items,
+                vat_invoice=new_design,
                 organization_id=organization_id,
                 # The email pipeline commits its own log rows. In this session that would end the lock on the draft
                 # before it is marked SENT, and a second request would email it again.
@@ -2324,6 +2338,11 @@ class InvoiceService:
         buyer = issued_details.customer(self.db, inv, inv.customer)
         payload["buyer_tax_lines"] = (ukdoc.buyer_lines(self.db, inv.organization_id, buyer, uk.seller.terms)
                                       if uk is not None and uk.seller.au_layout and buyer is not None else [])
+        from app.modules.billing.services import vat_invoice
+
+        payload["vat_invoice"] = vat_invoice.view(self.db, inv, items, inv.customer, config)     # item 397; None = the page as before
+        if payload["vat_invoice"] is not None:
+            payload["notes"] = payload["vat_invoice"]["notes"]
         payload["tax_point"] = fmt_date(uk.tax_point) if uk is not None and uk.tax_point else None
         payload["total_excluding_tax"] = money(uk.total_excluding_vat) if uk is not None else None
         payload["seller_vat_number"] = uk.seller.vat_number if payload["uk_vat_layout"] else None

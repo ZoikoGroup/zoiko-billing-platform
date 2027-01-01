@@ -280,11 +280,11 @@ def test_100_every_governed_document_is_headed_by_the_legal_name_never_by_na(uk,
     config.company_name = "NA"
     uk.db.commit()
 
-    def headed(pdf):
-        assert pdf.splitlines()[0].strip() == "Zoiko Test UK Ltd", pdf[:200]
+    def headed(pdf, name="Zoiko Test UK Ltd"):
+        assert pdf.splitlines()[0].strip() == name, pdf[:200]
         assert "NA" not in [ln.strip() for ln in pdf.splitlines()] and "NA via" not in pdf and "from NA" not in pdf, pdf
 
-    headed(download(uk, "invoices", inv_id))
+    headed(download(uk, "invoices", inv_id), "ZOIKO TEST UK LTD")             # the name is in capitals there (item 397)
 
     note = propose(uk, inv_id, "0.5")
     headed(download(uk, "credit-notes", note["credit_note_id"]))

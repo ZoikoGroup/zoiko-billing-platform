@@ -249,7 +249,7 @@ def held(w, inv_id, quote, reason):
     assert re.search(reason, message), message
     assert D(str(invoice(w, inv_id)["tax_amount"] or 0)) == 0
     pdf = download(w, "invoices", inv_id)
-    assert marks(pdf) == ["DRAFT"] and "Not worked out yet" in pdf and "Tax Invoice" not in pdf and not re.search(r"\b1?0%", pdf), pdf
+    assert marks(pdf) == ["DRAFT"] and "Not worked out yet" in pdf and "tax invoice" not in pdf.lower() and not re.search(r"\b1?0%", pdf), pdf
     return message
 
 
@@ -352,8 +352,8 @@ def test_2_each_sale_type_is_issued_at_10_percent_with_a_full_tax_invoice(w, nam
     assert q.status == TaxQuoteStatus.COMMITTED and q.rule_pack_code_hash == compute_hash(Pack)
     assert [(l.outcome.name, D(l.effective_rate), l.tax_code) for l in q.lines] == [("STANDARD", D("10"), code)]
     pdf = flat(download(w, "invoices", inv_id))
-    for part in ("Tax Invoice", inv["invoice_number"], AU1, "1 George Street", "ABN 80 000 000 001", name, product, "10%",
-                 "Total excluding GST", "200.00", "20.00", "220.00"):
+    for part in ("TAX INVOICE", inv["invoice_number"], AU1, "1 George Street", "ABN 80 000 000 001", name, product, "10%",
+                 "Subtotal excluding GST", "200.00", "20.00", "220.00"):
         assert part in pdf, (part, pdf)
     assert "DRAFT" not in pdf and pdf == flat(w.mails[-1].pdf)
 
@@ -591,7 +591,7 @@ def test_8_the_preview_gets_the_heading_of_the_pdf(w):
         "customer_id": c["id"], "seller_entity_id": w.company("AU1").id, "currency": "AUD", "tax_date": TODAY.isoformat(),
         "items": [{"product_id": w.product(SAAS).id, "quantity": "1", "unit_price": "200.00"}]}))
     assert D(str(e["totals"]["tax_amount"])) == D("20")
-    assert e.get("document_title") == "Tax Invoice" and "Tax Invoice" in download(w, "invoices", issued(w))
+    assert e.get("document_title") == "Tax Invoice" and "TAX INVOICE" in download(w, "invoices", issued(w))      # capitals since item 397
 
 
 def test_8_the_credit_note_email_says_adjustment_note(w):

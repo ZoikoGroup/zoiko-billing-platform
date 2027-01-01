@@ -1384,6 +1384,12 @@ class SubscriptionService:
         self.db.flush()
 
         plan = sub.plan
+        from app.modules.billing.services.vat_invoice import service_period
+
+        # Item 397: the time this invoice bills, kept with its lines (the term that is opened below).
+        billed = service_period(billing_date, self._compute_next_billing_date(
+            billing_date, plan.billing_period if plan else BillingPeriod.MONTHLY, organization_id))
+        period_kept = {"service_period": billed} if billed else None
         if contract_billing is not None:
             # C4: one line per contract item and the contract discount, calculated by the same code as every other
             # invoice (recalculate_invoice's body, without its commit: this stays one transaction).
@@ -1393,6 +1399,7 @@ class SubscriptionService:
             invoice.discount_percentage = Decimal(str(contract.discount_percentage or 0))
             for line in self._contract_invoice_items(organization_id, invoice.id, contract_items,
                                                      self._term_fraction(sub, organization_id), currency):
+                line.pricing_details = period_kept
                 self.db.add(line)
             self.db.flush()
             self.db.expire(invoice, ["items"])
@@ -1430,6 +1437,7 @@ class SubscriptionService:
                 price_source=getattr(sub, 'price_source', None),
                 base_price=getattr(sub, 'base_price', None),
                 resolved_price=getattr(sub, 'resolved_price', None),
+                pricing_details=period_kept,
             )
             self.db.add(invoice_item)
 
