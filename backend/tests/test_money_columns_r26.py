@@ -100,7 +100,8 @@ def test_money_columns_declared_match_both_migrations():
     declared = {(t.name, c.name) for t in Base.metadata.sorted_tables for c in t.columns
                 if type(c.type).__name__ == "Money" and t.name != "tax_comparator_results"}
     r215 = {(t, c) for t, c, _n in mods["f1a3c5e7b9d2"].COLUMNS}      # R2-15
-    assert declared == old | new | r215 and not (old & new) and not (r215 & (old | new))
+    created = {("uk_tax_point_slices", c) for c in ("gross_amount", "net_amount", "vat_amount")}      # c9e4a7b2d6f3 makes them with three decimals
+    assert declared == old | new | r215 | created and not (old & new) and not (r215 & (old | new))
     for t in ("quotations", "quotation_items", "contracts", "contract_items", "subscriptions", "subscription_plans",
               "products", "pricing_plans", "plan_tiers", "discounts", "currency_pricing"):
         for c in Base.metadata.tables[t].columns:

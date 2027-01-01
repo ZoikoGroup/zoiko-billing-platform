@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import FullLabelSelect from "../../../components/FullLabelSelect";
 
 import { Button } from "../../../components/billing-ui";
 import { governedTaxApi } from "../../../service/billingService";
@@ -71,9 +72,9 @@ export default function TaxPointSuggestion({ invoiceId, point, onConfirmed }) {
                       className="w-24 rounded-lg border border-slate-400 bg-white px-2 py-1.5" /></label>
                   {lines.length > 1 && (
                     <label className="inline-flex items-center gap-1.5">Line
-                      <select value={a.line_id || lines[0].line_id} onChange={(e) => set(p.payment_id, { line_id: e.target.value })} className="max-w-48 rounded-lg border border-slate-400 bg-white px-2 py-1.5">
+                      <FullLabelSelect value={a.line_id || lines[0].line_id} onChange={(e) => set(p.payment_id, { line_id: e.target.value })} className="max-w-48 rounded-lg border border-slate-400 bg-white px-2 py-1.5">
                         {lines.map((l) => <option key={l.line_id} value={l.line_id}>{l.line_number}. {l.description}</option>)}
-                      </select></label>
+                      </FullLabelSelect></label>
                   )}
                 </>)}
               </div>
