@@ -40,7 +40,7 @@ logger = logging.getLogger("zoiko_billing")
 DEFAULT_ENTITY_CODE = "PRIMARY"
 
 ENTITY_WRITABLE_FIELDS = {
-    "entity_code", "legal_name", "display_name", "legal_form",
+    "entity_code", "legal_name", "display_name",
     "country_code", "subdivision_code", "address_line1", "address_line2",
     "city", "postal_code", "timezone",
     "primary_tax_id", "primary_tax_id_type", "registration_number", "contact_email", "contact_phone",

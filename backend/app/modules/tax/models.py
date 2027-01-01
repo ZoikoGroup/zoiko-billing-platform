@@ -67,7 +67,6 @@ class SellerLegalEntity(Base):
     entity_code          = Column(String(50), nullable=False)
     legal_name           = Column(String(255), nullable=False)
     display_name         = Column(String(255), nullable=True)
-    legal_form           = Column(String(20), nullable=True)      # company | llp | partnership | sole_trader | other; empty = not said yet
 
     # Establishment / home jurisdiction. ISO codes only — free-text country
     # names are normalized on write (resolve_country_code) so later phases

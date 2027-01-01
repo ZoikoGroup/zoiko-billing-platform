@@ -43,10 +43,7 @@ def has_registered_suffix(name) -> bool:
 
 
 def brand_only(entity) -> bool:
-    """The display name was copied into the legal name (or the other way round) and nothing says it is a registered name. A sole trader, a
-    partnership and "other" have no registered name, so they may trade under a plain one."""
-    if getattr(entity, "legal_form", None) not in (None, "", "company", "llp"):
-        return False
+    """The display name was copied into the legal name (or the other way round) and nothing says it is a registered name."""
     legal, display = real(entity.legal_name), real(entity.display_name)
     return bool(legal) and legal.casefold() == display.casefold() and not has_registered_suffix(legal)
 

@@ -39,36 +39,6 @@ describe("a company's contact details", () => {
   });
 });
 
-describe("the legal form of a company", () => {
-  beforeEach(() => { vi.clearAllMocks(); m.update.mockResolvedValue({}); });
-  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-
-  it("is chosen in plain words, and not sent while nobody chose", async () => {
-    await openForm(UK1);
-    const box = screen.getByLabelText(/Legal form/);
-    expect([...box.options].map((o) => o.text)).toEqual(["Not set", "Limited company", "LLP", "Partnership", "Sole trader", "Other"]);
-    save();
-    await waitFor(() => expect(m.update).toHaveBeenCalledTimes(1));
-    expect(m.update.mock.calls[0][1]).not.toHaveProperty("legal_form");
-  });
-
-  it("is saved, and can be emptied again", async () => {
-    await openForm({ ...UK1, legal_form: "partnership" });
-    const box = screen.getByLabelText(/Legal form/);
-    expect(box).toHaveValue("partnership");
-    fireEvent.change(box, { target: { value: "sole_trader" } });
-    save();
-    await waitFor(() => expect(m.update).toHaveBeenLastCalledWith(2, expect.objectContaining({ legal_form: "sole_trader" })));
-  });
-
-  it("is removed when set back to Not set", async () => {
-    await openForm({ ...UK1, legal_form: "sole_trader" });
-    fireEvent.change(screen.getByLabelText(/Legal form/), { target: { value: "" } });
-    save();
-    await waitFor(() => expect(m.update).toHaveBeenCalledWith(2, expect.objectContaining({ legal_form: null })));
-  });
-});
-
 describe("help while a company is added (items 204 to 211)", () => {
   it("warns about a used code, a similar name and a postcode in another state, and never stops the form", async () => {
     m.list.mockResolvedValue({ items: [{ ...UK1, id: 4, entity_code: "AU1", legal_name: "Zoiko Test Pty Ltd", country_code: "AU" }], next_cursor: null });

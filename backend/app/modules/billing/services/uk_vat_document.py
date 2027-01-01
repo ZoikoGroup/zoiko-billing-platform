@@ -430,7 +430,6 @@ TEST_COMPANY = ("{name} is a test company, so it can't issue real UK VAT invoice
                 "organization as a test organization")
 BRAND_ONLY = ("{name} looks like a brand, not a registered company name. Add the full legal name, for example with Ltd, Limited, PLC or "
               "LLP. Required on a UK VAT invoice")
-LEGAL_FORM_UNKNOWN = "Is this company a sole trader or partnership? Set its legal form, or enter its registered company name."
 
 #: The error code of each refusal before a UK VAT invoice is issued.
 REFUSAL_CODES = {MISSING_BUYER_NAME: "UK_BUYER_NAME_MISSING", MISSING_BUYER_ADDRESS: "UK_BUYER_ADDRESS_MISSING",
@@ -458,8 +457,7 @@ def unfit_seller(db: Optional[Session], organization_id: Optional[int], invoice)
     if company_name.is_test(entity) and not is_test_organization(db, organization_id):
         return "UK_SELLER_TEST_COMPANY", TEST_COMPANY.format(name=company_name.shown(entity))
     if company_name.brand_only(entity):
-        message = BRAND_ONLY.format(name=company_name.shown(entity)) if getattr(entity, "legal_form", None) else LEGAL_FORM_UNKNOWN
-        return "UK_SELLER_LEGAL_NAME_BRAND_ONLY", message
+        return "UK_SELLER_LEGAL_NAME_BRAND_ONLY", BRAND_ONLY.format(name=company_name.shown(entity))
     return None
 
 
