@@ -310,7 +310,7 @@ def _tenants(db: Session, user) -> list:
     from app.modules.tax import policy_approval, setup_bundle, tenant_approvals as ta, tenant_migration as tm
 
     rows, taken = [], set()
-    who = lambda emails: ", ".join(emails) or "nobody yet: name a Tenant Tax Approver who did not publish this market"  # noqa: E731
+    who = lambda emails: ", ".join(emails) or "nobody yet: name a Tenant Tax Approver who had no part in this"  # noqa: E731
     link = "/super-admin/tax-approvals"
     decides = has_capability(user, "tenant_tax.decide")
     for b in setup_bundle.bundles(db, user):

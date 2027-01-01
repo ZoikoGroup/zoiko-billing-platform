@@ -113,6 +113,7 @@ def reverse(db: Session, user, activation_id: int, reason: Optional[str], before
     """Zoiko's Tenant Tax Approver takes a policy approval back. The company's new governed invoices for that sale type are held
     until a new request is approved by a person. Separation as for any decision."""
     from app.modules.tax.decision_reason import require_decision_reason
+    from app.modules.tax import same_person
     from app.modules.tax.tenant_approvals import decision_block
 
     row = db.get(Act, activation_id)
@@ -120,6 +121,7 @@ def reverse(db: Session, user, activation_id: int, reason: Optional[str], before
         raise NotFoundException("Request approved by policy", activation_id)
     if row.status != TenantApprovalStatus.APPROVED:
         raise BadRequestException(f"This request is {row.status.name} already.")
+    same_person.refuse(db, "activation", row, user, False)                  # item 391
     if (blocked := decision_block(db, "activation", row, user)) is not None:
         raise ForbiddenException(blocked)
     reason = require_decision_reason(reason, False)

@@ -27,6 +27,21 @@ describe("Tenant approvals: move to governed tax", () => {
     expect(screen.getByText(/waiting for you/)).toBeInTheDocument();
   });
 
+  it("item 391: names who did each step, says when it was the same person, and shows why this approver can't decide", async () => {
+    const who = "Olga Admin (olga@example.com)";
+    svc.listRegimeMigrationCards.mockResolvedValue({ recent_rollbacks: [], items: [{ ...card, can_decide: false,
+      reason_if_not: "Someone who requested or approved step 1 can't confirm step 2",
+      chain: [{ ...card.chain[0], person: who }, { ...card.chain[1], person: who, same_person_as: "Requested" }, { ...card.chain[2], person: null }] }],
+      recent_confirmed: [{ ...card, id: 4, status: "APPLIED", organization_name: "Beta Ltd", chain: [{ ...card.chain[0], person: "Bo (bo@example.com)" }] }] });
+    render(<MigrationConfirmationCard />);
+    expect(await screen.findByText("Someone who requested or approved step 1 can't confirm step 2")).toBeInTheDocument();
+    expect(screen.getAllByText(/Olga Admin \(olga@example.com\)/)).toHaveLength(2);
+    expect(screen.getAllByText("Same person as “Requested”")).toHaveLength(1);
+    expect(screen.getByText(/waiting for another approver/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirm the move|Decline/ })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Who did each step for Beta Ltd" })).getByText(/Bo \(bo@example.com\)/)).toBeInTheDocument();
+  });
+
   it("confirms through the MFA-aware call and reloads", async () => {
     svc.listRegimeMigrationCards.mockResolvedValue({ items: [card], recent_rollbacks: [] });
     svc.decideRegimeMigration.mockResolvedValue({ status: "CONFIRMED" });

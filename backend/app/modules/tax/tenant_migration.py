@@ -469,8 +469,10 @@ def confirm(db: Session, approver, migration_id: int, *, approve_it: bool, reaso
     require_enabled(row.organization_id)
     if row.status != "APPROVED":
         raise BadRequestException(f"This request is {row.status}, not waiting for Zoiko's confirmation.")
+    from app.modules.tax import same_person
     from app.modules.tax.tenant_approvals import move_conflict
 
+    same_person.refuse(db, same_person.MOVE, row, approver, approve_it)  # item 391: also when declining
     if (conflict := move_conflict(db, row, approver)) is not None:       # item 236: also when declining, like a sale type
         raise ForbiddenException(conflict)
     reason = require_decision_reason(reason, approve_it)
@@ -505,28 +507,41 @@ def _role_label(db: Session, user_id) -> str:
     return (getattr(getattr(u, "role", None), "value", None) or "user").replace("_", " ").title()
 
 
+def chain(db: Session, row: TenantRegimeMigration, *, names: bool) -> list:
+    """Who did each step of the move (item 391). Zoiko's reviewers (`names`) see the name and email, and when two steps were done by
+    one person; the organization sees the role."""
+    from app.modules.tax.same_person import steps
+
+    by_zoiko = row.confirmed_at is not None
+    done = [("Requested", row.requested_by, _role_label(db, row.requested_by))]
+    extra = [{"at": row.requested_at.isoformat() if row.requested_at else None}]
+    if row.approved_at:
+        refused = row.status == "REJECTED" and not by_zoiko
+        done.append(("Rejected" if refused else "Approved", row.approver_id,
+                     "The only Org Admin, for their own request" if not names and row.approval_route == "single_user_self"
+                     else ROUTE_LABEL.get(row.approval_route, row.approval_route or "the organization")))
+        extra.append({"at": row.approved_at.isoformat(), "reason": row.decision_reason if refused or row.status == "APPROVED" else None})
+    if by_zoiko or row.status not in ("REJECTED", "CANCELLED"):
+        done.append(("Zoiko confirmation", row.confirmed_by, "Tenant Tax Approver (MFA)"))
+        extra.append({"at": row.confirmed_at.isoformat() if by_zoiko else None, "waiting": row.status == "APPROVED"})
+    return [{**a, **b} for a, b in zip(steps(db, done, names=names), extra)]
+
+
 def confirmation_card(db: Session, row: TenantRegimeMigration) -> dict:
-    """What Zoiko's tenant tax approver sees: no names, invoices or customers. The readiness checklist as recorded at the
-    request, the dry-run totals, and the tenant's approval chain."""
+    """What Zoiko's tenant tax approver sees: no invoices or customers. The readiness checklist as recorded at the request, the
+    dry-run totals, and who did each step."""
     from app.modules.organizations.models import Organization
     from app.modules.tax.models import SellerLegalEntity
 
     org = db.get(Organization, row.organization_id)
     entity = db.get(SellerLegalEntity, row.seller_entity_id)
     ready = row.readiness or {}
-    chain = [{"step": "Requested", "by": _role_label(db, row.requested_by), "at": row.requested_at.isoformat() if row.requested_at else None}]
-    if row.approved_at:
-        chain.append({"step": "Approved" if row.status != "REJECTED" else "Rejected",
-                      "by": ROUTE_LABEL.get(row.approval_route, row.approval_route or "the organization"), "at": row.approved_at.isoformat(),
-                      "reason": row.decision_reason})
-    chain.append({"step": "Zoiko confirmation", "by": "Tenant Tax Approver (MFA)", "at": row.confirmed_at.isoformat() if row.confirmed_at else None,
-                  "waiting": row.status == "APPROVED"})
     return {"kind": "regime_migration", "id": row.id, "status": row.status,
             "organization_name": (org.display_name or org.organization_name) if org else None,
             "seller_entity": {"legal_name": entity.legal_name if entity else None, "country_code": entity.country_code if entity else None},
             "effective_date": row.effective_date.isoformat(), "reason": row.reason,
             "readiness": [{"label": i.get("label"), "status": i.get("status")} for i in ready.get("items", [])],
-            "dry_run": ready.get("dry_run"), "chain": chain, "rolled_back_reason": row.decision_reason if row.status == "ROLLED_BACK" else None,
+            "dry_run": ready.get("dry_run"), "chain": chain(db, row, names=True), "rolled_back_reason": row.decision_reason if row.status == "ROLLED_BACK" else None,
             "rolled_back_at": row.rolled_back_at.isoformat() if row.rolled_back_at else None}
 
 
@@ -545,7 +560,10 @@ def pending_confirmations(db: Session, user=None) -> dict:
     rolled = [confirmation_card(db, r) for r in db.query(TenantRegimeMigration).filter(
         TenantRegimeMigration.status == "ROLLED_BACK", TenantRegimeMigration.rolled_back_at >= since)
         .order_by(TenantRegimeMigration.id.desc()).all()]
-    return {"items": waiting, "recent_rollbacks": rolled}
+    confirmed = [confirmation_card(db, r) for r in db.query(TenantRegimeMigration).filter(
+        TenantRegimeMigration.status.in_(("CONFIRMED", "APPLIED")), TenantRegimeMigration.confirmed_at >= since)
+        .order_by(TenantRegimeMigration.id.desc()).all()]
+    return {"items": waiting, "recent_rollbacks": rolled, "recent_confirmed": confirmed}
 
 
 def apply_due(db: Session, today: Optional[date] = None) -> int:
@@ -660,6 +678,7 @@ def view(db: Session, row: TenantRegimeMigration, viewer=None) -> dict:
     for c in ("effective_date", "requested_at", "approved_at", "confirmed_at", "applied_at", "rolled_back_at"):
         v = getattr(row, c)
         out[c] = v.isoformat() if v else None
+    out["steps"] = chain(db, row, names=False)
     out["rollback"] = can_roll_back(db, row) if row.status == "APPLIED" else None
     # Items 224 and 227: who it waits for, and whether THIS person may decide it (never their own request, except the
     # single-admin rule). The server refuses the rest whatever the screen shows.
