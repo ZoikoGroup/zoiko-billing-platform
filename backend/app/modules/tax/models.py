@@ -104,6 +104,10 @@ class SellerLegalEntity(Base):
     # rollout flag india_sac_digits_by_turnover.
     aggregate_turnover_band = Column(String(12), nullable=False, default="unknown", server_default="unknown")
 
+    # Legal form (1 Jan 2027): company | llp | partnership | sole_trader | other, or empty when nobody has said. A sole trader or an
+    # ordinary partnership is VAT-registered under a plain name with no "Ltd" ending, so the UK brand-only check skips them.
+    legal_form           = Column(String(16), nullable=True)
+
     is_default           = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     is_active            = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     notes                = Column(Text, nullable=True)

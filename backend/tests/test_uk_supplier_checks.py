@@ -78,8 +78,8 @@ def test_the_legal_name_is_missing(uk):
 
 @pytest.mark.parametrize("how", ["finalize", "email"])
 def test_only_a_brand_is_not_a_legal_name(uk, how):
-    name(uk, "Brightwater Mobile", "brightwater mobile")
-    refused(uk, "UK_SELLER_LEGAL_NAME_BRAND_ONLY", "looks like a brand", how=how)
+    name(uk, "Brightwater Mobile", "brightwater mobile")             # legal form not set: it asks whether it is a sole trader
+    refused(uk, "UK_SELLER_LEGAL_NAME_BRAND_ONLY", "a sole trader or partnership? Set its legal form", how=how)
 
 
 @pytest.mark.parametrize("legal, display", [
@@ -135,3 +135,44 @@ def test_an_australian_company_is_not_checked_by_these_rules(uk):
     uk["au"].legal_name = uk["au"].display_name = "Test Brand"
     inv = draft(uk, [(uk["svc"], "100", 1)], entity=uk["au"], buyer=uk["au_buyer"], currency="AUD")
     assert ukdoc.unfit_seller(uk["db"], uk["org"].id, inv) is None
+
+
+# ── the legal form (1 Jan 2027): sole traders and partnerships trade under a plain name ──────────────────────────────
+
+def form(w, value):
+    w["uk"].legal_form = value
+    w["db"].commit()
+
+
+@pytest.mark.parametrize("legal_form, legal", [("sole_trader", "John Smith"), ("partnership", "Smith & Jones"), ("other", "Brightwater Trust")])
+def test_a_sole_trader_or_partnership_issues_under_its_plain_name(uk, legal_form, legal):
+    name(uk, legal, legal)
+    form(uk, legal_form)
+    assert issue(uk, bill(uk)).status == InvoiceStatus.SENT
+
+
+def test_a_company_whose_legal_form_is_not_set_is_asked_for_it(uk):
+    name(uk, "Brightwater", "Brightwater")
+    form(uk, None)
+    refused(uk, "UK_SELLER_LEGAL_NAME_BRAND_ONLY", "Is Brightwater a sole trader or partnership? Set its legal form")
+
+
+@pytest.mark.parametrize("legal_form", ["company", "llp"])
+def test_a_company_or_llp_still_needs_its_registered_name(uk, legal_form):
+    name(uk, "Brightwater", "Brightwater")
+    form(uk, legal_form)
+    refused(uk, "UK_SELLER_LEGAL_NAME_BRAND_ONLY", "looks like a brand")
+    name(uk, "Brightwater Ltd" if legal_form == "company" else "Brightwater LLP", "Brightwater")
+    assert issue(uk, bill(uk)).status == InvoiceStatus.SENT
+
+
+def test_a_sole_trader_test_company_is_still_refused(uk):
+    name(uk, "John Smith Test", "John Smith Test")
+    form(uk, "sole_trader")
+    refused(uk, "UK_SELLER_TEST_COMPANY", "is a test company")
+
+
+@pytest.mark.parametrize("value, expected", [("sole_trader", "sole_trader"), ("PARTNERSHIP", "partnership"), (" llp ", "llp"),
+                                             ("", ""), (None, ""), ("charity", "")])
+def test_the_legal_form_is_read_safely(value, expected):
+    assert company_name.legal_form(SimpleNamespace(legal_form=value)) == expected

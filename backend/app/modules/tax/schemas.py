@@ -27,6 +27,8 @@ class _EntityFields(BaseModel):
     tax_regime: Optional[EntityTaxRegime] = None
     aggregate_turnover_band: Optional[Literal["upto_5cr", "above_5cr", "unknown"]] = Field(
         None, description="India: aggregate turnover band for the SAC digits rule (78/2020-CT). unknown keeps the 6-digit rule.")
+    legal_form: Optional[Literal["company", "llp", "partnership", "sole_trader", "other", ""]] = Field(
+        None, description="Limited company, LLP, partnership, sole trader or other. Empty: not set.")
     notes: Optional[str] = None
 
     @field_validator("contact_email")
@@ -83,6 +85,7 @@ class SellerLegalEntityResponse(BaseModel):
     is_merchant_of_record: bool
     tax_regime: EntityTaxRegime
     aggregate_turnover_band: str = "unknown"
+    legal_form: Optional[str] = None
     is_default: bool
     is_active: bool
     version: int

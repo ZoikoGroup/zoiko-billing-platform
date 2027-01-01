@@ -1166,6 +1166,8 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - `UK_BUYER_ADDRESS_ALL` (default `off`): `on` asks for the customer's name and address on every UK VAT invoice, not only for VAT-registered customers. Waits for the adviser (UK_REG14_INVOICE_CHECK.md, item 2).
 - VAT groups (spec section 7, T10-T12) are not built: they need Legal's evidence.
 
+- Legal form (1 Jan 2027, follow-up to Part C): `seller_legal_entities.legal_form` = company | llp | partnership | sole_trader | other, or empty (migration d4f8a2c6e1b9, nullable, no existing row written). The brand-only check applies to company, llp and empty; a sole trader, partnership or other may issue under a plain name (a VAT-registered sole trader or ordinary partnership has no "Ltd" ending). When the form is empty the refusal asks "Is X a sole trader or partnership? Set its legal form, or enter its registered company name". The test-company and VAT number checks apply to every form. Shown and edited on Tax > Legal entities. Tests: tests/test_uk_supplier_checks.py, EntityLegalForm.test.jsx.
+
 ## 1 Jan 2027 (UK telecom VAT invoice, Part D: what item 397 did not have)
 
 - A UK draft prints "DRAFT — NOT A VALID VAT INVOICE" and "Draft" instead of its number. The number is still reserved when the draft is made (decided 9 Dec). Australia is unchanged.

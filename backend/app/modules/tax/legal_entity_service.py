@@ -44,7 +44,7 @@ ENTITY_WRITABLE_FIELDS = {
     "country_code", "subdivision_code", "address_line1", "address_line2",
     "city", "postal_code", "timezone",
     "primary_tax_id", "primary_tax_id_type", "registration_number", "contact_email", "contact_phone",
-    "is_merchant_of_record", "tax_regime", "aggregate_turnover_band", "notes",
+    "is_merchant_of_record", "tax_regime", "aggregate_turnover_band", "legal_form", "notes",
 }
 
 # Fields whose change re-attributes tax obligations of already-issued
@@ -62,7 +62,7 @@ def _audit_value(key, value):
 def _normalize(data: Dict[str, Any]) -> Dict[str, Any]:
     out = {k: v for k, v in data.items() if k in ENTITY_WRITABLE_FIELDS}
     for key in ("entity_code", "legal_name", "display_name", "primary_tax_id", "registration_number",
-                "contact_email", "contact_phone"):
+                "contact_email", "contact_phone", "legal_form"):
         if isinstance(out.get(key), str):
             out[key] = out[key].strip() or None
     if isinstance(out.get("primary_tax_id"), str) and out["primary_tax_id"].startswith(MASK_CHAR):

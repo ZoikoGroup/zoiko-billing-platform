@@ -42,8 +42,24 @@ def has_registered_suffix(name) -> bool:
     return bool(_REGISTERED.search(re.sub(r"[.,()]", "", str(name or "")).strip()))
 
 
+#: The legal forms a seller company can have. Only companies and LLPs must have a registered name ending (Ltd, PLC, LLP, ...).
+LEGAL_FORMS = ("company", "llp", "partnership", "sole_trader", "other")
+_NEEDS_REGISTERED_ENDING = {"company", "llp"}
+
+
+def legal_form(entity) -> str:
+    """The entity's legal form, or "" when nobody has set one (or it isn't one we know)."""
+    value = str(getattr(entity, "legal_form", None) or "").strip().lower()
+    return value if value in LEGAL_FORMS else ""
+
+
 def brand_only(entity) -> bool:
-    """The display name was copied into the legal name (or the other way round) and nothing says it is a registered name."""
+    """The display name was copied into the legal name (or the other way round) and nothing says it is a registered name.
+
+    A sole trader, an ordinary partnership or another form trades under a plain name, so it is never "brand only". A company or LLP,
+    or a company whose legal form nobody has set yet, is."""
+    if legal_form(entity) and legal_form(entity) not in _NEEDS_REGISTERED_ENDING:
+        return False
     legal, display = real(entity.legal_name), real(entity.display_name)
     return bool(legal) and legal.casefold() == display.casefold() and not has_registered_suffix(legal)
 
