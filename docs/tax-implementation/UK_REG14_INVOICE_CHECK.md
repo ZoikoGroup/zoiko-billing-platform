@@ -56,18 +56,25 @@ particulars—"*
   business buyer, with the message "Add the customer's address — required on a UK VAT invoice" (or "Add the
   customer's name — …" when the name is blank). Nothing else about the invoice changed.
 
-## For tax adviser (left as they are; no code changed)
+- **Words on a document that is not a VAT invoice** (1 January 2027, spec v2.0): a UK draft prints "DRAFT — NOT A VALID VAT INVOICE" and
+  no invoice number; a document of a test organization prints "TEST — NOT A VALID VAT INVOICE". Reg 14(3) is about delivery notes
+  and uses other words ("This is not a VAT invoice"); the adviser says whether ours are right. The app has no pro forma invoice.
+
+## For tax adviser
 
 1. **14(1)(l) sterling VAT total:** a manual non-GBP invoice from a GB VAT-registered seller prints VAT only in the
    invoice currency.
 2. **14(1)(e) for buyers with no VAT number on record:** reg 14(1)(e) is not limited to business buyers, but the
    block applies only when the buyer is VAT-registered on our records (as instructed). Confirm whether consumer or
    unregistered business invoices also need the address enforced.
-3. **14(1)(b) time of supply:** printed only when it differs from the issue date. Confirm that's enough.
+3. **14(1)(b) time of supply:** since 1 January 2027 the "VAT tax point" is printed on every UK VAT invoice, also when it is the
+   invoice date. Setting `UK_ALWAYS_SHOW_TAX_POINT` (`on` by default; `off` prints it only when it differs). A draft with no tax point entered
+   prints "Not set yet". Confirm the setting.
 4. **14(1)(o) reverse charge:** a line label only for governed lines; manual invoices can't mark it; no invoice-level
    wording.
 5. **14(4) exempt vs zero-rated on manual invoices:** one "no VAT" total; also no per-rate subtotal when several
-   positive rates appear.
+   positive rates appear. *1 January 2027:* the VAT summary has one row per rate, with its net amount and its VAT. The
+   zero-rated / exempt question on manual invoices stays open.
 6. **14(1)(j) cash discount:** no feature. Fine while none is offered; must be added before one can be.
 7. **Not relevant to the SaaS pilot, listed for completeness:** 14(1)(n) margin schemes, 14(1)(p) free zones,
    14(2) Northern Ireland (XI) sellers invoicing EU customers, 14(3) delivery notes, 14(6) car hire.

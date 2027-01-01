@@ -179,6 +179,8 @@ class Settings(BaseSettings):
     # ZB-TAX-ARCH-001 Phase 8 PR 2: scheduled activation.
     TAX_ACTIVATION_INTERVAL_MINUTES: int = 1
     TAX_ALERT_ACTIVATION_LATE_MINUTES: int = 10
+    # UK VAT invoices (spec v2.0): "on" prints the VAT tax point on every one; "off" only when it is not the invoice date.
+    UK_ALWAYS_SHOW_TAX_POINT: Literal["on", "off"] = "on"
     # Task 12: per-scope overrides for tax/ops_health.py, JSON like {"IN": {"irp_pending_age_minutes": 120}}.
     # Defaults there are provisional (set from a real workload baseline).
     TAX_OPS_THRESHOLD_OVERRIDES: str = ""

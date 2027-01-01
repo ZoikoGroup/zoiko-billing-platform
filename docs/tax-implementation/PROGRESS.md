@@ -1165,3 +1165,11 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - Companies on manual tax are not checked for this: the default company takes the organization's name, so all of them would stop.
 - `UK_BUYER_ADDRESS_ALL` (default `off`): `on` asks for the customer's name and address on every UK VAT invoice, not only for VAT-registered customers. Waits for the adviser (UK_REG14_INVOICE_CHECK.md, item 2).
 - VAT groups (spec section 7, T10-T12) are not built: they need Legal's evidence.
+
+## 1 Jan 2027 (UK telecom VAT invoice, Part D: what item 397 did not have)
+
+- A UK draft prints "DRAFT — NOT A VALID VAT INVOICE" and "Draft" instead of its number. The number is still reserved when the draft is made (decided 9 Dec). Australia is unchanged.
+- A UK draft with no tax point entered prints "Not set yet", never the invoice date (D-UKC-7).
+- `UK_ALWAYS_SHOW_TAX_POINT` (default `on`): `off` prints the tax point only when it is not the invoice date. Waits for the adviser (UK_REG14_INVOICE_CHECK.md, item 3).
+- `tests/test_uk_invoice_layout_part_d.py` holds the invoice of the design (INV/2026/00004, one page).
+- Open: for prices without VAT the line still shows a worked-out Gross/unit, as in item 397. The team decides.

@@ -1,7 +1,7 @@
 """Item 400: acceptance fixtures of the UK telecommunications VAT invoice specification (v2.0, draft until Finance approves it).
 
 Every fixture goes the whole way: the VAT decision, the issued invoice, and the texts its PDF, email and page print. The cases that
-need what items 398 and 399 add (tax points per slice, reverse charge) are named here and skipped. All data is made up."""
+need item 399 (reverse charge) are named here and skipped. T05 to T08 and T21 (tax points) are in test_uk_tax_point_suggestion. All data is made up."""
 import io
 from decimal import Decimal as D
 
@@ -114,9 +114,7 @@ def test_t23_the_catalogue_s_internal_text_never_reaches_the_customer(uk):  # no
 # ── not built yet ────────────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("case, item, what", [
-    *[(t, 398, "tax point slices") for t in ("T05", "T06", "T07", "T08")],
-    *[(t, 399, "reverse charge") for t in ("T14", "T15", "T16")],
-    ("T21", 398, "a VAT rate that changes between slices"),
+    *[(t, 399, "reverse charge, spec section 8") for t in ("T14", "T15", "T16")],
 ])
 def test_planned(case, item, what):
     pytest.skip(f"{case} ({what}) waits for item {item}.")
