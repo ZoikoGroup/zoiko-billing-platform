@@ -645,6 +645,7 @@ export default function CustomerListPage() {
     try {
       const payload = {
         ...newCustomer,
+        shipping_country: newCustomer.shipping_country || newCustomer.billing_country,
         // Left out, the server assigns the next number from Customer Settings
         // (prefix + format); a hardcoded type is not sent either, so the
         // organization's Default Customer Type applies.

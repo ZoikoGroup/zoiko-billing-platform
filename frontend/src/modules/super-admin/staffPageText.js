@@ -139,5 +139,5 @@ export function outsideAllowedDomains(email, allowed = []) {
 
 export const DEACTIVATE_MIN_REASON = 10;
 export const REJECT_MIN_REASON = 5;      // the server's own minimum for a rejection
-export const INVITE_MIN_REASON = 5;
+export const INVITE_MIN_REASON = 10;
 export const APPROVAL_NOTE = "Another Platform Administrator must approve before the email is sent.";

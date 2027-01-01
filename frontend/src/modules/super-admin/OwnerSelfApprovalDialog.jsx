@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useState } from "react";
 
 import { Button, Modal } from "../../components/billing-ui";
@@ -10,7 +11,7 @@ export const OWNER_QUESTION = "You are the only Platform Administrator. Approve 
 export default function OwnerSelfApprovalDialog({ open, what, busy, onConfirm, onCancel }) {
   const [reason, setReason] = useState("");
   if (!open) return null;
-  const ok = reason.trim().length >= 5;
+  const ok = reasonReady(reason);
   return (
     <Modal open onClose={busy ? () => {} : onCancel} title="Approve it yourself?" tone="warning" size="sm"
            description={what}

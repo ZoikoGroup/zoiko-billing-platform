@@ -15,7 +15,7 @@ import { numberCheck, TEST_NOTE } from "../../utils/companyNumbers";
 import { checkEmail } from "../../utils/credential-rules";
 import { organizationNameError } from "../../utils/text-validation";
 import { useUnsavedChangesGuard } from "../../components/billing-ui";
-import AddressCopies from "../tax-governance/AddressCopies";
+import CompanyDetails from "../../components/CompanyDetails";
 import EmailDeliveryStatusCard from "../../components/notifications/EmailDeliveryStatusCard";
 import {
   INDUSTRIES, OTHER_OPTION, COUNTRIES, statesFor, currencyOptions, timezoneGroups, timezoneLabel,
@@ -869,8 +869,8 @@ export default function OrgAdminOrganizationPage() {
           )}
         </div>
 
-        {/* Item 346: the company record or Billing Settings has another address */}
-        <div className="mb-4 empty:hidden"><AddressCopies admin={user?.role === ROLES.ORG_ADMIN} reload={[org.address, org.city, org.postal_code, org.country].join("|")} onDone={() => fetchOrg({ silent: true })} /></div>
+        {/* Item 382: the company record or Billing Settings says something else */}
+        <div className="mb-4 empty:hidden"><CompanyDetails admin={user?.role === ROLES.ORG_ADMIN} reload={[org.name, org.legal_name, org.registration_number, org.tax_no, org.phone, org.website, org.address, org.city, org.state, org.postal_code, org.country].join("|")} onDone={() => fetchOrg({ silent: true })} /></div>
 
         <div className="id-card glass">
           <div className="id-body">
@@ -1044,7 +1044,7 @@ export default function OrgAdminOrganizationPage() {
             <div className="modal-head">
               <div>
                 <h2 className="modal-title" id="org-edit-title">Edit Organization</h2>
-                <p className="modal-sub" id="org-edit-sub">Fields marked * are required. Changes apply once you save.</p>
+                <p className="modal-sub" id="org-edit-sub">Fields marked * are required. The company details are shared: saving also updates Billing Settings and your company record.</p>
               </div>
               <button type="button" className="modal-close" aria-label="Close" onClick={requestClose} disabled={saving}><X className="w-4 h-4" /></button>
             </div>

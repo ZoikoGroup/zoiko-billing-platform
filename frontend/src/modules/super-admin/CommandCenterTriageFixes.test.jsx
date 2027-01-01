@@ -164,9 +164,9 @@ describe("KillSwitchPage", () => {
     const submit = within(dialog).getByRole("button", { name: "Re-enable charging" });
     fireEvent.change(reason, { target: { value: "   " } });
     expect(submit).toBeDisabled();
-    fireEvent.change(reason, { target: { value: "  Resolved  " } });
+    fireEvent.change(reason, { target: { value: "  The outage is resolved  " } });
     fireEvent.click(submit);
-    await waitFor(() => expect(commercial.setBillingKillSwitch).toHaveBeenCalledWith(true, "Resolved"));
+    await waitFor(() => expect(commercial.setBillingKillSwitch).toHaveBeenCalledWith(true, "The outage is resolved"));
   });
 });
 

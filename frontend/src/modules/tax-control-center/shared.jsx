@@ -625,11 +625,13 @@ export function DialogItem({ item }) {
   return item ? <p data-testid="dialog-item" className={`break-words rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold dark:bg-slate-800 ${STRONG}`}>{item}</p> : null;
 }
 
-export function ReasonModal({ open, item, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1,
+export function ReasonModal({ open, item, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength: asked = 1,
                               optional = false, initial = "", mustAdd = false, hint, help = null, children }) {
   const [reason, setReason] = useState(initial);
   const [short, setShort] = useState(null);
   const id = useId();
+  const minLength = Math.max(asked, DECISION_REASON_MIN);          // item 386: never less than 10 characters
+  const typed = reason.trim().length;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens: never over what is being typed
   useEffect(() => { if (open) { setReason(initial); setShort(null); } }, [open]);
   const submit = () => {
@@ -643,11 +645,12 @@ export function ReasonModal({ open, item, title, description, submitLabel, busy,
   };
   return (
     <FormModal open={open} onClose={onCancel} onSubmit={submit} title={title}
-               description={description} busy={busy} error={short || errorNode(error)} submitLabel={submitLabel}>
+               description={description} busy={busy} error={short || errorNode(error)} submitLabel={submitLabel}
+               submitDisabled={typed < minLength && (typed > 0 || !optional)}>
       <DialogItem item={item} />
       {children}
       <Field label={optional ? "Reason (optional)" : "Reason"} htmlFor={id} required={!optional}
-             hint={`${hint ? `${hint} ` : ""}Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>
+             hint={`${hint ? `${hint} ` : ""}Recorded in the approval record and the audit log (at least ${minLength} characters${optional ? ", or leave it empty" : ""}).`}>
         <textarea autoComplete="off" id={id} className={FORM_CONTROL_CLASS} rows={3} value={reason} minLength={minLength}
                   onChange={(e) => setReason(e.target.value)} required={!optional} />
         <SmartReason ask={open ? help : null} value={reason} onPick={setReason} />

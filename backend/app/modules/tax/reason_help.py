@@ -312,7 +312,7 @@ def _pick(rows) -> list:
     out = []
     for said, reason in rows:
         text = (said.get("reason") or reason or "").strip()
-        if said.get("use") in (smart_reason.UNCHANGED, smart_reason.EDITED) or not text or _LONG_ID.search(text) or _EMAIL.search(text) or text in out:
+        if said.get("use") in smart_reason.FROM_SUGGESTION or not text or _LONG_ID.search(text) or _EMAIL.search(text) or text in out:
             continue
         out.append(text)
         if len(out) == RECENT:

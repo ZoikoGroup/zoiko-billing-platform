@@ -1,4 +1,6 @@
+import { reasonReady } from "../../utils/reasonRules";
 import { forgetReason } from "../../service/reasonNote";
+import ReasonOnDemand from "../../components/ReasonOnDemand";
 import SmartReason from "../../components/SmartReason";
 import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -52,7 +54,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
   const act = async (fn, okText) => {
     setBusy(true); setError(null); setNotice(null);
     try { await fn(); setNotice(okText); setNote(""); setSelf(false); await load(); actionsChanged(); return true; }
-    catch (err) { setError(err?.message || err?.detail || "That could not be done."); }
+    catch (err) { setError(err?.message || err?.detail || "That could not be done."); return false; }
     finally { setBusy(false); }
   };
 
@@ -112,7 +114,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
               <div><label htmlFor={`${id}-r`} className="block text-xs font-medium">Reason</label>
                 <input id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
                 <SmartReason ask={{ action: "request", type: "regime_migration", ids: [entity.id], dryRun: Boolean(dry) }} value={reason} onPick={setReason} /></div>
-              <ReasonButton type="submit" size="sm" loading={busy} reason={!(ready.can_request ?? ready.ready) ? 'Fix the items marked "Fix first" first.' : !date ? "Choose an effective date first." : reason.trim().length < 5 ? "Type a reason of at least 5 characters." : null}>Request the move</ReasonButton>
+              <ReasonButton type="submit" size="sm" loading={busy} reason={!(ready.can_request ?? ready.ready) ? 'Fix the items marked "Fix first" first.' : !date ? "Choose an effective date first." : !reasonReady(reason) ? "Type a reason of at least 10 characters." : null}>Request the move</ReasonButton>
             </form>
           )}
         </>
@@ -128,7 +130,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
               </div>
               <p className={`text-xs ${MUTED}`}>{m.reason}{m.approval_route === "single_user_self" ? " · approved by the only admin" : ""}{m.decision_reason ? ` · ${m.decision_reason}` : ""}</p>
               {m.waits_for && !mayDecide(m) && (
-                <p className="mt-1 text-sm font-medium text-amber-900" data-testid="move-waits-for">Waiting for: {m.waits_for.text}
+                <p className="mt-1 text-sm font-medium text-amber-900 dark:text-amber-200" data-testid="move-waits-for">Waiting for: {m.waits_for.text}
                   {m.waits_for.advice ? <span className="block text-xs font-normal text-slate-700">{m.waits_for.advice}</span> : null}</p>
               )}
               {mayDecide(m) && (
@@ -144,19 +146,18 @@ export default function MigrationPanel({ entity, user, onChanged }) {
                 </div>
               )}
               {isAdmin && ["REQUESTED", "APPROVED", "CONFIRMED"].includes(m.status) && (
-                <div className="mt-2 space-y-2">
-                {!mayDecide(m) && <>
-                  <input aria-label="Why cancel this request (optional)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why cancel it (optional)" className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs" />
-                  <SmartReason ask={{ action: "cancel", type: "regime_migration", ids: [m.id] }} value={note} onPick={setNote} /></>}
-                <Button size="sm" variant="secondary" disabled={busy} onClick={() => act(() => cancelMigration(m.id, note.trim().length >= 5 ? note : "Cancelled by the requester"), "Cancelled.").then((ok) => ok && onChanged?.())}>Cancel the request</Button>
+                <div className="mt-2">
+                  <ReasonOnDemand action="Cancel the request" confirm="Confirm cancel" keep="Keep the request" label="Why cancel it" optional disabled={busy}
+                    ask={{ action: "cancel", type: "regime_migration", ids: [m.id] }}
+                    onConfirm={(why) => act(() => cancelMigration(m.id, why || "Cancelled by the requester"), "Cancelled.").then((ok) => { if (ok) onChanged?.(); return ok; })} />
                 </div>
               )}
               {m.status === "APPLIED" && m.rollback && (
                 m.rollback.can ? (isAdmin && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <input aria-label="Why roll back this move" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (audited)" className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
-                    <Button size="sm" variant="secondary" disabled={busy || note.trim().length < 5} onClick={() => act(() => rollBackMigration(m.id, note), "Rolled back to legacy tax.")}>Roll back</Button>
-                    <div className="w-full"><SmartReason ask={{ action: "roll_back", type: "regime_migration", ids: [m.id] }} value={note} onPick={setNote} /></div>
+                  <div className="mt-2">
+                    <ReasonOnDemand action="Roll back" confirm="Confirm roll back" keep="Keep governed tax" label="Why roll back this move" disabled={busy}
+                      ask={{ action: "roll_back", type: "regime_migration", ids: [m.id] }}
+                      onConfirm={(why) => act(() => rollBackMigration(m.id, why), "Rolled back to legacy tax.")} />
                   </div>)) : <p className="mt-2 text-xs text-amber-900" role="note">{m.rollback.reason}</p>
               )}
             </li>

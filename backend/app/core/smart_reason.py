@@ -17,7 +17,9 @@ from typing import Optional
 from starlette.datastructures import Headers
 
 HEADER = "X-Reason-Suggestion"
-UNCHANGED, EDITED, NOT_USED, NONE_OFFERED = "used unchanged", "edited", "not used", "none offered"
+# Item 386: the audit log says one of three things. Rows written before it keep the older words (`FROM_SUGGESTION` knows both).
+UNCHANGED, EDITED, TYPED = "suggested, used as-is", "suggested, edited", "typed"
+FROM_SUGGESTION = (UNCHANGED, EDITED, "used unchanged", "edited")
 KEY = "reason_suggestion"
 _MAX_BODY = 256 * 1024
 #: where a request carries the typed reason; frontend/src/service/reasonNote.js has the same list
@@ -48,7 +50,7 @@ def read(header: Optional[str], reason: Optional[str]) -> Optional[dict]:
     if len(parts) != 3 or not (reason or "").strip() or not hmac.compare_digest(_sign(parts[0]).encode(), parts[1].encode()):
         return None
     data = json.loads(base64.urlsafe_b64decode(parts[0] + "=" * (-len(parts[0]) % 4)))
-    use = (NONE_OFFERED if data["h"] is None else UNCHANGED if data["h"] == _digest(reason) else EDITED if parts[2] == "1" else NOT_USED)
+    use = (TYPED if data["h"] is None else UNCHANGED if data["h"] == _digest(reason) else EDITED if parts[2] == "1" else TYPED)
     return {"action": data["a"], "use": use, "reason": reason.strip()}
 
 

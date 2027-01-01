@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Clock, Power, RefreshCw, ShieldAlert } from "lucide-react";
 import { getBillingKillSwitch, setBillingKillSwitch } from "../../service/commercialService";
@@ -76,7 +77,7 @@ function ToggleModal({ open, onClose, targetEnabled, onSaved }) {
             type="submit" form="kill-switch-form"
             variant={targetEnabled ? "primary" : "danger"}
             loading={busy}
-            disabled={!trimmedReason || !confirmationSatisfied}
+            disabled={!reasonReady(reason) || !confirmationSatisfied}
           >
             {targetEnabled ? "Re-enable charging" : "Disable charging"}
           </Button>

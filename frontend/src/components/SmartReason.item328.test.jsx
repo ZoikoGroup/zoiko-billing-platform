@@ -36,7 +36,8 @@ describe("item 328: suggested reasons", () => {
     expect(screen.getByLabelText("Reason")).toHaveValue("");
     fireEvent.click(use);
     expect(screen.getByLabelText("Reason")).toHaveValue(TEXT);
-    fireEvent.click(screen.getByRole("button", { name: "Agreed on the phone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show suggestions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use: Agreed on the phone" }));
     expect(screen.getByLabelText("Reason")).toHaveValue("Agreed on the phone");
     expect(submit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));

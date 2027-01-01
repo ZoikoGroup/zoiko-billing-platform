@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -1124,7 +1125,7 @@ export default function Plane1BillingPage() {
   const [voidInvoiceError, setVoidInvoiceError] = useState(null);
 
   const submitVoidInvoice = () => {
-    if (!voidInvoiceReason.trim()) return setVoidInvoiceError("A reason is required to void an invoice.");
+    if (!reasonReady(voidInvoiceReason)) return setVoidInvoiceError("Give a reason of at least 10 characters to void an invoice.");
     setVoidInvoiceBusy(true);
     setVoidInvoiceError(null);
     voidPlatformInvoice(invoiceDetail.id, voidInvoiceReason.trim())

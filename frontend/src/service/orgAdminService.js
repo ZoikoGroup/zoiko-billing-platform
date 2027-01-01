@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { invalidateGlobalBillingConfig } from "./billingConfigCache";
 
 // Phase 7 (Billing performance remediation) — TopBar's OrgContext and the
 // Organization Admin dashboard both call this independently on every mount,
@@ -49,6 +50,7 @@ export const updateOrganizationDetails = (changes) => {
   if (name !== undefined) body.organization_name = name;
   return api.put("/api/organizations/me", body).then((result) => {
     invalidateOrganizationDetailsCache();
+    invalidateGlobalBillingConfig();                                          // item 382: Billing Settings is saved with it
     return result;
   });
 };

@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, Loader2, ReceiptText, Trash2 } from "lucide-react";
 import { Modal, Field, Button } from "../../components/billing-ui";
@@ -55,7 +56,7 @@ export default function DeleteOrganizationModal({ organization, onClose, onDelet
   const code = organization?.organization_code || "";
   const name = organization?.organization_name || `Organization #${organization?.id}`;
   const codeMatches = code !== "" && confirmation.trim() === code;
-  const reasonValid = reason.trim().length >= 3;
+  const reasonValid = reasonReady(reason);
   const loadingPreview = preview === null;
   const blocked = preview?.deletable === false;
   const hasBilling = Boolean(preview?.has_financial_records);
@@ -175,11 +176,11 @@ export default function DeleteOrganizationModal({ organization, onClose, onDelet
           </div>
         )}
 
-        <Field label="Reason" htmlFor="delete-org-reason" required hint="Stored verbatim in the platform audit trail (at least 3 characters).">
+        <Field label="Reason" htmlFor="delete-org-reason" required hint="Stored verbatim in the platform audit trail (at least 10 characters).">
           <textarea
             id="delete-org-reason"
             required
-            minLength={3}
+            minLength={10}
             rows={2}
             value={reason}
             disabled={busy}

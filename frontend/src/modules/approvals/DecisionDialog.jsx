@@ -62,7 +62,7 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
         <div className="mt-4">
           <label htmlFor={`${titleId}-reason`} className="block text-sm font-medium text-slate-800">Reason (required, at least {min} characters)</label>
           <textarea id={`${titleId}-reason`} ref={firstRef} rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={`${titleId}-why`}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-900 placeholder:text-slate-500 py-2 text-sm" />
           {/* Offered, never filled in by itself (items 298 and 328); a rejection is the person's own words. */}
           <SmartReason ask={rejecting ? null : { action: "approve", type: item.type, ids: [item.id], ...(item.chosen ? { lines: item.chosen } : {}) }} value={reason} onPick={(t) => { setReason(t); firstRef.current?.focus(); }} />
           {!rejecting && OFFERED.includes(item.type) && item.document?.invoice_number ? (
@@ -79,12 +79,12 @@ export default function DecisionDialog({ item, mode, busy, error, onCancel, onSu
             {needsOverride && <div>
               <label htmlFor={`${titleId}-override`} className="block text-sm font-medium text-slate-800">Documented override reason</label>
               <textarea id={`${titleId}-override`} rows={3} value={override} onChange={(e) => setOverride(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-900 placeholder:text-slate-500 py-2 text-sm" />
             </div>}
             <div>
               <label htmlFor={`${titleId}-code`} className="block text-sm font-medium text-slate-800">Authenticator code</label>
               <input id={`${titleId}-code`} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)}
-                className="mt-1 w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                className="mt-1 w-40 rounded-lg border border-slate-300 bg-white px-3 text-slate-900 placeholder:text-slate-500 py-2 text-sm" />
             </div>
           </div>
         )}

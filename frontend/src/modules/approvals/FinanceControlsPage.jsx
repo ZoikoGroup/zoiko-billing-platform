@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -88,7 +89,7 @@ function PeriodClose({ canRequest }) {
           <div className="flex flex-wrap gap-3">
             <div>
               <label htmlFor={`${id}-month`} className="block text-sm font-medium text-slate-800">Month</label>
-              <input id={`${id}-month`} type="month" value={month} onChange={(e) => setMonth(e.target.value)} required className="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input id={`${id}-month`} type="month" value={month} onChange={(e) => setMonth(e.target.value)} required className="mt-1 rounded-lg border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm" />
             </div>
             <div>
               <label htmlFor={`${id}-entity`} className="block text-sm font-medium text-slate-800">Seller entity</label>
@@ -99,7 +100,7 @@ function PeriodClose({ canRequest }) {
             </div>
             <div className="min-w-[14rem] flex-1">
               <label htmlFor={`${id}-note`} className="block text-sm font-medium text-slate-800">Note (optional)</label>
-              <input id={`${id}-note`} value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input id={`${id}-note`} value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm" />
             </div>
           </div>
           {preview?.blocked && (
@@ -148,12 +149,12 @@ function PeriodClose({ canRequest }) {
             <h3 className="text-lg font-semibold text-slate-900">Ask to reopen {reopening.period}</h3>
             <p className="mt-1 text-sm text-slate-700">The month stays closed until your Finance Approver approves.</p>
             <label htmlFor={`${id}-why`} className="mt-3 block text-sm font-medium text-slate-800">Why (required)</label>
-            <textarea id={`${id}-why`} rows={3} value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <textarea id={`${id}-why`} rows={3} value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm" />
             <SmartReason ask={{ action: "request", type: "period_reopen", ids: [reopening.id] }} value={reopenReason} onPick={setReopenReason} />
             {formError && <p role="alert" className="mt-2 text-sm text-red-700">{formError}</p>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setReopening(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button>
-              <button type="button" disabled={busy || reopenReason.trim().length < 3} onClick={askReopen} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Ask to reopen</button>
+              <button type="button" disabled={busy || !reasonReady(reopenReason)} onClick={askReopen} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Ask to reopen</button>
             </div>
           </div>
         </div>
@@ -201,11 +202,11 @@ function ApprovalLimits({ canPropose }) {
           <h2 className="text-base font-semibold text-slate-900">Propose a limit</h2>
           <div className="flex flex-wrap gap-3">
             <div><label htmlFor={`${id}-cur`} className="block text-sm font-medium text-slate-800">Currency</label>
-              <input id={`${id}-cur`} value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value)} placeholder="GBP" required className="mt-1 w-24 rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase" /></div>
+              <input id={`${id}-cur`} value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value)} placeholder="GBP" required className="mt-1 w-24 rounded-lg border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm uppercase" /></div>
             <div><label htmlFor={`${id}-amt`} className="block text-sm font-medium text-slate-800">Amount (0 removes the limit)</label>
-              <input id={`${id}-amt`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required className="mt-1 w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm" /></div>
+              <input id={`${id}-amt`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required className="mt-1 w-40 rounded-lg border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm" /></div>
             <div className="min-w-[14rem] flex-1"><label htmlFor={`${id}-why`} className="block text-sm font-medium text-slate-800">Why (optional)</label>
-              <input id={`${id}-why`} value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input id={`${id}-why`} value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm" />
               <SmartReason ask={/^[a-z]{3}$/i.test(currency.trim()) && /^\d+(\.\d+)?$/.test(amount.trim()) ? { action: "request", type: "approval_limit", flag: currency.trim().toUpperCase(), mode: amount.trim() } : null} value={reason} onPick={setReason} /></div>
           </div>
           {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}

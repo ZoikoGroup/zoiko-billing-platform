@@ -158,7 +158,7 @@ describe("sticky actions (item 33)", () => {
       "DRAFT-UK-001 · Case DRAFT-UK-001 (tax 20.00)", "DRAFT-UKB5-006 · Case DRAFT-UKB5-006 (tax 20.00)"]);
     fireEvent.change(within(modal).getByLabelText(/^Reason/), { target: { value: "short" } });
     fireEvent.submit(within(modal).getByLabelText(/^Reason/).closest("form"));
-    expect(await within(modal).findByText(/at least 10 characters\.$/)).toBeInTheDocument();
+    expect(within(modal).getByRole("button", { name: "Sign all listed" })).toBeDisabled();
     expect(svc.signAllFixtures).not.toHaveBeenCalled();
     fireEvent.change(within(modal).getByLabelText(/^Reason/), { target: { value: "Checked against HMRC" } });
     fireEvent.click(within(modal).getByRole("button", { name: "Sign all listed" }));

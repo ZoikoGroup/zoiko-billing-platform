@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -141,7 +142,7 @@ function ChangePlanDialog({ org, plans, onClose, onDone }) {
   const [error, setError] = useState(null);
 
   const target = plans.find((p) => p.id === planId) || null;
-  const reasonOk = reason.trim().length >= 3;
+  const reasonOk = reasonReady(reason);
   const first = useFirstInvoice({ organizationId: sub ? null : org.organization_id, planId: target?.id });
   const held = first.data && !first.data.allowed ? first.data.message : null;
   const { confirm, ConfirmationDialog } = useConfirmationDialog();

@@ -1,5 +1,7 @@
 import { api } from "../../service/api";
+import { invalidateGlobalBillingConfig } from "../../service/billingConfigCache";
 import { ENDPOINTS } from "../../service/billingEndpoints";
+import { invalidateOrganizationDetailsCache } from "../../service/orgAdminService";
 
 /**
  * Tenant Settings → Taxes (ZB-TAX-ARCH-001 Phase 5b): the tenant tax APIs
@@ -26,14 +28,17 @@ export const listTaxCodes = () => api.get(`${T}/tax-codes`);
 // ── T1/T2 legal entities and T5 regime ─────────────────────────────────
 export const listLegalEntities = ({ cursor } = {}) => api.get(`${T}/legal-entities`, page({ cursor }));
 export const createLegalEntity = (body) => api.post(`${T}/legal-entities`, body);
-export const updateLegalEntity = (id, body) => api.patch(`${T}/legal-entities/${id}`, body);
+// Item 382: the default company's details are saved in My Organization and Billing Settings too.
+const everywhere = (saved) => {
+  invalidateOrganizationDetailsCache();
+  invalidateGlobalBillingConfig();
+  return saved;
+};
+export const updateLegalEntity = (id, body) => api.patch(`${T}/legal-entities/${id}`, body).then(everywhere);
 /** Item 327: the name offered on the company, as HMRC or ABN Lookup shows it. */
-export const applyCheckedName = (id, name) => api.post(`${T}/legal-entities/${id}/use-checked-name`, { name });
+export const applyCheckedName = (id, name) => api.post(`${T}/legal-entities/${id}/use-checked-name`, { name }).then(everywhere);
 /** Item 342: the normal edit of the company, with a reason. */
-export const applyCheckedAddress = (id, body) => api.post(`${T}/legal-entities/${id}/use-checked-address`, body);
-/** Item 346: where My Organization or Billing Settings has another address than the default company; and copying it to one of them. */
-export const getAddressCopies = () => api.get(`${T}/address-copies`);
-export const copyCompanyAddress = (body) => api.post(`${T}/address-copies`, body);
+export const applyCheckedAddress = (id, body) => api.post(`${T}/legal-entities/${id}/use-checked-address`, body).then(everywhere);
 export const setDefaultLegalEntity = (id) => api.post(`${T}/legal-entities/${id}/set-default`);
 export const getRegimeEligibility = (id) => api.get(`${T}/legal-entities/${id}/regime-eligibility`);
 export const proposeRegimeChange = (id, body) => api.post(`${T}/legal-entities/${id}/regime`, body);

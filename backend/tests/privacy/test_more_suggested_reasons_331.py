@@ -32,7 +32,7 @@ def test_voiding_a_credit_note_names_the_note_only_and_the_audit_knows(cn, clien
         r = client.post(f"/billing/credit-notes/{c.id}/void", json={"reason": out["suggestion"]}, headers={H: out["token"] + ".1"})
     assert r.status_code == 200, r.text
     db.refresh(c)
-    assert c.voided_reason == out["suggestion"] and said(db, "CreditNote", c.id)["use"] == "used unchanged"
+    assert c.voided_reason == out["suggestion"] and said(db, "CreditNote", c.id)["use"] == "suggested, used as-is"
 
 
 def test_a_cancelled_refund_and_who_may_ask(cn, client_for):  # noqa: F811

@@ -74,6 +74,7 @@ def update_configuration(
         result = svc.update_configuration(
             organization_id=current_user.organization_id,
             updated_by=current_user.id,
+            may_edit_company=_role_value(current_user) in ("org_admin", "super_admin"),
             **data.model_dump(exclude_unset=True),
         )
         logger.info("PUT /billing/settings/config -> 200 for organization_id=%s", current_user.organization_id)
@@ -191,6 +192,7 @@ def update_settings(
         result = svc.update_configuration(
             organization_id=current_user.organization_id,
             updated_by=current_user.id,
+            may_edit_company=_role_value(current_user) in ("org_admin", "super_admin"),
             **data.model_dump(exclude_unset=True),
         )
         logger.info("PUT /billing/settings -> 200 for organization_id=%s", current_user.organization_id)

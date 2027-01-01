@@ -1,3 +1,4 @@
+import { reasonReady } from "../../../utils/reasonRules";
 import SmartReason from "../../../components/SmartReason";
 import { useCallback, useEffect, useId, useState } from "react";
 import { FilePlus2 } from "lucide-react";
@@ -43,7 +44,7 @@ export default function GovernedDebitNoteModal({ invoiceId, open, onClose, onCre
     const lines = requested();
     if (!lines.length) return "Enter an amount for at least one line.";
     if (lines.some((l) => !AMOUNT.test(l.net_amount) || Number(l.net_amount) <= 0)) return "Each amount must be greater than 0, with up to 3 decimal places.";
-    if (reason.trim().length < 3) return "Give a reason for the debit note (at least 3 characters).";
+    if (!reasonReady(reason)) return "Give a reason for the debit note (at least 10 characters).";
     return null;
   };
   const run = async (key, fn) => {

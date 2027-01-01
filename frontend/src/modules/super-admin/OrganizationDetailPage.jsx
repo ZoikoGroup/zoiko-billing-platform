@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -100,7 +101,7 @@ function ChangeClassificationModal({ organizationId, open, onClose, currentValue
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (busy || unchanged || !reason.trim()) return;
+    if (busy || unchanged || !reasonReady(reason)) return;
     setBusy(true);
     setError(null);
     try {
@@ -142,7 +143,7 @@ function ChangeClassificationModal({ organizationId, open, onClose, currentValue
         )}
         <div className="flex items-center justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!value || unchanged || !reason.trim()}>Save change</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!value || unchanged || !reasonReady(reason)}>Save change</Button>
         </div>
       </form>
     </Modal>
@@ -177,7 +178,7 @@ function LifecycleTransitionModal({ organizationId, open, onClose, orgName, curr
 
   const blocksAccess = ACCESS_BLOCKING_STATES.includes(target);
   // Mirrors the backend: min_length=3 and a non-blank reason after trimming.
-  const reasonValid = reason.trim().length >= 3;
+  const reasonValid = reasonReady(reason);
   const canSubmit = Boolean(target) && reasonValid && (!blocksAccess || acknowledged) && !busy;
 
   const options = useMemo(
@@ -225,7 +226,7 @@ function LifecycleTransitionModal({ organizationId, open, onClose, orgName, curr
           <textarea
             id="lifecycle-reason"
             required
-            minLength={3}
+            minLength={10}
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}

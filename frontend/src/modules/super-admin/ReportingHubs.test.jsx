@@ -220,7 +220,7 @@ describe("AuditLogsPage", () => {
     // reference, so the field must not be demanded here either.
     expect(within(dialog).queryByLabelText(/incident reference/i)).not.toBeInTheDocument();
 
-    fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "resolved" } });
+    fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "resolved, checked twice" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^resume invoicing$/i }));
 
     await waitFor(() => expect(setInvoiceFinalizationBreaker).toHaveBeenCalledTimes(1));
