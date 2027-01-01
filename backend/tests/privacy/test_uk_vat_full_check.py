@@ -471,7 +471,7 @@ def test_03_vat_is_rounded_half_up_on_each_line_and_the_lines_add_up(uk):
     assert line_vat(uk, inv_id) == [("SaaS", D("20"), D("20.00")), ("Setup fee", D("20"), D("10.00")), ("SaaS", D("20"), D("20.00"))]
     assert amounts(invoice(uk, inv_id)) == (D("249.99"), D("50.00"), D("299.99"))
     s = flat(download(uk, "invoices", inv_id))
-    for part in ("£249.99", "£50.00", "£299.99", "£33.33", "£99.99", "Total excluding VAT", "Net amount", "VAT rate"):
+    for part in ("£249.99", "£50.00", "£299.99", "£33.33", "£99.99", "Subtotal excluding VAT £249.99", "Net/unit", "VAT rate"):
         assert part in s, (part, s)
 
 
@@ -487,7 +487,7 @@ def test_03c_a_line_discount_reduces_the_vat(uk):
     inv = invoice(uk, inv_id)
     assert (D(inv["tax_amount"]), D(inv["total_amount"])) == (D("28.00"), D("168.00"))
     s = flat(download(uk, "invoices", inv_id))
-    for part in ("£100.00", "£90.00", "Total excluding VAT £140.00", "£28.00", "£168.00"):       # unit price, then the net after 10%
+    for part in ("£100.00 less 10% discount", "£90.00", "Subtotal excluding VAT £140.00", "£28.00", "£168.00"):
         assert part in s, (part, s)
 
 
@@ -497,7 +497,7 @@ def test_03d_an_invoice_discount_reduces_the_vat_on_every_line(uk):
     inv = invoice(uk, inv_id)
     assert D(inv["tax_amount"]) == D("45.00") and D(inv["total_amount"]) == D("269.99"), inv
     s = flat(download(uk, "invoices", inv_id))
-    assert "Discount (10%)" in s and "£224.99" in s and "£45.00" in s and "£269.99" in s, s
+    assert "The invoice discount of 10% is already taken off every line." in s and "£224.99" in s and "£45.00" in s and "£269.99" in s, s
 
 
 # ── 4, 5. who buys ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -507,9 +507,9 @@ def _required_details(w, inv_id, buyer, rows):
     s = flat(download(w, "invoices", inv_id))
     inv = invoice(w, inv_id)
     assert re.search(r"^\S+/\d{4}/\d+$|^\S+$", inv["invoice_number"]) and inv["invoice_number"] in s
-    assert "Issue Date" in s and TODAY.strftime("%Y") in s
+    assert "Invoice date" in s and "VAT tax point" in s and TODAY.strftime("%Y") in s
     seller_is_uk1(s)
-    for part in (*buyer, *rows, "20%", "Total excluding VAT", "VAT", "Total", "£"):
+    for part in (*buyer, *rows, "20%", "Subtotal excluding VAT", "VAT at 20%", "Total including VAT", "£"):
         assert part in s, (part, s)
     return s
 
@@ -519,7 +519,7 @@ def test_04_a_private_person_pays_20_percent_and_gets_every_required_detail(uk):
     inv_id = sent(uk, cust, [("SaaS", "100.00", "1"), ("Setup fee", "50.00", "1")])
     assert amounts(invoice(uk, inv_id)) == (D("150"), D("30"), D("180"))
     s = _required_details(uk, inv_id, ("Jane Sample", "5 Sample Road, Leeds, LS1 1AA"), ("SaaS", "Setup fee"))
-    assert s.count("VAT No.") == 2                                           # the seller's only: heading and footer (item 132)
+    assert s.count("VAT No:") == 1                                           # the seller's only
 
 
 def test_05_a_business_customers_vat_number_is_printed(uk):
@@ -527,7 +527,7 @@ def test_05_a_business_customers_vat_number_is_printed(uk):
     inv_id = sent(uk, cust, [("SaaS", "100.00", "1"), ("Setup fee", "50.00", "1")])
     assert amounts(invoice(uk, inv_id)) == (D("150"), D("30"), D("180"))
     s = _required_details(uk, inv_id, ("York Trading Ltd", "5 Sample Road, Leeds, LS1 1AA"), ("SaaS", "Setup fee"))
-    assert re.search(r"VAT No\. GB ?987 ?6543 ?21", s) and s.count("VAT No.") == 3
+    assert re.search(r"VAT No: GB ?987 ?6543 ?21", s) and s.count("VAT No:") == 2
 
 
 def test_05b_a_vat_registered_business_without_an_address_is_not_invoiced(uk):
@@ -827,7 +827,7 @@ def test_13_the_emails_and_the_public_page_use_the_companys_tax_name(uk):
 
     inv_id = sent(uk, customer(uk), [("SaaS", "100.00", "1")])
     text = uk.mails[-1].text
-    assert re.search(r"RATE DISC VAT AMOUNT", text) and re.search(r"VAT: £?20\.00", text), text
+    assert "VAT SUMMARY VAT rate Taxable net VAT charged" in flat(text) and re.search(r"VAT at 20%: £20\.00", flat(text)), text
     assert not re.search(r"\bTax\b|\bTAX\b|\bGST\b", text), text
     link = ok(uk.as_("maker").get(f"{INV}/{inv_id}/public-link"))
     token = re.search(r"/invoice/([^/?\s\"']+)", str(link)).group(1)
@@ -886,12 +886,15 @@ def test_15_the_internal_reason_never_reaches_the_customer_and_the_note_does(uk,
 
 def test_15b_the_footer_names_the_company_once_with_its_address_and_vat_number(uk):
     inv_id, cn = _credited(uk)
-    for kind, doc_id in (("credit-notes", cn), ("invoices", inv_id)):
-        lines = [ln.strip() for ln in download(uk, kind, doc_id).splitlines() if ln.strip()]
-        assert "Zoiko Test UK Ltd via Zoiko Billing" not in lines
-        i = next(n for n, ln in enumerate(lines) if ln.startswith("10 Example Street, London"))
-        assert lines[i - 1] == "Zoiko Test UK Ltd" and lines[i - 2] != "Zoiko Test UK Ltd", lines[i - 3:i + 2]
-        assert re.fullmatch(r"VAT .*GB123456789", lines[i + 1]), lines[i + 1]
+    lines = [ln.strip() for ln in download(uk, "credit-notes", cn).splitlines() if ln.strip()]
+    assert "Zoiko Test UK Ltd via Zoiko Billing" not in lines
+    i = next(n for n, ln in enumerate(lines) if ln.startswith("10 Example Street, London"))
+    assert lines[i - 1] == "Zoiko Test UK Ltd" and lines[i - 2] != "Zoiko Test UK Ltd", lines[i - 3:i + 2]
+    assert re.fullmatch(r"VAT .*GB123456789", lines[i + 1]), lines[i + 1]
+    # the invoice (item 397): address and VAT number once, under Supplier; the footer has the name only
+    text = flat(download(uk, "invoices", inv_id))
+    assert text.count("SUPPLIER Zoiko Test UK Ltd 10 Example Street") == 1 and text.count("VAT No: GB123456789") == 1, text
+    assert re.search(r"Zoiko Test UK Ltd \S Powered by Zoiko Billing", text), text
 
 
 def test_15c_one_date_format_and_the_seller_leads_the_email(uk):
