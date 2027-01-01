@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { acceptOpsThresholds, getOpsBaseline, getOpsHealth } from "../../service/commercialService";
@@ -105,7 +106,7 @@ export function BaselinePanel() {
               onChange={(e) => setReason(e.target.value)} />
           </label>
           <SmartReason ask={{ staff: true, action: "request", type: "thresholds", flag: String(chosen.length), mode: String(Number(factor)) }} value={reason} onPick={setReason} />
-          <Button disabled={busy || reason.trim().length < 5} onClick={accept}>Accept {chosen.length} threshold(s) with MFA</Button>
+          <Button disabled={busy || !reasonReady(reason)} onClick={accept}>Accept {chosen.length} threshold(s) with MFA</Button>
         </div>
       )}
       {stepUp.modal}

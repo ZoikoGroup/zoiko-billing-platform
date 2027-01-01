@@ -1,3 +1,4 @@
+import { lineDescription } from "../../../utils/lineDescription";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
@@ -235,7 +236,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
       product_id: p.id,
       product_name: p.name,
       product_type: p.product_type || "service",
-      description: p.description || p.name,
+      description: lineDescription(p),
       quantity,
       unit_price: unitPrice,
       discount_percentage: parseFloat(p.default_discount || 0),

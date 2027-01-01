@@ -9,7 +9,7 @@ vi.mock("../../service/commercialService", () => ({
 }));
 import RolloutControlsPage, { groupFlags } from "./RolloutControlsPage";
 import RoleAlignmentPage from "./RoleAlignmentPage";
-import { getRolloutConsole, setRolloutFlag, rolloutBackToAudit, confirmRolloutChange, declineRolloutAsk, getRoleAlignmentReport } from "../../service/commercialService";
+import { getRolloutConsole, setRolloutFlag, rolloutBackToAudit, confirmRolloutChange, rejectRolloutChange, declineRolloutAsk, getRoleAlignmentReport } from "../../service/commercialService";
 
 const flag = (over = {}) => ({
   key: "debit_note.approval", label: "Debit note waits for the Finance Approver", kind: "approval", modes: ["off", "audit", "enforce"],
@@ -215,6 +215,23 @@ describe("Rollout controls: Simple tab and what waits (items 220 and 233)", () =
     expect(box).toHaveTextContent("Asked by Pat Admin (pat@example.com)");
     await userEvent.click(within(box).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(confirmRolloutChange).toHaveBeenCalledWith(3, expect.any(Object)));
+  });
+
+  it("item 390: Reject asks for its reason only after the click, on both views", async () => {
+    rejectRolloutChange.mockResolvedValue({ state: "rejected" });
+    for (const at of ["", "?view=advanced"]) {
+      rejectRolloutChange.mockClear();
+      getRolloutConsole.mockResolvedValue(data({ flags: [move()], pending: [pending], me: 2 }));
+      const { unmount } = renderPage(`/super-admin/rollout-controls${at}`);
+      const box = await screen.findByTestId("waiting-3");
+      expect(within(box).queryByLabelText(/Why reject it/)).toBeNull();
+      await userEvent.click(within(box).getByRole("button", { name: "Reject" }));
+      expect(within(box).getByRole("button", { name: "Confirm reject" })).toBeDisabled();
+      await userEvent.type(within(box).getByLabelText(/Why reject it/), "Not ready for this yet");
+      await userEvent.click(within(box).getByRole("button", { name: "Confirm reject" }));
+      await waitFor(() => expect(rejectRolloutChange).toHaveBeenCalledWith(3, expect.objectContaining({ reason: "Not ready for this yet" })));
+      unmount();
+    }
   });
 
   it("item 225: an organization's request opens the ready-filled form, or is declined with a reason", async () => {

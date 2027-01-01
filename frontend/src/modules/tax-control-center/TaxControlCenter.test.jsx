@@ -450,7 +450,7 @@ describe("rates and change review", () => {
     const ask = await screen.findByRole("dialog", { name: "Approve this rate" });
     fireEvent.change(within(ask).getByLabelText(/^Reason/), { target: { value: "looks ok" } });
     fireEvent.click(within(ask).getByRole("button", { name: "Approve" }));
-    expect(await within(ask).findByText("Enter a reason of at least 10 characters.")).toBeInTheDocument();
+    expect(within(ask).getByRole("button", { name: "Approve" })).toBeDisabled();
     expect(svc.stagedRateAction).not.toHaveBeenCalled();
     fireEvent.change(within(ask).getByLabelText(/^Reason/), { target: { value: WHY } });
     fireEvent.click(within(ask).getByRole("button", { name: "Approve" }));
@@ -510,7 +510,7 @@ describe("approvals inbox review before approving (24 Dec 2026)", () => {
     expect(svc.approveInboxItem).not.toHaveBeenCalled();                      // nothing approved by reviewing
     fireEvent.change(within(confirm).getByLabelText(/^Reason/), { target: { value: "short" } });
     fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
-    expect(await within(confirm).findByText("Enter a reason of at least 10 characters.")).toBeInTheDocument();
+    expect(within(confirm).getByRole("button", { name: "Approve" })).toBeDisabled();
     expect(svc.approveInboxItem).not.toHaveBeenCalled();
     fireEvent.change(within(confirm).getByLabelText(/^Reason/), { target: { value: WHY } });
     fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));

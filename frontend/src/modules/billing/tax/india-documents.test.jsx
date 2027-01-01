@@ -205,7 +205,7 @@ describe("debit note from the invoice", () => {
     openDebit();
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(await within(dialog).findByLabelText("Additional net amount for line 1"), { target: { value: "5" } });
-    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "Extra" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "Extra usage" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Preview" }));
     expect(await within(dialog).findByText(/not part of this invoice's tax snapshot/)).toBeInTheDocument();
   });

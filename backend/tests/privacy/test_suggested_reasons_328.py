@@ -61,7 +61,7 @@ def test_asking_saves_nothing_and_decides_nothing(cn, client_for):
     assert cn["db"].get(CreditNote, c.id).status.name == "DRAFT" and cn["db"].query(BillingAuditLog).count() == before
 
 
-@pytest.mark.parametrize("picked,edit,use", [("1", "", "used unchanged"), ("1", " Called the customer too.", "edited"), ("0", None, "not used")])
+@pytest.mark.parametrize("picked,edit,use", [("1", "", "suggested, used as-is"), ("1", " Called the customer too.", "suggested, edited"), ("0", None, "typed")])
 def test_the_audit_says_how_the_reason_was_written(cn, client_for, picked, edit, use):
     c = _credit_note(cn)
     client = client_for(cn["approver"])
@@ -82,7 +82,7 @@ def test_unchanged_is_checked_here_and_a_forged_or_missing_token_is_ignored(cn, 
     c = _credit_note(cn, number="CN-9")                       # the browser says "picked", the text says otherwise
     client.post(f"/api/v1/approvals/credit_note/{c.id}/approve", json={"reason": "Something else entirely"},
                 headers={H: smart_reason.token("approve:credit_note", "Checked: it.") + ".1"})
-    assert said(cn["db"], "CreditNote", c.id)["use"] == "edited"
+    assert said(cn["db"], "CreditNote", c.id)["use"] == "suggested, edited"
 
 
 def test_my_last_three_reasons_are_mine_for_this_action_and_never_an_old_suggestion(cn, client_for):
@@ -138,7 +138,7 @@ def test_a_move_lists_the_records_and_is_audited_at_every_step(w, client_for):  
     assert "dry run: " in out["suggestion"] and "Flags reviewed:" in out["suggestion"]
     r = fa.post(f"/api/v1/approvals/regime_migration/{move.id}/approve", json={"reason": out["suggestion"]}, headers={H: out["token"] + ".1"})
     assert r.status_code == 200, r.text
-    assert said(db, "TenantRegimeMigration", move.id)["use"] == "used unchanged"
+    assert said(db, "TenantRegimeMigration", move.id)["use"] == "suggested, used as-is"
     staff = ask(client_for(w["tta"]), STAFF_HELP, action="approve", type="regime_migration", id=move.id)
     assert staff["suggestion"].startswith("Checked: ") and reg.registration_number not in json.dumps(staff)
 
@@ -156,7 +156,7 @@ def test_rollout_suggests_counts_and_the_platform_chain_stays_valid(rollout_worl
     finally:
         smart_reason._current.set(None)
     row = db.query(PlatformAuditLog).order_by(PlatformAuditLog.id.desc()).first()
-    assert row.metadata_[smart_reason.KEY] == {"action": "request:rollout", "use": "used unchanged"}
+    assert row.metadata_[smart_reason.KEY] == {"action": "request:rollout", "use": "suggested, used as-is"}
     assert PlatformAuditService(db).verify_chain() is None
     rollout.request_change(db, x["p1"], "debit_note.approval", x["b"].id, "audit", "Rollout B asked for it by phone")
     assert ask(client, STAFF_HELP, action="request", type="rollout", id=x["a"].id, flag="debit_note.approval", mode="off")["recent"] == []

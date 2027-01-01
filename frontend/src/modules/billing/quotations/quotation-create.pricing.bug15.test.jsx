@@ -59,6 +59,18 @@ beforeEach(() => {
 });
 
 describe("Quotation create - adding a product (BUG-15)", () => {
+  it("395: the line starts with the Invoice description, and what the person types is what is saved", async () => {
+    api.resolvePrice.mockRejectedValue(apiError(500, "x"));
+    await pickProduct({ ...KEYBOARD, description: "Internal, pending sign-off", invoice_description: "Keyboard for the customer" });
+    const box = await screen.findByDisplayValue("Keyboard for the customer");
+    expect(screen.queryByDisplayValue(/pending sign-off/)).toBeNull();
+    fireEvent.change(box, { target: { value: "My own words" } });
+    next(); next(); next();
+    await screen.findByText("Finalize Quotation");
+    fireEvent.click(screen.getByRole("button", { name: "Save & Send" }));
+    await waitFor(() => expect(api.addItems).toHaveBeenCalledWith(42, [expect.objectContaining({ description: "My own words" })]));
+  });
+
   it("adds the product at its catalog price when the price lookup fails, and saves that price", async () => {
     api.resolvePrice.mockRejectedValue(apiError(500, "Something went wrong on the server. Please try again later."));
     await pickProduct(KEYBOARD);

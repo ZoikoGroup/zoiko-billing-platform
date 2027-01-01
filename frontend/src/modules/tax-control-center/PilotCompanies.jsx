@@ -12,7 +12,7 @@ import SmartReason from "../../components/SmartReason";
 /* Item 229 (29 Dec 2026): name and remove the pilot company of a country. The existing two signatures stay: a Tax Publisher
  * and a release signatory holding G8, two different people, each with their own code. A name without both does nothing. */
 
-const ADD_MIN = 10, REMOVE_MIN = 5;                            // what the server asks for
+const ADD_MIN = 10, REMOVE_MIN = 10;
 
 function PilotRow({ pilot: p, focused, roles, me, busy, onSign, onRemove }) {
   const ref = useFocused(focused);

@@ -64,7 +64,7 @@ describe("Product List dialogs", () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Add Product" }));
     const dialog = await screen.findByRole("dialog", { name: "New Product" });
-    for (const label of ["Product Name *", "Description", "Category", "Brand", "Product Type *", "Status", "Default Price *", "Preferred Currency", "Billing Frequency", "Default Discount (%)", "Invoice Description"]) {
+    for (const label of ["Product Name *", "Description (internal, not shown to customers)", "Invoice description (printed on invoices)", "Category", "Brand", "Product Type *", "Status", "Default Price *", "Preferred Currency", "Billing Frequency", "Default Discount (%)"]) {
       expect(within(dialog).getByLabelText(label)).toBeInTheDocument();
     }
   });

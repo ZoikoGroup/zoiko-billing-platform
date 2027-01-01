@@ -80,6 +80,7 @@ def fill(db: Session, row: Reg, actor_id: Optional[int]) -> None:
     def replaceable(current):
         return not (current or "").strip() or _key(current, country) in earlier
 
+    before = entity.primary_tax_id
     if replaceable(entity.primary_tax_id):
         profile = get_country_tax_profile(country)
         kind = "ABN" if country == "AU" else (profile.tax_id_label if profile else None) or entity.primary_tax_id_type
@@ -97,4 +98,11 @@ def fill(db: Session, row: Reg, actor_id: Optional[int]) -> None:
             audit.log_no_commit(org.id, actor_id, BillingAuditAction.UPDATE, "Organization", org.id,
                                 old_values={"tax_no": mask_or_none(old)},
                                 new_values={"tax_no": mask_or_none(number), "source": "registration", "registration_id": row.id})
+        if entity.primary_tax_id == number and before != number:                        # item 382: Billing Settings has the same number
+            from app.modules.organizations import company_details
+
+            if company_details.follow(db, entity.organization_id, actor_id, company_details.COMPANY, {"primary_tax_id": before}, {"primary_tax_id": number},
+                                      entity_id=entity.id):
+                audit.log_no_commit(entity.organization_id, actor_id, BillingAuditAction.UPDATE, "BillingConfiguration", None,
+                                    new_values={"tax_number": mask_or_none(number), "source": "registration", "registration_id": row.id})
     db.flush()

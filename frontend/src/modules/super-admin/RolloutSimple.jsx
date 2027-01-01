@@ -1,4 +1,5 @@
 import { forgetReason } from "../../service/reasonNote";
+import ReasonOnDemand from "../../components/ReasonOnDemand";
 import SmartReason from "../../components/SmartReason";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -12,7 +13,7 @@ import { formatShortDateTime, useStepUp } from "../tax-control-center/shared";
  * Advanced tab: a switch that starts to hold or change something still waits for a second platform administrator. */
 
 const ON = ["enforce", "on"];
-export const REASON_MIN = 5;
+export const REASON_MIN = 10;
 
 /** The switches people change, in plain words and by purpose. Everything else is under Advanced. */
 export const SIMPLE_GROUPS = [
@@ -73,7 +74,7 @@ function WaitingChange({ change, me, canManage, onDone, setNotice, setError }) {
   const who = change.who_can_confirm || [];
   const run = async (fn, text) => {
     setBusy(true); setError(null);
-    try { if (await stepUp.run(fn)) { setNotice(text); onDone(); } } catch (err) { setError(err?.message || "The request could not be decided."); } finally { setBusy(false); }
+    try { const done = Boolean(await stepUp.run(fn)); if (done) { setNotice(text); onDone(); } return done; } catch (err) { setError(err?.message || "The request could not be decided."); return false; } finally { setBusy(false); }
   };
   return (
     <li ref={ref} tabIndex={-1} data-testid={`waiting-${change.id}`}
@@ -87,9 +88,10 @@ function WaitingChange({ change, me, canManage, onDone, setNotice, setError }) {
         <Button size="sm" className="mt-2" disabled={busy} onClick={() => run(() => withdrawRolloutChange(change.id), "Request withdrawn.")}>Withdraw my request</Button>
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input aria-label={`Reason for the decision on ${plain(change)}`} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (needed to reject)" className={`${INPUT} sm:w-72`} />
+          <input aria-label={`Reason to confirm ${plain(change)} (optional)`} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason to confirm (optional)" className={`${INPUT} sm:w-72`} />
           <Button size="sm" variant="primary" disabled={busy} onClick={() => run((step) => confirmRolloutChange(change.id, { reason: reason.trim() || undefined, ...step }), "Confirmed. The change is in effect.")}>Confirm</Button>
-          <Button size="sm" disabled={busy || reason.trim().length < 3} onClick={() => run((step) => { forgetReason(); return rejectRolloutChange(change.id, { reason: reason.trim(), ...step }); }, "Request rejected.")}>Reject</Button>
+          <ReasonOnDemand action="Reject" confirm="Confirm reject" keep="Keep the request" label="Why reject it" disabled={busy}
+            onConfirm={(why) => run((step) => { forgetReason(); return rejectRolloutChange(change.id, { reason: why, ...step }); }, "Request rejected.")} />
           <div className="w-full"><SmartReason label="Suggested reason to confirm" ask={{ staff: true, action: "approve", type: "rollout", ids: [change.id] }} value={reason} onPick={setReason} /></div>
         </div>
       ))}

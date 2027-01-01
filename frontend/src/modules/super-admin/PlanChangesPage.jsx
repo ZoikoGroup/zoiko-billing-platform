@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import SmartReason from "../../components/SmartReason";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { GitPullRequestArrow, Search, Undo2, X } from "lucide-react";
@@ -124,7 +125,7 @@ function ReverseModal({ change, onClose, onSubmit }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (busy || !reason.trim()) return;
+    if (busy || !reasonReady(reason)) return;
     setBusy(true);
     setError(null);
     try {
@@ -169,7 +170,7 @@ function ReverseModal({ change, onClose, onSubmit }) {
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
         <div className="flex items-center justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Keep scheduled change</Button>
-          <Button type="submit" variant="danger" loading={busy} disabled={!reason.trim()}>Cancel change</Button>
+          <Button type="submit" variant="danger" loading={busy} disabled={!reasonReady(reason)}>Cancel change</Button>
         </div>
       </form>
     </Modal>

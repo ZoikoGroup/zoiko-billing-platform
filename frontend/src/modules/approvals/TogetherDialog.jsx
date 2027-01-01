@@ -26,7 +26,7 @@ export default function TogetherDialog({ items, busy, error, onCancel, onSubmit 
         <div>
           <label htmlFor={id} className="block font-medium">Reason (required, at least {DECISION_REASON_MIN} characters)</label>
           <textarea id={id} ref={ref} rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={`${id}-why`}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-900 placeholder:text-slate-500 py-2" />
           <p id={`${id}-why`} className="mt-1 min-h-4 text-xs font-medium text-slate-700">{left > 0 ? (reason.trim() ? `${left} more character${left === 1 ? "" : "s"} needed.` : "Type a reason first.") : ""}</p>
           <SmartReason ask={{ action: "approve", type: items[0]?.type, ids: items.map((i) => i.id) }} value={reason} onPick={(t) => { setReason(t); ref.current?.focus(); }} />
         </div>

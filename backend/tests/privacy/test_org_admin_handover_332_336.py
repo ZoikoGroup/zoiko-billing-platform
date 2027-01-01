@@ -66,7 +66,7 @@ def test_the_previous_admin_is_offered_only_after_the_new_one_logged_in(h):
     h["db"].expire_all()
     assert h["db"].get(User, h["old"].id).is_active is False and h["db"].get(User, h["old"].id).email == "old@hand.example.com"
     row = h["db"].query(PlatformAuditLog).filter_by(entity_id=h["old"].id, action=PlatformAuditAction.DEACTIVATE).one()
-    assert row.reason == said["suggestion"] and row.metadata_["reason_suggestion"]["use"] == "used unchanged"
+    assert row.reason == said["suggestion"] and row.metadata_["reason_suggestion"]["use"] == "suggested, used as-is"
     assert overview(h)["org_admin_handovers"] == [] and PlatformAuditService(h["db"]).verify_chain() is None
 
 

@@ -6,7 +6,8 @@ import { CURRENCY_MASTER, currencyLabel, getCountrySelectOptions, getCurrencyFor
 
 /* Item 261: one searchable picker for currencies and countries. The flag is a picture (Windows prints flag emojis as two
  * letters), each choice is listed once, and the likely ones come first. `onChange` receives the value. Typing only searches,
- * except that a complete code or name chooses it; leaving the box without choosing puts the chosen one back. */
+ * except that a complete code or name chooses it; leaving the box without choosing puts the chosen one back. The second value
+ * `onChange` receives is {filled: true} when the browser's autofill wrote it (item 392). */
 
 const EU = { EUR: "EU" };
 const currencyFlag = (code) => EU[code] || code.slice(0, 2);
@@ -34,7 +35,7 @@ export function OptionPicker({ id, value, onChange, groups, placeholder, classNa
   const flat = shown.flatMap((g) => g.options);
   useEffect(() => { if (open) listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active, open]);
   const close = () => { setText(null); setOpen(false); };
-  const choose = (o) => { close(); if (o.value !== value) onChange(o.value); };
+  const choose = (o, how) => { close(); if (o.value !== value) onChange(o.value, how); };
   const onKey = (e) => {
     if (e.key === "ArrowDown") { e.preventDefault(); if (open) setActive((i) => Math.min(i + 1, flat.length - 1)); setOpen(true); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
@@ -54,7 +55,8 @@ export function OptionPicker({ id, value, onChange, groups, placeholder, classNa
         onChange={(e) => {
           const typed = e.target.value;
           const exact = all.find((o) => [o.value, o.label].some((x) => x.toLowerCase() === typed.trim().toLowerCase()));
-          if (exact) { choose(exact); return; }
+          const kind = e.nativeEvent?.inputType;
+          if (exact) { choose(exact, { filled: !kind || kind === "insertReplacementText" }); return; }
           setText(typed); setActive(0); setOpen(true);
         }}
         onBlur={() => { if (clearable && text === "" && value) onChange(""); close(); }} onKeyDown={onKey} />

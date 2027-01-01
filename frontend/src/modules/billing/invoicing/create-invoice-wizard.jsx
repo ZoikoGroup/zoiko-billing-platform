@@ -1,3 +1,4 @@
+import { lineDescription } from "../../../utils/lineDescription";
 import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
@@ -659,7 +660,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
 
   const buildLineItemFromProduct = async (p, quantity = 1) => {
     setExchangeRateError(null);
-    const full = p.description ? p : await productApi.get(p.id);
+    const full = p.description || p.invoice_description ? p : await productApi.get(p.id);
     let price = catalogUnitPrice(full) ?? 0;
     let pricing = {};
     let resolvedCurrency = null;
@@ -761,7 +762,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       product_name: full.name,
       sold_by_entity_id: full.sold_by_entity_id ?? null,
       product_type: full.product_type || "service",
-      description: full.description || full.name,
+      description: lineDescription(full),
       quantity,
       unit_price: calcs.convertedUnitPrice,
       discount_percentage: productDiscount,

@@ -668,7 +668,7 @@ export default function ProductListPage() {
           </div>
         </div>
         <div className="mt-4">
-          <label htmlFor="product-f-description" className="block text-sm font-medium text-slate-700 mb-1">Description</label>
+          <label htmlFor="product-f-description" className="block text-sm font-medium text-slate-700 mb-1">Description (internal, not shown to customers)</label>
           <textarea id="product-f-description" value={data.description || ""} rows={3}
             onChange={(e) => setData((p) => ({ ...p, description: e.target.value }))}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
@@ -785,10 +785,11 @@ export default function ProductListPage() {
           </div>
         </div>
         <div className="mt-4">
-          <label htmlFor="product-f-invoice-description" className="block text-sm font-medium text-slate-700 mb-1">Invoice Description</label>
-          <textarea id="product-f-invoice-description" value={data.invoice_description || ""} rows={2} placeholder="Default description shown on invoices when this product is selected"
+          <label htmlFor="product-f-invoice-description" className="block text-sm font-medium text-slate-700 mb-1">Invoice description (printed on invoices)</label>
+          <textarea id="product-f-invoice-description" value={data.invoice_description || ""} rows={2} aria-describedby="product-f-invoice-description-hint" placeholder="What the customer reads on the invoice"
             onChange={(e) => setData((p) => ({ ...p, invoice_description: e.target.value }))}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+          <p id="product-f-invoice-description-hint" className="mt-1 text-xs text-slate-600">Left empty, the description above is printed instead.</p>
         </div>
       </div>
 

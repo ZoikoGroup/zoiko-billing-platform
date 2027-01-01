@@ -1,3 +1,4 @@
+import { reasonReady } from "../../../utils/reasonRules";
 import SmartReason from "../../../components/SmartReason";
 import { ROLE_LABELS } from "../../../config/roles";
 import { useState, useEffect, useCallback } from "react";
@@ -439,7 +440,7 @@ export default function WriteOffDetailPage() {
               <Button variant="secondary" onClick={() => setShowReverseModal(false)}>Go Back</Button>
               <button
                 onClick={async () => { setShowReverseModal(false); await handleAction("reverse", () => writeOffApi.reverse(writeOff.id, reverseReason)); }}
-                disabled={actionLoading === "reverse" || !reverseReason.trim()}
+                disabled={actionLoading === "reverse" || !reasonReady(reverseReason)}
                 className="px-4 py-2.5 bg-orange-600 text-white rounded-xl text-sm font-semibold whitespace-nowrap hover:bg-orange-700 disabled:opacity-50 inline-flex items-center justify-center gap-2">
                 {actionLoading === "reverse" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Reverse Write-off
               </button>

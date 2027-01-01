@@ -131,7 +131,7 @@ describe("withdraw a draft (item 47)", () => {
     const ask = await screen.findByRole("dialog", { name: `Withdraw this ${noun}` });
     type(within(ask).getByLabelText(/^Reason/), "oops");
     click(within(ask), "Withdraw draft");
-    expect(await within(ask).findByText("Enter a reason of at least 10 characters.")).toBeInTheDocument();
+    expect(within(ask).getByRole("button", { name: "Withdraw draft" })).toBeDisabled();
     expect(svc[action]).not.toHaveBeenCalled();
     type(within(ask).getByLabelText(/^Reason/), WHY);
     click(within(ask), "Withdraw draft");

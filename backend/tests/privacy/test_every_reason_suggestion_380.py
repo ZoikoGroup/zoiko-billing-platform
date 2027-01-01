@@ -214,6 +214,6 @@ def test_its_use_is_recorded_under_every_name_a_request_gives_the_reason(world, 
         return smart_reason.stamp({}) or {}
 
     post = lambda text, mark: TestClient(app).post("/x", json={field: text}, headers={H: f"{out['token']}.{mark}"}).json()  # noqa: E731
-    assert post(out["suggestion"], "1")[smart_reason.KEY] == {"action": "request:contract_end", "use": "used unchanged", "reason": out["suggestion"]}
-    assert post(out["suggestion"] + " Agreed by phone.", "1")[smart_reason.KEY]["use"] == "edited"
-    assert post("My own words", "0")[smart_reason.KEY]["use"] == "not used"
+    assert post(out["suggestion"], "1")[smart_reason.KEY] == {"action": "request:contract_end", "use": "suggested, used as-is", "reason": out["suggestion"]}
+    assert post(out["suggestion"] + " Agreed by phone.", "1")[smart_reason.KEY]["use"] == "suggested, edited"
+    assert post("My own words", "0")[smart_reason.KEY]["use"] == "typed"

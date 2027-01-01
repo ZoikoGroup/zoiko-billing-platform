@@ -1060,6 +1060,13 @@ class SubscriptionService:
             ))
         return out
 
+    def _invoice_wording(self, organization_id: int, product_id: Optional[int]) -> str:
+        """The product's Invoice description, or "" (no product, another organization's, or none written)."""
+        if not product_id:
+            return ""
+        return (self.db.query(Product.invoice_description)
+                .filter(Product.id == product_id, Product.organization_id == organization_id).scalar() or "").strip()
+
     def _direct_contract_invoice(self, contract, organization_id: int) -> Optional[Invoice]:
         """A non-cancelled invoice generated directly from the contract (not by a subscription)."""
         return (self.db.query(Invoice)
@@ -1395,7 +1402,10 @@ class SubscriptionService:
             billed_amount = calc["converted_line_total"]
             # Add invoice line item from subscription/plan data
             plan_name = plan.plan_name if plan else f"Plan #{sub.plan_id}"
-            item_description = f"Subscription {sub.subscription_number} — {plan_name}"
+            # Item 395: the product's Invoice description when it has one. Its Description is internal and never printed here.
+            wording = self._invoice_wording(organization_id, sub.product_id)
+            item_description = (f"{wording[:900]} (subscription {sub.subscription_number})" if wording
+                                else f"Subscription {sub.subscription_number} — {plan_name}")
             if sub.quantity and sub.quantity > 1:
                 item_description += f" (x{sub.quantity})"
             item_description += partial_note

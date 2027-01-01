@@ -1,3 +1,4 @@
+import { reasonReady } from "../../../utils/reasonRules";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "../../../components/billing-ui";
@@ -43,7 +44,7 @@ function Row({ item, onDone, setNotice, setError }) {
             <label htmlFor={noteId} className="sr-only">Why you are redriving item {item.id}</label>
             <input id={noteId} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was fixed" className="rounded-lg border border-slate-300 px-2 py-1 text-sm" />
             <SmartReason ask={{ action: "request", type: "suite_redrive", ids: [item.id] }} value={note} onPick={setNote} />
-            <Button size="sm" disabled={note.trim().length < 3} onClick={go}>Confirm with MFA</Button>
+            <Button size="sm" disabled={!reasonReady(note)} onClick={go}>Confirm with MFA</Button>
           </div>
         )}
         {stepUp.modal}

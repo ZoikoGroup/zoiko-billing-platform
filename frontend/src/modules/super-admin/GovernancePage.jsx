@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -250,7 +251,7 @@ function SuppressModal({ open, item, onClose, onSubmit }) {
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" form="suppress-attention-form" variant="danger" loading={busy} disabled={!reason.trim()}>
+          <Button type="submit" form="suppress-attention-form" variant="danger" loading={busy} disabled={!reasonReady(reason)}>
             Snooze
           </Button>
         </>
@@ -259,7 +260,7 @@ function SuppressModal({ open, item, onClose, onSubmit }) {
       <form
         id="suppress-attention-form"
         className="space-y-4"
-        onSubmit={(e) => { e.preventDefault(); if (reason.trim()) submit(reason.trim(), minutes); }}
+        onSubmit={(e) => { e.preventDefault(); if (reasonReady(reason)) submit(reason.trim(), minutes); }}
       >
         <p className="text-xs text-slate-600">
           Snoozing hides the alert for a set time, for example while a known fix is rolling out. It can't be permanent: the alert
@@ -418,7 +419,7 @@ function BreakerToggleModal({ open, onClose, targetEnabled, onSubmit }) {
     }
   }
 
-  const canSubmit = Boolean(reason.trim()) && (!engaging || incidentReference.trim().length > 0);
+  const canSubmit = reasonReady(reason) && (!engaging || incidentReference.trim().length > 0);
 
   return (
     <Modal open={open} onClose={onClose} title={targetEnabled ? "Resume invoicing for all organizations?" : "Pause invoicing for all organizations?"} icon={targetEnabled ? Power : ShieldAlert} size="sm"

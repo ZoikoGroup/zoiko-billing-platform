@@ -1,3 +1,4 @@
+import { reasonReady } from "../../utils/reasonRules";
 import React, { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -329,7 +330,7 @@ function IncidentModal({ item, currentUserId, onClose, onChanged }) {
               className="space-y-3 rounded-2xl border border-slate-200 p-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (suppressReason.trim()) run("suppress", () => suppressAttentionItem(item.id, suppressReason.trim(), Number(suppressMinutes)));
+                if (reasonReady(suppressReason)) run("suppress", () => suppressAttentionItem(item.id, suppressReason.trim(), Number(suppressMinutes)));
               }}
             >
               <p className="text-xs font-semibold text-slate-700">Snooze this alert</p>
@@ -353,7 +354,7 @@ function IncidentModal({ item, currentUserId, onClose, onChanged }) {
                     <option key={d.value} value={d.value}>{d.label}</option>
                   ))}
                 </select>
-                <Button type="submit" variant="secondary" icon={BellOff} loading={busy === "suppress"} disabled={anyBusy || !suppressReason.trim()}>
+                <Button type="submit" variant="secondary" icon={BellOff} loading={busy === "suppress"} disabled={anyBusy || !reasonReady(suppressReason)}>
                   Suppress
                 </Button>
               </div>
@@ -372,8 +373,8 @@ function FailedJobsPanel({ jobs, loading, error, onReload }) {
 
   const handleRetry = async (jobName) => {
     const reason = (reasons[jobName] || "").trim();
-    if (reason.length < 3) {
-      setMessages((prev) => ({ ...prev, [jobName]: { type: "error", text: "Enter a reason of at least 3 characters." } }));
+    if (!reasonReady(reason)) {
+      setMessages((prev) => ({ ...prev, [jobName]: { type: "error", text: "Enter a reason of at least 10 characters." } }));
       return;
     }
     setRetrying(jobName);

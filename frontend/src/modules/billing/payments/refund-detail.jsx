@@ -1,3 +1,4 @@
+import { reasonReady } from "../../../utils/reasonRules";
 import SmartReason from "../../../components/SmartReason";
 import { ROLE_LABELS } from "../../../config/roles";
 import { useState, useEffect, useCallback } from "react";
@@ -490,7 +491,7 @@ export default function RefundDetailPage() {
               <Button
                 variant="destructive"
                 onClick={async () => { setShowFailModal(false); await handleAction("fail", () => refundApi.fail(refund.id, failReason)); }}
-                disabled={actionLoading === "fail" || !failReason.trim()}>
+                disabled={actionLoading === "fail" || !reasonReady(failReason)}>
                 {actionLoading === "fail" ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />} Mark Failed
               </Button>
             </>
