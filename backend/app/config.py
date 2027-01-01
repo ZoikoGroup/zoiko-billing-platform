@@ -409,6 +409,9 @@ class Settings(BaseSettings):
     # debit notes need no approval. off = everything needs approval as today; audit = same, plus a count of what would skip it;
     # enforce = approved limits apply.
     APPROVAL_THRESHOLD_MODE: Literal["off", "audit", "enforce"] = "off"
+    # UK subscription drafts without a tax date (spec v2.0 section 5, Zoiko policy, pending Tax approval). off = as today: a person
+    # types the date. suggest = the invoice page also shows a worked-out date with its reasons; a person still confirms it.
+    UK_CONTINUOUS_TAX_POINT: Literal["off", "suggest"] = "off"
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False

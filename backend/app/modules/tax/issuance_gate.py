@@ -208,6 +208,11 @@ class GovernedIssuanceGate:
                                                       "changed since the quote; re-quote.")
         if quote.rule_pack_version_id is not None and not self._rule_pack_current(quote):
             self._refuse(quote, TaxQuoteStatus.STALE, "The tax rule pack changed since the quote; re-quote.")
+        from app.modules.tax import uk_tax_point_confirm
+
+        changed = uk_tax_point_confirm.before_issue(self.db, invoice, quote)
+        if changed:
+            self._refuse(None, None, changed)
         from app.modules.tax import certification_enforcement as cert
 
         outcome = cert.check_quote(self.db, quote, "tax.issuance.prepare", commit_on_block=True)

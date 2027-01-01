@@ -799,13 +799,17 @@ class InvoiceService:
             data["seller_entity_id"] = self._legal_entities().resolve_issuing_entity(
                 organization_id, data["seller_entity_id"],
             ).id
+        from app.modules.tax import uk_tax_point_confirm
+
+        typed = uk_tax_point_confirm.typed(self.db, inv, data.get("tax_date"))
         updated = self.repo.update(invoice_id, organization_id, **data)
         # Recalculate after discount_percentage change
         try:
             self.recalculate_invoice(invoice_id, organization_id)
         except Exception as e:
             logger.warning("Could not recalculate invoice %d during update: %s", invoice_id, e)
-        self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Invoice", invoice_id)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Invoice", invoice_id,
+                       new_values={"tax_date": str(data["tax_date"]), "tax_point_suggestion": typed} if typed else None)
         return updated
 
     def get_invoice(self, invoice_id: int, organization_id: int) -> Invoice:

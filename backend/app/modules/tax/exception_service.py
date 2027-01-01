@@ -227,8 +227,10 @@ class TaxExceptionService:
             from app.modules.tax.invoice_help import before_issue
 
             explained = before_issue(self.db, organization_id, invoice, view)
+        from app.modules.tax.uk_tax_point_confirm import for_screen
+
         return {
-            "held": held, "explained": explained,
+            "held": held, "explained": explained, "tax_point": for_screen(self.db, invoice, quote),
             "invoice_id": invoice.id, "governed": True, "tax_regime": EntityTaxRegime.GOVERNED.name,
             "status": invoice.status.name, "tax_date": invoice.tax_date, "currency": invoice.currency,
             "tax_word": tax_word(self.db, invoice.seller_entity_id),

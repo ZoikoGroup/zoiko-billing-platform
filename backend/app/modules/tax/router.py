@@ -1546,6 +1546,43 @@ def ensure_invoice_tax_quote(
             "freshness": result["freshness"], "next_steps": (plain_next_steps(quote) or None) if held else None}
 
 
+class TaxPointPayment(_PydBase):
+    payment_id: int
+    line_id: Optional[int] = None
+    amount: Decimal = Field(..., ge=0, max_digits=15, decimal_places=2)          # 0 = not for this invoice
+
+
+class TaxPointCheck(_PydBase):
+    payments: list[TaxPointPayment] = Field(default_factory=list, max_length=200)
+
+
+class TaxPointConfirm(TaxPointCheck):
+    basis: str = Field(..., min_length=64, max_length=64)
+
+
+@router.post("/invoices/{invoice_id}/tax-point/check", summary="The suggested UK tax point with these payments (nothing is stored)",
+             dependencies=[Depends(get_current_billing_admin)])
+def check_uk_tax_point(invoice_id: int, data: TaxPointCheck, db: Session = Depends(get_db),
+                       organization_id: int = Depends(get_organization_id)):
+    from app.modules.billing.models import Invoice
+    from app.modules.tax.uk_tax_point_confirm import for_screen
+
+    invoice = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id).first()
+    if invoice is None:
+        raise NotFoundException("Invoice", invoice_id)
+    return {"tax_point": for_screen(db, invoice, None, [p.model_dump() for p in data.payments])}
+
+
+@router.post("/invoices/{invoice_id}/tax-point/confirm", summary="A person confirms the suggested UK tax point",
+             dependencies=[Depends(get_current_billing_admin)])
+def confirm_uk_tax_point(invoice_id: int, data: TaxPointConfirm, db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax import uk_tax_point_confirm
+
+    return {"tax_point": uk_tax_point_confirm.confirm(db, organization_id, current_user.id, invoice_id, basis=data.basis,
+                                                      payments=[p.model_dump() for p in data.payments])}
+
+
 @router.post("/quotations/{quotation_id}/ensure-quote",
              summary="Work out governed VAT for a draft quotation if it is not current",
              dependencies=[Depends(get_current_billing_admin)])
