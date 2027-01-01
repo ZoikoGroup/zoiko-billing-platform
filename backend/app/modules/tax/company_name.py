@@ -32,6 +32,22 @@ def shown(entity, organization_name: Optional[str] = None) -> str:
     return f"Company in {country}" if country else "Your company"
 
 
+#: How a registered UK company's or partnership's name ends. A name without one of these may be only a brand.
+_REGISTERED = re.compile(r"\b(ltd|limited|plc|public limited company|llp|lp|limited partnership|limited liability partnership|cic|"
+                         r"community interest company|cio|unlimited|unltd|cyf|cyfyngedig|ccc|pac)$", re.I)
+
+
+def has_registered_suffix(name) -> bool:
+    """"Brightwater Ltd.", "Brightwater P.L.C." and "BRIGHTWATER LIMITED" have one; "Brightwater" does not."""
+    return bool(_REGISTERED.search(re.sub(r"[.,()]", "", str(name or "")).strip()))
+
+
+def brand_only(entity) -> bool:
+    """The display name was copied into the legal name (or the other way round) and nothing says it is a registered name."""
+    legal, display = real(entity.legal_name), real(entity.display_name)
+    return bool(legal) and legal.casefold() == display.casefold() and not has_registered_suffix(legal)
+
+
 def is_test(entity) -> bool:
     """There is no such field on a company, so its own names say it: "Test", "Sandbox", "Demo" or "Dummy" as a word of its own."""
     return any(_TEST.search((v or "").replace("_", " ")) for v in (entity.display_name, entity.legal_name, entity.entity_code))

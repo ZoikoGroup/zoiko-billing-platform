@@ -25,6 +25,8 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import BadRequestException
+
 logger = logging.getLogger(__name__)
 
 ZERO = Decimal("0")
@@ -391,19 +393,24 @@ def missing_buyer_particular(db: Optional[Session], organization_id: Optional[in
     because that is what the invoice prints.
 
     A company on governed VAT (release memo T09, 28 Dec 2026) needs the name of every customer, and the address of every
-    customer that is not a private person, whether or not a VAT number is on record."""
+    customer that is not a private person, whether or not a VAT number is on record.
+
+    UK_BUYER_ADDRESS_ALL=on (spec v2.0 section 7, waiting for Tax; off by default) asks for both on every UK VAT invoice."""
     if customer is None:
         return None
+    from app.config import settings
+
+    everyone = settings.UK_BUYER_ADDRESS_ALL == "on"
     governed = governed_uk_seller(db, organization_id, invoice) is not None
     registered = buyer_vat_registered(db, organization_id, customer)
-    if not governed and not registered:
+    if not governed and not registered and not everyone:
         return None
     if not governed and not seller(db, organization_id, invoice, org_config).uk_layout:
         return None
     if not (_clean(getattr(customer, "display_name", None)) or _clean(getattr(customer, "company_name", None))):
         return MISSING_BUYER_NAME
     kind = getattr(customer, "customer_type", None)
-    private = _clean(getattr(kind, "value", kind)).lower() == "individual" and not registered
+    private = _clean(getattr(kind, "value", kind)).lower() == "individual" and not registered and not everyone
     if not private and not _clean(getattr(customer, "billing_address", None)):
         return MISSING_BUYER_ADDRESS
     return None
@@ -415,6 +422,43 @@ MISSING_SELLER_ADDRESS = "Add the address of the company that issues this invoic
 MISSING_SELLER_VAT = "Add the VAT number of the company that issues this invoice — required on a UK VAT invoice"
 WRONG_SELLER_VAT = ("The VAT number on the company that issues this invoice is not the one in its VAT registration. "
                     "Correct the company's VAT number before issuing")
+
+
+# Spec v2.0 section 7 (T09), 1 Jan 2027. TODO spec v2.0 section 7 (T10 to T12): VAT groups need Legal evidence first, so nothing
+# here looks at whether the seller belongs to one.
+TEST_COMPANY = ("{name} is a test company, so it can't issue real UK VAT invoices. Choose your real company, or ask Zoiko to mark this "
+                "organization as a test organization")
+BRAND_ONLY = ("{name} looks like a brand, not a registered company name. Add the full legal name, for example with Ltd, Limited, PLC or "
+              "LLP. Required on a UK VAT invoice")
+
+#: The error code of each refusal before a UK VAT invoice is issued.
+REFUSAL_CODES = {MISSING_BUYER_NAME: "UK_BUYER_NAME_MISSING", MISSING_BUYER_ADDRESS: "UK_BUYER_ADDRESS_MISSING",
+                 MISSING_SELLER_NAME: "UK_SELLER_LEGAL_NAME_MISSING", MISSING_SELLER_ADDRESS: "UK_SELLER_ADDRESS_MISSING",
+                 MISSING_SELLER_VAT: "UK_SELLER_VAT_NUMBER_MISSING", WRONG_SELLER_VAT: "UK_SELLER_VAT_NUMBER_WRONG"}
+
+
+class UkInvoiceRefused(BadRequestException):
+    """A UK VAT invoice that may not be issued. Nothing has changed: it is still a draft."""
+
+    def __init__(self, error_code: str, message: str):
+        super().__init__(message)
+        self.error_code = self.code = error_code
+
+
+def unfit_seller(db: Optional[Session], organization_id: Optional[int], invoice) -> Optional[tuple]:
+    """(error code, message) when a UK company on governed VAT is a test company in a real organization, or has only a brand for a
+    legal name. A missing legal name is found by missing_seller_particular."""
+    entity = governed_uk_seller(db, organization_id, invoice)
+    if entity is None:
+        return None
+    from app.core.company_numbers import is_test_organization
+    from app.modules.tax import company_name
+
+    if company_name.is_test(entity) and not is_test_organization(db, organization_id):
+        return "UK_SELLER_TEST_COMPANY", TEST_COMPANY.format(name=company_name.shown(entity))
+    if company_name.brand_only(entity):
+        return "UK_SELLER_LEGAL_NAME_BRAND_ONLY", BRAND_ONLY.format(name=company_name.shown(entity))
+    return None
 
 
 def governed_uk_seller(db: Optional[Session], organization_id: Optional[int], invoice) -> Any:

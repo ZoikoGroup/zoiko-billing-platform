@@ -412,6 +412,9 @@ class Settings(BaseSettings):
     # UK subscription drafts without a tax date (spec v2.0 section 5, Zoiko policy, pending Tax approval). off = as today: a person
     # types the date. suggest = the invoice page also shows a worked-out date with its reasons; a person still confirms it.
     UK_CONTINUOUS_TAX_POINT: Literal["off", "suggest"] = "off"
+    # on = every UK VAT invoice needs the customer's name and address, also one for a private person (spec v2.0 section 7, waiting for
+    # Tax). off = as today: business customers, and customers with a VAT number.
+    UK_BUYER_ADDRESS_ALL: Literal["off", "on"] = "off"
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False

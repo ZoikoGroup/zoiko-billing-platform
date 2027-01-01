@@ -184,6 +184,7 @@ def build_world(db, org_code="P3B", uk_vat="GB123456789"):
     }
     w["uk"] = LegalEntityService(db).ensure_default_entity(org.id)
     w["uk"].country_code = "GB"
+    w["uk"].legal_name = "Phase 3b Org Ltd"       # a registered name; only a brand can't issue a UK VAT invoice
     w["uk"].address_line1, w["uk"].city, w["uk"].postal_code = "1 Fixture Street", "London", "EC1A 1AA"
     w["uk"].primary_tax_id = uk_vat               # what a governed UK company must print (T08)
     w["au"] = LegalEntityService(db).create_entity(org.id, w["maker"].id, entity_code="AU1",

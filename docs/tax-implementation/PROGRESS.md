@@ -1158,3 +1158,10 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
   Payments: a draft can't have payments allocated to it, so the person says for each earlier payment of the customer which line and amount it was for, or that it was not for this invoice. Until then the suggestion is held.
   Limits: one tax quote has one tax date and one rate per line, so slices with different rates are shown and held, never issued. VAT reports still use the invoice's one tax date: a slice received in an earlier VAT period is recorded but not reported in that period. Tax must decide this before the setting is turned on.
   Tests: tests/test_uk_tax_point_suggestion.py (T05, T06, T07, T08, T21, the two clock changes), tests/privacy/test_uk_tax_point_pg.py (PostgreSQL), tax-point-suggestion.test.jsx.
+
+## 1 Jan 2027 (UK telecom VAT invoice, Part C: supplier checks before issue, spec v2.0 section 7)
+
+- A UK VAT invoice of a company on automatic VAT is not issued when the company is a test company ("Test", "Sandbox", "Demo", "Dummy") outside a test organization, when its legal name is missing, or when the legal name is only the brand (the same as the display name, with no Ltd, Limited, PLC, LLP ...). It stays a draft: no invoice PDF, no VAT posting. Every refusal has its own `error_code` (`uk_vat_document.REFUSAL_CODES`).
+- Companies on manual tax are not checked for this: the default company takes the organization's name, so all of them would stop.
+- `UK_BUYER_ADDRESS_ALL` (default `off`): `on` asks for the customer's name and address on every UK VAT invoice, not only for VAT-registered customers. Waits for the adviser (UK_REG14_INVOICE_CHECK.md, item 2).
+- VAT groups (spec section 7, T10-T12) are not built: they need Legal's evidence.

@@ -1509,6 +1509,9 @@ class InvoiceService:
         before the invoice leaves DRAFT; nothing has changed when it refuses."""
         from app.modules.billing.services import uk_vat_document as ukdoc
 
+        unfit = ukdoc.unfit_seller(self.db, organization_id, inv)       # spec v2.0 section 7: a test company, or only a brand name
+        if unfit:
+            raise ukdoc.UkInvoiceRefused(*unfit)
         message = ukdoc.missing_buyer_particular(self.db, organization_id, inv, inv.customer,
                                                  self.config_service.get_configuration(organization_id))
         if message is None:                    # reg 14(1)(d): the seller's own name, address and VAT number (governed VAT)
@@ -1530,6 +1533,8 @@ class InvoiceService:
             from app.modules.billing.services import in_gst_document
 
             message = in_gst_document.issue_problem(self.db, organization_id, inv)
+        if message in ukdoc.REFUSAL_CODES:
+            raise ukdoc.UkInvoiceRefused(ukdoc.REFUSAL_CODES[message], message)
         if message:
             raise BadRequestException(message)
 
