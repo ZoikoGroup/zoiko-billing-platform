@@ -117,7 +117,7 @@ def test_the_approver_cannot_decide_their_own_proposal(db_session, client_for, w
     act.proposed_by = w["tta"].id
     db_session.commit()
     r = client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={"reason": "checked and agreed"})
-    assert r.status_code == 403 and "proposed" in r.text
+    assert r.status_code == 403 and "requested or approved step 1" in r.text      # item 391: the same sentence for every such case
     db_session.refresh(act)
     assert act.status == TenantApprovalStatus.PROPOSED
     listed = client_for(w["tta"]).get(f"{SA}/tenant-tax-approvals").json()["items"]

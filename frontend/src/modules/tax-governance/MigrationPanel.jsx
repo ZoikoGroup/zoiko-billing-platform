@@ -13,6 +13,7 @@ import {
   cancelMigration, decideMigration, getMigrationReadiness, listMigrations, requestMigration, rollBackMigration, runMigrationDryRun,
 } from "./governanceService";
 import { actionsChanged, sentTo } from "../../service/myActionsService";
+import MoveSteps from "../tax-control-center/MoveSteps";
 import { dryRunText } from "./dryRun";
 import { regimeIs } from "./regime";
 
@@ -129,6 +130,7 @@ export default function MigrationPanel({ entity, user, onChanged }) {
                 <TaxStatusBadge status={m.status} />
               </div>
               <p className={`text-xs ${MUTED}`}>{m.reason}{m.approval_route === "single_user_self" ? " · approved by the only admin" : ""}{m.decision_reason ? ` · ${m.decision_reason}` : ""}</p>
+              {m.steps?.length > 0 && <MoveSteps steps={m.steps} label="Who did each step" />}
               {m.waits_for && !mayDecide(m) && (
                 <p className="mt-1 text-sm font-medium text-amber-900 dark:text-amber-200" data-testid="move-waits-for">Waiting for: {m.waits_for.text}
                   {m.waits_for.advice ? <span className="block text-xs font-normal text-slate-700">{m.waits_for.advice}</span> : null}</p>

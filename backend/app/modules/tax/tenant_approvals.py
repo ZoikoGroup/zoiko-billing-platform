@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ForbiddenException, NotFoundException
 from app.modules.organizations.models import Organization
+from app.modules.tax import same_person
 from app.modules.tax.decision_reason import DECISION_REASON_MIN, require_decision_reason  # noqa: F401
 from app.modules.tax.einvoice_models import EInvoiceObligation
 from app.modules.tax.enums import RegistrationStatus, TaxQuoteStatus, TenantApprovalStatus
@@ -320,7 +321,8 @@ def _staff_facts(db: Session, kind: str, row, view: dict, approvers: list) -> di
 
 def decision_block(db: Session, kind: str, row, user) -> Optional[str]:
     """Why this approver may not decide this proposal, or None."""
-    return market_conflict(db, kind, row, user) or ("You proposed this change." if _proposer(row) == user.id else None)
+    return (same_person.problem(db, kind, row, user) or market_conflict(db, kind, row, user)      # item 391, then item 64
+            or ("You proposed this change." if _proposer(row) == user.id else None))
 
 
 def list_pending(db: Session, user) -> list:
@@ -335,7 +337,7 @@ def list_pending(db: Session, user) -> list:
             view["can_decide"] = blocked is None
             view["reason_if_not"] = blocked
             part = market_part(_availability_of(db, kind, row), user.id)              # item 166: display only
-            view["not_you"] = f"you {part} this market" if part else "you made this request" if blocked else None
+            view["not_you"] = f"you {part} this market" if part else same_person.NOT_YOU.get(blocked, "you made this request") if blocked else None
             items.append(view)
     return items
 
@@ -367,11 +369,15 @@ def market_conflict(db: Session, kind: str, row, user) -> Optional[str]:
 
 def move_conflict(db: Session, move, user) -> Optional[str]:
     """Item 236: the same separation for a company's move to automatic tax. Whoever drafted, submitted, approved or published a
-    market that is active in the company's country may not confirm or decline it. Names who can."""
+    market that is active in the company's country may not confirm or decline it. Names who can. Item 391: nor may whoever
+    asked for or approved it in the organization."""
+    if (why := same_person.problem(db, same_person.MOVE, move, user)) is not None:
+        return why
     part = _part_in_country(db, move.seller_entity_id, user.id)
     if part is None:
         return None
-    able = [u.email for u in active_approvers(db) if u.id != user.id and _part_in_country(db, move.seller_entity_id, u.id) is None]
+    able = [u.email for u in active_approvers(db) if u.id != user.id and _part_in_country(db, move.seller_entity_id, u.id) is None
+            and same_person.problem(db, same_person.MOVE, move, u) is None]
     who = f"It can be confirmed by {', '.join(able)}." if able else "Nobody can confirm it yet: name a Tenant Tax Approver who had no part in this country's markets."
     return f"You {part} an active market of this country, so a different approver must decide the move. {who}"
 
@@ -397,6 +403,7 @@ def decide(db: Session, user, kind: str, proposal_id: int, *, approve: bool, rea
     the cheap refusals and before any change (verify_step_up commits)."""
     row = load_proposal(db, kind, proposal_id)
     organization_id = row.organization_id
+    same_person.refuse(db, kind, row, user, approve)                        # item 391
     conflict = market_conflict(db, kind, row, user)
     if conflict:
         raise ForbiddenException(conflict)

@@ -2,12 +2,13 @@ import { dryRunText } from "../tax-governance/dryRun";
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionBar, DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, useStepUp } from "./shared";
+import MoveSteps from "./MoveSteps";
 import { useFocused } from "./SetupBundles";
 import { actionsChanged } from "../../service/myActionsService";
 import { decideRegimeMigration, listRegimeMigrationCards } from "./migrationConfirmService";
 
 /* Tenant approvals: "Move to governed tax". Zoiko's Tenant Tax Approver sees the readiness checklist recorded at the request,
- * the dry-run totals (counts and tax totals, no invoices or customers) and the tenant's approval chain (roles, not names),
+ * the dry-run totals (counts and tax totals, no invoices or customers) and who did each step (item 391: names and emails),
  * then confirms or declines with MFA. Moves the Org Admin rolled back in the last 30 days are listed read-only, with the
  * reason, because a platform user has no notification bell in a tenant. Nothing is shown for a tenant whose switch is off. */
 
@@ -33,11 +34,7 @@ function Card({ item, busy, focused, onConfirm, onDecline }) {
         </p>
       ) : <p className={`text-xs ${MUTED}`}>The dry run could not be run for this request.</p>}
       <h3 className={`mt-2 text-xs font-semibold ${STRONG}`}>Approval chain</h3>
-      <ol className={`text-xs ${MUTED}`}>
-        {item.chain.map((c, i) => (
-          <li key={i}><span className="font-semibold">{c.step}</span> by {c.by}{c.at ? ` on ${formatDateTime(c.at)}` : c.waiting ? item.can_decide === false ? " (waiting for another approver)" : " (waiting for you)" : ""}</li>
-        ))}
-      </ol>
+      <MoveSteps steps={item.chain} waiting={item.can_decide === false ? "waiting for another approver" : "waiting for you"} />
       {item.can_decide === false ? <p className={`mt-2 text-sm font-medium ${STRONG}`}>{item.reason_if_not}</p> : <div className="mt-2">
         <ActionBar busyKey={busy} actions={[
           { key: `confirm-${item.id}`, label: "Confirm the move", variant: "primary", onClick: () => onConfirm(item) },
@@ -77,9 +74,9 @@ export default function MigrationConfirmationCard({ skip = [], focus }) {
     }
   };
 
-  const { recent_rollbacks: rolled } = data;
+  const { recent_rollbacks: rolled, recent_confirmed: confirmed } = data;
   const items = (data.items || []).filter((i) => !skip.includes(i.id));
-  if (!items?.length && !rolled?.length && !notice) return null;
+  if (!items?.length && !rolled?.length && !confirmed?.length && !notice) return null;
   return (
     <div className="mb-6" role="region" aria-label="Moves to governed tax">
       <h2 className={`text-base font-bold ${STRONG}`}>Moves to governed tax</h2>
@@ -88,6 +85,19 @@ export default function MigrationConfirmationCard({ skip = [], focus }) {
       <ul className="divide-y divide-slate-100 dark:divide-slate-800">
         {items.map((item) => <Card key={item.id} item={item} busy={busy} focused={focus === `regime_migration:${item.id}`} onConfirm={setConfirming} onDecline={setDeclining} />)}
       </ul>
+      {confirmed?.length > 0 && (
+        <div className="mt-3">
+          <h3 className={`text-xs font-semibold ${STRONG}`}>Confirmed in the last 30 days</h3>
+          <ul className="mt-1 space-y-2">
+            {confirmed.map((r) => (
+              <li key={r.id} className={`text-xs ${MUTED}`}>
+                <p>{r.organization_name}, {r.seller_entity?.legal_name}, from {r.effective_date}</p>
+                <MoveSteps steps={r.chain} label={`Who did each step for ${r.organization_name}`} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {rolled?.length > 0 && (
         <div className="mt-3">
           <h3 className={`text-xs font-semibold ${STRONG}`}>Rolled back by the Org Admin in the last 30 days</h3>

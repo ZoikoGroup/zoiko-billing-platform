@@ -14,7 +14,7 @@ from typing import Callable, Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException, NotFoundException
-from app.modules.tax import tenant_approvals as ta
+from app.modules.tax import same_person, tenant_approvals as ta
 from app.modules.tax import tenant_migration as tm
 from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.tax.enums import TRANSACTION_CLASS_LABELS, TaxOperatingMode, TenantApprovalStatus
@@ -104,6 +104,7 @@ def _view(db: Session, entity, parts: list, user, approvers: list) -> dict:
         "registration": ta._registration_view(reg), "checklist": _checklist(db, entity, move),
         "dry_run": (move.readiness or {}).get("dry_run") if move is not None else None,
         "move_reason": move.reason if move is not None else None,
+        "move_chain": tm.chain(db, move, names=True) if move is not None else [],
         "can_decide": any(r["can_decide"] for r in rows),
         "note": "Approving the move before its sale types are approved is refused, so untick the move if you untick every sale type."
         if move is not None and acts else None}
@@ -143,6 +144,9 @@ def decide(db: Session, user, entity_id: int, wanted: list, *, approve: bool, re
     parts = _load(db, entity_id, [{"kind": k, "id": i} for k, i in seen])
     reason = require_decision_reason(reason, approve)
     blocked = {f"{k}:{r.id}": _block(db, k, r, user) for k, r in parts}
+    for k, r in parts:
+        if blocked[f"{k}:{r.id}"] in same_person.NOT_YOU:              # item 391: a refused attempt is kept in Zoiko's log
+            same_person.record_refusal(db, k, r, user, approve, blocked[f"{k}:{r.id}"])
     if all(blocked.values()):
         why = next(iter(blocked.values()))
         raise (ConflictException if why.startswith("Already") else ForbiddenException)(why)

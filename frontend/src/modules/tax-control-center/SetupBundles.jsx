@@ -1,3 +1,4 @@
+import MoveSteps from "./MoveSteps";
 import { dryRunText } from "../tax-governance/dryRun";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -65,6 +66,7 @@ export function SetupBundle({ bundle, focused, busy, onDecide, detailsOf }) {
       <h3 id={titleId} className={`text-base font-bold ${STRONG}`}>{bundle.title}</h3>
       <p className={MUTED}>{bundle.organization_name}. Asked by {bundle.proposed_by_label || "an unknown account"}{bundle.proposed_at ? `, ${formatDateTime(bundle.proposed_at)}` : ""}.</p>
       {bundle.move_reason && <p className={MUTED}>Reason for the move: {bundle.move_reason}</p>}
+      {bundle.move_chain?.length > 0 && <MoveSteps steps={bundle.move_chain} label="Who did each step of the move" />}
       <ul className="mt-2 divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-700 dark:border-slate-700" aria-label="Requests in this setup">
         {bundle.parts.map((p) => <Part key={p.key} part={p} ticked={p.can_decide && !off.includes(p.key)} details={detailsOf?.(p)}
           onTick={(on) => setOff((o) => (on ? o.filter((k) => k !== p.key) : [...o, p.key]))} />)}

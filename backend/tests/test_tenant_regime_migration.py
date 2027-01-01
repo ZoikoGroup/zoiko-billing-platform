@@ -353,7 +353,7 @@ def test_a_refused_rollback_notifies_nobody(m):
 
 # ── Zoiko's confirmation card ─────────────────────────────────────────────
 
-def test_the_confirmation_card_shows_readiness_dry_run_and_the_approval_chain_without_names(m):
+def test_the_confirmation_card_shows_readiness_dry_run_and_who_did_each_step(m):
     row = _approve(m, _go(m))
     out = tm.pending_confirmations(m["db"], m["tta"])
     assert [c["id"] for c in out["items"]] == [row.id]
@@ -363,7 +363,7 @@ def test_the_confirmation_card_shows_readiness_dry_run_and_the_approval_chain_wi
     steps = [c["step"] for c in card["chain"]]
     assert steps == ["Requested", "Approved", "Zoiko confirmation"] and card["chain"][-1]["waiting"] is True
     text = str(card)
-    assert "admin@mig.example" not in text and "invoice_number" not in text
+    assert "admin@mig.example" in card["chain"][0]["person"] and "invoice_number" not in text   # item 391: names, for Zoiko only
 
 
 def test_a_request_still_waiting_for_the_organization_is_not_on_zoikos_card_and_a_rollback_is(m):

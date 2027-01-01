@@ -209,7 +209,7 @@ function Facts({ item }) {
           <div data-testid="who-can-decide" className="wrap-anywhere">
             <span className="font-semibold">Who can decide: </span>
             {who.emails.length ? <>{who.rule}: <span className={`font-medium ${STRONG}`}>{who.emails.join(", ")}</span></>
-              : <span className="text-amber-900 dark:text-amber-200">None: give someone the {who.role} role. It must be a person who did not {item.kind === "activation" ? "draft, submit or publish this market, or " : ""}make this request.</span>}
+              : <span className="text-amber-900 dark:text-amber-200">None: give someone the {who.role} role. It must be a person who did not {item.kind === "activation" ? "draft, submit or publish this market, or " : ""}make or approve this request in the organization.</span>}
           </div>
         )}
         {item.not_you && <p data-testid="not-you" className={`font-semibold ${STRONG}`}>Not you: {item.not_you}.</p>}
