@@ -23,6 +23,7 @@ import { actionsChanged } from "../../service/myActionsService";
 import { onNewNotifications } from "../../service/notificationsLive";
 import { flagVars } from "../../utils/countryTheme";
 import AddressAssist, { Suggest } from "./AddressAssist";
+import { LEGAL_FORMS, LegalFormField, plainNameIsFine } from "./legal-form-field";
 import { canPropose, describeError, isOrgAdmin, SectionTitle } from "./common";
 import {
   askToOpenSetup, confirmSetupCustomers, createLegalEntity, getCountrySetup, listSetupCountries, listSetupTaxCodes, proposeSetupProducts,
@@ -418,7 +419,7 @@ export function CountrySetupScreen({ user }) {
   );
 }
 
-const EMPTY_COMPANY = { legal_name: "", entity_code: "", address_line1: "", city: "", subdivision_code: "", postal_code: "", timezone: "", contact_email: "", contact_phone: "" };
+const EMPTY_COMPANY = { legal_name: "", legal_form: "", entity_code: "", address_line1: "", city: "", subdivision_code: "", postal_code: "", timezone: "", contact_email: "", contact_phone: "" };
 
 function CompanyStep({ id, data, companies, entityId, setEntityId, editable, country, onDone }) {
   const [adding, setAdding] = useState(false);
@@ -445,7 +446,7 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
   };
   const codeTaken = codes.some((c) => c.toUpperCase() === form.entity_code.trim().toUpperCase());
   const twin = possibleDuplicate(form.legal_name, all);
-  const fullName = suggestedLegalName(form.legal_name, country);
+  const fullName = plainNameIsFine(form.legal_form) ? null : suggestedLegalName(form.legal_name, country);
   const prefixed = withCallingCode(form.contact_phone, country);
   const emailBad = emailProblem(form.contact_email);
   const phoneBad = phoneProblem(form.contact_phone, { country: name });
@@ -456,7 +457,7 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
     </Field>
   );
   const stateLabel = companyStatesFor(country).find((x) => x.value === form.subdivision_code)?.label;
-  const summary = [["Legal name", form.legal_name], ["Short code", form.entity_code], ["Street address", form.address_line1], ["Town or city", form.city],
+  const summary = [["Legal name", form.legal_name], ["Legal form", LEGAL_FORMS.find(([v]) => v === form.legal_form)?.[1]], ["Short code", form.entity_code], ["Street address", form.address_line1], ["Town or city", form.city],
     [REGIONS[country]?.[0] || "State", stateLabel], [postcodeLabel(country), form.postal_code], ["Country", name], ["Timezone", form.timezone], ["Contact email", form.contact_email], ["Contact phone", form.contact_phone]];
   return (
     <Step n={2} id={id} title="Company" done={!!data.steps?.company?.done}
@@ -482,6 +483,7 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
             {twin && <Suggest warn>You already have {twin.legal_name || twin.name}. Add a second one only if it is another company.</Suggest>}
             {fullName && <Suggest action={`Use "${fullName}"`} onClick={() => set({ legal_name: fullName })}>Type the name as registered.</Suggest>}
           </> })}
+          {country === "GB" && <LegalFormField id={`${id}-legal_form`} value={form.legal_form} onChange={(legal_form) => set({ legal_form })} />}
           {input("entity_code", `Short code (for example ${country === "GB" ? "UK1" : `${country}1`})`, { "aria-invalid": codeTaken || undefined,
             note: codeTaken ? <Suggest warn action={`Use ${nextShortCode(country, codes)}`} onClick={() => set({ entity_code: nextShortCode(country, codes) })}>This short code is already used.</Suggest>
               : <Suggest>Suggested. It is part of your invoice numbers; you can change it.</Suggest> })}

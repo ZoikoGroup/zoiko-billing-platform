@@ -18,6 +18,7 @@ import { numberCheck, typeIsChecked } from "../../utils/companyNumbers";
 import TestNumberNote from "../../components/TestNumberNote";
 import useCapabilities from "../../hooks/useCapabilities";
 import { LocationFields } from "./GeoFields";
+import { LEGAL_FORMS, LegalFormField, plainNameIsFine } from "./legal-form-field";
 import India2027Notice from "./IndiaNotice";
 import MigrationPanel from "./MigrationPanel";
 import { regimeIs } from "./regime";
@@ -133,9 +134,10 @@ export function OverviewScreen({ user, onHowItWorks }) {
 
 // ── T2 Legal entities ───────────────────────────────────────────────────
 
-const ENTITY_FIELDS = ["entity_code", "legal_name", "country_code", "subdivision_code", "timezone",
+const ENTITY_FIELDS = ["entity_code", "legal_name", "legal_form", "country_code", "subdivision_code", "timezone",
                        "address_line1", "city", "postal_code", "primary_tax_id", "contact_email", "contact_phone"];
 const CONTACT_FIELDS = ["contact_email", "contact_phone"];      // optional; can be emptied again
+const legalFormLabel = (value) => LEGAL_FORMS.find(([v]) => v === value)?.[1];
 
 /** Item 319: typed once, in the registration. */
 export const FromRegistration = () => <span className="ml-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">From registration</span>;
@@ -164,7 +166,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
     if (!existing && !checking) { setChecking(true); return; }
     setBusy(true);
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
-    CONTACT_FIELDS.forEach((f) => { if (existing?.[f] && !String(form[f] ?? "").trim()) body[f] = null; });
+    [...CONTACT_FIELDS, "legal_form"].forEach((f) => { if (existing?.[f] && !String(form[f] ?? "").trim()) body[f] = null; });
     if (form.country_code !== "IN" || form.aggregate_turnover_band === (existing?.aggregate_turnover_band || "unknown")) delete body.aggregate_turnover_band;   // sent only when India and changed
     try {
       onDone(existing ? await updateLegalEntity(existing.id, { ...body, expected_version: existing.version })
@@ -190,7 +192,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   const codeTaken = codes.some((c) => c.toUpperCase() === String(form.entity_code || "").trim().toUpperCase());
   const nextCode = country && !existing ? nextShortCode(country, codes) : null;
   const twin = !existing && possibleDuplicate(form.legal_name || "", others);
-  const fullName = !existing && country ? suggestedLegalName(form.legal_name || "", country) : null;
+  const fullName = !existing && country && !plainNameIsFine(form.legal_form) ? suggestedLegalName(form.legal_name || "", country) : null;
   const phoneBad = form.contact_phone && form.contact_phone !== existing?.contact_phone ? phoneProblem(form.contact_phone, { country: countryName(country) }) : null;
   const prefixed = country ? withCallingCode(form.contact_phone || "", country) : null;
   const emailBad = emailProblem(form.contact_email);
@@ -219,7 +221,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
     </Field>
   );
   if (open && checking) {
-    const rows = [["Legal name", form.legal_name], ["Entity code", form.entity_code], ["Street address", form.address_line1], ["Town or city", form.city],
+    const rows = [["Legal name", form.legal_name], ["Legal form", legalFormLabel(form.legal_form)], ["Entity code", form.entity_code], ["Street address", form.address_line1], ["Town or city", form.city],
       ["State / province", stateName(country, form.subdivision_code)], ["Postcode", form.postal_code],
       ["Country", countryName(country)], ["Timezone", form.timezone], ["Primary tax ID", form.primary_tax_id], ["Contact email", form.contact_email],
       ["Contact phone", form.contact_phone]].filter(([, v]) => String(v || "").trim());
@@ -244,6 +246,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
                description="The tax regime is changed on the Regime screen, never here.">
       <FormGrid>
         {["entity_code", "legal_name"].map((f) => textField(f))}
+        <LegalFormField id={`${base}-legal_form`} value={form.legal_form} onChange={(legal_form) => set({ legal_form })} error={fieldErrors.legal_form} />
         <LocationFields base={base} form={form} set={set} errors={fieldErrors} countryLabel="Country" />
         {["address_line1", "city", "postal_code"].map((f) => textField(f))}
         <AddressAssist company className="sm:col-span-2" towns={towns} address={{ line1: form.address_line1, city: form.city, subdivision_code: form.subdivision_code, postal_code: form.postal_code, country_code: country }}

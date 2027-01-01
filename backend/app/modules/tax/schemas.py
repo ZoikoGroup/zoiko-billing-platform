@@ -11,6 +11,8 @@ from app.modules.tax.enums import EntityTaxRegime
 class _EntityFields(BaseModel):
     legal_name: Optional[str] = Field(None, max_length=255)
     display_name: Optional[str] = Field(None, max_length=255)
+    legal_form: Optional[Literal["company", "llp", "partnership", "sole_trader", "other"]] = Field(
+        None, description="A UK company or LLP needs its registered name on a VAT invoice; a sole trader or partnership may use a plain name")
     country_code: Optional[str] = Field(None, max_length=100, description="ISO 3166-1 alpha-2 (country names are normalized)")
     subdivision_code: Optional[str] = Field(None, max_length=6, description="ISO 3166-2 subdivision suffix, e.g. ON, NY")
     address_line1: Optional[str] = Field(None, max_length=255)
@@ -64,6 +66,7 @@ class SellerLegalEntityResponse(BaseModel):
     entity_code: str
     legal_name: str
     display_name: Optional[str] = None
+    legal_form: Optional[str] = None
     country_code: Optional[str] = None
     subdivision_code: Optional[str] = None
     address_line1: Optional[str] = None

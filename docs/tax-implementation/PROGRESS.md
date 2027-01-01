@@ -1173,3 +1173,4 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - `UK_ALWAYS_SHOW_TAX_POINT` (default `on`): `off` prints the tax point only when it is not the invoice date. Waits for the adviser (UK_REG14_INVOICE_CHECK.md, item 3).
 - `tests/test_uk_invoice_layout_part_d.py` holds the invoice of the design (INV/2026/00004, one page).
 - Open: for prices without VAT the line still shows a worked-out Gross/unit, as in item 397. The team decides.
+- 2027-01-01 Legal form of a seller entity (`seller_legal_entities.legal_form`: company, llp, partnership, sole_trader, other; empty for every existing company; migration d1f6b3a9e4c7, adds one column). The brand-name check before a UK VAT invoice holds only for company, llp and empty. With an empty form the message asks whether the company is a sole trader or partnership. Shown next to the legal name on Tax > Legal entities, and when a UK company is added in Set up a country.

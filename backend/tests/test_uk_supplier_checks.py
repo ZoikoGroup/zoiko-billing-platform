@@ -50,8 +50,8 @@ def refused(w, code, says, buyer=None, how="finalize"):
     assert db.query(TaxQuote).filter(TaxQuote.status == TaxQuoteStatus.COMMITTED).count() == 0                 # no VAT is posted
 
 
-def name(w, legal, display):
-    w["uk"].legal_name, w["uk"].display_name = legal, display
+def name(w, legal, display, form=None):
+    w["uk"].legal_name, w["uk"].display_name, w["uk"].legal_form = legal, display, form
     w["db"].commit()
 
 
@@ -77,9 +77,55 @@ def test_the_legal_name_is_missing(uk):
 
 
 @pytest.mark.parametrize("how", ["finalize", "email"])
-def test_only_a_brand_is_not_a_legal_name(uk, how):
-    name(uk, "Brightwater Mobile", "brightwater mobile")
-    refused(uk, "UK_SELLER_LEGAL_NAME_BRAND_ONLY", "looks like a brand", how=how)
+@pytest.mark.parametrize("form, says", [
+    (None, "Is this company a sole trader or partnership? Set its legal form, or enter its registered company name."),
+    ("company", "looks like a brand"), ("llp", "looks like a brand")])
+def test_only_a_brand_is_not_a_legal_name(uk, form, says, how):
+    name(uk, "Brightwater", "brightwater", form)
+    refused(uk, "UK_SELLER_LEGAL_NAME_BRAND_ONLY", says, how=how)
+
+
+@pytest.mark.parametrize("how", ["finalize", "email"])
+@pytest.mark.parametrize("plain, form", [("John Smith", "sole_trader"), ("Smith & Jones", "partnership"), ("Brightwater Trust", "other"),
+                                         ("Brightwater Ltd", "company"), ("Brightwater LLP", "llp")])
+def test_a_plain_name_is_fine_for_a_sole_trader_or_partnership(uk, monkeypatch, plain, form, how):
+    monkeypatch.setattr("app.services.email_service.send_approval_email", lambda *a, **k: True)
+    name(uk, plain, plain, form)
+    uk["gb_consumer"].email = "buyer@example.com"
+    inv = bill(uk)
+    if how == "finalize":
+        issue(uk, inv)
+    else:
+        InvoiceService(uk["db"]).send_invoice_via_email(inv.id, uk["org"].id, uk["maker"].id)
+    uk["db"].refresh(inv)
+    assert inv.status == InvoiceStatus.SENT
+
+
+@pytest.mark.parametrize("form", ["sole_trader", "partnership", "other"])
+def test_the_other_checks_still_hold_for_a_sole_trader_or_partnership(uk, form):
+    name(uk, "John Smith Test", "John Smith Test", form)
+    refused(uk, "UK_SELLER_TEST_COMPANY", "is a test company")
+    name(uk, "John Smith", "John Smith", form)
+    uk["uk"].primary_tax_id = "GB987654321"
+    uk["db"].commit()
+    refused(uk, "UK_SELLER_VAT_NUMBER_WRONG", "not the one in its VAT registration")
+
+
+def test_the_legal_form_is_saved_changed_and_emptied(uk):
+    from pydantic import ValidationError
+
+    from app.modules.tax.legal_entity_service import LegalEntityService
+    from app.modules.tax.schemas import SellerLegalEntityResponse, SellerLegalEntityUpdate
+
+    svc, org, who = LegalEntityService(uk["db"]), uk["org"].id, uk["maker"].id
+    assert SellerLegalEntityResponse.model_validate(uk["uk"]).legal_form is None              # nothing is filled in by itself
+    for value in ("sole_trader", None):
+        body = SellerLegalEntityUpdate(legal_form=value).model_dump(exclude_unset=True)
+        assert SellerLegalEntityResponse.model_validate(svc.update_entity(uk["uk"].id, org, who, **body)).legal_form == value
+    new = svc.create_entity(org, who, entity_code="JS1", legal_name="John Smith", country_code="GB", legal_form="sole_trader")
+    assert new.legal_form == "sole_trader"
+    with pytest.raises(ValidationError):
+        SellerLegalEntityUpdate(legal_form="club")
 
 
 @pytest.mark.parametrize("legal, display", [
