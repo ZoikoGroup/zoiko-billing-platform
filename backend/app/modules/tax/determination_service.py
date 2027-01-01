@@ -299,6 +299,10 @@ class TaxDeterminationService:
                 self._integrity_alert()
             self.db.commit()
             return quote
+        if document_type == "invoice":
+            from app.modules.tax import uk_tax_point_confirm
+
+            uk_tax_point_confirm.on_quote(self.db, quote, doc)          # does nothing unless UK_CONTINUOUS_TAX_POINT is on
         self.db.commit()
         return quote
 

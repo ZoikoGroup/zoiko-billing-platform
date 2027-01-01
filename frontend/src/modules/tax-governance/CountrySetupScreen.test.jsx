@@ -459,6 +459,29 @@ describe("Set up a country: less manual work (items 203 to 225)", () => {
       subdivision_code: "NSW", postal_code: "2000", contact_phone: "+61 412 345 678", country_code: "AU" }));
   });
 
+  it("sends the legal form that was chosen, and suggests a registered ending only when one is needed", async () => {
+    m.entity.mockResolvedValue({ id: 9 });
+    renderScreen();
+    await chooseUk();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a company in the United Kingdom", hidden: true }));
+    const form = screen.getByRole("form", { name: "New company", hidden: true });
+    const put = (label, value) => fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+    const ending = () => within(form).queryByText('Use "John Smith Ltd"');
+    expect([...within(form).getByLabelText("Legal form").options].map((o) => o.textContent)).toEqual(["Not set", "Limited company", "LLP", "Partnership", "Sole trader", "Other"]);
+    put(/Legal name/, "John Smith");
+    expect(ending()).toBeInTheDocument();                                                  // not set: as before
+    for (const [value, suggested] of [["partnership", false], ["company", true], ["other", false], ["llp", true], ["sole_trader", false]]) {
+      put("Legal form", value);
+      expect(Boolean(ending()), value).toBe(suggested);
+    }
+    put(/Street address/, "10 Example Street"); put(/Town or city/, "London"); put(/Postcode/, "EC1A 1AA");
+    fireEvent.submit(form);
+    const check = screen.getByTestId("company-summary");
+    expect(check).toHaveTextContent("Legal formSole trader");
+    fireEvent.click(within(check).getByRole("button", { name: "Add company", hidden: true }));
+    await waitFor(() => expect(m.entity).toHaveBeenCalledWith(expect.objectContaining({ legal_name: "John Smith", legal_form: "sole_trader", country_code: "GB" })));
+  });
+
   it("a warning about the address never stops the company from being added", async () => {
     m.countries.mockResolvedValue(AU); m.detail.mockResolvedValue(auDetail()); m.entity.mockResolvedValue({ id: 9 });
     await openAu();

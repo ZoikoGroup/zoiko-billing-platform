@@ -149,6 +149,7 @@ def view(db: Optional[Session], invoice, items, customer, org_config) -> Optiona
     chosen, test = _design(db, invoice)
     if not chosen:
         return None
+    is_draft = issued_details.saved_marks(db, invoice) is None          # the email that issues a draft already holds its details
     config = issuing_config(db, invoice, org_config)
     uk = facts.invoice_facts(db, invoice, items, config)
     if uk is None:
@@ -157,7 +158,7 @@ def view(db: Optional[Session], invoice, items, customer, org_config) -> Optiona
 
     uk.vat_not_worked_out = _governed_draft_without_tax(db, invoice)
     with date_style(db, invoice, org_config), money_display(config):
-        return _view(db, invoice, list(items), issued_details.customer(db, invoice, customer), config, uk, test)
+        return _view(db, invoice, list(items), issued_details.customer(db, invoice, customer), config, uk, test, is_draft)
 
 
 def _unit_prices(item, line, qty: Decimal, net: Decimal, gross: Decimal) -> Tuple[Decimal, Decimal]:
@@ -174,13 +175,21 @@ def _unit_prices(item, line, qty: Decimal, net: Decimal, gross: Decimal) -> Tupl
     return unit_net, unit_gross
 
 
-def _view(db, invoice, items, customer, config, uk, test: bool) -> Dict[str, Any]:
+def _banner(seller, test: bool, is_draft: bool) -> Optional[str]:
+    """Test documents, and a UK draft (spec v2.0: a document that is not a VAT invoice says so). Australia: test documents only."""
+    kind = "TEST" if test else "DRAFT" if is_draft and seller.is_gb else None
+    return f"{kind} — NOT A VALID {'TAX' if seller.is_au else 'VAT'} INVOICE" if kind else None
+
+
+def _view(db, invoice, items, customer, config, uk, test: bool, is_draft: bool = False) -> Dict[str, Any]:
     seller, terms = uk.seller, uk.seller.terms
     word, country = terms.tax, seller.country_code
     currency = _clean(getattr(invoice, "currency", None)) or _clean(getattr(config, "base_currency", None)) or "GBP"
     cash = lambda v: money(v, currency, country)  # noqa: E731
     held = uk.vat_not_worked_out
-    number = _clean(invoice.invoice_number) or f"#{invoice.id}"
+    # A UK draft prints no number: one is reserved for it, but it is not an invoice yet.
+    unnumbered = is_draft and seller.is_gb
+    number = "Draft" if unnumbered else _clean(invoice.invoice_number) or f"#{invoice.id}"
     total, tax, round_off = _dec(invoice.total_amount), _dec(invoice.tax_amount), _dec(getattr(invoice, "round_off", None))
     shipping = _dec(getattr(invoice, "shipping_amount", None))
 
@@ -262,6 +271,7 @@ def _view(db, invoice, items, customer, config, uk, test: bool) -> Dict[str, Any
         statements.append(f"No {word} is charged on {'the lines at 0%' if tax else 'this invoice'}.")
 
     # ── the words around the figures ──
+    from app.config import settings
     from app.modules.tax.enums import EntityTaxRegime
 
     governed = uk.governed or getattr(seller.entity, "tax_regime", None) == EntityTaxRegime.GOVERNED
@@ -273,7 +283,9 @@ def _view(db, invoice, items, customer, config, uk, test: bool) -> Dict[str, Any
         title = "VAT Invoice" if governed and taxable else "Invoice"
     due = getattr(invoice, "due_date", None)
     details = [["Invoice date", _short(invoice.issue_date)]]
-    if seller.is_gb:
+    if seller.is_gb and is_draft and not getattr(invoice, "tax_date", None):
+        details.append(["VAT tax point", "Not set yet"])               # a person enters it: the invoice date never stands in for it
+    elif seller.is_gb and (settings.UK_ALWAYS_SHOW_TAX_POINT == "on" or facts.tax_point(invoice) is not None):
         details.append(["VAT tax point", _short(getattr(invoice, "tax_date", None) or invoice.issue_date)])
     details.append(["Payment due", _short(due) or "On receipt"])
     payment_terms = _clean(getattr(invoice, "payment_terms", None)).replace("_", " ")
@@ -295,7 +307,7 @@ def _view(db, invoice, items, customer, config, uk, test: bool) -> Dict[str, Any
     return {
         "design": issued_details.VAT_INVOICE_DESIGN, "country": country, "tax_word": word,
         "title": title.upper(), "number": number, "currency": currency,
-        "test_banner": f"TEST — NOT A VALID {'TAX' if seller.is_au else 'VAT'} INVOICE" if test else None,
+        "test_banner": _banner(seller, test, is_draft),
         "brand": _brand(seller), "brand_country": _COUNTRY.get(country, ""),
         "supplier": {"name": legal, "lines": _supplier_lines(db, invoice, seller, config, support)},
         "details": details,
@@ -307,7 +319,7 @@ def _view(db, invoice, items, customer, config, uk, test: bool) -> Dict[str, Any
         "lines": lines, "statements": statements,
         "summary": {"title": f"{word} SUMMARY", "columns": [f"{word} rate", "Taxable net", f"{word} charged"], "rows": summary},
         "totals": totals, "balance_payable": cash(balance),
-        "payment": {"quote": f"Quote {number} when making payment.",
+        "payment": {"quote": "" if unnumbered else f"Quote {number} when making payment.",
                     "instructions": [t.strip() for t in _clean(terms_text).splitlines() if t.strip()],
                     "support": f"Questions about this invoice: {support}" if support else ""},
         "notes": customer_notes(invoice),

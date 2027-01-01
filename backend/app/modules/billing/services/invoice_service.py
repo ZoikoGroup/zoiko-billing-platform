@@ -799,13 +799,17 @@ class InvoiceService:
             data["seller_entity_id"] = self._legal_entities().resolve_issuing_entity(
                 organization_id, data["seller_entity_id"],
             ).id
+        from app.modules.tax import uk_tax_point_confirm
+
+        typed = uk_tax_point_confirm.typed(self.db, inv, data.get("tax_date"))
         updated = self.repo.update(invoice_id, organization_id, **data)
         # Recalculate after discount_percentage change
         try:
             self.recalculate_invoice(invoice_id, organization_id)
         except Exception as e:
             logger.warning("Could not recalculate invoice %d during update: %s", invoice_id, e)
-        self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Invoice", invoice_id)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Invoice", invoice_id,
+                       new_values={"tax_date": str(data["tax_date"]), "tax_point_suggestion": typed} if typed else None)
         return updated
 
     def get_invoice(self, invoice_id: int, organization_id: int) -> Invoice:
@@ -1515,6 +1519,9 @@ class InvoiceService:
         before the invoice leaves DRAFT; nothing has changed when it refuses."""
         from app.modules.billing.services import uk_vat_document as ukdoc
 
+        unfit = ukdoc.unfit_seller(self.db, organization_id, inv)       # spec v2.0 section 7: a test company, or only a brand name
+        if unfit:
+            raise ukdoc.UkInvoiceRefused(*unfit)
         message = ukdoc.missing_buyer_particular(self.db, organization_id, inv, inv.customer,
                                                  self.config_service.get_configuration(organization_id))
         if message is None:                    # reg 14(1)(d): the seller's own name, address and VAT number (governed VAT)
@@ -1536,6 +1543,8 @@ class InvoiceService:
             from app.modules.billing.services import in_gst_document
 
             message = in_gst_document.issue_problem(self.db, organization_id, inv)
+        if message in ukdoc.REFUSAL_CODES:
+            raise ukdoc.UkInvoiceRefused(ukdoc.REFUSAL_CODES[message], message)
         if message:
             raise BadRequestException(message)
 

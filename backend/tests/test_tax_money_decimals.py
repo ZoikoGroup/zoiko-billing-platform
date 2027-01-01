@@ -56,7 +56,7 @@ def test_money_columns_are_wide_enough_and_match_the_migration():
     spec.loader.exec_module(mig)
     assert mig.down_revision == "d3f5a7b9c1e4"
     declared = {(t.name, c.name) for t in Base.metadata.sorted_tables for c in t.columns
-                if type(c.type).__name__ == "Money" and t.name != "tax_comparator_results"}   # created later (f6b8d0e2a4c7) already 15,3
+                if type(c.type).__name__ == "Money" and t.name not in ("tax_comparator_results", "uk_tax_point_slices")}   # created later (f6b8d0e2a4c7, c9e4a7b2d6f3) already 15,3
     # R2-6 (d0f2b4c6e8a1) widened the remaining quotation / contract / subscription / price columns the same way
     later = next(pathlib.Path(__file__).parent.parent.glob("alembic/versions/d0f2b4c6e8a1_*.py"))
     spec2 = importlib.util.spec_from_file_location("m_d0f2", later)

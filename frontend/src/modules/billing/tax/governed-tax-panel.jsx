@@ -10,6 +10,7 @@ import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing
 import { confirmFirstPdf, getFirstInvoice } from "../../tax-governance/smartHelpService";
 import { actionsChanged } from "../../../service/myActionsService";
 import { TaxStatusBadge, ownerLabel } from "./governed-tax-status";
+import TaxPointSuggestion from "./tax-point-suggestion";
 
 const titleize = (value) => String(value || "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
@@ -205,6 +206,10 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
 
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       {canCredit && <FirstPdfCheck invoiceId={invoiceId} />}
+
+      {summary.tax_point && (
+        <TaxPointSuggestion invoiceId={invoiceId} point={summary.tax_point} onConfirmed={async () => { await load(); onQuoted?.(); }} />
+      )}
 
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
         {summary.status === "DRAFT" ? (

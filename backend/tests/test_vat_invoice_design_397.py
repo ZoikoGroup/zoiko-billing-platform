@@ -212,11 +212,13 @@ def test_no_period_for_a_one_time_charge_or_an_older_line(uk):
 # ── test organizations ───────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("kind", list(C))
-def test_the_banner_is_only_for_sandbox_demo_and_qa_automation(uk, kind):
+def test_an_issued_invoice_has_the_banner_only_in_sandbox_demo_and_qa_automation(uk, kind):
     uk["org"].billing_classification = kind
     uk["db"].commit()
-    shown = [BANNER in flat(pages(uk, invoice(uk, issued=issued))[0]) for issued in (False, True)]
-    assert shown == [kind in (C.SANDBOX, C.DEMO, C.QA_AUTOMATION)] * 2
+    test = kind in (C.SANDBOX, C.DEMO, C.QA_AUTOMATION)
+    drafted, issued = (flat(pages(uk, invoice(uk, issued=i))[0]) for i in (False, True))
+    assert (BANNER in issued, "NOT A VALID" in issued) == (test, test)
+    assert (BANNER if test else "DRAFT — NOT A VALID VAT INVOICE") in drafted           # a draft always says it
 
 
 def test_the_banner_is_remembered_at_issue(uk):
@@ -225,7 +227,7 @@ def test_the_banner_is_remembered_at_issue(uk):
     inv = invoice(uk)
     uk["org"].billing_classification = C.COMMERCIAL_STANDALONE
     uk["db"].commit()
-    assert view(uk, inv)["test_banner"] == BANNER and view(uk, invoice(uk, issued=False))["test_banner"] is None
+    assert view(uk, inv)["test_banner"] == BANNER and view(uk, invoice(uk, issued=False))["test_banner"] == "DRAFT — NOT A VALID VAT INVOICE"
 
 
 # ── which design ─────────────────────────────────────────────────────────────────────────────────────────────────

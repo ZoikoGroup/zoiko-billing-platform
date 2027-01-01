@@ -129,6 +129,8 @@ ENDPOINTS = [
     ("tax summary", "GET", T + "/invoices/{invoice_id}/tax-summary", None),
     ("invoice pdf", "GET", T + "/invoices/{invoice_id}/pdf", None),
     ("ensure quote", "POST", T + "/invoices/{invoice_id}/ensure-quote", None),          # UK Part D, D2
+    ("check tax point", "POST", T + "/invoices/{invoice_id}/tax-point/check", {"payments": []}),
+    ("confirm tax point", "POST", T + "/invoices/{invoice_id}/tax-point/confirm", {"basis": "0" * 64, "payments": []}),
     ("ensure quotation", "POST", T + "/quotations/{quotation_id}/ensure-quote", None),  # D-UKD-15
     ("first invoice pdf checked", "POST", T + "/first-invoice/{invoice_id}/pdf-checked", None),      # item 251
     ("creditable", "GET", T + "/invoices/{invoice_id}/credit-notes/creditable", None),

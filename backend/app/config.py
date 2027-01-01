@@ -179,6 +179,8 @@ class Settings(BaseSettings):
     # ZB-TAX-ARCH-001 Phase 8 PR 2: scheduled activation.
     TAX_ACTIVATION_INTERVAL_MINUTES: int = 1
     TAX_ALERT_ACTIVATION_LATE_MINUTES: int = 10
+    # UK VAT invoices (spec v2.0): "on" prints the VAT tax point on every one; "off" only when it is not the invoice date.
+    UK_ALWAYS_SHOW_TAX_POINT: Literal["on", "off"] = "on"
     # Task 12: per-scope overrides for tax/ops_health.py, JSON like {"IN": {"irp_pending_age_minutes": 120}}.
     # Defaults there are provisional (set from a real workload baseline).
     TAX_OPS_THRESHOLD_OVERRIDES: str = ""
@@ -409,6 +411,12 @@ class Settings(BaseSettings):
     # debit notes need no approval. off = everything needs approval as today; audit = same, plus a count of what would skip it;
     # enforce = approved limits apply.
     APPROVAL_THRESHOLD_MODE: Literal["off", "audit", "enforce"] = "off"
+    # UK subscription drafts without a tax date (spec v2.0 section 5, Zoiko policy, pending Tax approval). off = as today: a person
+    # types the date. suggest = the invoice page also shows a worked-out date with its reasons; a person still confirms it.
+    UK_CONTINUOUS_TAX_POINT: Literal["off", "suggest"] = "off"
+    # on = every UK VAT invoice needs the customer's name and address, also one for a private person (spec v2.0 section 7, waiting for
+    # Tax). off = as today: business customers, and customers with a VAT number.
+    UK_BUYER_ADDRESS_ALL: Literal["off", "on"] = "off"
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False
