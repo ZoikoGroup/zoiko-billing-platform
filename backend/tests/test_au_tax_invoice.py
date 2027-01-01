@@ -176,8 +176,8 @@ def test_the_tax_invoice_shows_every_item(db_session):
     s = world(db_session, "AUP1", net="1000")
     t = _text(generate_invoice_pdf(s.inv, s.cust, s.inv.items, s.cfg, db_session))
     flat = " ".join(t.split())
-    for item in ("Tax Invoice", "Kangaroo Apps Pty Ltd", PRINTED, "02-12-2026", "Software subscription", "GST rate", "10%",
-                 "Total excluding GST", "1,100.00", "100.00", BUYER_PRINTED):
+    for item in ("TAX INVOICE", "Kangaroo Apps Pty Ltd", PRINTED, "02-12-2026", "Software subscription", "GST rate", "10%",
+                 "Subtotal excluding GST", "1,100.00", "100.00", BUYER_PRINTED):
         assert item in flat, item
     assert "VAT" not in t and "GSTIN" not in t and "Tax point" not in t
 
@@ -185,7 +185,7 @@ def test_the_tax_invoice_shows_every_item(db_session):
 def test_without_gst_it_is_an_invoice_not_a_tax_invoice(db_session):
     s = world(db_session, "AUP2", gst=0, gst_number=ABN)
     t = _text(generate_invoice_pdf(s.inv, s.cust, s.inv.items, s.cfg, db_session))
-    assert "Tax Invoice" not in t and "Invoice" in t and PRINTED in t and "no GST charged" in t
+    assert "TAX INVOICE" not in t and "INVOICE" in t and PRINTED in t and "No GST is charged on this invoice." in t
 
 
 def test_the_quotation_and_the_credit_note_use_gst_and_the_abn(db_session):

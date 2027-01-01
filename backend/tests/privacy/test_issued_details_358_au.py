@@ -26,7 +26,7 @@ def test_an_australian_tax_invoice_and_adjustment_note_keep_what_they_were_issue
         return [_text(as_("admin").get(f"{T}/{kind}/{i}/pdf").content) for kind, i in (("invoices", inv), ("credit-notes", cn))]
 
     before = printed()
-    for text, title in zip(before, ("Tax Invoice", "Adjustment Note")):
+    for text, title in zip(before, ("TAX INVOICE", "Adjustment Note")):
         assert title in text and PRINTED in text and "Wattle Journey Pty Ltd" in text and "Melbourne Buyer Pty" in text
     e = db.get(SellerLegalEntity, live["eid"])
     e.legal_name, e.address_line1, e.city, e.subdivision_code, e.primary_tax_id = "Renamed Pty Ltd", "9 Renamed Street", "Perth", "WA", "53004085616"

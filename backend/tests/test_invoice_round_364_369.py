@@ -207,7 +207,7 @@ def test_366_the_name_in_billing_settings(world):
     db.commit()
     warned = issue_warnings.before_saving(db, org.id, e.id, [])
     assert [w["key"] for w in warned] == ["name", "reply"] and warned[0]["link"] == "/billing/settings"
-    assert "Demo Traders" in world["send"](org, inv)["pdf"]
+    assert "DEMO TRADERS" in world["send"](org, inv)["pdf"]
 
 
 # ── 367 ─────────────────────────────────────────────────────────────────────────────────────────────────────────

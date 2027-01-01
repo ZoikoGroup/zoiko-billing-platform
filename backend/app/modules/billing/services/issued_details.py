@@ -30,6 +30,9 @@ from app.core.exceptions import ServiceUnavailableException
 logger = logging.getLogger("zoiko_billing")
 
 FORMAT_VERSION = 1
+#: The design a VAT or GST invoice is issued with (item 397), kept in the saved seller details as "design". Details saved before it
+#: have no number: those invoices keep the design they were sent with.
+VAT_INVOICE_DESIGN = 2
 MAX_LINKED_LOGO = 5 * 1024 * 1024
 
 #: Billing Settings a document prints or is laid out by. How to pay (methods, payment notes) stays today's.
@@ -48,7 +51,7 @@ ENTITY_FIELDS = (
 )
 CUSTOMER_FIELDS = (
     "id", "organization_id", "display_name", "company_name", "customer_type", "billing_address", "billing_country", "shipping_address",
-    "email", "phone", "mobile", "gst_number", "vat_number", "tax_id", "tax_id_type", "pan",
+    "email", "phone", "mobile", "gst_number", "vat_number", "tax_id", "tax_id_type", "pan", "customer_code",
 )
 _HELD = "_issued_details"
 
@@ -167,6 +170,30 @@ def of(db: Optional[Session], document) -> Optional[Issued]:
         held = Issued(row, db)
         document.__dict__[_HELD] = held
     return None if held.reads_live else held
+
+
+def saved_marks(db: Optional[Session], document) -> Optional[dict]:
+    """{"design", "test_document"} saved when it was issued, or None for a draft and for a document issued before details were
+    saved. Read also while ISSUED_DOCUMENTS_READ_LIVE is on: that switch is about the details, not the design."""
+    from app.modules.billing.document_snapshot_models import DocumentIssuerSnapshot as Row
+
+    column = _column(document)
+    if column is None:
+        return None
+    held = document.__dict__.get(_HELD)
+    if held is not None:
+        seller = held.row.seller
+    else:
+        db = db or object_session(document)
+        status = str(getattr(document.status, "value", document.status) or "").lower()
+        if db is None or document.id is None or status == "draft":
+            return None
+        with db.no_autoflush:
+            row = db.query(Row).filter(getattr(Row, column) == document.id, Row.organization_id == document.organization_id).first()
+        if row is None:
+            return None
+        seller = row.seller or {}
+    return {"design": seller.get("design") or 1, "test_document": bool(seller.get("test_document"))}
 
 
 def config(db: Optional[Session], document, org_config):
@@ -301,6 +328,9 @@ def take(db: Session, document, pictures: Optional[dict] = None) -> Issued:
         "organization": {"organization_name": org.organization_name, "display_name": org.display_name, "tax_no": org.tax_no},
         "logo": pictures["state"]["document"],
     }
+    from app.modules.billing.services.vat_invoice import is_test_document_organization
+
+    seller["design"], seller["test_document"] = VAT_INVOICE_DESIGN, is_test_document_organization(db, organization_id)      # item 397
     from app.modules.tax.company_name import real
 
     seller["settings"]["company_name"] = real(settings_.company_name) or None        # item 366: "NA" is saved as no name
