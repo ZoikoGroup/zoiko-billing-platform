@@ -1638,6 +1638,17 @@ def _build_quote_document(
     return buffer.getvalue()
 
 
+def _indian_e_invoice(db, invoice, status) -> bool:
+    """An invoice in the Indian e-invoice register keeps the layout that prints its IRN and QR code, or its draft mark."""
+    from app.modules.tax import document_statutory as statutory
+
+    organization_id = getattr(invoice, "organization_id", None)
+    if db is None or not organization_id:
+        return False
+    facts = statutory.einvoice_facts(db, organization_id, "invoice", invoice.id)
+    return bool(facts) or statutory.is_einvoice_draft(db, organization_id, invoice, facts, status)
+
+
 @styled
 def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, status=None) -> bytes:
     """Render an invoice PDF matching the on-screen React preview design.
@@ -1645,6 +1656,14 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
     look up product codes / HSN for the items table. `status` is the status the
     document will have when its reader gets it: the email that issues a draft
     attaches the PDF before the invoice is stored as SENT, and must not print DRAFT."""
+    from app.modules.billing.services import vat_invoice, vat_invoice_pdf
+
+    shown = vat_invoice.view(db, invoice, items, customer, org_config)      # item 397: UK VAT and Australian GST invoices
+    if shown is not None and not _indian_e_invoice(db, invoice, status):
+        config = issuing_config(db, invoice, org_config)
+        return vat_invoice_pdf.render(
+            shown, logo=logo_for_document(config, db), trial=_org_on_trial(db, getattr(invoice, "organization_id", None)),
+            watermark=invoice_watermark_text(prefs_from_config(config), status or getattr(invoice, "status", None)))
     org_config = issuing_config(db, invoice, org_config)        # item 77: the company that issues it
     customer = issued_details.customer(db, invoice, customer)     # item 358: as they were when it was issued
     saved = issued_details.of(db, invoice)
@@ -1695,7 +1714,6 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
         org_lines.append(org_email or org_phone)
     if org_website:
         org_lines.append(org_website)
-    from app.modules.billing.services.document_prefs import prefs_from_config
 
     registration = prefs_from_config(org_config).registration_line   # Tax tab: "GSTIN: ..."
     if registration:

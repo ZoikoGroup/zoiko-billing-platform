@@ -23,6 +23,13 @@ from tests.test_tax_phase3b_packs import TAX_DATE, UkVatDomesticServices, build_
 TWO = ("19.79", "17.81")
 
 
+@pytest.fixture(autouse=True)
+def issued_before_item_397(monkeypatch):
+    """This file checks the layout of invoices issued before item 397. They keep it; the new one has its own tests
+    (test_vat_invoice_design_397)."""
+    monkeypatch.setattr("app.modules.billing.services.vat_invoice._design", lambda db, invoice: (False, False))
+
+
 def lines(prices, inclusive=True, rate="20"):
     return [dict(quantity=1, unit_price=D(p), tax_percentage=D(rate), is_tax_inclusive=inclusive) for p in prices]
 

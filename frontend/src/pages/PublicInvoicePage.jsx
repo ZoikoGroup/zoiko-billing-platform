@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { publicInvoiceApi } from "../service/billingService";
+import VatInvoiceDocument from "./VatInvoiceDocument";
 import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../utils/billing-helpers";
 
 // After a successful Stripe Checkout redirect, the webhook (not this page) is
@@ -326,6 +327,9 @@ export default function PublicInvoicePage() {
 
         {/* Watermark: the Invoicing setting, else DRAFT / PAID / VOID by status. */}
         {watermarkText && <div className="pub-watermark" data-testid="invoice-watermark" aria-hidden="true">{watermarkText}</div>}
+
+        {/* Item 397: a UK VAT or Australian GST invoice in the new design. Older invoices keep the page below. */}
+        {invoice.vat_invoice ? <VatInvoiceDocument doc={invoice.vat_invoice} logoUrl={company?.logo_url} /> : (<>
 
         {/* ─── invoice hero ─── */}
         <div className="pub-hero">
@@ -673,6 +677,8 @@ export default function PublicInvoicePage() {
           </div>
         </SectionCard>
 
+        </>)}
+
         {/* ─── payment section ─── */}
         {canPay && (
           <SectionCard title="Pay This Invoice" icon="💳" accent>
@@ -786,10 +792,10 @@ export default function PublicInvoicePage() {
         )}
 
         {/* ─── footer ─── */}
-        <div className="pub-page-footer">
+        {!invoice.vat_invoice && <div className="pub-page-footer">
           <p>Invoice issued by <strong>{company?.name || "Zoiko Billing Platform"}</strong></p>
           <p className="pub-footer-inv">Invoice {invoice.invoice_number || "Invoice"} · {currency}</p>
-        </div>
+        </div>}
 
       </div>
 

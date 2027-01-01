@@ -110,7 +110,7 @@ def test_the_whole_australian_journey(j, client_for, live, monkeypatch):
     inv = db.get(Invoice, inv_id)
     assert inv.status == InvoiceStatus.SENT and (inv.tax_amount, inv.total_amount) == (D("10.00"), D("110.00"))
     t = _text(generate_invoice_pdf(inv, live["buyer"], inv.items, _cfg(j), db))
-    for item in ("Tax Invoice", "Wattle Journey Pty Ltd", PRINTED, "NSW", "10%", "Total excluding GST", "Melbourne Buyer Pty"):
+    for item in ("TAX INVOICE", "Wattle Journey Pty Ltd", PRINTED, "NSW", "10%", "Subtotal excluding GST", "Melbourne Buyer Pty"):
         assert item in " ".join(t.split()), item
     assert "VAT" not in t
 
@@ -164,7 +164,7 @@ def test_the_issuing_company_is_on_every_document_and_a_sent_one_never_says_draf
     dn = GovernedDebitService(db).create(j["org"].id, j["maker"].id, inv_id, reason="Extra usage billed",
                                          lines=[{"invoice_item_id": inv.items[0].id, "net_amount": "20.00"}])
     cfg = _cfg(j)
-    for title, pdf in (("Tax Invoice", generate_invoice_pdf(inv, live["buyer"], inv.items, cfg, db)),
+    for title, pdf in (("TAX INVOICE", generate_invoice_pdf(inv, live["buyer"], inv.items, cfg, db)),
                        ("Adjustment Note", generate_credit_note_pdf(cn, live["buyer"], cfg, db=db)),
                        ("Adjustment Note", generate_debit_note_pdf(dn, live["buyer"], cfg, db=db))):
         t = " ".join(_text(pdf).split())
@@ -210,7 +210,7 @@ def test_a_held_invoice_and_quotation_say_gst_and_never_zero_percent(j, client_f
     db.expire_all()
     inv = db.get(Invoice, inv_id)
     t = _text(generate_invoice_pdf(inv, live["buyer"], inv.items, _cfg(j), db))
-    assert "Total before GST" in t and "Not worked out yet" in t and "0%" not in t and "Tax Invoice" not in t and "VAT" not in t
+    assert "Total before GST" in t and "Not worked out yet" in t and "0%" not in t and "TAX INVOICE" not in t and "VAT" not in t
     q = new_quotation(maker, live["eid"], live["buyer"], raw, currency="AUD")
     r = maker.post(f"{QUO}/{q['id']}/send")
     assert r.status_code == 400 and "GST is worked out" in r.text

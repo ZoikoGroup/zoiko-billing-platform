@@ -278,7 +278,9 @@ def test_113_the_receipt_email_has_no_empty_payment_method(uk):
     assert "Payment Method Bank transfer" in uk.mails[-1].text
 
 
-def test_114_the_invoice_says_the_amount_in_plain_words(uk):
+def test_114_an_invoice_with_the_design_before_397_says_the_amount_in_plain_words(uk, monkeypatch):
+    """The design of item 397 has no amount in words; the invoices issued before it keep theirs."""
+    monkeypatch.setattr("app.modules.billing.services.vat_invoice._design", lambda db, invoice: (False, False))
     assert "One hundred and twenty pounds only" in flat(download(uk, "invoices", sent(uk, customer(uk), SAAS)))
 
 

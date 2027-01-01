@@ -33,7 +33,7 @@ def org(db_session):
     return row
 
 
-@pytest.mark.parametrize("kind", ["INTERNAL", "DEMO", "SANDBOX", "QA_AUTOMATION"])
+@pytest.mark.parametrize("kind", ["DEMO", "SANDBOX", "QA_AUTOMATION"])
 def test_a_test_number_is_only_for_a_test_organization(db_session, org, kind):
     with pytest.raises(BadRequestException, match="This is a test number"):
         numbers.checked(db_session, org.id, "GB 123 4567 89", "GB")
@@ -42,6 +42,16 @@ def test_a_test_number_is_only_for_a_test_organization(db_session, org, kind):
     assert numbers.checked(db_session, org.id, "GB 123 4567 89", "GB") == "GB123456789"
     with pytest.raises(BadRequestException, match="check digits"):
         numbers.checked(db_session, org.id, "GB123456788", "GB")
+
+
+@pytest.mark.parametrize("kind", ["INTERNAL", "PILOT_NON_BILLABLE"])
+def test_our_own_and_pilot_companies_are_real_ones(db_session, org, kind):
+    """The same rule as the test banner on invoices: only Sandbox, Demo and QA Automation are test organizations."""
+    org.billing_classification = BillingClassification[kind]
+    db_session.flush()
+    with pytest.raises(BadRequestException):
+        numbers.checked(db_session, org.id, "GB123456789", "GB")
+    assert numbers.checked(db_session, org.id, "GB123456789", "GB", old="GB123456789") == "GB123456789"
 
 
 def test_the_number_already_saved_is_never_questioned(db_session, org):

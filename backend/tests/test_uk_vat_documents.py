@@ -27,6 +27,12 @@ from tests.conftest import (
 D = Decimal
 SNAPSHOT = Path(__file__).resolve().parent / "fixtures" / "uk_vat_documents" / "non_uk_before.json"
 
+@pytest.fixture(autouse=True)
+def issued_before_item_397(monkeypatch):
+    """This file checks the layout of invoices issued before item 397. They keep it; the new one has its own tests
+    (test_vat_invoice_design_397)."""
+    monkeypatch.setattr("app.modules.billing.services.vat_invoice._design", lambda db, invoice: (False, False))
+
 
 def _text(pdf: bytes) -> str:
     return "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages)

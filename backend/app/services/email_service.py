@@ -358,6 +358,7 @@ def _template_switched_off(db, template_id: str) -> bool:
 
 TEMPLATE_NAME_TO_ID = {
     "invoice_sent.html": "ZB-INV-006",
+    "vat_invoice_sent.html": "ZB-INV-006",
     "platform_invoice_sent.html": "ZB-INV-006",
     "past_due_notice.html": "ZB-INV-013",
     "credit_note_issued.html": "ZB-INV-018",
@@ -1593,6 +1594,7 @@ def send_invoice_email(
     total_excluding_tax: str = "",    # document_lines.tax_layout_totals(): UK and Australian sellers only
     prices_include_tax: bool = False,
     layout_tax_label: str = "",
+    vat_invoice: dict = None,         # services/vat_invoice.view(): a UK VAT or Australian GST invoice in the design of item 397
 ) -> bool:
     """event_id scopes the email engine's dedupe key. Without it the key falls
     back to template+recipient, which blocks every invoice email after the
@@ -1601,7 +1603,12 @@ def send_invoice_email(
     attachments = [(pdf_filename or f"{invoice_number}.pdf", pdf_bytes)] if pdf_bytes else None
     balance_due = balance_due or total_amount
     cta_url = review_url or f"{_settings.FRONTEND_URL.rstrip('/')}/login"
-    return send_approval_email(email, "invoice_sent.html", {
+    if vat_invoice:
+        from app.services.vat_invoice_email import invoice_html
+
+        design = {"invoice_html": invoice_html(vat_invoice), "notes": _html.escape(vat_invoice["notes"]).replace("\n", "<br/>"),
+                  "amount_text": vat_invoice["balance_payable"]}
+    return send_approval_email(email, "vat_invoice_sent.html" if vat_invoice else "invoice_sent.html", {
         **(issuer or {}),
         "subject": f"Invoice {invoice_number} — payment of {currency} {balance_due} due {due_date}",
         # "Brightwater UK Ltd has sent you invoice INV/2026/00001 for £120.00, due 27 Jan 2027."
@@ -1630,6 +1637,7 @@ def send_invoice_email(
             shipping_amount=shipping_amount, tax_label=layout_tax_label or (issuer or {}).get("tax_name") or "",
             total_excluding_tax=total_excluding_tax, prices_include_tax=prices_include_tax,
         ),
+        **(design if vat_invoice else {}),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="invoice.sent",
        event_id=event_id, target_record_id=target_record_id)
 

@@ -96,7 +96,7 @@ def test_276_each_sale_type_issues_at_ten_percent_and_is_reversed_exactly(j, cli
     quote = db.get(TaxQuote, inv.tax_quote_id)
     assert {getattr(ln.transaction_class, "name", ln.transaction_class) for ln in quote.lines} == {sale_type}
     text = " ".join(_text(generate_invoice_pdf(inv, buyer, inv.items, _cfg(j), db)).split())
-    assert "Tax Invoice" in text and PRINTED in text and "10%" in text
+    assert "TAX INVOICE" in text and PRINTED in text and "10%" in text
 
     ok(maker.post(f"{T}/invoices/{inv_id}/credit-notes", json={"lines": [{"invoice_item_id": i.id, "fraction": "1"} for i in inv.items], "reason": WHY}), 201)
     db.expire_all()
