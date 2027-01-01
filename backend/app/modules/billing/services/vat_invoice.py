@@ -41,13 +41,9 @@ def _clean(value: Any) -> str:
 
 def is_test_document_organization(db: Optional[Session], organization_id: Optional[int]) -> bool:
     """Sandbox, Demo and QA Automation organizations. Internal and Pilot ones are real companies that send real invoices."""
-    from app.modules.commercial.enums import BillingClassification as C
-    from app.modules.organizations.models import Organization
+    from app.core.company_numbers import has_test_classification
 
-    if db is None or organization_id is None:
-        return False
-    found = db.query(Organization.billing_classification).filter(Organization.id == organization_id).scalar()
-    return found in (C.SANDBOX, C.DEMO, C.QA_AUTOMATION)
+    return has_test_classification(db, organization_id)
 
 
 def _design(db: Optional[Session], invoice) -> Tuple[bool, bool]:
