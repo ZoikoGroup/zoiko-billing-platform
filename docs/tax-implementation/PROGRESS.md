@@ -1167,6 +1167,7 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - VAT groups (spec section 7, T10-T12) are not built: they need Legal's evidence.
 
 - Legal form (1 Jan 2027, follow-up to Part C): `seller_legal_entities.legal_form` = company | llp | partnership | sole_trader | other, or empty (migration d4f8a2c6e1b9, nullable, no existing row written). The brand-only check applies to company, llp and empty; a sole trader, partnership or other may issue under a plain name (a VAT-registered sole trader or ordinary partnership has no "Ltd" ending). When the form is empty the refusal asks "Is X a sole trader or partnership? Set its legal form, or enter its registered company name". The test-company and VAT number checks apply to every form. Shown and edited on Tax > Legal entities. Tests: tests/test_uk_supplier_checks.py, EntityLegalForm.test.jsx.
+- Legal form, screens (1 Jan 2027): Set up a country > Company has the same Legal form list (every country, sent only when chosen). For a sole trader, partnership or other, neither form suggests a registered ending such as "Ltd"; for a company, LLP or Not set the suggestion is as before. The rule and the migration are unchanged. Tests: CountrySetupScreen.test.jsx, EntityLegalForm.test.jsx.
 
 ## 1 Jan 2027 (UK telecom VAT invoice, Part D: what item 397 did not have)
 

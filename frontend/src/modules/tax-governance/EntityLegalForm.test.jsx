@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // 1 Jan 2027: a company's legal form. A sole trader or partnership trades under a plain name, so the UK check for a brand-only
@@ -50,5 +50,23 @@ describe("a company's legal form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(m.update).toHaveBeenCalled());
     expect(m.update.mock.calls[0][1].legal_form).toBeNull();
+  });
+
+  it("suggests a registered ending for a new company, but not for a sole trader, partnership or other form", async () => {
+    m.list.mockResolvedValue({ items: [], next_cursor: null });
+    render(<MemoryRouter><EntitiesScreen user={{ role: "org_admin" }} /></MemoryRouter>);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Add entity" }))[0]);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^Legal name/), { target: { value: "John Smith" } });
+    const country = within(dialog).getByRole("combobox", { name: /^Country/ });
+    fireEvent.focus(country);
+    fireEvent.change(country, { target: { value: "united king" } });
+    fireEvent.mouseDown(await within(dialog).findByRole("option", { name: /^United Kingdom/ }));
+    const ending = () => within(dialog).queryByText('Use "John Smith Ltd"');
+    expect(ending()).toBeInTheDocument();                                                  // not set: as before
+    for (const [value, suggested] of [["sole_trader", false], ["company", true], ["partnership", false], ["llp", true], ["other", false]]) {
+      fireEvent.change(within(dialog).getByLabelText("Legal form"), { target: { value } });
+      expect(Boolean(ending()), value).toBe(suggested);
+    }
   });
 });

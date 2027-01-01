@@ -138,6 +138,8 @@ const ENTITY_FIELDS = ["entity_code", "legal_name", "country_code", "subdivision
 const CONTACT_FIELDS = ["contact_email", "contact_phone"];      // optional; can be emptied again
 export const LEGAL_FORM_OPTIONS = [{ value: "", label: "Not set" }, { value: "company", label: "Limited company" }, { value: "llp", label: "LLP" },
                                    { value: "partnership", label: "Partnership" }, { value: "sole_trader", label: "Sole trader" }, { value: "other", label: "Other" }];
+/** These trade under a plain name, so a registered ending such as "Ltd" is not suggested. */
+export const plainNameForm = (form) => ["sole_trader", "partnership", "other"].includes(form);
 
 /** Item 319: typed once, in the registration. */
 export const FromRegistration = () => <span className="ml-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">From registration</span>;
@@ -194,7 +196,7 @@ function EntityFormModal({ open, existing, entities = [], onClose, onDone }) {
   const codeTaken = codes.some((c) => c.toUpperCase() === String(form.entity_code || "").trim().toUpperCase());
   const nextCode = country && !existing ? nextShortCode(country, codes) : null;
   const twin = !existing && possibleDuplicate(form.legal_name || "", others);
-  const fullName = !existing && country ? suggestedLegalName(form.legal_name || "", country) : null;
+  const fullName = !existing && country && !plainNameForm(form.legal_form) ? suggestedLegalName(form.legal_name || "", country) : null;
   const phoneBad = form.contact_phone && form.contact_phone !== existing?.contact_phone ? phoneProblem(form.contact_phone, { country: countryName(country) }) : null;
   const prefixed = country ? withCallingCode(form.contact_phone || "", country) : null;
   const emailBad = emailProblem(form.contact_email);
