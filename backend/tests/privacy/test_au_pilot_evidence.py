@@ -183,7 +183,7 @@ def held(w, inv_id, quote, *words):
     assert quote is None or (quote["status"] not in ("QUOTED", "VALIDATED") and quote.get("tax_amount") is None), quote
     message = refused(w, inv_id, *words)
     pdf = download(w, "invoices", inv_id)
-    assert marks(pdf) == ["DRAFT"] and "Not worked out yet" in pdf and "0%" not in pdf and "Tax Invoice" not in pdf, pdf
+    assert marks(pdf) == ["DRAFT"] and "Not worked out yet" in pdf and "0%" not in pdf and "tax invoice" not in pdf.lower(), pdf
     return message
 
 
@@ -263,7 +263,7 @@ def test_t02_t05_businesses_and_consumers_pay_10_percent_on_digital_and_services
     assert amounts(invoice(au, inv_id)) == (D("100"), D("10"), D("110"))
     pdf = flat(download(au, "invoices", inv_id))
     seller_is_au1(pdf)
-    assert "Tax Invoice" in pdf and "10%" in pdf and "Melbourne Buyer Pty Ltd" in pdf
+    assert "TAX INVOICE" in pdf and "10%" in pdf and "Melbourne Buyer Pty Ltd" in pdf
 
 
 @pytest.mark.parametrize("place,region,postal", [("Jervis Bay", None, "2540"), ("Canberra", "ACT", "2600"), ("Darwin", "NT", "0800")])
